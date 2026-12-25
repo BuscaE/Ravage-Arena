@@ -6,12 +6,13 @@
 
 local Debris = game:GetService("Debris")
 
-local Config = require(script.Parent.Config)
-local VoxelGrid = require(script.Parent.VoxelGrid)
-local VoxelView = require(script.Parent.VoxelView)
-local BladeSweep = require(script.Parent.BladeSweep)
-local Connectivity = require(script.Parent.Connectivity)
-local Attack = require(script.Parent.Attack)
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Config = require(Core.Config)
+local VoxelGrid = require(Core.VoxelGrid)
+local VoxelView = require(Core.VoxelView)
+local BladeSweep = require(Core.BladeSweep)
+local Connectivity = require(Core.Connectivity)
+local Attack = require(Core.Attack)
 
 export type Structure = {
 	id: number,

@@ -4,11 +4,12 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local AssetService = game:GetService("AssetService")
 local Lab = script.Parent
-local Mannequin = require(Lab.Mannequin)
-local VoxelView = require(Lab.VoxelView)
-local Attack = require(Lab.Attack)
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Mannequin = require(Core.Mannequin)
+local VoxelView = require(Core.VoxelView)
+local Attack = require(Core.Attack)
 local World = require(Lab.World)
-local Humanoid = require(Lab.Humanoid)
+local Humanoid = require(Core.Humanoid)
 local Character = require(Lab.Character)
 
 local Bench = {}

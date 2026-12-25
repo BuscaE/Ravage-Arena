@@ -7,10 +7,11 @@
 
 local RunService = game:GetService("RunService")
 local Lab = game:GetService("ServerStorage").VoxelLab
-local Attack = require(Lab.Attack)
-local BladeSweep = require(Lab.BladeSweep)
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Attack = require(Core.Attack)
+local BladeSweep = require(Core.BladeSweep)
 local Character = require(Lab.Character)
-local Humanoid = require(Lab.Humanoid)
+local Humanoid = require(Core.Humanoid)
 local World = require(Lab.World)
 
 local CENTER = CFrame.new(70, 0.02, -30)

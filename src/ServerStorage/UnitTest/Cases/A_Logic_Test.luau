@@ -1,12 +1,12 @@
 --!native
 -- Pure logic: grid, blade sweep, attack timing, connectivity. No Parts, no physics.
 return function(t)
-	local Lab = game:GetService("ServerStorage").VoxelLab
-	local VoxelGrid = require(Lab.VoxelGrid)
-	local Mannequin = require(Lab.Mannequin)
-	local BladeSweep = require(Lab.BladeSweep)
-	local Connectivity = require(Lab.Connectivity)
-	local Attack = require(Lab.Attack)
+	local Core = game:GetService("ReplicatedStorage").VoxelCore
+	local VoxelGrid = require(Core.VoxelGrid)
+	local Mannequin = require(Core.Mannequin)
+	local BladeSweep = require(Core.BladeSweep)
+	local Connectivity = require(Core.Connectivity)
+	local Attack = require(Core.Attack)
 	local expect = t.expect
 
 	local function block(sx, sy, sz, size)
@@ -195,13 +195,13 @@ return function(t)
 			local points = {}
 			for step = 0, 160 do
 				local pose = from:Lerp(to, step / 160) * CFrame.new(0, 0, -5)
-				local o, vx, vy, vz = pose.Position, pose.XVector, pose.YVector, pose.ZVector
+				local ox, oy, oz, xx, yx, zx, xy, yy, zy, xz, yz, zz = pose:GetComponents()
 				for a = -0.75, 0.75, 0.125 do for b = -0.5, 0.5, 0.125 do for c = -4.5, 4.5, 0.125 do
-					local p = o + vx * a + vy * b + vz * c
-					local x, y, z = math.floor(p.X), math.floor(p.Y), math.floor(p.Z)
+					local px, py, pz = ox + xx * a + yx * b + zx * c, oy + xy * a + yy * b + zy * c, oz + xz * a + yz * b + zz * c
+					local x, y, z = math.floor(px), math.floor(py), math.floor(pz)
 					if x >= 0 and y >= 0 and z >= 0 and x < 12 and y < 12 and z < 12 then
 						-- ignore points within the documented 0.05 voxel tolerance of a cell face
-						local fx, fy, fz = p.X - x, p.Y - y, p.Z - z
+						local fx, fy, fz = px - x, py - y, pz - z
 						if math.min(fx, fy, fz, 1 - fx, 1 - fy, 1 - fz) > 0.05 then points[g:index(x, y, z)] = true end
 					end
 				end end end

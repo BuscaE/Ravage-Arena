@@ -2,12 +2,13 @@
 return function(t)
 	local RunService = game:GetService("RunService")
 	local Lab = game:GetService("ServerStorage").VoxelLab
-	local VoxelGrid = require(Lab.VoxelGrid)
-	local Connectivity = require(Lab.Connectivity)
-	local Attack = require(Lab.Attack)
+	local Core = game:GetService("ReplicatedStorage").VoxelCore
+	local VoxelGrid = require(Core.VoxelGrid)
+	local Connectivity = require(Core.Connectivity)
+	local Attack = require(Core.Attack)
 	local World = require(Lab.World)
-	local Rig = require(Lab.Rig)
-	local Humanoid = require(Lab.Humanoid)
+	local Rig = require(Core.Rig)
+	local Humanoid = require(Core.Humanoid)
 	local Character = require(Lab.Character)
 	local expect = t.expect
 	local ORIGIN = CFrame.new(400, 0, -400)
@@ -154,14 +155,19 @@ return function(t)
 		local pad = Vector3.one * s.grid.voxelSize * 0.1
 		local half = Attack.BLADE.size / 2
 		local near = half.Magnitude + cell.Magnitude + 0.1
+		local cells = {}
+		for _, idx in s.grid:occupied() do table.insert(cells, { idx = idx, bone = buffer.readu8(s.grid.bone, idx), center = s.grid:center(idx) }) end
 		for _, seg in segments do
 			for k = 0, 23 do
 				local alpha = seg.alpha0 + (seg.alpha1 - seg.alpha0) * k / 23
 				local corner, poses = s.sample(alpha)
 				local blade = gripAt(alpha) * Attack.BLADE.offset
-				for _, idx in s.grid:occupied() do
-					local m = corner * poses[buffer.readu8(s.grid.bone, idx)] * CFrame.new(s.grid:center(idx))
-					if (m.Position - blade.Position).Magnitude < near and not (strict[idx] and loose[idx]) then
+				local frames, at = {}, blade.Position
+				for bone, pose in poses do frames[bone] = corner * pose end
+				for _, cell_ in cells do
+					local idx, frame = cell_.idx, frames[cell_.bone]
+					if not (strict[idx] and loose[idx]) and (frame * cell_.center - at).Magnitude < near then
+						local m = frame * CFrame.new(cell_.center)
 						if overlap(blade, half - pad * 0.3, m, cell) then strict[idx] = true end
 						if overlap(blade, half + pad, m, cell) then loose[idx] = true end
 					end

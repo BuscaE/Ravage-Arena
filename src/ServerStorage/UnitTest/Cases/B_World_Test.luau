@@ -2,11 +2,12 @@
 return function(t)
 	local RunService = game:GetService("RunService")
 	local Lab = game:GetService("ServerStorage").VoxelLab
-	local Config = require(Lab.Config)
-	local VoxelGrid = require(Lab.VoxelGrid)
-	local Mannequin = require(Lab.Mannequin)
-	local Connectivity = require(Lab.Connectivity)
-	local Attack = require(Lab.Attack)
+	local Core = game:GetService("ReplicatedStorage").VoxelCore
+	local Config = require(Core.Config)
+	local VoxelGrid = require(Core.VoxelGrid)
+	local Mannequin = require(Core.Mannequin)
+	local Connectivity = require(Core.Connectivity)
+	local Attack = require(Core.Attack)
 	local World = require(Lab.World)
 	local expect = t.expect
 	local ORIGIN = CFrame.new(400, 0, 400)

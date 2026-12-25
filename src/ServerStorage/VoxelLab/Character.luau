@@ -6,12 +6,13 @@
 -- sample(alpha) re-solves the skeleton at any fraction of the step, so the sword is tested against the pose the
 -- character really had at that instant, not against the rest pose or the last rendered one.
 
-local Config = require(script.Parent.Config)
-local VoxelGrid = require(script.Parent.VoxelGrid)
-local VoxelView = require(script.Parent.VoxelView)
-local Rig = require(script.Parent.Rig)
-local Humanoid = require(script.Parent.Humanoid)
-local Attack = require(script.Parent.Attack)
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Config = require(Core.Config)
+local VoxelGrid = require(Core.VoxelGrid)
+local VoxelView = require(Core.VoxelView)
+local Rig = require(Core.Rig)
+local Humanoid = require(Core.Humanoid)
+local Attack = require(Core.Attack)
 local World = require(script.Parent.World)
 
 type State = Humanoid.State

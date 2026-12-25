@@ -1,0 +1,133 @@
+# Combat architecture
+
+Status: design agreed 2026-12-25 after the Phase 1 investigation. `docs/combat-progress.md` says what is built and verified.
+
+## Principles
+1. The voxel grid is the truth. Everything a fighter can do is derived from it by one evaluator.
+2. The server decides. Clients send intentions (which move, where they aim) and never a target, a voxel or a damage value.
+3. A pose is a pure function of `State`. Server hit tests, lag compensation and client rendering all use that function.
+4. No anatomy in the engine. Body plans, limbs and poses are kit data; World, Character, Arena, Integrity see only data.
+
+## Defects this design fixes (all reproduced in Studio before any change)
+| id | defect | fix |
+|---|---|---|
+| D1 | An attack's contacts were lost if another attack split the target first; the result depended on list order | contacts follow their voxels into fragments; attacks finishing together are committed as one batch |
+| D2 | A torso held by 2 of 15 voxels stayed "alive": only single-voxel bridges could break | links break at their weakest cross-section (minimum vertex cut) below a set fraction |
+| D3 | Losing only the soles of both feet dropped the body | support comes from functional legs and their lowest remaining voxels, not from grid layer 0 |
+| B2 | A disarmed attacker lost cuts it had already made | an interrupted swing commits what it already cut |
+| B3 | A long server hitch sampled the wrong pose | action time is not clamped; the simulation step is capped |
+| W1 | The held slash only reached heights 3.24-3.84 | aim pitch, and a two-bone arm solve that puts the blade where the player aims |
+| D4, D7, D8, D9 | fragment budget removed the piece just cut; dropped swords, abandoned attacks leaked; attack ids repeated | see World |
+
+Rejected finding: bridge strength "depends on resolution". The rule is a stress limit: strength grows with area (size^2),
+load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is correct.
+
+## Modules
+`R` = ReplicatedStorage.VoxelCore (client and server), `N` = ReplicatedStorage.VoxelNet, `S` = ServerStorage.VoxelLab,
+`P` = StarterPlayerScripts. Owner in brackets.
+
+| module | responsibility |
+|---|---|
+| R.VoxelGrid, Connectivity, VoxelView, Rig, Mannequin, Config [main] | canonical cells, components, parts derived from cells, skeleton |
+| R.Pose [main] | `State`, `Action`, `Kit`, `Limb` types; interpolate a State; State -> body corner and bone poses |
+| R.Integrity, R.HumanoidBody [main] | body plan -> links, weakest cross-section, `Status` |
+| R.BladeSweep, R.Attack [combat] | swept box against cells; attack timeline as path segments |
+| R.Weapons [combat] | weapon, move and damage-profile data |
+| R.SwingPose, R.Humanoid [combat] | aim + arc -> limb rotations; humanoid animation and limb table |
+| R.CombatState [combat] | pure state machine: requests, buffer, chain, cancel, cooldown, guard, stagger |
+| R.ClashSweep [combat] | blade against blade; which swings stop, and when |
+| S.Obstacles [combat] | world geometry against blades and contacts |
+| S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
+| S.Character [main] | one posed body: motion, history, supports, held weapon |
+| S.Arena [main] | fighters and the order of one simulation step; reports events |
+| N.Protocol [netcode] | byte layouts, encode/decode, ids |
+| S.Net.* [netcode] | replication, request validation, movement validation, player binding |
+| P.* [netcode] | input, local bodies, effects |
+| UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
+
+## Contracts
+
+### Pose
+```lua
+export type Action = {              -- never mutated; a change is a clone with the same id
+	id: number, kind: "Attack" | "Guard" | "Stagger",
+	weapon: string, move: string?, limb: string, pitch: number,
+	startup: number,                -- effective windup (shorter when chained)
+	duration: number,               -- total seconds; Guard: math.huge
+	stopAt: number?,                -- action time at which a clash, wall or parry stopped it
+	releasedAt: number?,            -- Guard: action time at which it was lowered
+	from: Action?, fromT: number?,  -- the action whose pose this one blends out of
+}
+export type State = {
+	frame: CFrame, time: number, phase: number, walk: number,
+	action: Action?, actionT: number,
+	weapon: string?, hand: string?, -- held weapon and the limb holding it
+	missing: { [string]: boolean }, -- limbs that no longer work
+	supports: { Rig.Support },
+}
+export type Limb = {
+	kind: "Arm" | "Leg", upper: number, lower: number,   -- bones
+	root: Vector3, mid: Vector3, tip: Vector3,           -- shoulder/hip, elbow/knee, grip; cells at resolution 1
+	side: number,                                        -- +1 right, -1 left (arcs are mirrored)
+}
+Pose.mix(a, b, t): State
+Pose.solve(kit, rig, center, state): (CFrame, Poses)      -- body corner, bone poses
+kit.animate(state): (Rig.Poses, number?)                  -- second value: height above the ground, studs (hop)
+kit.grip(state, limb, baseVoxelSize): CFrame              -- grip in the rest space of limb.lower
+```
+Actions start and end only between steps. `mix` never interpolates between two different actions.
+
+### Weapons and attacks
+Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `DamageProfile` adds `maxCells: number?`
+(blunt hits break at most that many, first contacted first) and `shove: number` (studs/s). An `Attack` carries
+`id, boxes, profile, owner, gripAt, rewind, visible?` and still yields 240 Hz segments from `advance(dt)`.
+`Attack.SWINGS` stays for the scripted lab and tests.
+
+### Order of one step (Arena:step)
+1. `dt` capped at 0.1 s: a hitch slows the fight instead of skipping through it.
+2. State machines: time-driven transitions, buffered and chained actions start.
+3. Every body moves.
+4. Every active swing yields its segments. Clash, guard and wall events for the whole step are sorted by time and accepted
+   only if both swings are still running at that moment. A stopped swing's path is truncated there.
+5. Truncated paths are swept against every structure. Nothing has been damaged yet, so list order cannot matter.
+6. Swings that finished or were stopped are committed together: one mutation batch, one connectivity pass, one status
+   evaluation per struck structure.
+7. A fighter who lost the weapon limb or died has its running swing ended and committed the same way (step 6 again,
+   each swing at most once).
+8. Shoves, staggers, drops, deaths; then events are reported to the network layer.
+
+### Integrity
+A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
+boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
+its fraction of the intact strength breaks at that weakest place, wherever the damage put it, and connectivity then sees a
+real separation. `Integrity.evaluate` returns one `Status` per mutation batch:
+```lua
+export type Status = {
+	revision: number, alive: boolean, cause: string?,
+	limbs: { [string]: boolean }, arms: number, legs: number,
+	locomotion: "Normal" | "Hop" | "Dead", canKick: boolean, integrity: { [string]: number },
+}
+```
+Weapon rule: `alive and #working hands >= weapon.hands`. Kick: alive (at least one working leg follows from being alive).
+
+### Replication
+Live bodies exist as parts on the server only (container: a server-created `Camera`; verified not to replicate in this
+engine build, and guarded at run time). Clients build their own body from kit + occupancy bitmap and pose it with
+`Pose.solve`. A cut sends the **whole occupancy bitmap** (75 bytes at resolution 1), not a delta: a later message always
+supersedes an earlier one, so a gap cannot corrupt a client. Fragments and corpses are ordinary replicated physics parts.
+Measured reason: engine replication of posed bodies costs about 28 KB/s per body per client (452 KB/s for 16 bodies).
+
+### Latency
+`A = clamp(rtt/2, 0, 0.06)`: an attack starts A seconds in. `Rw = clamp(rtt - A + 0.07, 0, 0.15)`: the attacker's swing is
+tested against targets as they were Rw ago, using current voxels. Swing against swing is never rewound. A guard blocks if
+it was up in the attacker's view **or** is up now: losing a limb is permanent, so doubt favours the defender.
+
+## Decisions
+| question | decision |
+|---|---|
+| Does a flesh hit interrupt the victim? | Only by consequence: losing the hand, dying, or a profile with stagger (kick) |
+| Kick with one leg? | Yes, a hop kick. The survival contract says kick is available while alive |
+| One-handed sword after losing the right arm? | It drops; it can be picked up with the other hand |
+| Do windup or recovery blades clash? | No, only active swings and guards |
+| Static contact | `minSpeed`: a resting blade does not cut |
+| Server Authority mode | Not now. It needs a place setting only the user can change and cannot predict voxel bodies. Movement stays on a standard capsule, so adopting it later replaces only MovementGuard |

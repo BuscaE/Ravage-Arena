@@ -11,12 +11,13 @@ local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Lab = ServerStorage.VoxelLab
-local Config = require(Lab.Config)
-local Mannequin = require(Lab.Mannequin)
-local BladeSweep = require(Lab.BladeSweep)
-local Attack = require(Lab.Attack)
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Config = require(Core.Config)
+local Mannequin = require(Core.Mannequin)
+local BladeSweep = require(Core.BladeSweep)
+local Attack = require(Core.Attack)
 local World = require(Lab.World)
-local VoxelGrid = require(Lab.VoxelGrid)
+local VoxelGrid = require(Core.VoxelGrid)
 
 local CENTER = CFrame.new(0, 0.02, -30) -- floor top sits just above the Baseplate to avoid z-fighting
 local ATTACK_FRAME = CENTER * CFrame.new(0, 0, 2.6)

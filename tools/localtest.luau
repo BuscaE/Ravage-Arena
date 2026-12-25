@@ -1,0 +1,220 @@
+-- Runs UnitTest cases outside Studio: lune run tools/localtest.luau [module filter] [test name filter] [shard k/n]
+-- Loads src/ into a stand-in DataModel. Vector3, CFrame and Instance come from @lune/roblox.
+-- There is NO physics: bodies never fall and velocities are only stored, so physics tests are skipped, and a pass here
+-- does not replace a run in Studio.
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+local roblox = require("@lune/roblox")
+local taskLib = require("@lune/task")
+
+local ROOT = "src"
+local SERVICES = { "ReplicatedStorage", "ServerStorage", "ServerScriptService" }
+local SKIP = { "^physics:", "fragments fall", "^studio:" } -- names that need the real engine
+
+-- Script tree --------------------------------------------------------------------------------------------------
+type Node = { Name: string, Parent: any, source: string?, path: string?, loaded: boolean?, value: any, list: { any } }
+local nodeMeta = {}
+nodeMeta.__index = function(self, key)
+	local method = nodeMeta[key]
+	if method ~= nil then return method end
+	for _, c in rawget(self, "list") do
+		if rawget(c, "Name") == key then return c end
+	end
+	error(`{key} is not a member of {rawget(self, "Name")}`, 2)
+end
+function nodeMeta.GetChildren(self) return table.clone(rawget(self, "list")) end
+function nodeMeta.FindFirstChild(self, name)
+	for _, c in rawget(self, "list") do if rawget(c, "Name") == name then return c end end
+	return nil
+end
+function nodeMeta.WaitForChild(self, name) return self[name] end
+local function node(name, parent)
+	local n = setmetatable({ Name = name, Parent = parent, list = {}, source = false, path = false, loaded = false, value = false }, nodeMeta)
+	if parent then table.insert(rawget(parent, "list"), n) end
+	return n
+end
+local function scan(dir, parent)
+	for _, entry in fs.readDir(dir) do
+		local path = `{dir}/{entry}`
+		if fs.isDir(path) then
+			scan(path, node(entry, parent))
+		elseif entry:match("%.luau$") and not entry:match("%.server%.luau$") and not entry:match("%.client%.luau$") then
+			local n = node(entry:gsub("%.luau$", ""), parent)
+			rawset(n, "source", fs.readFile(path)); rawset(n, "path", path)
+		end
+	end
+end
+
+-- Engine stand-ins ---------------------------------------------------------------------------------------------
+local clock = 0
+local heartbeat = { Wait = function() clock += 1 / 60; taskLib.wait(); return 1 / 60 end, Connect = function() return { Disconnect = function() end } end }
+local services: { [string]: any } = {
+	RunService = { Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
+	Debris = { AddItem = function() end },
+	Stats = { InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end },
+	Players = { GetPlayers = function() return {} end },
+	HttpService = {}, AssetService = {}, PhysicsService = {}, CollectionService = {},
+}
+for _, name in SERVICES do
+	services[name] = node(name, nil)
+	if fs.isDir(`{ROOT}/{name}`) then scan(`{ROOT}/{name}`, services[name]) end
+end
+
+for _, method in { "SetNetworkOwner", "ApplyImpulseAtPosition", "ApplyImpulse", "ApplyAngularImpulse" } do
+	roblox.implementMethod("BasePart", method, function() end)
+end
+-- A structure's model is one welded assembly by construction, so the model stands in for the assembly here. Whether the
+-- welds really hold is checked in Studio.
+local function solids(part)
+	local list = {}
+	local model = part.Parent
+	for _, q in if model and model.ClassName == "Model" then model:GetChildren() else { part } do
+		if q:IsA("BasePart") and not q.Massless then table.insert(list, q) end
+	end
+	return list
+end
+roblox.implementMethod("BasePart", "ReadAssemblyRootPart", function(p) return p.Parent and p.Parent.ClassName == "Model" and p.Parent.PrimaryPart or p end)
+roblox.implementMethod("BasePart", "ReadAssemblyMass", function(p)
+	local m = 0
+	for _, q in solids(p) do m += q.Size.X * q.Size.Y * q.Size.Z * 0.7 end
+	return math.max(m, 1e-3)
+end)
+roblox.implementMethod("BasePart", "ReadAssemblyCenterOfMass", function(p)
+	local sum, m = roblox.Vector3.zero, 0
+	for _, q in solids(p) do local v = q.Size.X * q.Size.Y * q.Size.Z; sum += q.CFrame.Position * v; m += v end
+	return if m > 0 then sum / m else p.CFrame.Position
+end)
+-- Lune knows these properties but has no default for them.
+local instanceLib = setmetatable({
+	new = function(class, parent)
+		local i = roblox.Instance.new(class)
+		if i:IsA("BasePart") then
+			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
+		end
+		if parent then i.Parent = parent end
+		return i
+	end,
+}, { __index = roblox.Instance })
+-- Moves welded parts to where their welds hold them, which the engine does by itself.
+local function followWelds(view)
+	local root = view.root.CFrame
+	for bone, part in view.carriers do part.CFrame = root * view.carrierWelds[bone].C0 end
+	for _, box in rawget(view, "hiddenOwner") do box.part.CFrame = box.weld.Part0.CFrame * box.weld.C0 end
+end
+-- Done lazily: only reading view.owner (how everything reaches the parts) brings them up to date.
+local PATCH = {
+	VoxelView = function(View)
+		local new = View.new
+		View.new = function(...)
+			local view = new(...)
+			rawset(view, "hiddenOwner", view.owner); rawset(view, "owner", nil); rawset(view, "moved", true)
+			return view
+		end
+		View.__index = function(self, key)
+			if key ~= "owner" then return View[key] end
+			if rawget(self, "moved") then rawset(self, "moved", false); followWelds(self) end
+			return rawget(self, "hiddenOwner")
+		end
+		for _, name in { "setPoses", "cover", "refresh" } do
+			local original = View[name]
+			View[name] = function(self, ...) local r = original(self, ...); rawset(self, "moved", true); return r end
+		end
+		local transfer = View.transfer
+		View.transfer = function(self, grid, list, to, ...) transfer(self, grid, list, to, ...); rawset(to, "moved", true) end
+		return View
+	end,
+}
+
+local place = roblox.Instance.new("DataModel")
+local workspaceInstance = place:GetService("Workspace")
+roblox.implementMethod("Workspace", "GetPartBoundsInBox", function(_, cf, size)
+	local found = {}
+	for _, d in workspaceInstance:GetDescendants() do
+		if d.ClassName == "Part" and d.Transparency < 1 then
+			local p, h = d.CFrame:PointToObjectSpace(cf.Position), (d.Size + size) / 2
+			if math.abs(p.X) < h.X and math.abs(p.Y) < h.Y and math.abs(p.Z) < h.Z then table.insert(found, d) end
+		end
+	end
+	return found
+end)
+roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
+
+local game_ = setmetatable({ GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
+services.Workspace = workspaceInstance
+
+local Random_ = {}
+Random_.__index = Random_
+function Random_.new(seed) return setmetatable({ s = (seed or 1) % 2147483647 + 1 }, Random_) end
+function Random_:next() self.s = (self.s * 48271) % 2147483647; return self.s / 2147483647 end
+function Random_:NextNumber(a, b) local u = self:next(); return if a then a + (b - a) * u else u end
+function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next() * (b - a + 1))) end
+
+local debug_ = setmetatable({ profilebegin = function() end, profileend = function() end }, { __index = debug })
+local task_ = { wait = function(t) clock += t or 1 / 60; return taskLib.wait() end, spawn = taskLib.spawn, defer = taskLib.defer, delay = taskLib.delay, cancel = taskLib.cancel }
+
+local load
+local function requireNode(n)
+	assert(rawget(n, "source"), `cannot require {tostring(rawget(n, "Name"))}`)
+	if not rawget(n, "loaded") then
+		local value = load(n)
+		local patch = PATCH[rawget(n, "Name")]
+		rawset(n, "value", if patch then patch(value) else value); rawset(n, "loaded", true)
+	end
+	return rawget(n, "value")
+end
+function load(n)
+	local env = {
+		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, Random = Random_,
+		warn = function(...) print("[warn]", ...) end, time = function() return clock end,
+	}
+	for _, t in { "Vector3", "Vector2", "CFrame", "Color3", "Enum", "UDim", "UDim2", "Ray", "Region3", "NumberRange", "NumberSequence", "ColorSequence", "BrickColor", "PhysicalProperties" } do env[t] = roblox[t] end
+	env.Instance = instanceLib
+	env.RaycastParams = { new = function() return {} end }
+	env.OverlapParams = { new = function() return {} end }
+	-- Lune will not let its own read-only properties be replaced, so reads of them become method calls.
+	local source = rawget(n, "source"):gsub("%.(Assembly%u%l+)(%u?%l*%u?%l*)%f[^%w]", function(a, b)
+		local name = a .. b
+		return if name == "AssemblyRootPart" or name == "AssemblyMass" or name == "AssemblyCenterOfMass" then `:Read{name}()` else nil
+	end)
+	local chunk = luau.load(source, { debugName = rawget(n, "path"), environment = env, injectGlobals = true, codegenEnabled = true })
+	return chunk()
+end
+
+-- Runner -------------------------------------------------------------------------------------------------------
+if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments
+	local n = node("script", services.ServerStorage)
+	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])
+	print(requireNode(n) or "")
+	process.exit(0)
+end
+local moduleFilter, nameFilter = process.args[1] or "", process.args[2] or ""
+local shard, shards = (process.args[3] or "1/1"):match("(%d+)/(%d+)")
+local seen = 0
+local expect = {}
+for k, v in require("./expect") :: any do expect[k] = v end
+local run, passed, failed, skipped = 0, 0, 0, 0
+local cases = services.ServerStorage.UnitTest.Cases:GetChildren()
+table.sort(cases, function(a, b) return a.Name < b.Name end)
+for _, case in cases do
+	if case.Name:find(moduleFilter, 1, true) then
+		local t = { expect = expect }
+		function t.test(name, fn)
+			if not name:find(nameFilter, 1, true) then return end
+			seen += 1
+			if seen % tonumber(shards) ~= tonumber(shard) - 1 then return end
+			for _, pattern in SKIP do
+				if name:find(pattern) then skipped += 1; return end
+			end
+			local t0 = os.clock()
+			local ok, result = pcall(fn)
+			run += 1
+			if ok then passed += 1 else failed += 1 end
+			print(string.format("[%s] %s > %s%s (%.0f ms)", if ok then "PASS" else "FAIL", case.Name, name, if result ~= nil then " | " .. tostring(result):gsub("\nstack traceback.*", "") else "", (os.clock() - t0) * 1000))
+		end
+		local ok, err = pcall(function() requireNode(case)(t) end)
+		if not ok then failed += 1; print(`[FAIL] {case.Name} could not run: {err}`) end
+	end
+end
+print(`[LOCAL SUMMARY] {run} run, {passed} passed, {failed} failed, {skipped} skipped (need Studio)`)
+process.exit(if failed > 0 or run == 0 then 1 else 0)
