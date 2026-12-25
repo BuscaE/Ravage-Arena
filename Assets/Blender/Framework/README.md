@@ -1,0 +1,68 @@
+# Character Framework
+
+Builds a rigged, animated, voxel-ready character from one species JSON file. It is a small builder with a fixed set of joining operations, not a creature generator.
+
+## Approach: data-driven builder + rig described in the species file
+
+| Option considered | Result |
+|---|---|
+| Hand-model each creature | Best detail, but every proportion change means re-rigging and re-weighting |
+| Fixed modular rig templates | Fast for humanoids, but assumes a limb count |
+| **Species file + builder** | Chosen. Joints, rings and weights come from the same data, so proportions change without distortion, and limb count is just data |
+
+## Where each concern lives
+
+| Concern | Location |
+|---|---|
+| Species definition, proportions, anatomy, skeleton, geometry, materials, voxel metadata | `Species/<name>.json` (separate sections) |
+| Skeleton maths and validation | `charkit/species.py` |
+| Cage building: `port`, `split`, `cap` | `charkit/topology.py` |
+| Blender objects, baking, skinning | `charkit/build.py` |
+| Posing and IK, biped clips | `charkit/posing.py`, `charkit/anim_biped.py` |
+| Export configuration | `charkit/export.py` |
+| Measurements | `charkit/qc.py` |
+
+## Commands (run from this folder)
+
+```
+blender --background --factory-startup --python-exit-code 1 --python build_character.py -- --species Species/base_humanoid.json --out ../Characters/BaseHumanoid
+blender --background --factory-startup --python-exit-code 1 --python verify_exports.py  -- ../Characters/BaseHumanoid BaseHumanoid
+blender --background --factory-startup --python-exit-code 1 --python tests/test_framework.py
+```
+
+**A build overwrites the .blend and the exports.** The JSON is the source of truth. If you sculpt by hand, save under another name, or that work is lost on the next build.
+
+## Making a new species
+
+1. Copy `Species/species_template.json` (it explains every field) or `base_humanoid.json`.
+2. Same anatomy, new build: change `overall_height` and `proportions`.
+3. New anatomy: add bones, then add a segment that starts with a `port` on an existing tube.
+4. Build, then read `QC_Report.json`. Self-intersections, non-manifold edges and components above 1 must be fixed in the JSON.
+
+### What proportions do
+
+- Joint positions, ring radii and weights are all derived from the scaled bones, so no weight painting is redone.
+- `overall_height` is applied last as one uniform scale. For example, a larger `leg_length` at the same height gives relatively longer legs.
+- Do not use object scale for a new body type. It scales every feature equally and breaks the 1 unit = 1 stud convention.
+- Clips are solved again for the new skeleton. Do not play one species' exported clip on another with different proportions.
+
+## Tested coverage
+
+`tests/test_framework.py` builds these in memory and saves none of them:
+
+| Case | Result |
+|---|---|
+| Base; 12-stud heavy giant; 3-stud big-head; 8-stud thin | Pass, with all five clips regenerated |
+| Humanoid with tail; humanoid with four arms | Pass, with biped clips |
+| Template (one limb pair + tail); quadruped with tail | Pass, geometry, rig and voxels only |
+
+Each case must be one closed, outward-facing, all-quad solid without self-intersections, correctly skinned, at the right height, and voxelize into one connected body.
+
+## Limits
+
+- `split` makes one mirrored pair at the first ring of a tube. Other limbs use `port`.
+- A port needs free rows and columns on its parent. Its edge vertex count must equal the child tube's columns.
+- Shapes made only of tubes suit bodies and limbs. Wings, horns, cloth and armour plates need their own approach.
+- Only the `biped` animation set exists. A quadruped needs its own module.
+- Extreme proportions are not guaranteed. The QC report shows when one fails.
+- The survival rules in `CLAUDE.md` cover humanoids only. Decide them for other anatomies before building those creatures.

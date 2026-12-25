@@ -1,0 +1,164 @@
+--!strict
+--!native
+--!optimize 2
+-- Canonical voxel state. Knows nothing about Instances, meshes or physics.
+--
+-- Cell (x,y,z), zero-based, occupies [x,x+1) * voxelSize on each axis from the grid's minimum corner.
+-- Storage is dense and padded by one empty cell per side, so neighbour lookups need no bounds checks.
+-- idx = (x+1) + px*((y+1) + py*(z+1)).
+-- voxelId() is the voxel's identity in the ORIGINAL model and survives extraction into fragments.
+--
+-- The grid always describes the REST pose. Each cell also stores the index of the bone that carries it (0 = none).
+-- Animation moves bones, never cells, so adjacency and connectivity are independent of the pose.
+
+local VoxelGrid = {}
+VoxelGrid.__index = VoxelGrid
+
+VoxelGrid.EMPTY = 0
+VoxelGrid.OCCUPIED = 1
+VoxelGrid.REMOVED = 2 -- destroyed
+VoxelGrid.DETACHED = 3 -- moved into a fragment grid
+
+VoxelGrid.Region = { Head = 1, Torso = 2, LeftArm = 3, RightArm = 4, LeftLeg = 5, RightLeg = 6 }
+VoxelGrid.RegionCount = 6
+
+type Fields = {
+	sx: number, sy: number, sz: number,
+	px: number, py: number,
+	cells: number,
+	voxelSize: number,
+	ox: number, oy: number, oz: number,
+	state: buffer, region: buffer, durability: buffer, bone: buffer,
+	offsets: { number },
+	count: number,
+	revision: number,
+}
+export type VoxelGrid = typeof(setmetatable({} :: Fields, VoxelGrid))
+-- Rest-pose cell bounds (inclusive) of everything one bone carries.
+export type BoneBounds = { bone: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number }
+
+function VoxelGrid.new(sx: number, sy: number, sz: number, voxelSize: number, ox: number?, oy: number?, oz: number?): VoxelGrid
+	assert(sx >= 1 and sy >= 1 and sz >= 1 and voxelSize > 0, "invalid grid dimensions")
+	local px, py = sx + 2, sy + 2
+	local cells = px * py * (sz + 2)
+	return setmetatable({
+		sx = sx, sy = sy, sz = sz, px = px, py = py, cells = cells, voxelSize = voxelSize,
+		ox = ox or 0, oy = oy or 0, oz = oz or 0,
+		state = buffer.create(cells),
+		region = buffer.create(cells),
+		durability = buffer.create(cells),
+		bone = buffer.create(cells),
+		offsets = { 1, -1, px, -px, px * py, -px * py },
+		count = 0,
+		revision = 0,
+	} :: Fields, VoxelGrid)
+end
+
+function VoxelGrid.inBounds(self: VoxelGrid, x: number, y: number, z: number): boolean
+	return x >= 0 and y >= 0 and z >= 0 and x < self.sx and y < self.sy and z < self.sz
+end
+
+function VoxelGrid.index(self: VoxelGrid, x: number, y: number, z: number): number
+	assert(self:inBounds(x, y, z), "voxel coordinate out of bounds")
+	return (x + 1) + self.px * ((y + 1) + self.py * (z + 1))
+end
+
+function VoxelGrid.coords(self: VoxelGrid, idx: number): (number, number, number)
+	local px, py = self.px, self.py
+	return idx % px - 1, (idx // px) % py - 1, idx // (px * py) - 1
+end
+
+-- Identity in the original model: x + 1024*y + 1048576*z, in original coordinates.
+function VoxelGrid.voxelId(self: VoxelGrid, idx: number): number
+	local x, y, z = self:coords(idx)
+	return (x + self.ox) + 1024 * (y + self.oy) + 1048576 * (z + self.oz)
+end
+
+function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region: number, durability: number, bone: number?)
+	local idx = self:index(x, y, z)
+	if buffer.readu8(self.state, idx) ~= 1 then
+		self.count += 1
+	end
+	buffer.writeu8(self.state, idx, 1)
+	buffer.writeu8(self.region, idx, region)
+	buffer.writeu8(self.durability, idx, durability)
+	buffer.writeu8(self.bone, idx, bone or 0)
+end
+
+function VoxelGrid.isOccupied(self: VoxelGrid, idx: number): boolean
+	return buffer.readu8(self.state, idx) == 1
+end
+
+-- Applies damage once. Returns true only when this call destroyed the voxel.
+function VoxelGrid.damage(self: VoxelGrid, idx: number, amount: number): boolean
+	if buffer.readu8(self.state, idx) ~= 1 then
+		return false
+	end
+	local left = buffer.readu8(self.durability, idx) - amount
+	if left > 0 then
+		buffer.writeu8(self.durability, idx, left)
+		return false
+	end
+	buffer.writeu8(self.durability, idx, 0)
+	buffer.writeu8(self.state, idx, 2)
+	self.count -= 1
+	return true
+end
+
+-- Centre of a cell in studs, relative to the grid's minimum corner.
+function VoxelGrid.center(self: VoxelGrid, idx: number): Vector3
+	local x, y, z = self:coords(idx)
+	return Vector3.new(x + 0.5, y + 0.5, z + 0.5) * self.voxelSize
+end
+
+function VoxelGrid.occupied(self: VoxelGrid): { number }
+	local list = table.create(self.count)
+	local state = self.state
+	for idx = 0, self.cells - 1 do
+		if buffer.readu8(state, idx) == 1 then
+			table.insert(list, idx)
+		end
+	end
+	return list
+end
+
+function VoxelGrid.boneBounds(self: VoxelGrid): { BoneBounds }
+	local byBone: { [number]: BoneBounds } = {}
+	local list: { BoneBounds } = {}
+	for _, idx in self:occupied() do
+		local bone = buffer.readu8(self.bone, idx)
+		local x, y, z = self:coords(idx)
+		local b = byBone[bone]
+		if b then
+			b.x0 = math.min(b.x0, x); b.y0 = math.min(b.y0, y); b.z0 = math.min(b.z0, z)
+			b.x1 = math.max(b.x1, x); b.y1 = math.max(b.y1, y); b.z1 = math.max(b.z1, z)
+		else
+			b = { bone = bone, x0 = x, y0 = y, z0 = z, x1 = x, y1 = y, z1 = z }
+			byBone[bone] = b
+			table.insert(list, b)
+		end
+	end
+	return list
+end
+
+-- Moves the given occupied cells into a new tightly cropped grid. Returns it with the crop offset in cells.
+function VoxelGrid.extract(self: VoxelGrid, list: { number }): (VoxelGrid, number, number, number)
+	local x0, y0, z0 = math.huge, math.huge, math.huge
+	local x1, y1, z1 = -1, -1, -1
+	for _, idx in list do
+		local x, y, z = self:coords(idx)
+		x0 = math.min(x0, x); y0 = math.min(y0, y); z0 = math.min(z0, z)
+		x1 = math.max(x1, x); y1 = math.max(y1, y); z1 = math.max(z1, z)
+	end
+	local out = VoxelGrid.new(x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1, self.voxelSize, self.ox + x0, self.oy + y0, self.oz + z0)
+	for _, idx in list do
+		assert(buffer.readu8(self.state, idx) == 1, "extract: cell is not occupied")
+		local x, y, z = self:coords(idx)
+		out:fill(x - x0, y - y0, z - z0, buffer.readu8(self.region, idx), buffer.readu8(self.durability, idx), buffer.readu8(self.bone, idx))
+		buffer.writeu8(self.state, idx, 3)
+	end
+	self.count -= #list
+	return out, x0, y0, z0
+end
+
+return VoxelGrid

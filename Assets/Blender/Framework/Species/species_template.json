@@ -1,0 +1,75 @@
+{
+ "_help": [
+  "Copy this file, rename it, then edit. Keys starting with _ are ignored. It builds as-is (a plain body, one limb pair, a tail).",
+  "SPACE: +Z up, character faces -Y, character left is +X, 1 unit = 1 stud. Author the left side; mirror:true creates the right.",
+  "HEIGHT: after building, the whole character is uniformly scaled so ground to highest point = overall_height.",
+  "PROPORTIONS: multipliers on the authored values. 1.0 = as authored. They move joints, geometry and weights together.",
+  "BONES: head = parent head/tail (at) + offset * offset_scale; tail = head + vector * length_scale. Parents come first. The first bone is the ground root and must have deform:false.",
+  "SEGMENTS: tubes of rings. start.type: open | cap | port (grow out of a parent patch) | split (divide a parent's open end into a mirrored pair).",
+  "PORT: 2 columns x 2 rows removes a patch whose edge has 8 vertices, so the child tube needs columns = 2 * (cols + rows) = 8.",
+  "RING: b = bone, t = 0..1 along it (or at = offset from its head), r = [outward, inward, front, back] radii, sq = 2 round .. 4 boxy.",
+  "RING OPTIONS: w = explicit weights, cw = weights for a column span, m = material, cm = material for a column span, bump = per-column offsets, dir = ring axis, scale, tilt / lean = bevel the ring front-to-back / out-to-in (use lean where a limb leaves a body at an angle).",
+  "WEIGHTS: without w, a ring blends with its neighbours in chain near each joint. Column 0 is the character's front (top, for a horizontal body).",
+  "VOXEL.REGIONS: label function only. They are not detachable parts. Survival rules for new anatomies must be agreed separately.",
+  "ANIMATION_SET: biped needs the BaseHumanoid bone names; use none until a set exists for this anatomy."
+ ],
+ "schema": 1,
+ "name": "SpeciesTemplate",
+ "animation_set": "none",
+ "overall_height": 4.0,
+ "proportions": {},
+ "materials": {
+  "MAT_Body": {"color": [0.3, 0.3, 0.3], "roughness": 0.8}
+ },
+ "bones": [
+  {"name": "Root", "parent": null, "vector": [0, 0, 0.4], "deform": false},
+  {"name": "Body", "parent": "Root", "at": "head", "vector": [0, -1.8, 0], "length_scale": "torso_length"},
+  {"name": "Head", "parent": "Body", "vector": [0, -0.8, 0.25], "length_scale": "head_scale"},
+  {"name": "Tail1", "parent": "Body", "at": "head", "offset": [0, 0.05, 0.25], "vector": [0, 0.7, 0.25]},
+  {"name": "Tail2", "parent": "Tail1", "vector": [0, 0.7, 0.05]},
+  {"name": "LeftFrontUpper", "parent": "Body", "at": "head", "mirror": true, "offset": [0.38, -1.35, -0.2], "offset_scale": ["torso_width", "torso_length", ""], "vector": [0.06, 0.04, -0.75], "length_scale": "leg_length"},
+  {"name": "LeftFrontLower", "parent": "LeftFrontUpper", "mirror": true, "vector": [0, -0.04, -0.75], "length_scale": "leg_length"}
+ ],
+ "segments": [
+  {"id": "Body", "columns": 12, "symmetric": true, "mat": "MAT_Body", "scale": ["torso_width", "torso_depth"], "chain": ["Body", "Head"], "start": {"type": "cap", "w": 2, "dome": 0.06},
+   "rings": [
+    {"b": "Body", "t": 0.0, "r": [0.34, 0.34, 0.32, 0.34], "w": {"Body": 1.0}},
+    {"b": "Body", "t": 0.14, "r": [0.42, 0.42, 0.40, 0.42], "w": {"Body": 1.0}},
+    {"b": "Body", "t": 0.30, "r": [0.45, 0.45, 0.42, 0.44], "w": {"Body": 1.0}},
+    {"b": "Body", "t": 0.46, "r": [0.44, 0.44, 0.42, 0.44], "w": {"Body": 1.0}},
+    {"b": "Body", "t": 0.62, "r": [0.46, 0.46, 0.44, 0.46], "w": {"Body": 1.0}},
+    {"b": "Body", "t": 0.78, "r": [0.46, 0.46, 0.45, 0.46], "w": {"Body": 1.0}},
+    {"b": "Body", "t": 0.94, "r": [0.40, 0.40, 0.40, 0.38], "w": {"Body": 0.85, "Head": 0.15}},
+    {"b": "Head", "t": 0.15, "r": [0.32, 0.32, 0.32, 0.30], "scale": ["head_scale", "head_scale"]},
+    {"b": "Head", "t": 0.55, "r": [0.34, 0.34, 0.34, 0.30], "scale": ["head_scale", "head_scale"]},
+    {"b": "Head", "t": 0.95, "r": [0.22, 0.22, 0.22, 0.20], "scale": ["head_scale", "head_scale"], "w": {"Head": 1.0}}
+   ],
+   "cap": {"w": 2, "dome": 0.05}},
+  {"id": "FrontLimb", "columns": 8, "mirror": true, "mat": "MAT_Body", "scale": ["limb_thickness", "limb_thickness"], "chain": ["LeftFrontUpper", "LeftFrontLower"],
+   "start": {"type": "port", "parent": "Body", "cols": [3, 5], "rows": [4, 6]},
+   "rings": [
+    {"b": "LeftFrontUpper", "t": 0.45, "r": [0.20, 0.19, 0.22, 0.22]},
+    {"b": "LeftFrontUpper", "t": 0.85, "r": [0.17, 0.16, 0.18, 0.18]},
+    {"b": "LeftFrontLower", "t": 0.05, "r": [0.17, 0.16, 0.18, 0.18]},
+    {"b": "LeftFrontLower", "t": 0.30, "r": [0.16, 0.15, 0.17, 0.17]},
+    {"b": "LeftFrontLower", "t": 0.75, "r": [0.16, 0.15, 0.17, 0.17]},
+    {"b": "LeftFrontLower", "t": 1.0, "r": [0.20, 0.18, 0.24, 0.18], "dir": [0, 0, -1]}
+   ],
+   "cap": {"w": 2, "dome": 0.0}},
+  {"id": "Tail", "columns": 8, "symmetric": true, "mat": "MAT_Body", "scale": ["", ""], "chain": ["Tail1", "Tail2"],
+   "start": {"type": "port", "parent": "Body", "cols": [-1, 1], "rows": [0, 2]},
+   "rings": [
+    {"b": "Tail1", "t": 0.45, "r": [0.15, 0.15, 0.15, 0.15]},
+    {"b": "Tail1", "t": 0.90, "r": [0.13, 0.13, 0.13, 0.13]},
+    {"b": "Tail2", "t": 0.20, "r": [0.12, 0.12, 0.12, 0.12]},
+    {"b": "Tail2", "t": 0.90, "r": [0.09, 0.09, 0.09, 0.09]}
+   ],
+   "cap": {"w": 2, "dome": 0.03}}
+ ],
+ "paint": [],
+ "voxel": {
+  "regions": {"Body": ["Body"], "Head": ["Head"], "Tail": ["Tail1", "Tail2"], "LeftFrontLimb": ["LeftFrontUpper", "LeftFrontLower"], "RightFrontLimb": ["RightFrontUpper", "RightFrontLower"]},
+  "anchors": {"HeadAnchor": "Head", "LeftFrontAnchor": "LeftFrontUpper", "RightFrontAnchor": "RightFrontUpper"},
+  "test_voxel_sizes": [0.2, 0.125]
+ }
+}
