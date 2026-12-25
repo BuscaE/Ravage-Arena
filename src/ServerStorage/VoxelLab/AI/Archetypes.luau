@@ -7,6 +7,7 @@ export type Combo = { weight: number, moves: { string } }
 export type Aim = { head: number, legs: number, error: number } -- shares of swings aimed there, and aim scatter
 export type Archetype = {
 	kit: string,
+	tempo: number, -- its windups take this many times as long, so that they can be read
 	weapon: string, -- the one it fights with, and in hand at the start
 	loadout: { string }, -- all it carries, `weapon` first
 	reaction: Range, -- everything seen is this old
@@ -40,7 +41,7 @@ export type Archetype = {
 
 local Archetypes: { [string]: Archetype } = {
 	Raider = {
-		kit = "Raider", weapon = "Longsword", loadout = { "Longsword", "Katana" },
+		kit = "Raider", tempo = 1.6, weapon = "Longsword", loadout = { "Longsword", "Katana" },
 		reaction = { 0.2, 0.34 }, sight = 60, fov = 1.75, hearing = 10, memory = 5,
 		turnRate = 4.5, walk = 0.8, circle = 0.45,
 		preferred = 1.2, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, mistake = 0.15,
@@ -57,7 +58,7 @@ local Archetypes: { [string]: Archetype } = {
 		aim = { head = 0.1, legs = 0.3, error = 0.08 },
 	},
 	Brute = {
-		kit = "Brute", weapon = "Hammer", loadout = { "Hammer", "Longsword" },
+		kit = "Brute", tempo = 1.25, weapon = "Hammer", loadout = { "Hammer", "Longsword" },
 		reaction = { 0.28, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7,
 		turnRate = 2.6, walk = 0.55, circle = 0.3,
 		preferred = -0.8, aggression = 0.45, cooldown = { 1.8, 3.2 }, patience = 2.5, greet = { 0.4, 1 }, mistake = 0.2,

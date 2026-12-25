@@ -10,6 +10,7 @@ export type Caps = {
 	limbs: { [string]: boolean }, -- limb name -> still works
 	weapon: string?, hand: string?, -- held weapon and the limb holding it
 	yaw: number?, -- which way the body is travelling, as Action.yaw: where a lost limb throws it
+	tempo: number?, -- windups take this many times as long (1); opponents telegraph with it
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Equip",
@@ -174,7 +175,8 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 		fromT = now - m.since
 		from = frozen(m.action, fromT :: number)
 	end
-	attack(m, now, w, move, limb, intent.pitch or 0, move.startup, math.clamp(advance, 0, move.startup * 0.5), from, fromT)
+	local startup = move.startup * (caps.tempo or 1)
+	attack(m, now, w, move, limb, intent.pitch or 0, startup, math.clamp(advance, 0, startup * 0.5), from, fromT)
 	return nil
 end
 
@@ -253,7 +255,7 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		local w, follow, limb = choose(buffered.intent.move or "", caps)
 		if w and follow and w.id == a.weapon and table.find(move.next, follow.id)
 			and t + 1e-9 >= a.startup + move.active + move.chainAt then
-			attack(m, now, w, follow, limb, buffered.intent.pitch or 0, follow.chainStartup, 0, frozen(a, t), t)
+			attack(m, now, w, follow, limb, buffered.intent.pitch or 0, follow.chainStartup * (caps.tempo or 1), 0, frozen(a, t), t)
 			return
 		end
 	end
@@ -376,7 +378,7 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	-- A raised guard may be moved to another line or aim; the blade travels there in the raise time. Not before it has
 	-- arrived, which also bounds the chain of actions a pose is blended from. Such a guard has a guard as its `from`.
 	local moved = up and a ~= nil and now - m.since >= a.startup
-		and ((line ~= nil and line ~= a.move) or math.abs(aimed - a.pitch) > 0.05)
+		and ((line ~= nil and line ~= a.move) or math.abs(aimed - a.pitch) > 0.02)
 	if a and not feintable and not moved and not (a.kind == "Guard" and a.releasedAt) then
 		return false, "busy"
 	end

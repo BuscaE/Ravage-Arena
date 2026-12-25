@@ -243,6 +243,9 @@ Weapons.all = {
 	},
 } :: { [string]: Weapon }
 
+-- The leg alone reaches less than the distance at which bodies are kept apart plus a step: the kick steps into it.
+Weapons.all.Kick.moves.Kick.lunge = 0.9
+
 function Weapons.get(id: string): Weapon
 	return assert(Weapons.all[id], `unknown weapon {id}`)
 end

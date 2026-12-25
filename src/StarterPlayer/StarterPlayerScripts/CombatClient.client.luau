@@ -14,6 +14,8 @@ local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
+local CombatFeel = require(script.Parent.CombatFeel)
+local CombatSound = require(script.Parent.CombatSound)
 local Mover = require(script.Parent.Mover)
 
 local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
@@ -76,6 +78,8 @@ local world = ClientWorld.new({
 	end,
 })
 
+local feel = CombatFeel.new(world, shown, CombatSound.new(particles))
+
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
 	return character and character:FindFirstChildOfClass("Humanoid")
@@ -110,6 +114,8 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
+local level, tilted = CFrame.identity, CFrame.identity
+
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
 RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 	local now = workspace:GetServerTimeNow()
@@ -129,6 +135,19 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		world:moveOwn(frame, dt, air)
 	end
 	world:render(now)
+	feel:frame(dt)
+	-- The camera script goes on from where the camera is, so it must find it without the tilt.
+	if camera then
+		level = camera.CFrame
+		camera.CFrame = level * feel:view()
+		tilted = camera.CFrame
+	end
+end)
+RunService:BindToRenderStep("CombatViewLevel", Enum.RenderPriority.Camera.Value - 1, function()
+	local camera = workspace.CurrentCamera
+	if camera and camera.CFrame == tilted then
+		camera.CFrame = level
+	end
 end)
 
 -- Aim: the camera's elevation. A third-person camera looks slightly down when the player means "level".

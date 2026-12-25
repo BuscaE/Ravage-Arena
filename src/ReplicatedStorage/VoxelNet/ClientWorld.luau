@@ -42,6 +42,7 @@ type Fighter = {
 	samples: { Sample }, actions: { any }, startTime: number,
 	predicted: { action: any, startTime: number, expires: number }?,
 	ownClock: boolean, -- the current action runs on this client's own start time
+	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
 	weaponId: string?, weapon: Model?,
 	corner: CFrame, poses: any, grips: { [string]: CFrame }?, -- all three from the last solve
 }
@@ -362,6 +363,64 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 	end
 end
 
+-- Lets a fighter's weapon hang where it is for a moment and then catch up. On screen only.
+local CATCH_UP = 1.5
+function ClientWorld.hold(self: ClientWorld, id: number, seconds: number)
+	local f = self.fighters[id]
+	if f and f.state.action then
+		f.held = { start = f.startTime, at = f.state.actionT, length = seconds }
+	end
+end
+
+local function shownTime(f: Fighter, t: number): number
+	local h = f.held
+	if not h then
+		return t
+	end
+	local since = t - h.at
+	if h.start ~= f.startTime or since < 0 or since >= h.length * CATCH_UP / (CATCH_UP - 1) then
+		f.held = nil
+		return t
+	end
+	return h.at + math.max(0, since - h.length) * CATCH_UP
+end
+
+-- Where the weapon a fighter is swinging is inside somebody else, in the poses on screen. The server's sweep decides
+-- what is hit; this is only for showing it in the instant it is seen.
+local CONTACT_REACH, CONTACT_STEP = 4, 0.3 -- studs from a body's axis; between tested points along a weapon
+function ClientWorld.contact(self: ClientWorld, f: Fighter): (Vector3?, Fighter?)
+	local a = f.state.action
+	local weapon = a and self.options.weapons and self.options.weapons.all[a.weapon]
+	if not weapon or not f.grips or not f.grips[a.limb] then
+		return nil, nil
+	end
+	local grip = self:gripOf(f, a.limb)
+	local flat = Vector3.new(1, 0, 1)
+	for _, box in weapon.boxes do
+		local count = math.ceil(box.size.Z / CONTACT_STEP)
+		for i = 0, count do
+			local p = grip * (box.offset * Vector3.new(0, 0, (i / count - 0.5) * box.size.Z))
+			for _, other in self.fighters do
+				if other == f or not other.view or ((other.state.frame.Position - p) * flat).Magnitude > CONTACT_REACH then
+					continue
+				end
+				local grid = other.grid
+				for bone, pose in other.poses do
+					local q = (other.corner * pose):PointToObjectSpace(p) / grid.voxelSize
+					local x, y, z = math.floor(q.X), math.floor(q.Y), math.floor(q.Z)
+					if grid:inBounds(x, y, z) then
+						local idx = grid:index(x, y, z)
+						if grid:isOccupied(idx) and buffer.readu8(grid.bone, idx) == bone then
+							return p, other
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil, nil
+end
+
 function ClientWorld.render(self: ClientWorld, now: number)
 	self.renders += 1
 	local shown = now + (self.offset or 0) - ClientWorld.DELAY
@@ -383,13 +442,14 @@ function ClientWorld.render(self: ClientWorld, now: number)
 				applyAction(f, nil, now)
 				f.ownClock = false
 			end
+			s.actionT = shownTime(f, s.actionT)
 		else
 			while f.actions[1] and f.actions[1].time <= shown do
 				local m = table.remove(f.actions, 1) :: any
 				applyAction(f, m.action, m.startTime)
 			end
 			interpolate(f, shown)
-			s.actionT = math.max(0, shown - f.startTime)
+			s.actionT = shownTime(f, math.max(0, shown - f.startTime))
 		end
 		solve(self, f)
 		f.view:setPoses(f.corner, f.poses)

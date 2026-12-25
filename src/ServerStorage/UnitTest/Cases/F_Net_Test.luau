@@ -331,6 +331,17 @@ return function(t)
 		expect.equal(world.fighters[2].state.action, nil, "others wait for the displayed time")
 		world:render(10.5)
 		expect.equal(world.fighters[2].state.action, served)
+		-- a hit hangs for a moment, never runs backwards and is caught up with
+		local two = world.fighters[2]
+		local shown, last = two.state.actionT, two.state.actionT
+		world:hold(2, 0.1)
+		for i = 1, 60 do
+			world:render(10.5 + i / 100)
+			local t = two.state.actionT
+			expect.truthy(t >= last - 1e-9, "never backwards"); last = t
+			if i == 9 then expect.near(t, shown, 1e-6, "hangs") end
+			if i == 31 then expect.near(t, shown + 0.31, 1e-6, "caught up") end
+		end
 		grid:damage(grid:index(3, 0, 0), 1)
 		world:receive({ type = "body", id = 2, rev = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), supports = {}, destroyed = { grid:index(3, 0, 0) }, velocity = Vector3.zero })
 		expect.equal(world.fighters[2].grid.count, grid.count)
@@ -455,6 +466,34 @@ return function(t)
 	end
 
 	local LIMBS = { "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
+
+	t.test("client world: a blade is seen to touch the body it cuts, and nothing when it falls short", function()
+		for _, case in { { gap = 3.2, hits = true }, { gap = 9, hits = false } } do
+			local S = session(2, { place = function(i)
+				return if i == 1 then CFrame.new(0, 0, 0) else CFrame.new(0, 0, -case.gap) * CFrame.Angles(0, math.pi, 0)
+			end })
+			S.join("a")
+			local world = S.clients.a.world
+			S.step()
+			expect.truthy(S.arena:request(S.fighters[1], { kind = "Attack", move = "Slash", pitch = -0.1 }))
+			local seen, at, cut = false, nil, false
+			for _ = 1, 60 do
+				S.step()
+				local f = world.fighters[S.fighters[1].id]
+				local action = f.state.action
+				if action and f.state.actionT >= action.startup and f.state.actionT <= action.startup + 0.16 then
+					local point, struck = world:contact(f)
+					if point then
+						seen, at = true, at or f.state.actionT - action.startup
+						expect.equal(struck.id, S.fighters[2].id)
+					end
+				end
+				cut = cut or S.arena.world.destroyedTotal > 0
+			end
+			expect.equal(cut, case.hits, "cut"); expect.equal(seen, case.hits, "seen")
+			S.destroy()
+		end
+	end)
 
 	-- Everything that must be identical the moment a client has read what was sent.
 	local function agree(S, c, label)

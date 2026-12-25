@@ -150,6 +150,38 @@ return function(t)
 		expect.truthy(try("Katana", "Kesa", false)); expect.truthy(try("Longsword", "Chop", false))
 	end)
 
+	t.test("guard: a raised guard follows a small change of height, and one key stops a slightly low cut", function()
+		local caps = { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }, weapon = "Longsword", hand = "RightArm" }
+		local m = CombatState.new()
+		local function guard(pitch, now)
+			return (CombatState.request(m, { kind = "GuardUp", move = "Left", pitch = pitch }, now, caps))
+		end
+		expect.truthy(guard(0, 0))
+		expect.truthy(not guard(-0.05, 0.05), "not before it has arrived")
+		expect.truthy(not guard(-0.01, 0.3), "too small to matter")
+		expect.truthy(guard(-0.05, 0.3))
+
+		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
+		for _, id in { "Sword", "Longsword" } do
+			for _, distance in { 2.5, 3 } do
+				local folder = Instance.new("Folder")
+				folder.Parent = workspace
+				local arena = Arena.new(folder, { looseCubes = false, resolution = 1 })
+				local a = arena:spawn({ frame = CFrame.new(), weapon = id })
+				local v = arena:spawn({ frame = CFrame.new(0, 0, -distance) * CFrame.Angles(0, math.pi, 0), weapon = id })
+				local lost = 0
+				arena.listener = { damaged = function(f, cells) if f == v then lost += #cells end end }
+				assert(arena:request(v, { kind = "GuardUp" }))
+				for _ = 1, 20 do arena:step(1 / 60) end
+				assert(arena:request(a, { kind = "Attack", move = "Slash", pitch = -0.05 }))
+				for _ = 1, 60 do arena:step(1 / 60) end
+				arena:clear()
+				folder:Destroy()
+				expect.equal(lost, 0, `{id} at {distance}`)
+			end
+		end
+	end)
+
 	t.test("arsenal: every hit box lies inside the visible blade, head or haft", function()
 		for _, id in ARSENAL do
 			local model = require(Core.WeaponModels[id])

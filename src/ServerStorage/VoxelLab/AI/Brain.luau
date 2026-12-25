@@ -40,7 +40,7 @@ type Fields = {
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, retreatUntil: number, punishUntil: number,
 	side: number, sideAt: number,
 	met: { [any]: boolean }, sloppy: number, -- extra studs the next attack is started from
-	judged: { [string]: boolean }, guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number, meetAt: number, probeAt: number, probeUntil: number, drawAt: number,
+	judged: { [string]: boolean }, guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number, meetAt: number, probeAt: number, probeUntil: number, drawAt: number, breathUntil: number,
 	flinchAt: number, attacker: any?, attackerUntil: number, pickupAt: number,
 }
 export type Brain = typeof(setmetatable({} :: Fields, Brain))
@@ -58,7 +58,7 @@ function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, i
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, retreatUntil = 0, punishUntil = 0,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0,
-		met = {}, sloppy = 0, judged = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0, probeAt = 0, probeUntil = 0, drawAt = 0,
+		met = {}, sloppy = 0, judged = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0, probeAt = 0, probeUntil = 0, drawAt = 0, breathUntil = 0,
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0, pickupAt = 0,
 	} :: Fields, Brain)
 end
@@ -171,7 +171,8 @@ local function raiseGuard(self: Brain, now: number)
 	if action and action.kind ~= "Guard" then
 		return
 	end
-	if action and action.move == self.guardLine and not action.releasedAt then
+	-- a guard covers only its own height, so the same line at another aim is moved too
+	if action and action.move == self.guardLine and math.abs(action.pitch - self.guardPitch) <= 0.02 and not action.releasedAt then
 		return
 	end
 	if self.io.request({ kind = "GuardUp", move = self.guardLine, pitch = self.guardPitch }) and not action then
@@ -195,7 +196,7 @@ local function ward(self: Brain, seen: Perception.Seen, distance: number, weapon
 		return false
 	end
 	self.wardUntil = now + self.rng:NextNumber(0.6, 1.4)
-	if self.io.request({ kind = "GuardUp", move = (own.guard :: Weapons.Guard).default, pitch = 0 }) then
+	if self.io.request({ kind = "GuardUp", move = (own.guard :: Weapons.Guard).default, pitch = -0.1 }) then -- where most blows are aimed
 		self.guardSince = now
 		return true
 	end
@@ -212,6 +213,7 @@ local function endSwing(self: Brain, now: number)
 	local flinch = swing.target.character.now.flinch
 	local landed = flinch ~= nil and flinch.at > swing.flinch
 	self.nextAttack = now + draw(self.rng, self.archetype.cooldown)
+	self.breathUntil = now + self.archetype.cooldown[1] * 0.5 -- no opening cuts this short
 	if swing.stopped and self.rng:NextNumber() < self.archetype.flinch then
 		self.retreatUntil = now + self.rng:NextNumber(0.3, 0.7) -- a weapon knocked back: give ground
 	end
@@ -413,7 +415,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	end
 	local punishing = now < self.punishUntil
 
-	local rested = now >= self.nextAttack and now >= self.stillUntil
+	local rested = now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
 	if not self.met[target] then
 		self.met[target] = true
 		self.nextAttack = math.max(self.nextAttack, now + draw(rng, a.greet))

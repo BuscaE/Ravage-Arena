@@ -211,6 +211,11 @@ if RunService:IsStudio() then
 		local Probe = (require :: any)(Lab.Net.Probe)
 		if what == "calm" then
 			calm = not calm
+			for _, o in director.opponents do
+				if o.legs then
+					o.legs:steer(Vector3.zero, nil)
+				end
+			end
 			return `opponents {if calm then "stand still" else "fight"}`
 		end
 		return if what == "cut" then Probe.cut(arena, id, bone) else Probe.run(arena, what)

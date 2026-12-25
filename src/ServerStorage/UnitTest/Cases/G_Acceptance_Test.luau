@@ -264,6 +264,8 @@ return function(t)
 		local v = replay(sc, "Sword", cuts)
 		consistent(sc, v)
 		expect.equal(v.status.arms, 1); expect.equal(v.character.now.weapon, "Sword"); expect.equal(#sc.events.dropped, 0)
+		expect.equal(select(2, attack(sc, v, "Slash")), "staggered", "not in the moment of the loss")
+		for _ = 1, 15 do step(sc) end
 		expect.truthy(attack(sc, v, "Slash"), "one-handed sword still works")
 		return describe(cuts)
 	end)

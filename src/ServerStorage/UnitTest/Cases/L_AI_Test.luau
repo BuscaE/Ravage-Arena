@@ -97,7 +97,7 @@ return function(t)
 	local function setup(kind: string, seed: number, options)
 		local o = options or {}
 		local arena = Arena.new(folder(), { hidden = folder() })
-		local s = { arena = arena, requests = 0, refused = 0, reasons = {}, attacks = 0, guards = 0, clock = 0 }
+		local s = { arena = arena, requests = 0, refused = 0, reasons = {}, attacks = 0, guards = 0, feints = 0, clock = 0 }
 		s.director = Director.new(arena, {
 			seed = seed, visible = o.visible or function() return true end, attackers = o.attackers,
 			onRequest = function(_, intent, ok, why)
@@ -108,6 +108,8 @@ return function(t)
 				elseif intent.kind == "Attack" then
 					s.attacks += 1
 					s.first = s.first or s.clock
+				elseif intent.kind == "Feint" then
+					s.feints += 1
 				elseif intent.kind == "GuardUp" then
 					s.guards += 1
 				end
@@ -234,15 +236,38 @@ return function(t)
 			inSwing, lastId = attacking, if attacking then action.id else lastId
 		end)
 		s.done()
-		return openers / seconds * 60, shortest
+		return openers / seconds * 60, shortest, s.feints
 	end
 
 	t.test("rhythm: the Brute commits to fewer blows than the Raider and both rest between them", function()
-		local raider, restA = rhythm("Raider", 40)
+		local raider, restA, feints = rhythm("Raider", 40)
 		local brute, restB = rhythm("Brute", 40)
+		expect.truthy(feints > 0, "the Raider never feinted")
 		expect.truthy(brute < raider, `Brute {brute}, Raider {raider} a minute`)
 		expect.truthy(restB > 0.25, `the Brute swung again after {restB} s`)
-		return string.format("attacks started a minute: Raider %.1f (shortest rest %.2f s), Brute %.1f (%.2f s)", raider, restA, brute, restB)
+		return string.format("attacks started a minute: Raider %.1f (shortest rest %.2f s, %d feints), Brute %.1f (%.2f s)", raider, restA, feints, brute, restB)
+	end)
+
+	t.test("readability: every windup of an opponent takes its tempo, a player's does not", function()
+		local out = {}
+		for kind, tempo in { Raider = 1.6, Brute = 1.25 } do
+			local s = setup(kind, 12)
+			local foe = s.add(kind, CFrame.identity)
+			player(s.arena, CFrame.new(0, 0, -6), nil)
+			local shortest = math.huge
+			run(s, 20, function()
+				local action = foe.fighter and foe.fighter.machine.action
+				if action and action.kind == "Attack" and action.weapon ~= "Kick" then
+					local move = Weapons.get(action.weapon).moves[action.move]
+					local factor = action.startup / move.startup
+					expect.truthy(factor > move.chainStartup / move.startup * tempo - 1e-6, `{kind} {move.id}: {factor}`)
+					shortest = math.min(shortest, action.startup)
+				end
+			end)
+			table.insert(out, string.format("%s shortest windup %.2f s", kind, shortest))
+			s.done()
+		end
+		return table.concat(out, ", ")
 	end)
 
 	t.test("senses: nothing is attacked without line of sight, nor noticed before the reaction time", function()

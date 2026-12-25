@@ -27,6 +27,7 @@ export type Fighter = {
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
 	reported: boolean, -- death has been announced
 	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
+	tempo: number, -- see CombatState.Caps
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
 }
 export type Intent = {
@@ -42,7 +43,7 @@ export type Listener = {
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, resolution: number? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, resolution: number? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean }
 
 local Arena = {}
@@ -75,7 +76,7 @@ local function capsOf(f: Fighter): CombatState.Caps
 	local now = f.character.now
 	local v = now.vel
 	return {
-		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand,
+		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo,
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
 	}
 end
@@ -112,7 +113,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	local character = Character.new(self.world, options.kit or Kit.get(options.kitName or "Humanoid"), options.frame, options.resolution or self.resolution, options.weapon)
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
-		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil,
+		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
 	}
 	self.nextId += 1
@@ -543,10 +544,22 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		end
 	end
 
-	-- 6. Bodies agree with their machines before anyone looks.
+	-- 6. Bodies agree with their machines before anyone looks. A limb lost in this step can end a swing here, and what
+	-- that swing has touched may take another limb.
+	repeat
+		local cutShort = {}
+		for _, f in self.fighters do
+			CombatState.update(f.machine, self.clock, capsOf(f))
+			local ended = sync(self, f)
+			if ended then
+				table.insert(cutShort, ended)
+			end
+		end
+		if #cutShort > 0 then
+			commit(cutShort)
+		end
+	until #cutShort == 0
 	for _, f in self.fighters do
-		CombatState.update(f.machine, self.clock, capsOf(f))
-		sync(self, f)
 		if not f.status.alive and not f.reported then
 			f.reported = true
 			if listener.died then
