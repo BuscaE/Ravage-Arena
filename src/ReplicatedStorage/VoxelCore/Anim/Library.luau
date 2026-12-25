@@ -13,17 +13,26 @@ end
 
 local plain: { [string]: Clip.Clip }, mirrored: { [string]: Clip.Clip } = {}, {}
 
+-- Weapons without clips of their own move like this one.
+local LIKE: { [string]: string } = { Sword = "Longsword", Greatsword = "Longsword" }
+
+local function source(name: string): Clip.Data?
+	local set, action = string.match(name, "^(%a+)_(.+)$")
+	local like = set and LIKE[set]
+	return sources[name] or (if like then sources[`{like}_{action}`] else nil)
+end
+
 local Library = {}
 
 function Library.has(name: string): boolean
-	return sources[name] ~= nil
+	return source(name) ~= nil
 end
 
 function Library.get(name: string, mirror: boolean?): Clip.Clip
 	local cache = if mirror then mirrored else plain
 	local clip = cache[name]
 	if not clip then
-		clip = Clip.load(assert(sources[name], `there is no clip {name}`), mirror)
+		clip = Clip.load(assert(source(name), `there is no clip {name}`), mirror)
 		cache[name] = clip
 	end
 	return clip

@@ -750,6 +750,23 @@ return function(t)
 		destroyScene(sc)
 	end)
 
+	t.test("reaction: another cut does not interrupt the reaction to a lost arm", function()
+		local sc = scene()
+		local f = sc.arena:spawn({ kitName = "Player", frame = ORIGIN, weapon = "Longsword" })
+		step(sc)
+		cutBone(sc, f, "LeftUpperArm")
+		step(sc)
+		local action = f.character.now.action
+		expect.equal(action.move, "LimbLost"); expect.equal(action.limb, "LeftArm")
+		local s = f.character.structure
+		local before = s.grid.revision
+		Support.cutCells(sc.arena.world, s, { { s.grid:coords(s.grid:occupied()[1]) } })
+		expect.truthy(f.status.alive and s.grid.revision > before, "a scratch")
+		f.character:refresh()
+		expect.equal(f.character.now.action, action)
+		destroyScene(sc)
+	end)
+
 	t.test("loadout: a weapon taken from the ground is carried from then on", function()
 		local sc = scene()
 		local f = sc.arena:spawn({ kitName = "Player", frame = ORIGIN, loadout = {} })

@@ -31,6 +31,7 @@ export type Machine = {
 	readyAt: { [string]: number },
 	limbs: { [string]: boolean }, -- what worked at the last update
 	held: string?, -- and the hand that held the weapon then
+	weapon: string?, -- and which weapon that was
 }
 
 -- An attacker as the defender could see them: pass their frame and action from that moment, not the newest.
@@ -47,12 +48,13 @@ local PARRIED_TIME = 0.7
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
 local ARMS = { "RightArm", "LeftArm" }
+local LOSABLE = { "LeftLeg", "RightLeg", "LeftArm", "RightArm" } -- a leg names a double loss
 local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to tell whether a swing can arrive
 
 local CombatState = {}
 
 function CombatState.new(): Machine
-	return { action = nil, since = 0, nextId = 1, dead = false, advance = 0, buffered = nil, readyAt = {}, limbs = {}, held = nil }
+	return { action = nil, since = 0, nextId = 1, dead = false, advance = 0, buffered = nil, readyAt = {}, limbs = {}, held = nil, weapon = nil }
 end
 
 -- The guard line for a player who did not name one: the one that meets the swing coming from the nearest attacker in
@@ -180,7 +182,8 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	return nil
 end
 
-local function stagger(m: Machine, now: number, duration: number, label: string?, from: Pose.Action?, fromT: number?, yaw: number?)
+-- weapon, limb: what a pose needs to know when the body no longer shows it (a loss); else they are those of `from`.
+local function stagger(m: Machine, now: number, duration: number, label: string?, from: Pose.Action?, fromT: number?, yaw: number?, weapon: string?, limb: string?)
 	local a = m.action
 	if not from and a then
 		fromT = now - m.since
@@ -188,8 +191,8 @@ local function stagger(m: Machine, now: number, duration: number, label: string?
 	end
 	m.buffered = nil
 	set(m, {
-		id = m.nextId, kind = "Stagger", weapon = if from then from.weapon else "", move = label,
-		limb = if from then from.limb else "", pitch = if from then from.pitch else 0,
+		id = m.nextId, kind = "Stagger", weapon = weapon or (if from then from.weapon else ""), move = label,
+		limb = limb or (if from then from.limb else ""), pitch = if from then from.pitch else 0,
 		startup = 0, duration = duration, from = from, fromT = fromT, yaw = yaw,
 	}, now)
 end
@@ -204,8 +207,16 @@ local function supported(a: Pose.Action, caps: Caps): boolean
 end
 
 -- What the body lost since the last update, as the stagger it causes; nil if nothing.
-local function losses(m: Machine, caps: Caps): (string?, number)
+-- Also the limb that names it.
+local function losses(m: Machine, caps: Caps): (string?, number, string?)
 	local label: string?, duration = nil :: string?, 0
+	local lost: string? = nil
+	for _, limb in LOSABLE do
+		if m.limbs[limb] and not caps.limbs[limb] then
+			lost = limb
+			break
+		end
+	end
 	for limb, worked in m.limbs do
 		if worked and not caps.limbs[limb] then
 			label = "LimbLost"
@@ -215,8 +226,8 @@ local function losses(m: Machine, caps: Caps): (string?, number)
 	if label and m.held and not caps.hand then
 		label = "WeaponLost" -- the hand itself, or the second arm a heavy weapon needs
 	end
-	m.limbs, m.held = table.clone(caps.limbs), caps.hand
-	return label, duration
+	m.limbs, m.held, m.weapon = table.clone(caps.limbs), caps.hand, caps.weapon
+	return label, duration, lost
 end
 
 -- Time-driven transitions: loss of a limb or of life, chaining, the end of an action, buffered moves.
@@ -225,18 +236,19 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		m.dead, m.action, m.buffered = true, nil, nil
 		return
 	end
-	local label, duration = losses(m, caps)
+	local weapon, hand = m.weapon or "", m.held -- as they were before this update
+	local label, duration, lost = losses(m, caps)
 	local a = m.action
 	if label then
 		-- never ends a longer stagger early
 		if a and a.kind == "Stagger" then
 			duration = math.max(duration, a.duration - (now - m.since))
 		end
-		stagger(m, now, duration, label, nil, nil, caps.yaw or (a and a.yaw))
+		stagger(m, now, duration, label, nil, nil, caps.yaw or (a and a.yaw), weapon, lost or hand)
 		return
 	end
 	if a and (a.kind ~= "Stagger" or a.move == "Draw") and not supported(a, caps) then
-		stagger(m, now, LOST_TIME, "WeaponLost")
+		stagger(m, now, LOST_TIME, "WeaponLost", nil, nil, nil, weapon, hand)
 		return
 	end
 	local buffered = m.buffered
@@ -331,9 +343,11 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 		m.buffered = nil
 		set(m, {
 			id = m.nextId, kind = "Stagger", weapon = w.id, move = "Draw", limb = hand, pitch = 0,
-			startup = 0, duration = DRAW_TIME + DRAW_HEFT * (w.heft or 0.5),
+			startup = 0, duration = DRAW_TIME + DRAW_HEFT * (w.heft or 0.5), fromT = 0,
+			-- the stance before the draw, which the fighter's state no longer shows
+			from = { id = 0, kind = "Stagger", move = "Held", weapon = caps.weapon or "", limb = hand, pitch = 0, startup = 0, duration = 1 }, -- never 0: poses divide by it
 		}, now)
-		m.held = hand
+		m.held, m.weapon = hand, w.id
 		return true, nil
 	elseif intent.kind == "GuardDown" then
 		if not a or a.kind ~= "Guard" or a.releasedAt then

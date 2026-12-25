@@ -24,7 +24,7 @@ return function(t)
 		local cells = 0
 		arena.listener = { damaged = function(f, list) if f == v then cells += #list end end }
 		expect.truthy(arena:request(a, { kind = "Attack", move = move, pitch = PITCH }))
-		for _ = 1, 45 do arena:step(1 / 60) end
+		for _ = 1, 55 do arena:step(1 / 60) end -- the slowest blow ends at 0.84 s
 		local status = v.status
 		arena:clear()
 		folder:Destroy()

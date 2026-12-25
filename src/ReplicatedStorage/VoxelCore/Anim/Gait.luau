@@ -26,11 +26,11 @@ export type Pace = {
 local TAU = 2 * math.pi
 local TURN_STEP = 0.3 -- leg lengths from the middle of the body at which turning moves the feet
 local LEG = 2.8 -- studs; longer legs step slower
--- One leg: seconds on the ground between two hops, and studs/s with which one leaves it.
-local CONTACT, LAUNCH = 0.22, 15
+-- One leg, see Locomotion: seconds of the landing, studs the body reports to sink before it takes off, gravity of a hop.
+local LAND, SINK, GRAVITY = 0.1, 0.2, 55
+local TAKE_OFF = 4 -- studs/s upwards at which a sunk body is not standing up but leaving the ground
 
 local Gait = {}
-Gait.CONTACT, Gait.LAUNCH = CONTACT, LAUNCH
 
 local function smooth(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -50,7 +50,7 @@ function Gait.pace(leg: number, vel: Vector3, turn: number): Pace
 		speed = speed, ahead = ahead, aside = aside, run = run,
 		cadence = (0.85 + 0.16 * speed) * (1 + 0.45 * aside * aside) * math.sqrt(LEG / leg),
 		stance = 0.62 - 0.24 * run,
-		moving = smooth(speed / 0.75),
+		moving = smooth((speed - 0.1) / 0.7),
 	}
 end
 
@@ -85,7 +85,7 @@ local function clipOf(weapon: string?, name: string, mirror: boolean): Clip.Clip
 end
 
 -- Two legs. Returns how much of the posture is locomotion.
-local function steps(k: Skeleton.Skeleton, s: State, mirror: boolean, pace: Pace, p: Posture.Posture): number
+local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boolean, pace: Pace, p: Posture.Posture): number
 	local moving = pace.moving
 	if moving <= 0 then
 		return 0
@@ -120,7 +120,7 @@ local function steps(k: Skeleton.Skeleton, s: State, mirror: boolean, pace: Pace
 		local x0 = p[c] + (walk[27] + 0.05 * math.abs(pace.aside) - p[c]) * moving
 		local z0 = p[c + 2] * (1 - moving)
 		local hx, hz = g.ankle.X - k.pelvis.X + x0 * g.side * k.leg, g.ankle.Z - k.pelvis.Z + z0 * k.leg
-		local vx, vz = s.vel.X + s.turn * hz, s.vel.Z - s.turn * hx
+		local vx, vz = vel.X + s.turn * hz, vel.Z - s.turn * hx
 		p[c] = x0 + vx * time * z / k.leg * g.side
 		p[c + 1] = p[c + 1] * (1 - moving) + walk[28] * lift
 		p[c + 2] = z0 + vz * time * z / k.leg
@@ -130,58 +130,63 @@ local function steps(k: Skeleton.Skeleton, s: State, mirror: boolean, pace: Pace
 	return moving
 end
 
--- One leg. On the ground the time since the landing drives it, in the air the climb: both come from the body's real
--- motion, so the leg pushes when the body rises and reaches when it falls.
-local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Posture)
+-- One leg. Hop_Cycle has three stretches: landing, bending and pushing off, flight. Which one it is in, and how far, is
+-- read off the body's height, so the leg pushes when the body rises and reaches when it falls.
+local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Posture): number
 	-- clips stand on the right leg
-	Clip.sample(Library.get("Hop_Idle", left), s.time / Library.get("Hop_Idle").length, walk)
-	local along = math.sqrt(s.vel.X * s.vel.X + s.vel.Z * s.vel.Z)
-	local on = math.max(smooth(along / 2.5), s.walk)
-	local grounded = s.air <= 0
-	local at = if grounded then math.min(1, s.landed / CONTACT) else math.clamp(0.5 - 0.5 * s.rise / LAUNCH, 0, 1)
-	-- landing without going on: the leg gives and comes back up
-	local settle = if grounded and s.landed < 0.6 then (s.landed / 0.09) * math.exp(1 - s.landed / 0.09) * (1 - on) else 0
-	if not grounded then
-		on = 1
+	local idle = Library.get("Hop_Idle", left)
+	Clip.sample(idle, s.time / idle.length, walk)
+	local at, on, trail = 0, 1, 0
+	if s.air > 0 then
+		local u = 0.5 - 0.5 * s.rise / math.sqrt(s.rise * s.rise + 2 * GRAVITY * s.air)
+		at = 2 + u
+		trail = 0.05 * math.sin(TAU * u)
+	else
+		-- standing again some time after the last landing
+		on = 1 - smooth((s.landed - LAND - 0.02) / 0.3)
+		at = math.min(1, s.landed / LAND)
+		if s.air < 0 then
+			local sunk = math.min(1, -s.air / SINK)
+			sunk += (1 - sunk) * math.clamp((s.rise - TAKE_OFF) / TAKE_OFF, 0, 1)
+			on = math.max(on, smooth(3 * sunk))
+			at = 1 + sunk
+		end
 	end
 	if on > 0 then
-		Clip.sample(Library.get("Hop_Cycle", left), if grounded then at else 1 + at, run)
+		Clip.sample(Library.get("Hop_Cycle", left), at, run)
 		Posture.blend(walk, run, on, walk)
 	end
-	walk[2] -= 0.10 * settle
-	walk[8] -= 0.16 * settle
 	Posture.blend(p, walk, 1, p, 1, 12)
 	-- the free arm balances, the armed one keeps the weapon up and gives with the body
-	for name, first in { RightArm = Posture.RightArm, LeftArm = Posture.LeftArm } do
-		if name ~= s.hand and p[38] < 0.5 then
+	for _, arm in k.arms do
+		local first = arm.first
+		if arm.name ~= s.hand and p[38] < 0.5 then
 			Posture.blend(p, walk, 1, p, first, first + 6)
 		else
 			p[first + 1] += 0.35 * (walk[2] + 0.1)
 		end
 	end
 	Posture.blend(p, walk, 1, p, 27, 36)
-	-- the ground passes under the standing foot
+	-- the foot trails after the push and reaches ahead to land
 	for _, g in k.legs do
 		if not s.missing[g.name] then
-			local z = if grounded then 0.5 - at else at - 0.5
-			local far = CONTACT * 0.8 * on * z / k.leg
-			p[g.first] += s.vel.X * far * g.side
-			p[g.first + 2] += s.vel.Z * far
+			p[g.first] -= s.vel.X * trail / k.leg * g.side
+			p[g.first + 2] -= s.vel.Z * trail / k.leg
 		end
 	end
+	return on
 end
 
--- Fills in the posture of a body that only stands or goes. Returns the share of it that the legs need for that and
+-- Fills in the posture of a body that only stands or goes; vel: what its legs have to walk. Returns the share of it that the legs need for that and
 -- that an action must leave alone.
-function Gait.base(k: Skeleton.Skeleton, s: State, pace: Pace, p: Posture.Posture): number
+function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture): number
 	local mirror = s.hand == "LeftArm"
 	local idle = clipOf(s.weapon, "Idle", mirror)
 	Clip.sample(idle, s.time / idle.length, p)
 	if s.missing.LeftLeg or s.missing.RightLeg then
-		hop(k, s, s.missing.RightLeg == true, p)
-		return 1
+		return hop(k, s, s.missing.RightLeg == true, p)
 	end
-	return steps(k, s, mirror, pace, p)
+	return steps(k, s, vel, mirror, pace, p)
 end
 
 return Gait

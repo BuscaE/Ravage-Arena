@@ -1,0 +1,81 @@
+"""What preview.py can play."""
+import copy
+
+
+class Scene:
+    def __init__(self, name, weapon, events, start, stop, shots=12, accel=70):
+        self.name, self.weapon, self.accel = name, weapon, accel
+        self.events = sorted((dict(zip(("at", "kind", "move"), e[:3]), **(e[3] if len(e) > 3 else {})) for e in events),
+                             key=lambda e: e["at"])
+        self.start, self.stop, self.shots = start, stop, shots
+
+    @property
+    def times(self):
+        step = (self.stop - self.start) / (self.shots - 1)
+        return [round(self.start + step * i, 5) for i in range(self.shots)]
+
+    def cut(self, shots, start, stop):
+        s = copy.copy(self)
+        s.shots = shots or s.shots
+        s.start = s.start if start is None else start
+        s.stop = s.stop if stop is None else stop
+        return s
+
+
+ALL = {}
+
+
+def scene(name, *args, **options):
+    ALL[name] = Scene(name, *args, **options)
+
+
+W = "Longsword"
+scene("idle", W, [], 0, 3.2, 6)
+scene("idle_none", None, [], 0, 3.2, 4)
+scene("walk", W, [(0, "Move", None, {"z": 5})], 1.0, 1.95, 10)
+scene("run", W, [(0, "Move", None, {"z": 12})], 1.0, 1.62, 10)
+scene("run_none", None, [(0, "Move", None, {"z": 12})], 1.0, 1.62, 10)
+scene("back", W, [(0, "Move", None, {"z": -8})], 1.0, 1.7, 10)
+scene("right", W, [(0, "Move", None, {"x": 8})], 1.0, 1.6, 10)
+scene("left", W, [(0, "Move", None, {"x": -8})], 1.0, 1.6, 10)
+scene("diagonal", W, [(0, "Move", None, {"x": 7, "z": 7})], 1.0, 1.6, 10)
+scene("start_stop", W, [(0.1, "Move", None, {"z": 12}), (0.9, "Move", None, {})], 0.0, 1.5, 14)
+scene("turn", W, [(0, "Move", None, {"turn": 4})], 0.5, 1.4, 10)
+scene("slash", W, [(0.1, "Attack", "Slash")], 0.10, 0.88, 12)
+scene("backslash", W, [(0.1, "Attack", "Backslash")], 0.10, 0.80, 14)
+scene("chop", W, [(0.1, "Attack", "Chop")], 0.10, 0.92, 14)
+scene("chain", W, [(0.1, "Attack", "Slash"), (0.45, "Attack", "Backslash"), (0.9, "Attack", "Chop")], 0.3, 1.55, 21)
+scene("kesa", "Katana", [(0.1, "Attack", "Kesa")], 0.10, 0.68, 14)
+scene("rise", "Katana", [(0.1, "Attack", "Rise")], 0.10, 0.70, 14)
+scene("crosscut", "Katana", [(0.1, "Attack", "Crosscut")], 0.10, 0.75, 14)
+scene("katana_chain", "Katana", [(0.1, "Attack", "Kesa"), (0.35, "Attack", "Rise"), (0.70, "Attack", "Crosscut")], 0.1, 1.45, 21)
+scene("swing", "Hammer", [(0.1, "Attack", "Swing")], 0.10, 1.45, 21)
+scene("smash", "Hammer", [(0.1, "Attack", "Smash")], 0.10, 1.68, 21)
+scene("kick", W, [(0.1, "Attack", "Kick")], 0.10, 0.90, 14)
+scene("idle_katana", "Katana", [], 0, 2.8, 4)
+scene("idle_hammer", "Hammer", [], 0, 4, 4)
+scene("run_katana", "Katana", [(0, "Move", None, {"z": 12})], 1.0, 1.62, 7)
+scene("run_hammer", "Hammer", [(0, "Move", None, {"z": 12})], 1.0, 1.62, 7)
+scene("walk_hammer", "Hammer", [(0, "Move", None, {"z": 5})], 1.0, 1.9, 7)
+for weapon in ("Longsword", "Katana", "Hammer"):
+    scene("guard_" + weapon.lower(), weapon, [(0.1, "GuardUp", "Left"), (0.6, "GuardUp", "High"), (1.1, "GuardUp", "Right"), (1.6, "GuardDown")],
+          0.1, 1.9, 14)
+scene("clash", W, [(0.1, "Attack", "Slash"), (0.44, "Clash", None, {"duration": 0.42})], 0.36, 0.90, 14)
+scene("parried", W, [(0.1, "Attack", "Slash"), (0.44, "Parried", None, {"duration": 0.75})], 0.40, 1.2, 14)
+scene("feint", W, [(0.1, "Attack", "Slash"), (0.24, "Feint")], 0.1, 0.45, 7)
+for name, yaw in (("back", 0), ("front", 3.14159), ("left", 1.5708), ("right", -1.5708)):
+    scene("hit_" + name, W, [(0.1, "Hit", None, {"duration": 0.6}), (0.1, "Turn", None, {"yaw": yaw})], 0.1, 0.72, 14)
+    scene("death_" + name, None, [(0.1, "Action", None, {"action": "Death", "yaw": yaw})], 0.1, 0.70, 7)
+    scene("flinch_" + name, W, [(0.1, "Flinch", None, {"yaw": yaw, "power": 0.8})], 0.1, 0.5, 7)
+scene("hop", W, [(0.0, "Lose", "LeftLeg"), (0.1, "Move", None, {"z": 12})], 1.0, 1.62, 14)
+scene("hop_stop", W, [(0.0, "Lose", "RightLeg"), (0.1, "Move", None, {"z": 12}), (0.9, "Move", None, {})], 0.6, 1.7, 14)
+scene("lose_arm", W, [(0.1, "Lose", "RightArm"), (0.1, "Stagger", "LimbLost", {"duration": 0.6})], 0.1, 0.75, 14)
+scene("lose_leg", W, [(0.1, "Lose", "LeftLeg"), (0.1, "Stagger", "LimbLost", {"duration": 0.6})], 0.1, 0.75, 14)
+scene("disarmed", W, [(0.1, "Disarm"), (0.1, "Stagger", "WeaponLost", {"duration": 0.5})], 0.1, 0.65, 7)
+scene("draw", W, [(0.1, "Stagger", "Draw", {"duration": 0.6})], 0.1, 0.75, 14)
+scene("refused", None, [(0.0, "Lose", "RightArm"), (0.1, "Stagger", "Refused", {"duration": 0.6})], 0.1, 0.75, 7)
+scene("kick_leap", W, [(0.0, "Lose", "LeftLeg"), (0.3, "Attack", "Kick")], 0.3, 1.15, 14)
+scene("run_slash", W, [(0, "Move", None, {"z": 12}), (1.0, "Attack", "Slash"), (1.0, "Move", None, {"z": 5}), (1.7, "Move", None, {"z": 12})], 0.95, 1.85, 14)
+scene("slash_low", W, [(0.1, "Attack", "Slash", {"pitch": -0.6})], 0.10, 0.80, 14)
+scene("slash_high", W, [(0.1, "Attack", "Slash", {"pitch": 0.4})], 0.10, 0.80, 14)
+scene("kick_none", None, [(0.1, "Attack", "Kick")], 0.10, 0.90, 14)

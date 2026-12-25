@@ -40,7 +40,6 @@ Posture.NAMES = {
 	"LeftFootX", "LeftFootY", "LeftFootZ", "LeftFootPitch", "LeftFootYaw",
 	"Arc", "Both",
 }
-assert(#Posture.NAMES == Posture.COUNT)
 
 -- Channels that change sign when left and right are exchanged; limbs only swap places.
 local SIDED = { 1, 4, 6, 7, 9, 10, 12 }

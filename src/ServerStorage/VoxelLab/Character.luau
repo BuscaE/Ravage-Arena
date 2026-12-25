@@ -338,7 +338,7 @@ function Character.refresh(self: Character): Attack.Attack?
 		if action and action.kind == "Death" then
 			return nil
 		end
-	elseif not action or not (missing[action.limb] or (action.weapon ~= "Kick" and self.now.weapon == nil)) then
+	elseif not action or action.kind == "Stagger" or not (missing[action.limb] or (action.weapon ~= "Kick" and self.now.weapon == nil)) then
 		return nil
 	end
 	self:act(nil)

@@ -11,8 +11,9 @@ local Pose = require(script.Parent.Parent.Pose)
 local Strain = {}
 
 -- 0 .. 1 .. 0: quickly up to its peak at `peak` seconds, then dying away.
-local function pulse(t: number, peak: number): number
-	return if t <= 0 then 0 else t / peak * math.exp(1 - t / peak)
+function Strain.pulse(t: number, peak: number): number
+	local x = t / peak * math.exp(1 - t / peak)
+	return if t <= 0 then 0 else x * x
 end
 
 function Strain.of(s: Pose.State, pace: Gait.Pace, out: { number })
@@ -28,7 +29,7 @@ function Strain.of(s: Pose.State, pace: Gait.Pace, out: { number })
 
 	local two = not (s.missing.LeftLeg or s.missing.RightLeg)
 	if two and s.landed < 0.8 and s.air <= 0 then
-		local give = pulse(s.landed, 0.08)
+		local give = Strain.pulse(s.landed, 0.08)
 		out[2] -= 0.13 * give
 		out[8] -= 0.15 * give
 	end
@@ -45,7 +46,7 @@ function Strain.of(s: Pose.State, pace: Gait.Pace, out: { number })
 		local t = s.time - f.at
 		if t > 0 and t < 1.2 then
 			local back, left = math.cos(f.yaw) * f.power, math.sin(f.yaw) * f.power
-			local hit, sway, after = pulse(t, 0.045), pulse(t, 0.13), pulse(t - 0.05, 0.09)
+			local hit, sway, after = Strain.pulse(t, 0.045), Strain.pulse(t, 0.13), Strain.pulse(t - 0.05, 0.09)
 			out[1] -= 0.07 * left * sway
 			out[2] -= 0.06 * f.power * sway
 			out[3] += 0.07 * back * sway

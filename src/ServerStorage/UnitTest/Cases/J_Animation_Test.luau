@@ -1,0 +1,304 @@
+--!native
+-- The animation runtime: every movement and every change of mind is continuous, standing feet stand, limbs stay out of the
+-- trunk, blows are fast when they count, and a pose depends on nothing but its State. No physics.
+return function(t)
+	local Core = game:GetService("ReplicatedStorage").VoxelCore
+	local Pose = require(Core.Pose)
+	local Rig = require(Core.Rig)
+	local Kit = require(Core.Kit)
+	local Weapons = require(Core.Weapons)
+	local CombatState = require(Core.CombatState)
+	local Locomotion = require(Core.Locomotion)
+	local Library = require(Core.Anim.Library)
+	local expect = t.expect
+
+	local ARSENAL = { Longsword = { "Slash", "Backslash", "Chop" }, Katana = { "Kesa", "Rise", "Crosscut" }, Hammer = { "Swing", "Smash" } }
+	local WEAPONS = { "Longsword", "Katana", "Hammer" }
+	local DT = 1 / 120
+
+	local bodies = {}
+	local function bodyOf(name)
+		if not bodies[name] then
+			local kit = Kit.get(name)
+			local grid, rig = kit.build(1, 0.3, 1)
+			local bones = {}
+			for i, bone in rig.bones do bones[bone.name or i] = i end
+			bodies[name] = { kit = kit, grid = grid, rig = rig, center = Pose.center(grid.sx, grid.sz, grid.voxelSize), bones = rig.index }
+		end
+		return bodies[name]
+	end
+
+	-- One fighter driven by the game's own state machine and locomotion. script: { { at, function(fighter) } }.
+	local Fighter = {}
+	Fighter.__index = Fighter
+	local function fighter(kitName, weapon, hand)
+		local b = bodyOf(kitName)
+		local state = Pose.rest(CFrame.identity, b.rig.supports)
+		state.weapon, state.hand = weapon, weapon and (hand or "RightArm")
+		return setmetatable({
+			body = b, state = state, machine = CombatState.new(), legs = Locomotion.new(0), params = Locomotion.params(kitName),
+			caps = { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }, weapon = weapon, hand = state.hand },
+			wish = Vector3.zero, spin = 0, now = 0, dt = DT, refused = 0,
+		}, Fighter)
+	end
+	function Fighter:ask(kind, move, pitch)
+		local ok = CombatState.request(self.machine, { kind = kind, move = move, pitch = pitch or 0 }, self.now, self.caps)
+		if not ok then self.refused += 1 end
+		return ok
+	end
+	function Fighter:suffer(event)
+		CombatState.interrupt(self.machine, event, self.now)
+	end
+	function Fighter:lose(limb)
+		local b = self.body
+		self.caps.limbs[limb] = false
+		self.state = table.clone(self.state)
+		self.state.missing = table.clone(self.state.missing)
+		self.state.missing[limb] = true
+		local gone = {}
+		for name in self.state.missing do
+			local l = b.kit.limbs[name]
+			gone[l.upper], gone[l.lower], gone[l.tail] = true, true, true
+		end
+		self.state.supports = Pose.supports(b.rig, b.grid:boneBounds(), b.grid.voxelSize, function(bone) return not gone[bone] end)
+		local w = self.state.weapon and Weapons.get(self.state.weapon)
+		if w and (self.state.hand == limb or (w.hands == 2 and string.find(limb, "Arm"))) then
+			self:disarm()
+		end
+	end
+	function Fighter:disarm()
+		self.state = table.clone(self.state)
+		self.state.weapon, self.state.hand, self.caps.weapon, self.caps.hand = nil, nil, nil, nil
+	end
+	function Fighter:draw(weapon)
+		if self:ask("Equip", weapon) then
+			self.state = table.clone(self.state)
+			self.state.weapon, self.state.hand = weapon, self.machine.action.limb
+			self.caps.weapon, self.caps.hand = weapon, self.state.hand
+		end
+	end
+	function Fighter:die(yaw)
+		local s = self.state
+		self.dead = true
+		self.machine.action = { id = -1, kind = "Death", weapon = "", move = nil, limb = "", pitch = 0, startup = 0, duration = self.body.kit.fall or 0.6, yaw = yaw,
+			from = s.action, fromT = if s.action then s.actionT else nil }
+		self.machine.since = self.now
+	end
+	function Fighter:sync()
+		self.state.action = self.machine.action
+		self.state.actionT = if self.machine.action then self.now - self.machine.since else 0
+	end
+	function Fighter:step()
+		self.now += self.dt
+		local s = self.state
+		local moved = Locomotion.step(self.legs, self.params, {
+			wish = CFrame.Angles(0, self.legs.yaw, 0) * self.wish, face = self.legs.yaw + self.spin * self.dt,
+			mode = if s.missing.LeftLeg or s.missing.RightLeg then "Hop" else "Normal", action = s.action, actionT = s.actionT + self.dt,
+		}, self.dt)
+		self.state = Pose.advance(s, self.body.kit, CFrame.new(s.frame.Position + moved) * CFrame.Angles(0, self.legs.yaw, 0), self.dt, self.legs.air)
+		if not self.dead then CombatState.update(self.machine, self.now, self.caps) end
+		self:sync()
+	end
+
+	local FAR = {}
+	for _, id in WEAPONS do
+		FAR[id] = 0
+		for _, box in Weapons.get(id).boxes do FAR[id] = math.max(FAR[id], box.size.Z / 2 - box.offset.Position.Z) end
+	end
+
+	-- Named points of the posed body, in the ground frame: two per bone, so that turning a bone counts, and the weapon.
+	local ASIDE, AHEAD = Vector3.new(0.5, 0, 0), Vector3.new(0, 0, -0.5)
+	local function points(self)
+		local b, s = self.body, self.state
+		local corner, poses, grips = Pose.solve(b.kit, b.rig, b.center, s)
+		local base = s.frame:Inverse() * corner
+		local out = {}
+		local gone = {}
+		for name in s.missing do
+			local l = b.kit.limbs[name]
+			gone[l.lower], gone[l.tail] = true, true
+		end
+		for i, bone in b.rig.bones do
+			if not gone[i] then
+				local at = base * poses[i]
+				out[i * 2 - 1], out[i * 2] = at * (bone.pivot + ASIDE), at * (bone.pivot + AHEAD)
+			end
+		end
+		local grip
+		if s.weapon and s.hand then
+			local l = b.kit.limbs[s.hand]
+			grip = base * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips[s.hand]
+		end
+		return out, grip, poses, base
+	end
+
+	-- Runs a script and returns the worst step that stands out from the ones before and after it, in studs: what the eye
+	-- sees as a jump, however fast the movement is by itself.
+	local function run(self, length, script, watch)
+		table.sort(script, function(a, b) return a[1] < b[1] end)
+		local worst, where = 0, ""
+		local last, before, older, label, older2
+		local nextEvent = 1
+		self:sync()
+		for i = 0, math.ceil(length / self.dt) do
+			while script[nextEvent] and script[nextEvent][1] <= self.now + 1e-6 do
+				script[nextEvent][2](self)
+				nextEvent += 1
+				if not self.dead then CombatState.update(self.machine, self.now, self.caps) end
+				self:sync()
+			end
+			local now, grip = points(self)
+			if grip then now.tip = grip * Vector3.new(0, 0, -FAR[self.state.weapon] / 2) end
+			local steps = {}
+			if last then
+				for k, p in now do
+					if last[k] then steps[k] = (p - last[k]).Magnitude end
+				end
+			end
+			if before and older then
+				for k, d in before do
+					local jump = d - math.max(older[k] or d, steps[k] or d)
+					if jump > worst then
+						local name = if k == "tip" then "weapon" else self.body.rig.bones[(k + 1) // 2].name
+						worst, where = jump, string.format("%s at %.3f s in %s", tostring(name), self.now - self.dt, label or "-")
+					end
+				end
+			end
+			local a = self.state.action
+			label = older2
+			older2 = if a then `{a.kind} {a.move or ""}` else "standing"
+			older, before, last = before, if last then steps else nil, now
+			if watch then watch(self, now, grip) end
+			if i < math.ceil(length / self.dt) then self:step() end
+		end
+		return worst, where
+	end
+
+	local LIMIT = 0.2 -- studs: one voxel
+	local worstAll = {}
+	local function smoothly(name, make)
+		t.test(`continuous: {name}`, function()
+			local worst, where, count = 0, "", 0
+			for _, case in make() do
+				local f = fighter(case.kit or "Player", case.weapon, case.hand)
+				for _, limb in case.missing or {} do f:lose(limb) end
+				CombatState.update(f.machine, 0, f.caps)
+				f.machine.action = nil
+				local d, at = run(f, case.length, case.script)
+				count += 1
+				if _G.TELL and d > LIMIT then print(string.format("  %.3f  %s: %s", d, case.name, at)) end
+				if d > worst then worst, where = d, `{case.name}: {at}` end
+			end
+			worstAll[name] = worst
+			expect.truthy(worst < LIMIT, `a step stands out by {worst} studs: {where}`)
+			return string.format("%d scenes, worst %.3f studs (%s)", count, worst, where)
+		end)
+	end
+	local function ask(...)
+		local args = table.pack(...)
+		return function(f) f:ask(table.unpack(args)) end
+	end
+	local function suffer(event) return function(f) f:suffer(table.clone(event)) end end
+	local function go(x, z, spin) return function(f) f.wish, f.spin = Vector3.new(x, 0, -z), spin or 0 end end
+
+	for _, w in WEAPONS do
+		smoothly(`{w}, every blow after every other`, function()
+			local cases = {}
+			for _, a in ARSENAL[w] do
+				for _, b in ARSENAL[w] do
+					local m = Weapons.get(w).moves[a]
+					table.insert(cases, { name = `{a} {b}`, weapon = w, length = 0.1 + m.startup + m.active + 1.7, script = {
+						{ 0.1, ask("Attack", a) }, { 0.1 + m.startup + m.active * 0.5, ask("Attack", b) } } })
+				end
+			end
+			return cases
+		end)
+		smoothly(`{w}, stopped, hit, parried and feinted at any moment`, function()
+			local cases = {}
+			for _, a in ARSENAL[w] do
+				local m = Weapons.get(w).moves[a]
+				for i, share in { 0.3, 0.8, 1.2, 1.7, 2.3 } do
+					local at = 0.1 + (if share < 1 then share * m.startup elseif share < 2 then m.startup + (share - 1) * m.active else m.startup + m.active + (share - 2) * m.recovery)
+					local events = if share < 1 then { Hit = { kind = "Hit", duration = 0.45, yaw = i - 3 } }
+						elseif share < 2 then { Clash = { kind = "Clash" }, Parried = { kind = "Parried" }, Hit = { kind = "Hit", duration = 0.5, yaw = 2 } }
+						else { Hit = { kind = "Hit", duration = 0.4, yaw = -1.6 } }
+					for name, event in events do
+						table.insert(cases, { name = `{a} {name} {share}`, weapon = w, length = at + 0.75, script = { { 0.1, ask("Attack", a) }, { at, suffer(event) } } })
+					end
+				end
+				table.insert(cases, { name = `{a} feint {ARSENAL[w][1]}`, weapon = w, length = 1, script = {
+					{ 0.1, ask("Attack", a) }, { 0.1 + m.startup * 0.3, ask("Feint") }, { 0.15 + m.startup * 0.3, ask("Attack", ARSENAL[w][1]) } } })
+			end
+			return cases
+		end)
+		smoothly(`{w}, guard`, function()
+			local cases = {}
+			for _, pitch in { 0, 0.4 } do
+				table.insert(cases, { name = `lines at {pitch}`, weapon = w, length = 2, script = {
+					{ 0.1, ask("GuardUp", "Left", pitch) }, { 0.45, ask("GuardUp", "High", pitch) }, { 0.8, ask("GuardUp", "Right", pitch) },
+					{ 1.15, ask("GuardUp", "Left", pitch) }, { 1.3, go(0, 1) }, { 1.6, ask("GuardDown") } } })
+			end
+			table.insert(cases, { name = "guard to blow", weapon = w, length = 1.6, script = {
+				{ 0.1, ask("GuardUp", "Left") }, { 0.3, ask("GuardDown") }, { 0.34, ask("Attack", ARSENAL[w][1]) } } })
+			table.insert(cases, { name = "blow to guard", weapon = w, length = 1, script = {
+				{ 0.1, ask("Attack", ARSENAL[w][1]) }, { 0.15, ask("GuardUp", "High") }, { 0.3, ask("GuardDown") } } })
+			return cases
+		end)
+		smoothly(`{w}, on the move`, function()
+			return {
+				{ name = "start, stop", weapon = w, length = 1.6, script = { { 0.1, go(0, 1) }, { 0.9, go(0, 0) } } },
+				{ name = "all ways", weapon = w, length = 2.6, script = {
+					{ 0.1, go(1, 0) }, { 0.6, go(0.7, 0.7) }, { 1.1, go(-1, 0) }, { 1.6, go(0, -1) }, { 2.1, go(0, 0, 4) } } },
+				{ name = "blow while running", weapon = w, length = 2, script = { { 0, go(0, 1) }, { 0.5, ask("Attack", ARSENAL[w][1]) } } },
+				{ name = "kick", weapon = w, length = 1.1, script = { { 0.1, ask("Attack", "Kick") } } },
+				{ name = "flinch", weapon = w, length = 1, script = { { 0.1, function(f)
+					f.state.flinch = { at = f.now, yaw = 1, power = 1 }
+				end } } },
+			}
+		end)
+	end
+	smoothly("losing a limb or the weapon, dying", function()
+		local cases = {}
+		for _, w in WEAPONS do
+			local first = ARSENAL[w][1]
+			local m = Weapons.get(w).moves[first]
+			for _, limb in { "RightArm", "LeftArm", "LeftLeg", "RightLeg" } do
+				table.insert(cases, { name = `{w} idle, {limb}`, weapon = w, length = 1.1, script = { { 0.1, function(f) f:lose(limb) end } } })
+				table.insert(cases, { name = `{w} {first}, {limb}`, weapon = w, length = 1.4, script = {
+					{ 0.1, ask("Attack", first) }, { 0.1 + m.startup + m.active * 0.5, function(f) f:lose(limb) end } } })
+			end
+			table.insert(cases, { name = `{w} knocked away`, weapon = w, length = 0.8, script = { { 0.1, function(f) f:disarm() f:suffer({ kind = "WeaponLost" }) end } } })
+			table.insert(cases, { name = `{w} drawn`, weapon = "Longsword", length = 0.9, script = { { 0.1, function(f) f:draw(if w == "Longsword" then "Katana" else w) end } } })
+			for yaw = -2, 3 do
+				table.insert(cases, { name = `{w} dies {yaw}`, weapon = w, length = 0.68, script = { { 0.05, ask("Attack", first) }, { 0.1, function(f) f:die(yaw) end } } })
+			end
+		end
+		return cases
+	end)
+	smoothly("on one leg", function()
+		local cases = {}
+		for _, w in WEAPONS do
+			table.insert(cases, { name = `{w} hops`, weapon = w, length = 2.2, missing = { "LeftLeg" }, script = { { 0.1, go(0, 1) }, { 1.4, go(0, 0) } } })
+			table.insert(cases, { name = `{w} hops aside and strikes`, weapon = w, length = 2.2, missing = { "RightLeg" }, script = {
+				{ 0.1, go(1, 0) }, { 0.7, ask("Attack", ARSENAL[w][1]) } } })
+		end
+		table.insert(cases, { name = "hop kick", weapon = "Katana", length = 1.3, missing = { "LeftLeg" }, script = { { 0.1, ask("Attack", "Kick") } } })
+		table.insert(cases, { name = "kick without arms", length = 1.2, missing = { "LeftArm", "RightArm" }, script = { { 0.1, ask("Attack", "Kick") } } })
+		return cases
+	end)
+	smoothly("other kits and the left hand", function()
+		local cases = {}
+		for _, kit in { "Raider", "Brute" } do
+			for _, w in WEAPONS do
+				local moves = ARSENAL[w]
+				table.insert(cases, { name = `{kit} {w}`, kit = kit, weapon = w, length = 3, script = {
+					{ 0.1, ask("Attack", moves[1]) }, { 0.6, ask("Attack", moves[2]) }, { 1.6, go(0, 1) }, { 2.4, go(0, 0) } } })
+			end
+		end
+		for _, w in { "Longsword", "Katana" } do
+			table.insert(cases, { name = `left-handed {w}`, weapon = w, hand = "LeftArm", missing = { "RightArm" }, length = 2, script = {
+				{ 0.1, ask("Attack", ARSENAL[w][1]) }, { 0.45, ask("Attack", ARSENAL[w][2]) }, { 1.2, ask("GuardUp", "Left") } } })
+		end
+		return cases
+	end)
+end

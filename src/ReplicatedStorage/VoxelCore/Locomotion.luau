@@ -49,7 +49,7 @@ local WISH = 0.15 -- less than this is not an intention to move
 local BALANCE_TURN = 1.1 -- rad still to turn that unsettles a body standing on one leg
 local FIRST_HOP = 0.75 -- momentum of a hop from a standstill
 -- Flight, height and landing of the hops that are not travel.
-local SETTLE = { flight = 0.18, height = 0.35, land = 0.12, speed = 0.3 }
+local SETTLE = { load = 0.055, flight = 0.18, height = 0.35, land = 0.12, speed = 0.3 }
 local BALANCE = { flight = 0.18, height = 0.3, land = 0.14 }
 local STUMBLE = { load = 0.05, flight = 0.26, height = 0.35, land = 0.4 }
 local STUMBLE_SPEED = 8 -- studs/s of shove from which a flying hopper also lands badly
@@ -310,9 +310,8 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 			elseif s.momentum > 0.9 and not staggered then
 				-- the body does not stop dead out of a fast hop: one short one to settle
 				s.momentum = 0
-				s.velocity = s.heading * (p.speed * SETTLE.speed)
-				s.flight, s.height, s.land, s.forced = SETTLE.flight, SETTLE.height, SETTLE.land, true
-				enter(s, "Flight")
+				hop(s, SETTLE.load, SETTLE.flight, SETTLE.height, SETTLE.land)
+				s.launch, s.forced = s.heading * (p.speed * SETTLE.speed), true
 			else
 				s.momentum = 0
 				enter(s, "Stand")

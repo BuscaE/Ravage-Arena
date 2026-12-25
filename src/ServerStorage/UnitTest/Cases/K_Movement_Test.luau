@@ -118,6 +118,14 @@ return function(t)
 		expect.truthy(going[1].length < going[2].length * 0.85, "the first hop is shorter")
 		-- let go while planted after a full hop
 		while s.stage ~= "Land" do Locomotion.step(s, p, hopInput(), 1 / 120) end
+		local loaded = false
+		for _ = 1, 40 do
+			local before = s.stage
+			Locomotion.step(s, p, hopInput(Vector3.zero), 1 / 120)
+			if s.stage == "Flight" then expect.equal(before, "Load", "no flight without a load") break end
+			loaded = loaded or s.stage == "Load"
+		end
+		expect.truthy(loaded, "the settling hop is pushed off like any other")
 		local stopping = flights(s, hopInput(Vector3.zero), 2)
 		expect.equal(#stopping, 1, "one settling hop")
 		expect.truthy(stopping[1].length < going[2].length * 0.3 and stopping[1].top < p.height * 0.6, "it is small")
@@ -470,6 +478,8 @@ return function(t)
 			expect.equal(m.action.kind, "Stagger", case[1])
 			expect.equal(m.action.move, case[2], case[1])
 			expect.equal(m.action.yaw, 0.7)
+			expect.equal(m.action.limb, case[1], "which limb")
+			expect.equal(m.action.weapon, case[3] or "Longsword", "what it held")
 			local id = m.action.id
 			CombatState.update(m, 0.12, caps)
 			expect.equal(m.action.id, id, "told once")
@@ -490,6 +500,7 @@ return function(t)
 		expect.truthy(not ok and why == "needs both arms", why)
 		expect.truthy(ask({ kind = "Equip", move = "Katana" }, 2), "the other hand draws")
 		expect.equal(m.action.move, "Draw"); expect.equal(m.action.limb, "LeftArm")
+		expect.equal(m.action.from.move, "Held"); expect.equal(m.action.from.weapon, "")
 		caps.weapon, caps.hand = "Katana", "LeftArm"
 		expect.truthy(ask({ kind = "Attack", move = "Kesa" }, 2 + m.action.duration - 0.1), "a blow asked for late in the draw follows it")
 		CombatState.update(m, 2 + m.action.duration, caps)
@@ -512,6 +523,17 @@ return function(t)
 			return m.action.duration, m, caps
 		end
 		expect.truthy(draw("Katana") < draw("Longsword") and draw("Longsword") < draw("Hammer"))
+		local Pose = require(Core.Pose)
+		for _, kit in { "Humanoid", "Player" } do
+			local k = require(Core.Kit).get(kit)
+			local _, rig = k.build(1, 0.3, 100)
+			local state = Pose.rest(CFrame.identity, rig.supports)
+			local _, _, drawing = draw("Katana")
+			state.weapon, state.hand, state.action, state.actionT = "Katana", "RightArm", drawing.action, 0.1
+			for bone, pose in select(2, Pose.solve(k, rig, CFrame.identity, state)) do
+				expect.truthy(pose.Position == pose.Position and pose.LookVector == pose.LookVector, `{kit} draws with bone {bone} nowhere`)
+			end
+		end
 		local _, m, caps = draw("Longsword")
 		expect.equal(select(2, CombatState.request(m, { kind = "Equip", move = "Katana" }, 0.1, caps)), "busy")
 		caps.weapon, caps.hand = "Longsword", "RightArm"

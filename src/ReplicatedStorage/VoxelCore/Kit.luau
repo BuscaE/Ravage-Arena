@@ -144,7 +144,7 @@ function Kit.load(data: Data): Pose.Kit
 			assert(resolution == 1, `{data.name} has one resolution`)
 			return fill(data, runs, look, durability), rig
 		end,
-		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift,
+		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift, fall = animator.fall,
 		limbs = limbs, body = plan(bounds, index), CORE_REGION = R.Torso,
 	}
 end

@@ -9,6 +9,7 @@ local Clip = require(script.Parent.Clip)
 local Library = require(script.Parent.Library)
 local Skeleton = require(script.Parent.Skeleton)
 local Strain = require(script.Parent.Strain)
+local Gait = require(script.Parent.Gait)
 local Pose = require(script.Parent.Parent.Pose)
 local Weapons = require(script.Parent.Parent.Weapons)
 local SwingPose = require(script.Parent.Parent.SwingPose)
@@ -16,13 +17,17 @@ local SwingPose = require(script.Parent.Parent.SwingPose)
 type Action = Pose.Action
 export type Scene = {
 	k: Skeleton.Skeleton, state: Pose.State, base: Posture.Posture, strain: { number },
-	legs: number, -- share of the legs an action must leave to standing on them and walking
+	vel: Vector3, pace: Gait.Pace, -- what the legs have to walk
+	legs: number, -- share of the legs that walking or hopping needs
 }
 
 local GLIDE = 0.07 -- seconds over which an interrupted movement runs out while the next one takes over
-local FLOOR = 0.12 -- studs above the ground a weapon's tip stays
-local AIM_ROOM = 1.6 -- studs beyond a straight arm at which the weapon crosses the line of aim exactly
+local AIM_ROOM = 2 -- studs beyond the hand at which the weapon crosses the line of aim exactly
+local STEEPEST = 1.2 -- radians below level a blow from above ends at: past straight down the weapon would whirl around
+local NEAR = 0.7 -- arm lengths the weapon hand is ahead of the body at most while the blade crosses the front
+local FOLDED = 0.4 -- of an arm's length: how close to its shoulder the hand comes
 local QUARTER = math.pi / 2
+local SMOOTHING = 12 -- 1/s, of Pose.State.vel
 
 local Moves = {}
 
@@ -31,66 +36,58 @@ local function smooth(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
-local function pulse(t: number, peak: number): number
-	return if t <= 0 then 0 else t / peak * math.exp(1 - t / peak)
-end
-
-local tips: { [string]: number } = {}
--- Studs from the grip to the weapon's far end.
-local function tipOf(id: string): number
-	local far = tips[id]
-	if not far then
-		far = 0
-		for _, box in Weapons.get(id).boxes do
-			far = math.max(far, box.size.Z / 2 - box.offset.Position.Z)
-		end
-		tips[id] = far
-	end
-	return far
-end
-
--- Points the weapon along the arc at angle th.
+-- Points the weapon along the arc at angle th and brings the hand to where the arc, aimed up or down, needs it.
 local function follow(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, th: number, weight: number)
 	local k = scene.k
 	local arm = k.arms[if action.limb == "LeftArm" then 2 else 1]
+	local upright = math.sin(move.arc.roll) ^ 2
+	if upright > 0.8 then
+		local over = th + STEEPEST + math.clamp(action.pitch, move.arc.pitchMin, move.arc.pitchMax)
+		th += (math.sqrt(over * over + 0.04) - over) / 2
+	end
 	local dir, edge = SwingPose.at(move.arc, action.pitch, th, arm.side)
-	-- The line of aim starts at the shoulder of an upright body. The hand may be anywhere: in front the weapon crosses the
-	-- point the player aims at, out to the sides it only keeps the direction.
-	local origin = k.pelvis + k.torso + arm.shoulder
-	local ahead = math.max(0, math.cos(th)) ^ 2
-	local far = tipOf(action.weapon)
-	Skeleton.point(k, p, arm.name, weight, function(hand: Vector3): CFrame
-		local line = (dir * (k.arm + AIM_ROOM) + (origin - hand) * ahead).Unit
-		local low = (FLOOR - hand.Y) / far
-		if line.Y < low then
-			local flat = Vector3.new(line.X, 0, line.Z)
-			low = math.max(low, -0.98)
-			line = (if flat.Magnitude > 1e-3 then flat.Unit else Vector3.new(0, 0, -1)) * math.sqrt(1 - low * low) + Vector3.new(0, low, 0)
+	if action.pitch ~= 0 then
+		local level = SwingPose.at(move.arc, 0, th, arm.side)
+		local axis = level:Cross(dir)
+		local sin = axis.Magnitude
+		if sin > 1e-4 then
+			local c = arm.first
+			local turn = CFrame.fromAxisAngle(axis / sin, math.atan2(sin, level:Dot(dir)) * weight * 0.8)
+			local hand = turn * Vector3.new(p[c] * arm.side, p[c + 1], p[c + 2])
+			p[c], p[c + 1], p[c + 2] = hand.X * arm.side, hand.Y, hand.Z
 		end
-		return SwingPose.frame(line, edge)
+		-- low blows come out of the knees and a bent back
+		local down = math.max(0, -action.pitch) * weight
+		p[2] -= 0.13 * down
+		p[5] -= 0.12 * down
+		p[8] += 0.22 * action.pitch * weight
+	end
+	-- The line of aim starts at the shoulder of an upright body. However deep the body is in its step, the hand comes most of
+	-- the way to the plane of the arc; for the rest the weapon is tilted so that in front it meets the point aimed at.
+	-- A blow from above comes down in front of the body's middle, not of the shoulder.
+	local trunk = Skeleton.trunk(k, p)
+	local origin = k.pelvis + k.torso + arm.shoulder * Vector3.new(1 - 0.45 * upright, 1, 1)
+	local ahead = math.max(0, math.cos(th)) ^ 2
+	local normal = dir:Cross(edge)
+	local hand = Skeleton.hand(arm, p, trunk)
+	local share = (0.55 + 0.2 * (1 - p[38])) * (0.3 + 0.7 * ahead) * weight
+	hand += normal * (normal:Dot(origin - hand) * share)
+	-- An opponent may stand right in front: while the blade crosses there the elbow stays bent and hips and chest carry the
+	-- blow, else they would stand between the shoulder and the hand. The arm stretches as the blade leaves the front.
+	local out = k.pelvis.Z - hand.Z
+	if out > 0 then
+		local most = k.arm * (NEAR + 0.6 * smooth((math.abs(th) - 0.95) / 0.6))
+		hand += Vector3.new(0, 0, (out - out / (1 + (out / most) ^ 6) ^ (1 / 6)) * weight)
+	end
+	-- nor may the turning chest bring the shoulder up to the hand: the elbow would flip over
+	local from = hand - trunk.torsoAt - trunk.torso * arm.shoulder
+	local along, room = from:Dot(dir), FOLDED * arm.length
+	local short = room * (1 - smooth((from - dir * along).Magnitude / room)) - along
+	hand += dir * ((short + math.sqrt(short * short + 0.02 * room * room)) / 2 * weight)
+	Skeleton.place(arm, p, trunk, hand)
+	Skeleton.point(arm, p, trunk, weight, function(at: Vector3): CFrame
+		return SwingPose.frame(dir * AIM_ROOM + normal * (normal:Dot(origin - at) * ahead), edge)
 	end)
-end
-
--- Moves the hand to where the arc, aimed up or down, needs it.
-local function aim(p: Posture.Posture, action: Action, move: Weapons.Move, th: number, weight: number)
-	if action.pitch == 0 or weight == 0 then
-		return
-	end
-	local side = if action.limb == "LeftArm" then -1 else 1
-	local level, aimed = SwingPose.at(move.arc, 0, th, side), SwingPose.at(move.arc, action.pitch, th, side)
-	local axis = level:Cross(aimed)
-	local sin = axis.Magnitude
-	if sin > 1e-4 then
-		local c = if side > 0 then Posture.RightArm else Posture.LeftArm
-		local turn = CFrame.fromAxisAngle(axis / sin, math.atan2(sin, level:Dot(aimed)) * weight * 0.8)
-		local hand = turn * Vector3.new(p[c] * side, p[c + 1], p[c + 2])
-		p[c], p[c + 1], p[c + 2] = hand.X * side, hand.Y, hand.Z
-	end
-	-- low blows come out of the knees and a bent back
-	local down = math.max(0, -action.pitch) * weight
-	p[2] -= 0.13 * down
-	p[5] -= 0.12 * down
-	p[8] += 0.22 * action.pitch * weight
 end
 
 -- The foot of a kick travels along the arc; the clip says how far the leg is stretched.
@@ -101,6 +98,34 @@ local function thrust(scene: Scene, p: Posture.Posture, action: Action, move: We
 	local hip = k.pelvis + leg.hip
 	local ankle = Skeleton.ankle(k, leg, p)
 	Skeleton.step(k, p, leg, ankle:Lerp(hip + dir * (ankle - hip).Magnitude, weight))
+end
+
+-- out = a -> b as k runs from 0 to 1 (arms: the same for them, if they take longer). A foot that has to go somewhere else
+-- is lifted there, one after the other; a hand that has to go to the other side goes around in front of the body.
+local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: number, out: Posture.Posture, arms: number?)
+	k = math.min(k, 1)
+	local w = smooth(k)
+	local v = smooth(arms or k)
+	for _, arm in scene.k.arms do
+		local c = arm.first
+		local ax, ay, az, bx, by, bz = a[c], a[c + 1], a[c + 2], b[c], b[c + 1], b[c + 2]
+		local x, y, z = (ax + bx) / 2, (ay + by) / 2, (az + bz) / 2
+		local short = 0.4 * (math.sqrt(ax * ax + ay * ay + az * az) + math.sqrt(bx * bx + by * by + bz * bz)) - math.sqrt(x * x + y * y + z * z)
+		Posture.blend(a, b, v, out, c, c + 6)
+		if short > 0 then
+			out[c + 2] -= (short + math.max(0, z)) * 4 * v * (1 - v)
+		end
+	end
+	for _, leg in scene.k.legs do
+		local c = leg.first
+		local own = math.clamp((k - (if leg.side > 0 then 0.35 else 0)) / 0.65, 0, 1)
+		local x, z = b[c] - a[c], b[c + 2] - a[c + 2]
+		local lift = math.min(0.07, 0.3 * math.sqrt(x * x + z * z)) * (4 * own * (1 - own)) ^ 2
+		Posture.blend(a, b, smooth(own), out, c, c + 4)
+		out[c + 1] += lift
+	end
+	Posture.blend(a, b, w, out, 1, 12)
+	Posture.blend(a, b, v, out, 37, 38)
 end
 
 local posture
@@ -115,9 +140,34 @@ local function scratch(index: number): Posture.Posture
 	return p
 end
 
+-- The same body as it was when it still had a weapon in a hand and a limb that is gone now.
+local former = Posture.new()
+local function earlier(scene: Scene, weapon: string, limb: string): Scene
+	local state = table.clone(scene.state)
+	local arm = limb == "RightArm" or limb == "LeftArm"
+	local w = Weapons.all[weapon]
+	if weapon == "" then
+		state.weapon, state.hand = nil, nil
+	elseif w and w.hands > 0 then
+		state.weapon, state.hand = weapon, if arm then limb else state.hand or "RightArm"
+	end
+	if state.missing[limb] then
+		state.missing = table.clone(state.missing)
+		state.missing[limb] = nil
+	end
+	local legs = Gait.base(scene.k, state, scene.vel, scene.pace, former)
+	Strain.add(scene.strain, former)
+	return { k = scene.k, state = state, base = former, strain = scene.strain, vel = scene.vel, pace = scene.pace, legs = legs }
+end
+
 -- The posture an action starts out of: the interrupted one, running out over a moment, or the body's own.
 local function origin(scene: Scene, action: Action, t: number, depth: number): Posture.Posture
 	local from = action.from
+	if action.kind == "Stagger" and (action.move == "LimbLost" or action.move == "WeaponLost") then
+		scene = earlier(scene, action.weapon, action.limb)
+	elseif from and from.move == "Held" then
+		return earlier(scene, from.weapon, from.limb).base
+	end
 	if not from or depth > 4 then
 		return scene.base
 	end
@@ -126,11 +176,15 @@ local function origin(scene: Scene, action: Action, t: number, depth: number): P
 	return out
 end
 
+local function hopping(scene: Scene): boolean
+	return scene.state.missing.LeftLeg == true or scene.state.missing.RightLeg == true
+end
+
 -- Leaves to the legs what standing and walking need, and adds what the body suffers.
-local function ground(scene: Scene, p: Posture.Posture)
-	if scene.legs > 0 then
-		Posture.blend(p, scene.base, scene.legs, p, 27, 36)
-		Posture.blend(p, scene.base, scene.legs * 0.7, p, 1, 3)
+local function ground(scene: Scene, p: Posture.Posture, share: number)
+	if share > 0 then
+		Posture.blend(p, scene.base, share, p, 27, 36)
+		Posture.blend(p, scene.base, share * 0.7, p, 1, 3)
 	end
 	Strain.add(scene.strain, p)
 end
@@ -139,8 +193,7 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 	local w = Weapons.get(action.weapon)
 	local move = w.moves[action.move :: string]
 	local kicking = action.limb == "LeftLeg" or action.limb == "RightLeg"
-	local missing = scene.state.missing
-	local leap = kicking and (missing.LeftLeg or missing.RightLeg)
+	local leap = kicking and hopping(scene)
 	local clip = Library.get(if leap then "Kick_Leap" else `{action.weapon}_{action.move}`, action.limb == "LeftArm" or action.limb == "LeftLeg")
 	local at = math.min(t, action.stopAt or math.huge)
 	local s = if at < action.startup then at / action.startup
@@ -157,13 +210,13 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 			out[38] = scene.base[38]
 		end
 	else
-		ground(scene, out)
+		ground(scene, out, if hopping(scene) then 1 else scene.legs)
 	end
 	if stopped > 0 then
 		-- thrown back by what stopped it: arms and chest first, then the weight goes onto the back foot
 		local way = math.sign(move.arc.to - move.arc.from) * (if action.limb == "LeftArm" then -1 else 1) * (1 - move.arc.roll / QUARTER)
 		local heavy = 1 - 0.5 * (w.heft or 0.5)
-		local jolt, sway = pulse(stopped, 0.05) * heavy, pulse(stopped, 0.12) * heavy
+		local jolt, sway = Strain.pulse(stopped, 0.05) * heavy, Strain.pulse(stopped, 0.12) * heavy
 		out[3] += 0.06 * sway
 		out[5] += 0.10 * sway
 		out[7] -= 0.45 * way * jolt
@@ -180,18 +233,17 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		if kicking then
 			thrust(scene, out, action, move, th, weight)
 		else
-			aim(out, action, move, th, weight)
 			follow(scene, out, action, move, th, weight)
 		end
 	end
 	local into = (if action.from then 0.75 else 0.55) * action.startup
 	if t < into then
-		Posture.blend(origin(scene, action, t, depth), out, smooth(t / into), out)
+		pass(scene, origin(scene, action, t, depth), out, t / into, out)
 	end
 	local rest = action.stopAt or action.startup + move.active
 	local back = rest + 0.35 * (action.duration - rest)
 	if t > back then
-		Posture.blend(out, scene.base, smooth((t - back) / (action.duration - back)), out)
+		pass(scene, out, scene.base, (t - back) / (action.duration - back), out)
 	end
 end
 
@@ -205,22 +257,23 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	local g = w.guard :: Weapons.Guard
 	local clip = Library.get(`{action.weapon}_Guard`, action.limb == "LeftArm")
 	Clip.sample(clip, scene.state.time / clip.length, out)
-	ground(scene, out)
+	ground(scene, out, if hopping(scene) then 1 else scene.legs)
 	-- The weapon is where the guard line puts it, whatever the body does behind it.
 	local arm = k.arms[if action.limb == "LeftArm" then 2 else 1]
 	local handYaw, handPitch, bladeYaw, bladePitch, bend = Weapons.guardPose(w, action.move or g.default, action.pitch, arm.side)
 	local far = math.sqrt(arm.a * arm.a + arm.b * arm.b + 2 * arm.a * arm.b * math.cos(bend))
-	Skeleton.place(k, out, arm.name, Skeleton.trunk(k, out), k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
-	Skeleton.point(k, out, arm.name, 1, function(): CFrame
+	local trunk = Skeleton.trunk(k, out)
+	Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
+	Skeleton.point(arm, out, trunk, 1, function(): CFrame
 		return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
 	end)
 	local released = action.releasedAt
 	local up = math.min(t, released or math.huge) / g.raise
 	if up < 1 then
-		Posture.blend(origin(scene, action, t, depth), out, smooth(up), out)
+		pass(scene, origin(scene, action, t, depth), out, up, out)
 	end
 	if released and t > released then
-		Posture.blend(out, scene.base, smooth((t - released) / g.lower), out)
+		pass(scene, out, scene.base, (t - released) / g.lower, out)
 	end
 end
 
@@ -248,12 +301,17 @@ local REACTIONS: { [string]: string } = {
 local function stagger(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local why = action.move
 	if why == "Feint" then
-		Posture.blend(origin(scene, action, t, depth), scene.base, smooth(t / action.duration), out)
+		pass(scene, origin(scene, action, t, depth), scene.base, math.min(1, t / action.duration), out)
 		return
 	end
 	local missing, state = scene.state.missing, scene.state
-	if why == "LimbLost" then
-		why = if missing.LeftLeg or missing.RightLeg then "LegLost" else "ArmLost"
+	if not why and not action.yaw and action.from and action.from.stopAt then
+		why = "Parried" -- a blow that the defender stopped, not one that arrived
+	end
+	if (why == "LimbLost" or why == "WeaponLost") and missing[action.limb] then
+		why = if action.limb == "LeftLeg" or action.limb == "RightLeg" then "LegLost" else "ArmLost"
+	elseif why == "LimbLost" then
+		why = if hopping(scene) then "LegLost" else "ArmLost"
 	end
 	local s = t / action.duration
 	local name = why and REACTIONS[why]
@@ -261,7 +319,7 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		-- written for the right side: the arm that lost something, the leg one stands on
 		local left = state.hand == "LeftArm"
 		if why == "ArmLost" then
-			left = missing.LeftArm == true and not missing.RightArm
+			left = action.limb == "LeftArm"
 		elseif why == "LegLost" then
 			left = missing.RightLeg == true
 		end
@@ -269,7 +327,7 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	else
 		directed("React_", action.yaw or 0, s, out)
 	end
-	ground(scene, out)
+	ground(scene, out, if hopping(scene) and why ~= "LegLost" then 1 else scene.legs)
 	-- a hand that still holds something keeps holding it
 	if state.weapon and why ~= "Parried" and why ~= "Draw" then
 		local c = if state.hand == "LeftArm" then Posture.LeftArm else Posture.RightArm
@@ -277,24 +335,26 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		Posture.blend(out, scene.base, 1, out, c + 4, c + 6)
 		out[38] = scene.base[38]
 	end
+	-- the blow moves the trunk at once, the arms are pulled along
 	local into = math.min(0.09, 0.3 * action.duration)
-	if t < into then
-		Posture.blend(origin(scene, action, t, depth), out, smooth(t / into), out)
+	if t < 2 * into then
+		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (2 * into))
 	end
-	if s > 0.55 then
-		Posture.blend(out, scene.base, smooth((s - 0.55) / 0.45), out)
+	if s > 0.6 then
+		pass(scene, out, scene.base, (s - 0.6) / 0.4, out)
 	end
 end
 
 local function death(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
-	directed("Death_", action.yaw or 0, t / action.duration, out)
-	if scene.state.missing.LeftLeg or scene.state.missing.RightLeg then
-		Posture.blend(out, scene.base, 0.5 * (1 - math.min(1, t / action.duration)), out, 27, 36)
+	local s = if action.duration > 0 then math.min(1, t / action.duration) else 1
+	directed("Death_", action.yaw or 0, s, out)
+	if hopping(scene) then
+		Posture.blend(out, scene.base, 0.5 * (1 - s), out, 27, 36)
 	end
 	Strain.add(scene.strain, out)
-	local into = 0.12
-	if t < into then
-		Posture.blend(origin(scene, action, t, depth), out, smooth(t / into), out)
+	local into = 0.1
+	if t < 2 * into then
+		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (2 * into))
 	end
 end
 
@@ -308,6 +368,36 @@ function posture(scene: Scene, action: Action, t: number, out: Posture.Posture, 
 	else
 		death(scene, action, t, out, depth)
 	end
+end
+
+-- What Pose.State.vel shows tau seconds after a body has begun to gain speed by `accel`.
+local function ramp(accel: number, tau: number): number
+	return if tau <= 0 then 0 else accel * (tau - (1 - math.exp(-SMOOTHING * tau)) / SMOOTHING)
+end
+
+-- Studs/s the game carries the body forward for the blow itself at time t (Locomotion.combat), as `vel` shows it. The
+-- clip makes the steps for that. ended: when the action was given up.
+local function lunge(action: Action, accel: number, t: number, ended: number): number
+	local move = action.kind == "Attack" and Weapons.get(action.weapon).moves[action.move :: string]
+	local studs = move and move.lunge
+	if not move or not studs or studs == 0 then
+		return 0
+	end
+	local from = 0.6 * action.startup
+	local full = action.startup + move.active
+	local stop = math.min(full, action.stopAt or math.huge, ended)
+	if t <= from or stop <= from then
+		return 0
+	end
+	local rise = math.min(studs / (full - from) / accel, stop - from) -- seconds until it is up to speed
+	return (ramp(accel, t - from) - ramp(accel, t - from - rise) - ramp(accel, t - stop) + ramp(accel, t - stop - rise))
+		* (1 - smooth((t - stop - rise) / 0.22))
+end
+
+function Moves.lunge(action: Action, accel: number, t: number): number
+	local before = action.from
+	local fromT = action.fromT or 0
+	return lunge(action, accel, t, math.huge) + (if before then lunge(before, accel, fromT + t, fromT) else 0)
 end
 
 -- The posture of an action at its time t.

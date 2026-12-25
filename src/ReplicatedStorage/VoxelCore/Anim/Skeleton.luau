@@ -8,7 +8,7 @@ local Posture = require(script.Parent.Posture)
 local Rig = require(script.Parent.Parent.Rig)
 local Pose = require(script.Parent.Parent.Pose)
 
-export type Spec = { rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number }
+export type Spec = { name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number }
 export type Arm = {
 	name: string, side: number, first: number, -- first channel
 	shoulder: Vector3, -- from the torso's joint
@@ -33,12 +33,17 @@ export type Skeleton = {
 	count: number,
 	chest: Vector3, -- middle between the shoulders at rest
 }
+-- What the weapon hand holds: studs from the grip to its far end, how far that end extends to the edge's side, to the
+-- back and across, and how far behind the grip the other hand takes hold.
+export type Held = { reach: number, edge: number, back: number, across: number, behind: number? }
 -- Joints of the trunk for one posture.
 export type Trunk = { pelvisAt: Vector3, pelvis: CFrame, torsoAt: Vector3, torso: CFrame }
 
 local ZERO = Vector3.zero
 local REACH = 0.985 -- of a limb's length: never quite straight, so that joints do not snap
-local FORWARD, BACK = Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)
+local BACK = Vector3.new(0, 0, 1)
+local SINK = 0.16 -- leg lengths the pelvis is let down at most for a foot to reach the ground
+local FLOOR = 0.1 -- studs above the ground a weapon stays
 -- The elbow hangs down when the hand is in front. The one direction in which it is undefined, opposite to this, is behind
 -- the back, where no hand goes.
 local ARM_REST = Vector3.new(0.45, -0.25, -0.85).Unit
@@ -139,7 +144,9 @@ function Skeleton.trunk(k: Skeleton, p: Posture.Posture): Trunk
 			end
 		end
 	end
-	at -= Vector3.new(0, drop, 0)
+	-- a foot that is out of reach even so is dragged along
+	local most = SINK * k.leg
+	at -= Vector3.new(0, if drop > 0 then drop / (1 + (drop / most) ^ 4) ^ 0.25 else 0, 0)
 	return {
 		pelvisAt = at, pelvis = pelvis,
 		torsoAt = at + pelvis * k.torso, torso = pelvis * CFrame.fromEulerAnglesYXZ(p[8], p[7], p[9]),
@@ -199,9 +206,7 @@ end
 
 -- Turns the fist of an arm so that what it holds points at `target` (rest space) with its edge along `edge`, as far as
 -- weight says. The hand stays where it is.
-function Skeleton.point(k: Skeleton, p: Posture.Posture, name: string, weight: number, aim: (hand: Vector3) -> CFrame)
-	local arm = k.arms[if name == "LeftArm" then 2 else 1]
-	local trunk = Skeleton.trunk(k, p)
+function Skeleton.point(arm: Arm, p: Posture.Posture, trunk: Trunk, weight: number, aim: (hand: Vector3) -> CFrame)
 	local _, hand, hinge, _, _, lower, side = armOf(arm, p, trunk)
 	local forearm = CFrame.fromMatrix(ZERO, side, hinge, -lower)
 	local twist, x, y = wrist(forearm:Inverse() * aim(hand))
@@ -212,16 +217,40 @@ function Skeleton.point(k: Skeleton, p: Posture.Posture, name: string, weight: n
 end
 
 -- Puts a hand at a point of rest space.
-function Skeleton.place(k: Skeleton, p: Posture.Posture, name: string, trunk: Trunk, hand: Vector3)
-	local arm = k.arms[if name == "LeftArm" then 2 else 1]
+function Skeleton.place(arm: Arm, p: Posture.Posture, trunk: Trunk, hand: Vector3)
 	local to = trunk.torso:VectorToObjectSpace(hand - trunk.torsoAt - trunk.torso * arm.shoulder) / arm.length
 	local c = arm.first
 	p[c], p[c + 1], p[c + 2] = to.X * arm.side, to.Y, to.Z
 end
 
+-- Where a hand is in rest space.
+function Skeleton.hand(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
+	local _, hand = armOf(arm, p, trunk)
+	return hand
+end
+
+-- The turn that lifts a weapon held at `hand` off the ground, if it is in it.
+local function lifted(held: Held, hand: Vector3, at: CFrame, side: number): CFrame?
+	local dir, edge = -at.ZVector, at.XVector.Y
+	local below = math.max(-edge * held.edge, edge * held.back) + math.abs(at.YVector.Y) * held.across
+	local low = math.min(0.95, (FLOOR + below - hand.Y) / held.reach)
+	local soft = 0.06
+	if dir.Y >= low + soft then
+		return nil
+	end
+	local up = if dir.Y > low - soft then low + (dir.Y - low + soft) ^ 2 / (4 * soft) else low
+	-- pointing straight down it gives way forwards and outwards
+	local bias = math.min(1, 3 * (low + soft - dir.Y))
+	local flat = Vector3.new(dir.X + 0.06 * bias * side, 0, dir.Z - 0.12 * bias)
+	local to = flat.Unit * math.sqrt(1 - up * up) + Vector3.new(0, up, 0)
+	local axis = dir:Cross(to)
+	local sin = axis.Magnitude
+	return if sin > 1e-5 then CFrame.fromAxisAngle(axis / sin, math.atan2(sin, dir:Dot(to))) else nil
+end
+
 -- Bone rotations against their parents, how each limb holds something, and the height of the lowest standing foot.
--- main: the hand with the weapon; handle: studs behind its grip where the other one takes hold.
-function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, handle: number?, missing: { [string]: boolean }): (Rig.Poses, { [string]: CFrame }, number)
+-- main: the hand with the weapon.
+function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: Held?, missing: { [string]: boolean }): (Rig.Poses, { [string]: CFrame }, number)
 	local out: Rig.Poses = table.create(k.count, CFrame.identity)
 	local grips: { [string]: CFrame } = {}
 	local trunk = Skeleton.trunk(k, p)
@@ -280,10 +309,19 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, handle: n
 		out[arm.upper] = fromTorso * bone
 		out[arm.lower] = bone:Inverse() * forearm
 		out[arm.hand] = arm.hold * twist * arm.unhold
-		grips[arm.name] = arm.hold * bend
-		if turn == 1 and main and handle then
-			held = hand + (forearm * arm.hold * twist * bend).ZVector * handle
+		if turn == 1 and main and weapon then
+			local fore = forearm * arm.hold * twist
+			local at = fore * bend
+			local lift = lifted(weapon, hand, at, arm.side)
+			if lift then
+				at = lift * at
+				bend = fore:Inverse() * at
+			end
+			if weapon.behind and not missing.LeftArm and not missing.RightArm then
+				held = hand + at.ZVector * weapon.behind
+			end
 		end
+		grips[arm.name] = arm.hold * bend
 	end
 	return out, grips, if low == math.huge then 0 else low
 end

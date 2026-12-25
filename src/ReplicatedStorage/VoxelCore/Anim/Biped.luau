@@ -10,6 +10,7 @@ local Gait = require(script.Parent.Gait)
 local Strain = require(script.Parent.Strain)
 local Moves = require(script.Parent.Moves)
 local Rig = require(script.Parent.Parent.Rig)
+local Locomotion = require(script.Parent.Parent.Locomotion)
 local Pose = require(script.Parent.Parent.Pose)
 local Weapons = require(script.Parent.Parent.Weapons)
 
@@ -28,27 +29,46 @@ local FALL = 0.6
 local base, now = Posture.new(), Posture.new()
 local strain: { number } = table.create(12, 0)
 
+local held: { [string]: Skeleton.Held } = {}
+local function heldOf(id: string): Skeleton.Held
+	local h = held[id]
+	if not h then
+		local w = Weapons.get(id)
+		h = { reach = 0, edge = 0, back = 0, across = 0, behind = w.offhand }
+		for _, box in w.boxes do
+			local far = box.size.Z / 2 - box.offset.Position.Z
+			if far > h.reach then
+				h.reach, h.across = far, box.size.Y / 2
+				h.edge, h.back = box.size.X / 2 + box.offset.X, box.size.X / 2 - box.offset.X
+			end
+		end
+		held[id] = h
+	end
+	return h
+end
+
 local Biped = {}
 
 function Biped.new(spec: Spec): Animator
 	local k = Skeleton.new(spec)
+	local accel = Locomotion.params(spec.name or "").brake
 
 	local function animate(s: State): (Rig.Poses, number?, { [string]: CFrame }?)
-		local pace = Gait.pace(k.leg, s.vel, s.turn)
+		local action = s.action
+		local vel = s.vel
+		if action then
+			vel += Vector3.new(0, 0, Moves.lunge(action, accel, s.actionT))
+		end
+		local pace = Gait.pace(k.leg, vel, s.turn)
 		Strain.of(s, pace, strain)
-		local legs = Gait.base(k, s, pace, base)
+		local legs = Gait.base(k, s, vel, pace, base)
 		Strain.add(strain, base)
 		local p = base
-		local action = s.action
 		if action then
 			p = now
-			Moves.pose({ k = k, state = s, base = base, strain = strain, legs = legs }, action, s.actionT, p)
+			Moves.pose({ k = k, state = s, base = base, strain = strain, vel = vel, pace = pace, legs = legs }, action, s.actionT, p)
 		end
-		local handle = nil
-		if s.weapon and s.hand and not s.missing.LeftArm and not s.missing.RightArm then
-			handle = Weapons.get(s.weapon).offhand
-		end
-		local locals, grips, low = Skeleton.pose(k, p, s.hand, handle, s.missing)
+		local locals, grips, low = Skeleton.pose(k, p, s.hand, s.weapon and heldOf(s.weapon), s.missing)
 		-- Pose.solve lowers the body onto its lowest foot. Feet are placed over the ground here already.
 		return locals, if #s.supports > 0 then low else 0, grips
 	end
