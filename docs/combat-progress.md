@@ -2,6 +2,13 @@
 
 Newest first. Numbers and full test tables: combat-test-results.md. Open problems: combat-known-issues.md.
 
+## Straight hits and a guard that follows (2026-12-25, `bd5ecb2`)
+- Chop and Kick now cross the midline (15 and 14 degrees inward, as data). Chop at 2.5 to 4.5 studs cuts 54 to 88 voxels of a target
+  within 0.3 studs of straight ahead (before: 6 dead ahead); a kick connects from 1.5 to 2.4 studs.
+- The server aims a held guard in line and height. Voxels let through over 9 placements: Slash 13 of 370, Backslash 23 of
+  370, Chop 2 of 594. From behind a guard gives nothing.
+- Local suite: 181 run, 0 failed, 14 need Studio. Seen in Play: kick without arms, Chop stopped by a guard, simultaneous slashes.
+
 ## Real clients, crowds and latency (2026-12-25, `f52754f`)
 Two or three real clients in Studio; every one matched the server voxel for voxel after every phase.
 - Late join in the middle of a fight, leaving, cheating (garbage, flood, replay, teleport, speed, attacks while dead): passed. The
@@ -37,8 +44,6 @@ step order, network layer, player input. Pushed to Studio, all modules verified 
 Baseline snapshot, architecture and contracts, local test runner and type check.
 
 ## Next
-1. Bad connection (3G).
-2. Chop and Kick must hit a target straight ahead; refit the High guard.
+1. A kick beats a raised guard (in work).
+2. The whole suite in the real engine on the final code; load measurement again.
 3. Cost of a cut and of a crowded sweep, if a live server shows the need.
-4. Visual pass in Play: no arms (kick), clash. Seen and correct: one leg (hops, still swings), sword arm lost (unarmed, sword on
-   the floor), both legs lost (dead).
