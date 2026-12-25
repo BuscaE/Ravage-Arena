@@ -130,6 +130,12 @@ end
 
 local posture
 
+-- How far a stopped blow is thrown back, as a share of its active window, at `stopped` seconds after the stop.
+local function rebound(w: Weapons.Weapon, move: Weapons.Move, u: number, stopped: number): number
+	local most = if move.profile.stops then 0.2 else 0.75 - 0.3 * (w.heft or 0.5)
+	return math.min(most, u + 0.15) * (1 - math.exp(-stopped / 0.08))
+end
+
 local pool: { Posture.Posture } = {}
 local function scratch(index: number): Posture.Posture
 	local p = pool[index]
@@ -142,6 +148,7 @@ end
 
 -- The same body as it was when it still had a weapon in a hand and a limb that is gone now.
 local former = Posture.new()
+local whole: { number } = table.create(12, 0) -- what acted on that body
 local function earlier(scene: Scene, weapon: string, limb: string): Scene
 	local state = table.clone(scene.state)
 	local arm = limb == "RightArm" or limb == "LeftArm"
@@ -149,30 +156,41 @@ local function earlier(scene: Scene, weapon: string, limb: string): Scene
 	if weapon == "" then
 		state.weapon, state.hand = nil, nil
 	elseif w and w.hands > 0 then
-		state.weapon, state.hand = weapon, if arm then limb else state.hand or "RightArm"
+		-- the limb names the hand only if that hand is what was lost
+		state.weapon = weapon
+		state.hand = state.hand or (if arm and w.hands == 1 then limb else "RightArm")
 	end
 	if state.missing[limb] then
 		state.missing = table.clone(state.missing)
 		state.missing[limb] = nil
 	end
 	local legs = Gait.base(scene.k, state, scene.vel, scene.pace, former)
-	Strain.add(scene.strain, former)
-	return { k = scene.k, state = state, base = former, strain = scene.strain, vel = scene.vel, pace = scene.pace, legs = legs }
+	Strain.of(state, scene.pace, whole)
+	Strain.add(whole, former)
+	return { k = scene.k, state = state, base = former, strain = whole, vel = scene.vel, pace = scene.pace, legs = legs }
 end
 
 -- The posture an action starts out of: the interrupted one, running out over a moment, or the body's own.
 local function origin(scene: Scene, action: Action, t: number, depth: number): Posture.Posture
 	local from = action.from
+	local dropped: string?, behind = nil :: string?, nil :: number?
 	if action.kind == "Stagger" and (action.move == "LimbLost" or action.move == "WeaponLost") then
+		local kept = scene.state.weapon
 		scene = earlier(scene, action.weapon, action.limb)
+		if scene.state.weapon and (not kept or action.limb == "LeftArm" or action.limb == "RightArm") then
+			dropped, behind = scene.state.hand, Weapons.get(scene.state.weapon).offhand
+		end
 	elseif from and from.move == "Held" then
 		return earlier(scene, from.weapon, from.limb).base
 	end
-	if not from or depth > 4 then
-		return scene.base
+	local out = scene.base
+	if from and depth <= 4 then
+		out = scratch(depth)
+		posture(scene, from, (action.fromT or 0) + GLIDE * (1 - math.exp(-t / GLIDE)), out, depth + 1)
 	end
-	local out = scratch(depth)
-	posture(scene, from, (action.fromT or 0) + GLIDE * (1 - math.exp(-t / GLIDE)), out, depth + 1)
+	if dropped and behind then
+		Skeleton.letGo(scene.k, out, dropped, behind)
+	end
 	return out
 end
 
@@ -199,8 +217,17 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 	local s = if at < action.startup then at / action.startup
 		elseif at < action.startup + move.active then 1 + (at - action.startup) / move.active
 		else 2 + (at - action.startup - move.active) / move.recovery
-	Clip.sample(clip, s, out)
 	local stopped = if action.stopAt then t - action.stopAt else -1
+	if stopped > 0 and s > 1 and s <= 2 and not kicking then
+		-- the weapon bounces off, and arms, chest and hips go back the way they came; the feet stand
+		local thrown = rebound(w, move, s - 1, stopped)
+		Clip.sample(clip, s, out)
+		Clip.sample(clip, s - thrown, out, 1, 26)
+		out[37] = 1
+		at -= thrown * move.active
+	else
+		Clip.sample(clip, s, out)
+	end
 	if kicking then
 		Strain.add(scene.strain, out)
 		-- the arms keep what they hold
@@ -227,8 +254,8 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 	if weight > 0 then
 		local th = SwingPose.angle(move, action.startup, at)
 		if stopped > 0 then
-			local bounce = if move.profile.stops then 0.15 else 0.75
-			th -= math.sign(move.arc.to - move.arc.from) * bounce * (1 - math.exp(-stopped / 0.05))
+			local bounce = if move.profile.stops then 0.1 else 0.35
+			th -= math.sign(move.arc.to - move.arc.from) * bounce * (1 - math.exp(-stopped / 0.08))
 		end
 		if kicking then
 			thrust(scene, out, action, move, th, weight)
@@ -336,7 +363,7 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		out[38] = scene.base[38]
 	end
 	-- the blow moves the trunk at once, the arms are pulled along
-	local into = math.min(0.09, 0.3 * action.duration)
+	local into = math.min(if why == "LegLost" then 0.13 elseif name then 0.09 else 0.065, 0.3 * action.duration)
 	if t < 2 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (2 * into))
 	end

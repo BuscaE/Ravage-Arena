@@ -142,12 +142,13 @@ function Character.poseAt(self: Character, alpha: number, rewind: number?): Solv
 	return found
 end
 
--- World frame of what `limb` holds (default: the limb that is acting, else the weapon hand); -Z runs along the weapon.
+-- World frame of what `limb` holds (default: the limb that strikes or guards, else the weapon hand); -Z runs along the weapon.
 function Character.gripAt(self: Character, alpha: number, limb: string?, rewind: number?): CFrame
 	local name = limb
 	if not name then
 		local state = self:stateAt(alpha, rewind)
-		name = if state.action then state.action.limb else state.hand
+		local action = state.action
+		name = if action and (action.kind == "Attack" or action.kind == "Guard") then action.limb else state.hand
 	end
 	local at = self:poseAt(alpha, rewind)
 	local held = (self.kit.limbs :: { [string]: Pose.Limb })[name :: string]

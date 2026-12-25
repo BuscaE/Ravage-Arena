@@ -229,6 +229,19 @@ function Skeleton.hand(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
 	return hand
 end
 
+-- Writes down where the free hand is while it holds the handle of what `main` holds, for when it no longer does.
+function Skeleton.letGo(k: Skeleton, p: Posture.Posture, main: string, behind: number)
+	local trunk = Skeleton.trunk(k, p)
+	local arm, other = k.arms[if main == "LeftArm" then 2 else 1], k.arms[if main == "LeftArm" then 1 else 2]
+	local _, hand, hinge, _, _, lower, side = armOf(arm, p, trunk)
+	local c = arm.first
+	local at = CFrame.fromMatrix(ZERO, side, hinge, -lower) * fist(p[c + 4] * arm.side, p[c + 5] * arm.side, p[c + 6])
+	local o = other.first
+	local own = trunk.torsoAt + trunk.torso * (other.shoulder + Vector3.new(p[o] * other.side, p[o + 1], p[o + 2]) * other.length)
+	Skeleton.place(other, p, trunk, own:Lerp(hand + at.ZVector * behind, p[38]))
+	p[38] = 0
+end
+
 -- The turn that lifts a weapon held at `hand` off the ground, if it is in it.
 local function lifted(held: Held, hand: Vector3, at: CFrame, side: number): CFrame?
 	local dir, edge = -at.ZVector, at.XVector.Y

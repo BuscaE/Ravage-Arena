@@ -418,7 +418,8 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 	if kind == "Hit" or kind == "WeaponLost" then
 		local duration = event.duration or (if kind == "WeaponLost" then LOST_TIME else 0)
 		if duration > 0 then
-			stagger(m, now, duration, if kind == "WeaponLost" then "WeaponLost" else nil, nil, nil, event.yaw)
+			local lost = kind == "WeaponLost"
+			stagger(m, now, duration, if lost then "WeaponLost" else nil, nil, nil, event.yaw, if lost then m.weapon else nil, if lost then m.held else nil)
 		end
 	elseif a and a.kind == "Attack" and not a.stopAt then
 		local stopped = table.clone(a)

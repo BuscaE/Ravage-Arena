@@ -71,6 +71,7 @@ local function stride(at: number, stance: number): number
 end
 
 local walk, run = Posture.new(), Posture.new()
+local landed, off = Posture.new(), Posture.new()
 
 -- Stretches a clip's cycle so that its feet stand as long as the pace says.
 local function warp(clip: Clip.Clip, at: number, stance: number): number
@@ -137,7 +138,8 @@ local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Pos
 	local idle = Library.get("Hop_Idle", left)
 	Clip.sample(idle, s.time / idle.length, walk)
 	local at, on, trail = 0, 1, 0
-	if s.air > 0 then
+	local hasty, sunk = 0, 0 -- a quick step to find one's balance leaves no time to swing the arms back first
+	if s.air > 0 or (s.air == 0 and s.rise > TAKE_OFF) then -- it passes 0 as it leaves the ground
 		local u = 0.5 - 0.5 * s.rise / math.sqrt(s.rise * s.rise + 2 * GRAVITY * s.air)
 		at = 2 + u
 		trail = 0.05 * math.sin(TAU * u)
@@ -146,14 +148,21 @@ local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Pos
 		on = 1 - smooth((s.landed - LAND - 0.02) / 0.3)
 		at = math.min(1, s.landed / LAND)
 		if s.air < 0 then
-			local sunk = math.min(1, -s.air / SINK)
+			sunk = math.min(1, -s.air / SINK)
 			sunk += (1 - sunk) * math.clamp((s.rise - TAKE_OFF) / TAKE_OFF, 0, 1)
 			on = math.max(on, smooth(3 * sunk))
 			at = 1 + sunk
+			hasty = smooth((-s.rise - 1.8) / 1.4)
 		end
 	end
 	if on > 0 then
 		Clip.sample(Library.get("Hop_Cycle", left), at, run)
+		if hasty > 0 then
+			Clip.sample(Library.get("Hop_Cycle", left), 1, landed, 13, 26)
+			Clip.sample(Library.get("Hop_Cycle", left), 2, off, 13, 26)
+			Posture.blend(landed, off, smooth(sunk), landed, 13, 26)
+			Posture.blend(run, landed, hasty, run, 13, 26)
+		end
 		Posture.blend(walk, run, on, walk)
 	end
 	Posture.blend(p, walk, 1, p, 1, 12)

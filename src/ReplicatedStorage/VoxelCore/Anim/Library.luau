@@ -2,6 +2,7 @@
 -- All clips by name, prepared once per side: a fighter who holds the weapon in the left hand plays them mirrored.
 
 local Clip = require(script.Parent.Clip)
+local Weapons = require(script.Parent.Parent.Weapons)
 
 local sources: { [string]: Clip.Data } = {}
 for _, module in script.Parent.Clips:GetChildren() do
@@ -45,6 +46,16 @@ function Library.names(): { string }
 	end
 	table.sort(list)
 	return list
+end
+
+-- Any weapon may be picked up in a fight: what is missing has to show now, not then.
+for id, w in Weapons.all do
+	for move in w.moves do
+		assert(Library.has(`{id}_{move}`), `there is no clip for {id} {move}`)
+	end
+	for _, name in if w.guard then { "Guard", "Idle", "Walk", "Run" } else {} do
+		assert(Library.has(`{id}_{name}`), `there is no clip for {id} {name}`)
+	end
 end
 
 return Library
