@@ -6,9 +6,11 @@ export type Range = { number }
 export type Combo = { weight: number, moves: { string } }
 export type Aim = { head: number, legs: number, error: number } -- shares of swings aimed there, and aim scatter
 -- A blow as it is meant: what move, how high (pitch), how far off the other's middle the body is turned (degrees,
--- negative = to its own right; mirrored when the weapon is in the left hand), and the gap at which its outer part arrives. `finish` blows go through the middle.
--- Measured against the Player kit (test L "maiming"): the rest take an arm or a leg.
-export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean? }
+-- negative = to its own right; mirrored when the weapon is in the left hand), and the gap at which its outer part
+-- arrives. `finish` blows go through the middle, the rest take an arm or a leg (measured against the Player kit,
+-- test L "maiming"). A `shin` cut takes both legs from close up: it is only opened with, from far enough, against
+-- somebody who is not coming in fast.
+export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?, shin: boolean? }
 export type Archetype = {
 	kit: string,
 	tempo: number, -- its windups take this many times as long, so that they can be read
@@ -52,6 +54,12 @@ local function strike(move: string, pitch: number, yaw: number, near: number, fa
 	return { move = move, pitch = pitch, yaw = yaw, near = near, far = far, weight = weight, finish = finish }
 end
 
+local function shin(move: string, pitch: number, yaw: number, near: number, far: number, weight: number): Strike
+	local cut = strike(move, pitch, yaw, near, far, weight)
+	cut.shin = true
+	return cut
+end
+
 local LONGSWORD = {
 	strike("Chop", -0.3, -14, 4, 6.6, 4), -- an arm
 	strike("Slash", -0.6, -35, 4.6, 5.7, 2), -- a leg
@@ -67,9 +75,9 @@ local KATANA = {
 	strike("Kesa", -0.4, 0, 6, 6.5, 3), -- an arm or a leg, with the tip
 	strike("Rise", -0.2, 0, 6, 6.5, 2), -- an arm
 	strike("Rise", 0, -20, 5.7, 6, 2), -- an arm
-	strike("Rise", -0.4, -35, 4.6, 5.5, 4), -- a leg
-	strike("Kesa", -0.5, -35, 5, 5.5, 2), -- a leg
-	strike("Crosscut", -0.6, -35, 6, 6.5, 1), -- a leg
+	shin("Rise", -0.4, -35, 4.6, 5.5, 4), -- a leg
+	shin("Kesa", -0.5, -35, 5, 5.5, 2), -- a leg
+	shin("Crosscut", -0.6, -35, 6, 6.5, 1), -- a leg
 	strike("Kesa", -0.2, 0, 4, 5.5, 2, true),
 	strike("Rise", -0.2, -20, 4, 5, 1, true),
 	strike("Crosscut", -0.4, 0, 4, 5.5, 2, true),

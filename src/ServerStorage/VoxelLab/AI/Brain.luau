@@ -298,7 +298,7 @@ local function followUp(self: Brain, distance: number, reach: number, finishing:
 		local strikes = self.archetype.strikes[action.weapon]
 		if strikes then
 			local follow = Tactics.strike(strikes, self.rng, finishing, function(s)
-				return s.move == move and distance >= s.near - 0.3 and distance <= s.far + 0.3
+				return not s.shin and s.move == move and distance >= s.near - 0.3 and distance <= s.far + 0.3
 			end)
 			if not follow then
 				return -- no blow of that kind from here that is not through the middle
@@ -533,6 +533,9 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 				local function fits(s: Archetypes.Strike): boolean
 					-- somebody already close is struck with the close blows, however fast they are still coming
 					local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival
+					if s.shin and (closing > 2 or arrival < 5.1) then
+						return false
+					end
 					-- beyond that the same blow goes through the middle
 					return low >= s.near - 0.6 and arrival <= s.far + 0.2
 				end
