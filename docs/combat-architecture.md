@@ -167,8 +167,8 @@ tested against targets as they were Rw ago, using current voxels. Swing against 
 it was up in the attacker's view **or** is up now: losing a limb is permanent, so doubt favours the defender.
 
 ### Guard
-A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High), each a set of arm and blade poses
-over aim in `Weapons`. Blocking is still blade against blade; nothing is reduced by a number. A raised guard that moves to
+A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
+a set of arm and blade poses over aim in `Weapons`, fitted per weapon against recorded swings. Blocking is still blade against blade; nothing is reduced by a number. A raised guard that moves to
 another line stays up on the way and cannot parry again. An attacker with latency meets the guard they saw.
 - The player holds one key. The server picks the line that meets the nearest swing coming from the front, as far as that
   player can have seen it (half their round trip ago), and moves the guard when a new swing starts. An explicit line wins.

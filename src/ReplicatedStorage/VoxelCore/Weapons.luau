@@ -106,6 +106,124 @@ local SWORD_BLOCKS = {
 	Kesa = "Left", Rise = "Right", Crosscut = "Left", Swing = "Left", Smash = "High",
 }
 
+-- BEGIN fitted guard tables
+-- Per weapon, fitted against the strikes of the kit characters. Diagonal meets the katana's Kesa, which no
+-- other line reaches; DiagonalOff meets it when attacker and defender use different hands.
+local LONGSWORD_LINES = {
+	Left = {
+		{ -1.46, -0.26, -1.73, -0.81, 0.10 },
+		{ -1.38, 0.03, -1.58, -0.64, 0.21 },
+		{ -1.58, 0.51, -1.55, -0.51, 0.37 },
+		{ -1.29, 0.88, -1.68, -0.48, 0.56 },
+		{ -1.60, 0.88, -1.91, 0.10, 0.76 },
+	},
+	Right = {
+		{ -0.46, -0.18, 1.97, -1.54, 0.71 },
+		{ -0.52, 1.05, 1.91, -1.45, 0.72 },
+		{ -0.20, 1.26, 1.82, -1.32, 0.29 },
+		{ 0.17, 1.35, 1.13, -1.22, 0.32 },
+		{ 0.04, 1.03, 1.17, -0.58, 0.21 },
+	},
+	High = {
+		{ 0.12, 1.35, -1.29, -0.22, 1.01 },
+		{ 0.16, 1.25, -1.42, -0.07, 0.73 },
+		{ -0.25, 0.88, -1.89, 0.65, 0.53 },
+		{ -0.29, 0.88, -1.87, 0.76, 0.55 },
+		{ -0.29, 0.88, -1.87, 0.76, 0.55 },
+	},
+	Diagonal = {
+		{ -0.81, 0.31, -1.75, -0.33, 0.27 },
+		{ -0.79, 0.38, -1.71, -0.18, 0.27 },
+		{ -0.81, 0.67, -1.56, -0.15, 0.38 },
+		{ -0.82, 1.02, -1.34, -0.10, 0.54 },
+		{ -0.82, 1.02, -1.34, -0.10, 0.54 },
+	},
+	DiagonalOff = {
+		{ -0.32, 1.18, 1.89, -1.18, 0.42 },
+		{ -0.23, 1.26, 1.44, -1.20, 0.35 },
+		{ -0.27, 1.35, 0.78, -0.99, 0.40 },
+		{ 0.42, 1.35, 0.02, -0.24, 0.37 },
+		{ 0.36, 0.76, 0.49, -0.08, 0.80 },
+	},
+}
+local KATANA_LINES = {
+	Left = {
+		{ -1.60, -0.49, -1.50, -0.82, 0.27 },
+		{ -1.43, -0.09, -1.84, -0.70, 0.21 },
+		{ -1.53, 0.16, -1.30, -0.24, 1.42 },
+		{ -0.59, 0.60, -2.10, -0.22, 1.13 },
+		{ -1.35, 0.58, -0.80, -0.18, 1.00 },
+	},
+	Right = {
+		{ -0.41, -0.10, 2.02, -1.55, 0.36 },
+		{ -0.33, 0.82, 2.00, -1.50, 0.10 },
+		{ -0.01, 1.09, 1.74, -1.29, 0.48 },
+		{ -0.17, 1.20, 1.63, -1.04, 0.56 },
+		{ -0.17, 1.20, 1.63, -1.04, 0.56 },
+	},
+	High = {
+		{ 0.14, 0.64, -2.05, -0.00, 0.96 },
+		{ 0.45, 0.96, -1.61, 0.28, 0.74 },
+		{ -0.25, 0.97, -1.65, 0.36, 0.71 },
+		{ -0.43, 1.09, -1.70, 0.49, 0.51 },
+		{ -0.43, 1.09, -1.70, 0.49, 0.51 },
+	},
+	Diagonal = {
+		{ -0.80, 0.26, -1.94, -0.32, 0.25 },
+		{ -0.77, 0.30, -1.90, -0.33, 0.20 },
+		{ -0.77, 0.63, -1.69, -0.29, 0.10 },
+		{ -0.83, 1.02, -1.45, -0.22, 0.13 },
+		{ -0.19, 0.34, -2.35, 0.41, 0.65 },
+	},
+	DiagonalOff = {
+		{ -0.85, -0.17, 1.55, 0.13, 0.35 },
+		{ -0.35, 1.01, 2.07, -1.04, 0.40 },
+		{ -0.51, 1.08, 1.45, -0.19, 0.91 },
+		{ -0.08, 1.06, 1.55, -1.22, 0.57 },
+		{ -0.32, 0.97, 1.55, -1.55, 0.68 },
+	},
+}
+local HAMMER_LINES = {
+	Left = {
+		{ -1.43, -0.18, -1.61, -0.77, 0.22 },
+		{ -1.12, 0.05, -1.65, -0.64, 0.23 },
+		{ -1.45, 0.36, -1.69, -0.39, 0.17 },
+		{ -1.60, 0.58, -1.31, -0.15, 0.10 },
+		{ -1.60, 0.12, -1.60, -0.07, 0.10 },
+	},
+	Right = {
+		{ -0.59, -0.50, 2.00, -1.18, 1.29 },
+		{ -0.76, -0.21, 2.02, -0.94, 1.13 },
+		{ -0.36, 1.26, 1.82, -1.32, 0.40 },
+		{ 0.19, 1.21, 1.05, -1.13, 0.27 },
+		{ 0.19, 1.21, 1.05, -1.13, 0.27 },
+	},
+	High = {
+		{ 0.55, 0.74, -2.44, 0.48, 0.84 },
+		{ 0.47, 1.19, -1.44, 0.42, 0.80 },
+		{ -0.11, 1.17, -1.59, 0.30, 0.73 },
+		{ -0.18, 1.05, -1.66, 0.26, 0.66 },
+		{ -0.27, 1.00, -1.81, 0.57, 0.64 },
+	},
+	Diagonal = {
+		{ -0.89, 0.20, -2.00, -0.18, 0.49 },
+		{ -1.08, 0.33, -1.90, 0.05, 0.41 },
+		{ -1.27, 0.70, -1.57, 0.07, 0.35 },
+		{ -0.81, 1.26, -1.29, -0.22, 0.41 },
+		{ -0.83, 1.35, -1.43, 0.30, 0.46 },
+	},
+	DiagonalOff = {
+		{ -1.57, 0.39, 1.71, -0.42, 0.10 },
+		{ -0.67, 1.05, 1.88, -0.85, 0.16 },
+		{ -0.30, 1.10, 1.47, -1.25, 0.40 },
+		{ -1.53, 0.15, 1.48, 0.83, 0.37 },
+		{ -0.89, 0.01, 1.34, -1.01, 1.02 },
+	},
+}
+local KIT_BLOCKS = table.clone(SWORD_BLOCKS)
+KIT_BLOCKS.Kesa = "Diagonal"
+-- END fitted guard tables
+
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
 local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
 local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 255, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
@@ -199,7 +317,7 @@ Weapons.all = {
 			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0, nil, nil, 15), LONGSWORD_CUT), 1.1, 1.45, 35, 20),
 		},
 		openers = { "Slash", "Backslash", "Chop" },
-		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.75, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
+		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.75, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
 		clashRecoil = 0.42, clashWeight = 1,
 		slots = { Primary = "Slash", Secondary = "Backslash", Heavy = "Chop" },
 		heft = 0.5,
@@ -219,7 +337,7 @@ Weapons.all = {
 			Crosscut = styled(move("Crosscut", 0.18, 0.11, 0.38, 0.1, 0.13, {}, arc(0, 70, -85, 1.0), KATANA_CUT), 1.5, 1.1, 25, 35),
 		},
 		openers = { "Kesa", "Rise", "Crosscut" },
-		guard = { raise = 0.09, lower = 0.1, parryWindow = 0.28, parryStagger = 0.55, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
+		guard = { raise = 0.09, lower = 0.1, parryWindow = 0.28, parryStagger = 0.55, lines = KATANA_LINES, blocks = KIT_BLOCKS, default = "Left" },
 		clashRecoil = 0.4, clashWeight = 0.8,
 		slots = { Primary = "Kesa", Secondary = "Rise", Heavy = "Crosscut" },
 		offhand = 0.75, heft = 0.3,
@@ -238,7 +356,7 @@ Weapons.all = {
 			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0, nil, nil, 15), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
 		},
 		openers = { "Swing", "Smash" },
-		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
+		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
 		clashRecoil = 0.5, clashWeight = 2.2,
 		slots = { Primary = "Swing", Secondary = "Swing", Heavy = "Smash" },
 		offhand = 1.2, heft = 1,
@@ -252,7 +370,9 @@ function Weapons.get(id: string): Weapon
 	return assert(Weapons.all[id], `unknown weapon {id}`)
 end
 
-local OPPOSITE: { [string]: string } = { Left = "Right", Right = "Left" }
+local OPPOSITE: { [string]: string } = {
+	Left = "Right", Right = "Left", Diagonal = "DiagonalOff", DiagonalOff = "Diagonal",
+}
 
 -- The line that meets a move, given the hand (side +1 right, -1 left) the attacker swings it with.
 function Weapons.guardAgainst(w: Weapon, move: string, attackerSide: number): string?
