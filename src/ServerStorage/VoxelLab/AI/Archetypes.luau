@@ -96,11 +96,11 @@ local Archetypes: { [string]: Archetype } = {
 		chain = 0.6, feint = 0.05, probe = 0,
 		strikes = {
 			Hammer = { -- gaps at the start of the windup: the step into the blow is in them
-				strike("Swing", -0.2, -20, 2.8, 4.6, 8), -- an arm
-				strike("Swing", -0.6, -20, 3.8, 4.6, 3), -- a leg
+				strike("Swing", -0.2, -20, 2.8, 3.8, 8), -- an arm
+				strike("Swing", -0.6, -20, 3.4, 4, 3), -- a leg
 				strike("Swing", -0.4, -20, 7, 8, 2), -- an arm, with the far end
 				strike("Swing", -0.2, 20, 7, 8, 2),
-				strike("Smash", -0.6, 14, 4, 6, 1), -- the rare, slow one: an arm
+				strike("Smash", -0.6, 14, 4, 6, 2), -- the rare, slow one: an arm
 				strike("Swing", 0, 0, 4.5, 7, 2, true),
 				strike("Smash", 0, 0, 4.5, 6, 2, true),
 			},

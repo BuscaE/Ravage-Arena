@@ -466,7 +466,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		wanted = kickReach - 0.3
 	end
 	if turn and intent then
-		wanted = (intent.near + intent.far) / 2 + self.sloppy + 0.2
+		wanted = (intent.near + intent.far) / 2 + 0.2
 	elseif turn then
 		wanted = range + self.sloppy - (if weapon then math.max(0.9, -a.preferred) else 0.3)
 	elseif rested then
@@ -517,7 +517,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 				local function fits(s: Archetypes.Strike): boolean
 					-- somebody already close is struck with the close blows, however fast they are still coming
 					local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival
-					return low >= s.near - 0.6 and arrival <= s.far + self.sloppy
+					return low >= s.near - 0.6 and arrival <= s.far + 0.2 -- beyond that the same blow goes through the middle
 				end
 				local chosen: Archetypes.Strike? = if fits(intent) then intent else nil
 				if not chosen and (punishing or impatient or distance < intent.near) then
