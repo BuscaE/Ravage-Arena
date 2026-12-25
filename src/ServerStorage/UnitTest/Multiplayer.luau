@@ -535,18 +535,33 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			return f ~= nil and f.status.alive and not acting()
 		end)
 		local fighter = binding:fighterOf(leaver)
+		local removedAt: number? = nil
+		local removing = Players.PlayerRemoving:Connect(function(player)
+			if player == leaver then
+				removedAt = os.clock()
+			end
+		end)
 		local asked = os.clock()
 		tell(leaver, { cmd = "leave" })
-		local leaving = await(leaver, "leaving", 10)
-		local confirmedAfter = os.clock() - asked
-		local gone = waitFor(12, function()
-			return leaver.Parent == nil
+		local leaving = await(leaver, "leaving", 15)
+		local heard = os.clock()
+		local confirmedAfter = heard - asked
+		local gone = waitFor(30, function()
+			return removedAt ~= nil
 		end)
-		check(`{leaverName} left`, gone)
+		removing:Disconnect()
+		local failure = inbox[leaver] and inbox[leaver].leaveError
+		local branch = if not leaving then "no 'leaving' message from the client"
+			elseif failure then `LeaveTest raised: {failure.why}`
+			elseif leaving.canLeave then "CanLeaveTest true, LeaveTest called 0.5 s after its message"
+			else "CanLeaveTest FALSE, LeaveTest not called"
+		check(`{leaverName} left`, gone, branch .. (if not gone then "; still there after 30 s"
+			elseif leaving then string.format("; PlayerRemoving %.1f s after the message arrived", (removedAt :: number) - heard)
+			else string.format("; PlayerRemoving %.1f s after the order", (removedAt :: number) - asked)))
 		if not gone or not fighter then
 			return
 		end
-		local goneAfter = os.clock() - asked
+		local goneAfter = (removedAt :: number) - asked
 		task.wait(0.5)
 		local action = fighter.character.now.action
 		local swings: { number } = started[fighter.id] or {}

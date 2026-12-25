@@ -421,9 +421,17 @@ return function(probe: RemoteEvent, client: Client)
 				local action = own and own.state.action
 				confirmed = action ~= nil and action.kind == "Attack" and action.id ~= 0
 			until confirmed or os.clock() > till
-			probe:FireServer({ kind = "leaving", confirmed = confirmed })
-			if test:CanLeaveTest() then
-				test:LeaveTest()
+			local can: boolean = test:CanLeaveTest()
+			probe:FireServer({ kind = "leaving", confirmed = confirmed, canLeave = can })
+			if can then
+				task.wait(0.5) -- on a bad line, leaving at once could take the message with it
+				local left, why = pcall(function()
+					test:LeaveTest()
+				end)
+				if not left then
+					swinging = false
+					probe:FireServer({ kind = "leaveError", why = tostring(why) })
+				end
 			else
 				swinging = false
 			end
