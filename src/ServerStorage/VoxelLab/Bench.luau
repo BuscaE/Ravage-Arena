@@ -9,6 +9,7 @@ local Mannequin = require(Core.Mannequin)
 local VoxelView = require(Core.VoxelView)
 local Attack = require(Core.Attack)
 local Humanoid = require(Core.Humanoid)
+local Weapons = require(Core.Weapons)
 local World = require(Lab.World)
 local Arena = require(Lab.Arena)
 local Character = require(Lab.Character)
@@ -291,7 +292,9 @@ local function summary(list)
 	return string.format("%.2f/%.2f/%.2f", pct(list, 0.5), pct(list, 0.95), pct(list, 1))
 end
 
-function Bench.arena(fighters, seconds, layout, resolution)
+-- cast: { { kitName, weapon } }, taken in turn; nil: block mannequins with swords, as all results before 2026-12-25.
+Bench.CAST = { { "Player", "Longsword" }, { "Raider", "Katana" }, { "Brute", "Hammer" }, { "Raider", "Longsword" } }
+function Bench.arena(fighters, seconds, layout, resolution, cast)
 	seconds, layout, resolution = seconds or 20, layout or "melee", resolution or 1
 	assert(layout == "melee" or layout == "duel" or layout == "idle" or layout == "walk", `unknown layout {layout}`)
 	local peaceful = layout == "idle" or layout == "walk"
@@ -352,7 +355,9 @@ function Bench.arena(fighters, seconds, layout, resolution)
 			slots[i] = { at = at, next = (i - 1) / fighters * 0.75 }
 		end
 		local function place(i)
-			list[i] = arena:spawn({ kit = Humanoid, frame = slots[i].at, weapon = "Sword" })
+			local role = if cast then cast[(i - 1) % #cast + 1] else nil
+			list[i] = if role then arena:spawn({ kitName = role[1], frame = slots[i].at, weapon = role[2] })
+				else arena:spawn({ kit = Humanoid, frame = slots[i].at, weapon = "Sword" })
 			if layout == "walk" then list[i].character.speed, list[i].character.turn = 4, 1.2 end
 		end
 		for i = 1, fighters do place(i) end
@@ -369,7 +374,9 @@ function Bench.arena(fighters, seconds, layout, resolution)
 				elseif not peaceful and clock >= slots[i].next then
 					slots[i].next = clock + 0.9
 					f.character.turn = rng:NextNumber(-1, 1)
-					local move = if f.character.now.weapon then ({ "Slash", "Backslash", "Chop" })[rng:NextInteger(1, 3)] else "Kick"
+					local held = f.character.now.weapon
+					local openers = if held then Weapons.get(held).openers else { "Kick" }
+					local move = openers[rng:NextInteger(1, #openers)]
 					if arena:request(f, { kind = "Attack", move = move, pitch = rng:NextNumber(-0.8, 0.4) }) and measure then
 						attacks += 1
 					end
@@ -424,7 +431,7 @@ function Bench.arena(fighters, seconds, layout, resolution)
 	folder:Destroy()
 	hidden:Destroy()
 
-	local head = `arena {layout} n{fighters} r{resolution} {seconds}s`
+	local head = `arena {if cast then "new cast " else ""}{layout} n{fighters} r{resolution} {seconds}s`
 	if not ok then return `INVALID {head}: driver error: {err}` end
 	if not peaceful and (attacks == 0 or cuts == 0) then return `INVALID {head}: {attacks} attacks, {cuts} cuts` end
 	local lines = { `{head}: {attacks} attacks, {cuts} cuts, {destroyed} voxels destroyed, {detached} pieces, {clashes} clashes, {respawns} respawns` }
