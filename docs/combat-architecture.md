@@ -132,6 +132,11 @@ it was up in the attacker's view **or** is up now: losing a limb is permanent, s
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High), each a set of arm and blade poses
 over aim in `Weapons`. Blocking is still blade against blade; nothing is reduced by a number. A raised guard that moves to
 another line stays up on the way and cannot parry again. An attacker with latency meets the guard they saw.
+- The player holds one key. The server picks the line that meets the nearest swing coming from the front, as far as that
+  player can have seen it (half their round trip ago), and moves the guard when a new swing starts. An explicit line wins.
+- A guard counts only against attackers in the defender's front half: nobody braces against a blow from behind, even where
+  the raised blade happens to stick out into its path. Towards the flanks it blocks less and less by geometry alone. Both are
+  assumptions of the lead, not decisions of the user.
 
 ## Decisions
 | question | decision |

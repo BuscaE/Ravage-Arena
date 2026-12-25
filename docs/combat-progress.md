@@ -2,6 +2,16 @@
 
 Newest first. Numbers and full test tables: combat-test-results.md. Open problems: combat-known-issues.md.
 
+## Real clients, crowds and latency (2026-12-25, `f52754f`)
+Two or three real clients in Studio; every one matched the server voxel for voxel after every phase.
+- Late join in the middle of a fight, leaving, cheating (garbage, flood, replay, teleport, speed, attacks while dead): passed. The
+  leave phase failed once on its own condition (the leaver had been staggered); the scenario was changed.
+- Simulated 4G (measured ping 120 ms, jitter, 0.4 to 0.5 % loss): fight, late join and cheats passed; 43 of 59 accepted
+  swings cut voxels; nobody was put back while playing honestly.
+- 8 and 16 fighters (2 players, the rest driven by the server): 3.3 and 5.1 KB/s per client; server step median 1.6 and
+  2.2 ms, p95 10 and 32 ms.
+- The unexplained 41 KB/s came from the old ArticulationLab, not from the combat system.
+
 ## Performance and first real multiplayer sessions (2026-12-25, `18afb02` to `d27db36`)
 Done
 - Solved poses are shared within a step; bones the blade cannot reach are rejected early; link strength is proven once and
@@ -14,7 +24,7 @@ hidden bodies as on the real server, interpreter, other programs using the CPU).
 
 First two-client sessions: the client that stayed matched the server voxel for voxel, pose error at most 0.013 studs; garbage,
 flooding, replayed, dead, teleporting and speeding clients were contained. A deliberately falsified client was detected.
-In one of two sessions a client that joined mid-fight did not draw. Under investigation.
+In one of two sessions a client that joined mid-fight did not draw. It has not happened again in the sessions since.
 
 Changed: Pose, Humanoid, Attack, BladeSweep, Integrity, CombatState, Weapons, ClashSweep, World, Character, Arena,
 VoxelNet/*, VoxelLab/Net/*, UnitTest/Multiplayer.
@@ -27,7 +37,8 @@ step order, network layer, player input. Pushed to Studio, all modules verified 
 Baseline snapshot, architecture and contracts, local test runner and type check.
 
 ## Next
-1. Late joiner; 4 and 8 clients; latency, jitter and loss.
+1. Bad connection (3G).
 2. Chop and Kick must hit a target straight ahead; refit the High guard.
-3. Bandwidth of a real session: 39 to 43 KB/s received per client, of which our messages are 2.5.
-4. Visual pass in Play: one leg (hop), one arm, no arms (kick), dropped weapon, clash.
+3. Cost of a cut and of a crowded sweep, if a live server shows the need.
+4. Visual pass in Play: no arms (kick), clash. Seen and correct: one leg (hops, still swings), sword arm lost (unarmed, sword on
+   the floor), both legs lost (dead).

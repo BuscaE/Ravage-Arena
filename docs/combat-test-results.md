@@ -17,6 +17,32 @@ State on 2026-12-25: HEAD d27db36 plus uncommitted work. Owner: qa.
   type check 0 findings. `Weapons` and `SwingPose` were being edited at the time (Chop, Kick, High line), so the Chop
   numbers below are expected to move. The other modules were not rerun after those edits.
 
+## Sessions with real clients (Studio, f52754f, 2 clients on this computer, no simulated latency)
+
+Run by main. Two extra Studio windows and local test runs shared the CPU, so the maxima are pessimistic. Client windows
+were throttled in the background, so their frame times are not reported.
+
+| Phase | Result |
+|---|---|
+| join | pass (a third client joined during the fight) |
+| leave | 1 fail: the scenario's own condition ("leaver was in mid swing"; the fighter was in Stagger). The condition has since been changed and NOT rerun. The other leave checks passed |
+| cheat | pass |
+| traffic | pass |
+| control (no game running) | pass |
+| crowd, 8 fighters | pass; every client exact afterwards |
+| crowd, 16 fighters | pass; every client exact afterwards |
+
+The crowds were driven by the server: 2 real players, not 8 or 16.
+
+| Fighters | Our messages per client (world + motion) | Arena step p50 / p95 / max | Server frame p50 / p95 / max |
+|---|---|---|---|
+| 8 | 3.3 KB/s (0.60 + 2.73) | 1.6 / 10.1 / 167 ms | 17.0 / 27.1 / 209 ms |
+| 16 | 5.1 KB/s (1.83 + 3.31) | 2.2 / 31.7 / 284 ms | 17.0 / 57.0 / 337 ms |
+
+Total traffic received by a client (Play, one client): 45.0 KB/s with the old ArticulationLab in the workspace, 4.1
+without it, and 3.9 with no combat at all. The difference was the lab's walking target. The session figures of 45 to 47
+KB/s total receive include the lab.
+
 ## Guard (local, working tree)
 Share of the voxels cut by the same swing without a guard that a held guard saves, at 2.5 / 3.5 / 4.5 studs.
 

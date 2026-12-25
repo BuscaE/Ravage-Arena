@@ -1,25 +1,54 @@
-# Script inventory
+# Module inventory
 
-Exported 2026-12-25 from Studio place `combbat testing` (placeId 74696878649606).
-Verification: byte length and Adler-32 of each file compared with `Source` as computed inside Studio.
+Folders under `src/` match the services of the place `combbat testing` (placeId 74696878649606). `*.server.luau` is a Script,
+`*.client.luau` a LocalScript, everything else a ModuleScript. Files and Studio do not synchronise by themselves: a commit is
+pushed on purpose and afterwards every module's length and Adler-32 are compared with its `Source` in Studio.
+The first export (18 modules, all matching) is commit `6ca10cc`. How the parts work together: `docs/combat-architecture.md`.
 
-| Studio location | Class | Local file | Bytes | Lines | Adler-32 | Match |
-|---|---|---|---|---|---|---|
-| `ServerScriptService.VoxelLabServer` | Script | `src/ServerScriptService/VoxelLabServer.server.luau` | 9674 | 268 | 8c5b56cd | yes |
-| `ServerScriptService.ArticulationLabServer` | Script | `src/ServerScriptService/ArticulationLabServer.server.luau` | 6881 | 171 | c5ecd124 | yes |
-| `ServerStorage.VoxelLab.Config` | ModuleScript | `src/ServerStorage/VoxelLab/Config.luau` | 1385 | 31 | fe9fcb06 | yes |
-| `ServerStorage.VoxelLab.VoxelGrid` | ModuleScript | `src/ServerStorage/VoxelLab/VoxelGrid.luau` | 6105 | 164 | 15a8b071 | yes |
-| `ServerStorage.VoxelLab.Mannequin` | ModuleScript | `src/ServerStorage/VoxelLab/Mannequin.luau` | 1357 | 42 | 8a629db3 | yes |
-| `ServerStorage.VoxelLab.BladeSweep` | ModuleScript | `src/ServerStorage/VoxelLab/BladeSweep.luau` | 6614 | 179 | ce3dd544 | yes |
-| `ServerStorage.VoxelLab.Connectivity` | ModuleScript | `src/ServerStorage/VoxelLab/Connectivity.luau` | 4981 | 144 | 4f8414ec | yes |
-| `ServerStorage.VoxelLab.Attack` | ModuleScript | `src/ServerStorage/VoxelLab/Attack.luau` | 4557 | 118 | a96bb6bb | yes |
-| `ServerStorage.VoxelLab.VoxelView` | ModuleScript | `src/ServerStorage/VoxelLab/VoxelView.luau` | 7574 | 225 | 7db177a7 | yes |
-| `ServerStorage.VoxelLab.World` | ModuleScript | `src/ServerStorage/VoxelLab/World.luau` | 17630 | 476 | 8f5fdb0e | yes |
-| `ServerStorage.VoxelLab.Bench` | ModuleScript | `src/ServerStorage/VoxelLab/Bench.luau` | 14796 | 355 | 4c9cd06f | yes |
-| `ServerStorage.VoxelLab.Rig` | ModuleScript | `src/ServerStorage/VoxelLab/Rig.luau` | 2114 | 52 | 36b1cd40 | yes |
-| `ServerStorage.VoxelLab.Humanoid` | ModuleScript | `src/ServerStorage/VoxelLab/Humanoid.luau` | 5864 | 143 | f8de06ad | yes |
-| `ServerStorage.VoxelLab.Character` | ModuleScript | `src/ServerStorage/VoxelLab/Character.luau` | 8914 | 264 | 8a5b6d3f | yes |
-| `ServerStorage.UnitTest.RunUnitTest` | ModuleScript | `src/ServerStorage/UnitTest/RunUnitTest.luau` | 2450 | 55 | 5d981d6a | yes |
-| `ServerStorage.UnitTest.Cases.A_Logic_Test` | ModuleScript | `src/ServerStorage/UnitTest/Cases/A_Logic_Test.luau` | 14271 | 303 | d6b3c5a8 | yes |
-| `ServerStorage.UnitTest.Cases.B_World_Test` | ModuleScript | `src/ServerStorage/UnitTest/Cases/B_World_Test.luau` | 10398 | 221 | 4a4a0593 | yes |
-| `ServerStorage.UnitTest.Cases.C_Articulation_Test` | ModuleScript | `src/ServerStorage/UnitTest/Cases/C_Articulation_Test.luau` | 32883 | 622 | 33ca2d16 | yes |
+## ReplicatedStorage.VoxelCore: rules and geometry, same code on server and client
+| Module | Purpose |
+|---|---|
+| Config | sizes, sweep clock, limits |
+| VoxelGrid | the canonical voxels: occupancy, durability, region, bone per cell |
+| Connectivity | which cells hang together; weak bridges |
+| Rig, Pose | bones; pose of any kit at any instant, hop and walk included |
+| Humanoid, HumanoidBody, Mannequin | the humanoid kit: voxels, bones, postures; its body plan; a plain test body |
+| Integrity | body status (arms, legs, head, torso) from voxels and connectivity |
+| Weapons | weapon data: boxes, moves, arcs, cut profiles, guard lines |
+| SwingPose | arm and weapon pose along an arc |
+| Attack | one swing: phases and the blade's path in fixed sweep segments |
+| BladeSweep | which voxels a moving box really touches |
+| ClashSweep | weapon against weapon, guard and wall, from the real paths |
+| CombatState | attack, feint, guard, stagger; what may start when; choice of the guard line |
+| VoxelView | drawing: merged boxes welded to one root |
+
+## ReplicatedStorage.VoxelNet
+| Module | Purpose |
+|---|---|
+| Protocol | encoding of every message, both directions, and its validation |
+| ClientWorld | the client's picture: bodies, interpolation, own swing predicted |
+| Census, ProbeClient | diagnosis in test sessions; the bot that plays |
+
+## ServerStorage.VoxelLab
+| Module | Purpose |
+|---|---|
+| World | structures, sweeps, the cut transaction, fragments and their clean-up |
+| Character | a posed fighter: history for rewinding, weapon in hand |
+| Arena | the fight: requests, step order, clashes, consequences, dropped weapons |
+| Obstacles | walls between blade and target |
+| Net.PlayerBinding | a player's capsule and its fighter |
+| Net.RequestGuard, Net.MovementGuard | rate and sequence limits; speed and teleport limits |
+| Net.Replicator | what each client is told, and when |
+| Net.Probe | server side of the diagnosis |
+| Bench | repeatable load measurements |
+
+## Entry points
+| Script | Purpose |
+|---|---|
+| ServerScriptService.CombatServer | runs the arena and the network layer |
+| StarterPlayerScripts.CombatClient, CombatInput | drawing loop, camera; Input Action System bindings |
+| ServerScriptService.VoxelLabServer, ArticulationLabServer | the two earlier laboratories |
+
+## ServerStorage.UnitTest
+RunUnitTest runs Cases A (logic), B (cuts), C (posed bodies), D (weapons, states), E (body status), F (network), G (whole
+fights). Support holds shared checks. Multiplayer and MultiplayerChecks drive sessions with real clients.

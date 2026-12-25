@@ -24,3 +24,6 @@ Accepted limits
 - Client frame times from multiplayer sessions are not usable: Studio throttles windows in the background to 15 frames per
   second. The milliseconds our client code needs per frame are valid.
 - `Players.CharacterAutoLoads` is off in the place: the combat server creates each player's capsule itself.
+- The older ArticulationLab sends about 41 KB/s to every client, all the time: its target walks for ever and its parts are
+  replicated. Measured in Play: 45.0 KB/s received with the lab, 4.1 without. The combat system itself needs 3 to 5. The lab
+  is left as it was; remove or stop it before real players join.
