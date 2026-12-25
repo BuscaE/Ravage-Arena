@@ -131,19 +131,6 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
--- Studio only: the server's probe asks what this client has received and is showing.
-if RunService:IsStudio() then
-	local function attach(child: Instance)
-		if child.Name == "Probe" and child:IsA("RemoteEvent") then
-			(require :: any)(ReplicatedStorage.VoxelNet.ProbeClient)(child, world, worldRemote, motionRemote)
-		end
-	end
-	net.ChildAdded:Connect(attach)
-	for _, child in net:GetChildren() do
-		attach(child)
-	end
-end
-
 local groundRay = RaycastParams.new()
 groundRay.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -181,12 +168,15 @@ local function aim(): number
 end
 
 local sequence = 0
-local function send(kind: Protocol.IntentKind, move: number)
+local function nextSequence(): number
 	sequence = (sequence + 1) % 65536
-	intentRemote:FireServer(Protocol.encodeIntent({ seq = sequence, kind = kind, move = move, pitch = aim() }))
+	return sequence
+end
+local function send(kind: Protocol.IntentKind, move: number)
+	intentRemote:FireServer(Protocol.encodeIntent({ seq = nextSequence(), kind = kind, move = move, pitch = aim() }))
 end
 
-CombatInput({
+local actions = {
 	attack = function(move: string)
 		local index = table.find(Protocol.MOVES, move)
 		if not index then
@@ -205,4 +195,22 @@ CombatInput({
 	pickup = function()
 		send("Pickup", 0)
 	end,
-})
+}
+CombatInput(actions)
+
+-- Studio only: the server's probe asks what this client has received and is showing, and in automated tests drives a
+-- bot through the same handlers the keys use.
+if RunService:IsStudio() then
+	local function attach(child: Instance)
+		if child.Name == "Probe" and child:IsA("RemoteEvent") then
+			(require :: any)(ReplicatedStorage.VoxelNet.ProbeClient)(child, {
+				world = world, worldRemote = worldRemote, motionRemote = motionRemote, intentRemote = intentRemote,
+				helloRemote = helloRemote, actions = actions, sequence = nextSequence,
+			})
+		end
+	end
+	net.ChildAdded:Connect(attach)
+	for _, child in net:GetChildren() do
+		attach(child)
+	end
+end

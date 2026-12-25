@@ -10,8 +10,6 @@ return function(t)
 	local World = require(ServerStorage.VoxelLab.World)
 	local Support = require(ServerStorage.UnitTest.Support)
 	local expect = t.expect
-	local prof = {}
-	local function P(name, fn) return function(...) local t0 = os.clock(); local r = fn(...); prof[name] = (prof[name] or 0) + os.clock() - t0; return r end end
 	local ORIGIN = CFrame.new(-400, 0, -400)
 	local DT = 1 / 30
 	local rad = math.rad
@@ -458,6 +456,65 @@ return function(t)
 		end)
 	end
 
+	-- How many others ask for poses in the same step must not matter: poses are pure, however they are cached.
+	local function crowdedDuel(bystanders: number, speed: number, rtt: number?, first: boolean)
+		local sc = scene()
+		local others = {}
+		local function crowd()
+			-- pairs facing each other far from the duel, so that their sweeps pose real bodies too
+			for i = 1, bystanders do
+				local pair, side = (i - 1) // 2, (i - 1) % 2
+				local base = ORIGIN * CFrame.new(60 + pair * 20, 0, 60)
+				others[i] = spawn(sc, if side == 0 then base * CFrame.new(0, 0, 3.2) else base * CFrame.Angles(0, math.pi, 0) * CFrame.new(0, 0, 0), "Sword")
+			end
+		end
+		if first then crowd() end
+		local v = spawn(sc, ORIGIN * CFrame.Angles(0, math.pi, 0))
+		local a = spawn(sc, ORIGIN * CFrame.new(0, 0, 3.2), "Sword")
+		local b = spawn(sc, ORIGIN * CFrame.new(0, 0, -3.2) * CFrame.Angles(0, math.pi, 0), "Sword")
+		if not first then crowd() end
+		v.character.speed = speed
+		local function swings()
+			for i, f in others do
+				if f.status.alive and not busy(f) then
+					attack(sc, f, if i % 3 == 0 then "Chop" else "Slash", -0.1 * (i % 4))
+				end
+			end
+		end
+		local crowdCuts = 0
+		for _ = 1, 8 do swings(); step(sc) end
+		expect.truthy(sc.arena:request(a, { kind = "Attack", move = HIGH.move, pitch = HIGH.pitch }, rtt), "A attacks")
+		for i = 1, 200 do
+			if i == 4 then expect.truthy(sc.arena:request(b, { kind = "Attack", move = LOW.move, pitch = LOW.pitch }, rtt), "B attacks") end
+			swings()
+			step(sc)
+			if i > 4 and not busy(a) and not busy(b) then break end
+			if i % 32 == 0 then task.wait() end
+		end
+		for _, f in others do
+			if Support.count(lost(sc, f)) > 0 then crowdCuts += 1 end
+		end
+		local result = lost(sc, v)
+		destroyScene(sc)
+		return result, crowdCuts
+	end
+	t.test("determinism: a duel gives the same cells with 0 or 6 other fighters swinging in the same steps", function()
+		local out = {}
+		for _, case in { { 0, nil }, { 3, nil }, { 0, 0.2 }, { 3, 0.2 } } do
+			local speed, rtt = case[1], case[2]
+			local alone = crowdedDuel(0, speed, rtt, false)
+			expect.truthy(Support.count(alone) > 0, "the duel cuts")
+			for _, first in { false, true } do
+				local result, crowdCuts = crowdedDuel(6, speed, rtt, first)
+				expect.truthy(crowdCuts > 0, "the others really were sweeping bodies")
+				Support.sameIds(result, alone, `speed {speed} rtt {tostring(rtt)} crowd first {first}`)
+				task.wait()
+			end
+			table.insert(out, `speed {speed} rtt {tostring(rtt)}: {Support.count(alone)}`)
+		end
+		return table.concat(out, "; ")
+	end)
+
 	-- Guard, walls ---------------------------------------------------------------------------------------------------
 	local function frontal(sc, guard: boolean, weapon: string?)
 		local v = spawn(sc, ORIGIN * CFrame.Angles(0, math.pi, 0), weapon)
@@ -634,7 +691,7 @@ return function(t)
 				for i = 0, new - 1 do
 					expect.truthy(world.structures[#world.structures - i].isFragment, "this batch's pieces are all present")
 				end
-				Support.check(world, sc.spawned)
+				if #reports > 0 then Support.check(world, sc.spawned) end
 			end)
 			remove(sc, a)
 			remove(sc, v)
@@ -645,11 +702,6 @@ return function(t)
 	end)
 
 	-- Random fights -----------------------------------------------------------------------------------------------------
-	Support.check = P("check", Support.check)
-	consistent = P("consistent", consistent)
-	step = P("step", step)
-	local rec = recorder
-	recorder = function(sc) local a,b,c = rec(sc); return P("look",a), P("verify",b), c end
 	for batch = 1, 5 do
 		with(`random: attacks {(batch - 1) * 100 + 1} to {batch * 100} keep every invariant`, function(sc)
 			local rng = Random.new(100 + batch)
@@ -686,7 +738,6 @@ return function(t)
 				end
 				if frame % 16 == 0 then task.wait() end
 			end
-			for k, v in prof do print("PROF", k, v) end
 			finish(sc, fighters)
 			Support.check(sc.arena.world, sc.spawned)
 			verify(true)

@@ -197,8 +197,8 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 			if (seg.to.Position - corner1 * (extent / 2)).Magnitude < reach + (seg.to.Position - seg.from.Position).Magnitude then
 				local known = #hits.order
 				for _, part in s.bones do
-					local from = posed(corner0, poses0, part.bone):Inverse() * seg.from
-					local to = posed(corner1, poses1, part.bone):Inverse() * seg.to
+					local from = posed(corner0, poses0, part.bone):ToObjectSpace(seg.from)
+					local to = posed(corner1, poses1, part.bone):ToObjectSpace(seg.to)
 					for _, box in attack.boxes do
 						BladeSweep.sweep(grid, box, from, to, seg.dt, hits, self.sweepStats, false, part, attack.profile.minSpeed, seg.time)
 					end

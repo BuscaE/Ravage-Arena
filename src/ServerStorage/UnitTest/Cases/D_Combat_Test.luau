@@ -555,35 +555,73 @@ return function(t)
 		return `clash at {one.attack.stoppedAt} s, step {at}`
 	end)
 
-	t.test("guard: matching the attacker's aim blocks every sword swing at fighting distance", function()
-		local checked = 0
+	-- The guard test a player cares about: how much of the body is cut before the blades meet.
+	t.test("guard: the matching line meets every move before the body, over distance, aim and facing error", function()
+		local bounds = grid:boneBounds()
+		local out = {}
 		for _, move in { "Slash", "Backslash", "Chop" } do
-			for _, pitch in { -0.7, 0, 0.3 } do
-				for _, distance in { 3.5, 4.5 } do
-					local m = SWORD.moves[move]
-					local swing = attack(move, pitch)
-					local guard = { id = 2, kind = "Guard", weapon = "Sword", limb = "RightArm", pitch = math.clamp(pitch, -0.6, 0.6), startup = 0.12, duration = math.huge }
-					local held = gripAt(armed({ frame = CFrame.new(0, 0, -distance) * CFrame.Angles(0, math.pi, 0), action = guard, actionT = 1 }))
-					local state = armed({ action = swing })
-					local blocked = false
-					for i = 0, 35 do
-						local function pose(alpha)
-							state.actionT = m.startup + m.active * (i + alpha) / 36
-							return gripAt(state)
+			local open, through = 0, 0
+			local m = SWORD.moves[move]
+			for _, pitch in { -0.6, -0.3, 0, 0.25 } do
+				for _, distance in { 2.4, 3.6, 5 } do
+					for _, degrees in { -30, 0, 30 } do
+						local line = Weapons.guardAgainst(SWORD, move, 1)
+						local guard = { id = 2, kind = "Guard", weapon = "Sword", move = line, limb = "RightArm", pitch = pitch, startup = 0.12, duration = math.huge }
+						local defender = armed({ frame = CFrame.new(0, 0, -distance) * CFrame.Angles(0, math.pi + rad(degrees), 0), action = guard, actionT = 1 })
+						local held = gripAt(defender)
+						local corner, poses = Pose.solve(Humanoid, rig, center, defender)
+						local state = armed({ action = attack(move, pitch) })
+						local hits, stats = BladeSweep.newHits(), BladeSweep.newStats()
+						local met = math.huge
+						local previous
+						for i = 0, 36 do
+							state.actionT = m.startup + m.active * i / 36
+							local now = gripAt(state)
+							if previous then
+								for _, part in bounds do
+									local bone = (corner * poses[part.bone]):Inverse()
+									BladeSweep.sweep(grid, BLADE, bone * previous, bone * now, m.active / 36, hits, stats, false, part, 12, i - 1)
+								end
+								local f = met == math.huge and ClashSweep.time(BLADE, previous, now, BLADE, held, held)
+								if f then met = i - 1 + f end
+							end
+							previous = now
 						end
-						local _, stops = ClashSweep.resolve({
-							{ id = 1, kind = "Swing", owner = 1, boxes = SWORD.boxes, pose = pose, from = 0, to = 1 },
-							{ id = 2, kind = "Guard", owner = 2, boxes = SWORD.boxes, pose = function() return held end, from = 0, to = 1 },
-						})
-						if stops[1] then blocked = true break end
+						for _, idx in hits.order do
+							if buffer.readu8(grid.region, idx) ~= VoxelGrid.Region.RightArm then
+								open += 1
+								-- hits.at is recorded as base + fraction * dt
+								if (hits.at[idx] - math.floor(hits.at[idx])) / (m.active / 36) + math.floor(hits.at[idx]) < met then through += 1 end
+							end
+						end
 					end
-					expect.truthy(blocked, `{move} at pitch {pitch}, {distance} studs`)
-					checked += 1
 				end
 				task.wait()
 			end
+			expect.truthy(open > 500, `{move}: the attack does cut an unguarded body ({open})`)
+			expect.truthy(through <= 0.15 * open, `{move}: {through} of {open} contacts got through`)
+			table.insert(out, `{move} {math.floor(100 * (1 - through / open) + 0.5)}%`)
 		end
-		return `{checked} swing/guard pairs blocked`
+		return "contacts prevented: " .. table.concat(out, ", ")
+	end)
+	t.test("guard: a move name or a line name picks the line; moving a raised guard cannot parry", function()
+		local m, c = CombatState.new(), caps()
+		expect.truthy(ask(m, 0, c, "GuardUp"))
+		expect.equal(m.action.move, "Left", "default"); expect.equal(m.action.startup, 0.12)
+		expect.equal(ask(m, 0.5, c, "GuardUp", "Slash"), false, "already on that line")
+		expect.truthy(ask(m, 0.5, c, "GuardUp", "Backslash"))
+		expect.equal(m.action.move, "Right"); expect.equal(m.action.startup, 0); expect.equal(m.action.from.move, "Left")
+		expect.truthy(ask(m, 1, c, "GuardUp", "High"))
+		expect.equal(m.action.move, "High")
+		expect.truthy(ask(m, 1.5, c, "GuardUp", nil, { pitch = -0.4 }), "re-aim")
+		expect.equal(m.action.move, "High", "keeps its line"); expect.near(m.action.pitch, -0.4, 1e-9)
+		local ok, why = ask(m, 2, c, "GuardUp", "Kick")
+		expect.equal(ok, false); expect.equal(why, "unknown guard line")
+		expect.equal(Weapons.guardAgainst(SWORD, "Slash", -1), "Right", "a left-handed attacker comes from the other side")
+		expect.equal(Weapons.guardAgainst(SWORD, "Kick", 1), nil)
+		-- a left-handed guard is the mirror image of a right-handed one on the opposite line
+		local a, b = { Weapons.guardPose(SWORD, "Left", 0.1, -1) }, { Weapons.guardPose(SWORD, "Right", 0.1, 1) }
+		expect.near(a[1], -b[1], 1e-9); expect.near(a[2], b[2], 1e-9); expect.near(a[3], -b[3], 1e-9)
 	end)
 
 	-- OBSTACLES (need the engine) -----------------------------------------------

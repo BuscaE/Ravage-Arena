@@ -137,6 +137,10 @@ local function blend(a: Posture, b: Posture, k: number): Posture
 		bones[i] = a.bones[i]:Lerp(b.bones[i], k)
 	end
 	for name, l in Humanoid.limbs do
+		if a.bones[l.upper] == b.bones[l.upper] and a.bones[l.lower] == b.bones[l.lower] and a.grip[name] == b.grip[name] then
+			grip[name] = a.grip[name]
+			continue
+		end
 		local ay, ap, ar, ab = measure(l, a.bones[l.upper], a.bones[l.lower])
 		local by, bp, br, bb = measure(l, b.bones[l.upper], b.bones[l.lower])
 		local bend = ab + (bb - ab) * k
@@ -242,24 +246,23 @@ local function strike(base: Posture, action: Pose.Action, u: number): Posture
 	return { bones = bones, grip = grip }
 end
 
-local function aim(yaw: number, pitch: number, side: number): Vector3
-	return Vector3.new(side * math.cos(pitch) * math.sin(yaw), math.sin(pitch), -math.cos(pitch) * math.cos(yaw))
+local function aim(yaw: number, pitch: number): Vector3
+	return Vector3.new(math.cos(pitch) * math.sin(yaw), math.sin(pitch), -math.cos(pitch) * math.cos(yaw))
 end
 
 local function guarding(base: Posture, action: Pose.Action): Posture
 	local w = Weapons.get(action.weapon)
-	local g = w.guard :: Weapons.Guard
 	local l = Humanoid.limbs[action.limb]
 	local bones, grip = table.clone(base.bones), table.clone(base.grip)
-	local torso = base.bones[B.Torso]
-	local parent = base.bones[B.Pelvis] * torso
-	-- Aimed well below level, the blade hangs point down; otherwise the legs could not be covered at all.
-	local low = action.pitch < -0.3
-	local arm = aim(g.armYaw, g.armPitch + 0.8 * action.pitch, l.side)
-	local upper, lower = SwingPose.point(l.root, l.mid, l.tip, 1.0, parent, arm)
+	local parent = base.bones[B.Pelvis] * base.bones[B.Torso]
+	local line = action.move or (w.guard :: Weapons.Guard).default
+	local handYaw, handPitch, bladeYaw, bladePitch, bend = Weapons.guardPose(w, line, action.pitch, l.side)
+	-- The arm is held with the same roll as when carrying, so that raising the guard does not twirl the blade.
+	local d = aim(handYaw, handPitch)
+	local elevation = math.atan2(d.Y, -d.Z)
+	local upper, lower = SwingPose.solve(l.root, l.mid, l.tip, bend, parent.Rotation, parent * d, parent * d:Cross(Vector3.new(0, math.cos(elevation), math.sin(elevation))))
 	bones[l.upper], bones[l.lower] = upper, lower
-	local bladePitch = (if low then -g.bladePitch else g.bladePitch) - 0.3 * math.max(0, action.pitch)
-	local blade = SwingPose.frame(aim(g.bladeYaw, bladePitch, l.side), -Vector3.zAxis)
+	local blade = SwingPose.frame(aim(bladeYaw, bladePitch), -Vector3.zAxis)
 	grip[action.limb] = (parent * upper * lower).Rotation:Inverse() * blade
 	return { bones = bones, grip = grip }
 end
@@ -335,9 +338,9 @@ local function full(s: State): (Posture, number)
 	return p, hop
 end
 
-function Humanoid.animate(s: State): (Rig.Poses, number)
+function Humanoid.animate(s: State): (Rig.Poses, number, { [string]: CFrame })
 	local p, lift = full(s)
-	return p.bones, lift
+	return p.bones, lift, p.grip
 end
 
 -- Grip frame in the rest space of the lower bone of `limb`: -Z runs along the weapon.

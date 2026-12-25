@@ -165,6 +165,11 @@ if RunService:IsStudio() then
 		return (require :: any)(Lab.Net.Probe).run(arena, seconds)
 	end
 	probe.Parent = ServerStorage
+
+	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
+	if type(args) == "table" and args.combat then
+		task.spawn((require :: any)(ServerStorage.UnitTest.Multiplayer), arena, binding, args)
+	end
 end
 
 RunService.Heartbeat:Connect(function(dt: number)

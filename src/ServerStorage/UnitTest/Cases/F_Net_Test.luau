@@ -560,4 +560,42 @@ return function(t)
 		end
 		return table.concat(lines, "; ")
 	end)
+
+	t.test("multiplayer checks: each one fails when what it guards is broken", function()
+		local Checks = require(game:GetService("ServerStorage").UnitTest.MultiplayerChecks)
+		local function body(changes)
+			local b = { alive = true, occupancy = "abc", missing = "LeftArm", weapon = "Sword", hand = "RightArm" }
+			for k, v in changes or {} do b[k] = v end
+			return b
+		end
+		expect.equal(#Checks.compare({ ["1"] = body() }, { ["1"] = body() }), 0, "identical")
+		for _, change in { { alive = false }, { occupancy = "abd" }, { missing = "" }, { weapon = "Kick" }, { hand = "LeftArm" } } do
+			expect.equal(#Checks.compare({ ["1"] = body() }, { ["1"] = body(change) }), 1, "one field off")
+		end
+		expect.equal(Checks.compare({ ["1"] = body() }, {})[1], "1 absent")
+		expect.equal(Checks.compare({}, { ["2"] = body() })[1], "2 ghost")
+
+		local walk, jump = {}, {}
+		for i = 0, 60 do
+			table.insert(walk, { t = i / 60, p = Vector3.new(12 * i / 60, 0, 0) })
+			table.insert(jump, { t = i / 60, p = Vector3.new(if i == 30 then 100 else 0, 0, 0) })
+		end
+		expect.truthy(Checks.excess(walk, 14.4, 9.7) <= 0, "honest walking is inside the range")
+		expect.truthy(Checks.excess(jump, 14.4, 9.7) > 80, "one teleported sample is caught")
+		local fast = {}
+		for i = 0, 180 do table.insert(fast, { t = i / 60, p = Vector3.new(36 * i / 60, 0, 0) }) end
+		expect.truthy(Checks.excess(fast, 14.4, 9.7) > 0, "triple speed is caught")
+
+		-- The real guard stays within the limit the flood check uses, and a missing guard would not.
+		local RequestGuard = require(game:GetService("ServerStorage").VoxelLab.Net.RequestGuard)
+		local guard, passed = RequestGuard.new(), 0
+		for i = 1, 300 do
+			if guard:accept("c", Protocol.encodeIntent({ seq = i, kind = "Attack", move = 1, pitch = 0 }), i / 300) then
+				passed += 1
+			end
+		end
+		local limit = Checks.allowed(1, RequestGuard.BURST, RequestGuard.RATE)
+		expect.truthy(passed >= 1 and passed <= limit, "guarded flood passes")
+		expect.truthy(300 > limit, "unguarded flood would fail")
+	end)
 end

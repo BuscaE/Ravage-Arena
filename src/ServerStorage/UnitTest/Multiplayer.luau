@@ -1,0 +1,634 @@
+--!strict
+-- Automated multiplayer session, run from the edit datamodel:
+--     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(n, { combat = true, clients = n, seconds = 15 })
+-- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
+-- remotes as a player; this side only tells them when, and watches. The one thing it does to the game itself is
+-- behead the cheating client's fighter (to test attacking while dead) and hold the dummies' attacks during the quiet
+-- phases. args.sabotage = "desync" makes one client misreport a voxel: the run must then FAIL.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local RunService = game:GetService("RunService")
+local LogService = game:GetService("LogService")
+local StudioTestService: any = game:GetService("StudioTestService")
+
+local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local RequestGuard = require(ServerStorage.VoxelLab.Net.RequestGuard)
+local MovementGuard = require(ServerStorage.VoxelLab.Net.MovementGuard)
+local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
+local Checks = require(script.Parent.MultiplayerChecks)
+local Support: any = require(script.Parent.Support)
+
+local TIME_LIMIT = 170 -- seconds; the session is ended with whatever has been found
+local POSE_LIMIT = 0.25 -- studs, a voxel is 0.3
+local FASTEST_ATTACK = 0.4 -- seconds; a chained sword swing is 0.41 from start to the next start
+
+local function scenario(arena: any, binding: any, args: any, lines: { string }, failed: { number })
+	local seconds: number = args.seconds or 15
+	local clients: number = args.clients or 2
+
+	local function note(text: string)
+		table.insert(lines, text)
+		print(`[multiplayer] {text}`)
+	end
+	local function check(name: string, ok: boolean, detail: string?)
+		if not ok then
+			failed[1] += 1
+		end
+		note(`{if ok then "PASS" else "FAIL"} {name}{if detail then ": " .. detail else ""}`)
+	end
+
+	-- Observation --------------------------------------------------------------------------------------------------
+	local errors: { string } = {}
+	LogService.MessageOut:Connect(function(message, kind)
+		if kind == Enum.MessageType.MessageError then
+			table.insert(errors, message)
+		end
+	end)
+
+	local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "Probe"
+	remote.Parent = net
+
+	local received: { [Player]: number } = {} -- payloads on the intent remote
+	local attackIntents = 0
+	(net:WaitForChild("Intent") :: RemoteEvent).OnServerEvent:Connect(function(player: Player, payload: unknown)
+		received[player] = (received[player] or 0) + 1
+		local intent = Protocol.decodeIntent(payload)
+		if intent and intent.kind == "Attack" then
+			attackIntents += 1
+		end
+	end)
+
+	local function playerOf(f: any): Player?
+		for _, player in Players:GetPlayers() do
+			if binding:fighterOf(player) == f then
+				return player
+			end
+		end
+		return nil
+	end
+
+	local quiet = false
+	local requests: { [Player]: { at: number, ok: boolean, dead: boolean } } & any = {}
+	local request = arena.request
+	arena.request = function(self: any, f: any, intent: any, rtt: number?)
+		local player = playerOf(f)
+		if not player then
+			if quiet then
+				return false, "held by the test"
+			end
+			return request(self, f, intent, rtt)
+		end
+		local dead = not f.status.alive
+		local ok, why = request(self, f, intent, rtt)
+		requests[player] = requests[player] or {}
+		table.insert(requests[player], { at = os.clock(), ok = ok, dead = dead, kind = intent.kind })
+		return ok, why
+	end
+
+	local hits: { [number]: boolean } = {} -- attack ids of players' fighters that destroyed voxels
+	local players: { [number]: boolean } = {} -- fighter ids that belonged to players
+	local hitCount, destroyed = 0, 0
+	local step = arena.step
+	arena.step = function(self: any, dt: number)
+		local reports = step(self, dt)
+		for _, r in reports do
+			destroyed += r.destroyed
+			for _, id in r.attacks do
+				if r.destroyed > 0 and not hits[id] and players[id // 1048576] then
+					hits[id] = true
+					hitCount += 1
+				end
+			end
+		end
+		return reports
+	end
+
+	local started: { [number]: { number } } = {} -- fighter id -> times its attacks started
+	local lastAction: { [number]: any } = {}
+	local track: { [number]: { Checks.Sample } } = {}
+	local travelled: { [Player]: number } = {}
+	RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		for _, f in arena.fighters do
+			local action = f.character.now.action
+			if action and action.kind == "Attack" and lastAction[f.id] ~= action.id then
+				lastAction[f.id] = action.id
+				started[f.id] = started[f.id] or {}
+				table.insert(started[f.id], now)
+			end
+			local t = track[f.id] or {}
+			track[f.id] = t
+			table.insert(t, { t = now, p = f.character.now.frame.Position })
+			if #t > 1200 then
+				table.remove(t, 1)
+			end
+		end
+		for _, player in Players:GetPlayers() do
+			local f = binding:fighterOf(player)
+			if f then
+				players[f.id] = true
+				local t = track[f.id]
+				if t and #t > 1 then
+					travelled[player] = (travelled[player] or 0) + (t[#t].p - t[#t - 1].p).Magnitude
+				end
+			end
+		end
+	end)
+
+	-- Talking to the bots ------------------------------------------------------------------------------------------
+	local inbox: { [Player]: { [string]: any } } = {}
+	remote.OnServerEvent:Connect(function(player: Player, message: unknown)
+		if type(message) == "table" and type((message :: any).kind) == "string" then
+			inbox[player] = inbox[player] or {}
+			inbox[player][(message :: any).kind] = message
+		end
+	end)
+	local function tell(player: Player, command: any)
+		if player.Parent then
+			remote:FireClient(player, command)
+		end
+	end
+	local function await(player: Player, kind: string, timeout: number): any
+		local till = os.clock() + timeout
+		repeat
+			local message = inbox[player] and inbox[player][kind]
+			if message then
+				inbox[player][kind] = nil
+				return message
+			end
+			task.wait(0.05)
+		until os.clock() > till or not player.Parent
+		return nil
+	end
+	local function waitFor(timeout: number, condition: () -> boolean): boolean
+		local till = os.clock() + timeout
+		while not condition() do
+			if os.clock() > till then
+				return false
+			end
+			task.wait(0.1)
+		end
+		return true
+	end
+	local function join(player: Player): boolean
+		if not waitFor(40, function()
+			return binding:fighterOf(player) ~= nil
+		end) then
+			return false
+		end
+		local till = os.clock() + 20
+		repeat
+			tell(player, { cmd = "ready" })
+			if await(player, "ready", 0.5) then
+				return true
+			end
+		until os.clock() > till
+		return false
+	end
+
+	-- The server's side of the comparison.
+	local function state(): { [string]: Checks.Body }
+		local out: { [string]: Checks.Body } = {}
+		for _, f in arena.fighters do
+			local now = f.character.now
+			local missing = {}
+			for name, gone in now.missing or {} do
+				if gone then
+					table.insert(missing, name)
+				end
+			end
+			table.sort(missing)
+			out[tostring(f.id)] = {
+				alive = f.status.alive and f.character.active, missing = table.concat(missing, ","),
+				occupancy = buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)),
+				weapon = now.weapon, hand = now.hand,
+			}
+		end
+		return out
+	end
+	local function unchanged(a: { [string]: Checks.Body }, b: { [string]: Checks.Body }): boolean
+		return #Checks.compare(a, b) == 0
+	end
+	local function acting(): boolean
+		for _, f in arena.fighters do
+			if f.character.active and f.character.now.action then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- Stops everyone, waits until nothing changes, and compares every client with the server.
+	local sabotaged = false
+	local function settle(label: string, present: { Player })
+		quiet = true
+		for _, player in present do
+			tell(player, { cmd = "stop" })
+		end
+		local till = os.clock() + 25
+		local replies: { [Player]: any } = {}
+		local before: { [string]: Checks.Body }? = nil
+		while os.clock() < till do
+			local last, since = state(), os.clock()
+			waitFor(math.max(0, till - os.clock()), function()
+				local now = state()
+				if acting() or not unchanged(last, now) then
+					last, since = now, os.clock()
+				end
+				return os.clock() - since > 1.5
+			end)
+			local asked = state()
+			table.clear(replies)
+			for _, player in present do
+				local sabotage = args.sabotage == "desync" and not sabotaged and player == present[1]
+				sabotaged = sabotaged or sabotage
+				if inbox[player] then
+					inbox[player].snapshot = nil -- a late answer to an earlier question
+				end
+				tell(player, { cmd = "snapshot", sabotage = sabotage })
+			end
+			for _, player in present do
+				replies[player] = await(player, "snapshot", 8)
+			end
+			if unchanged(asked, state()) then
+				before = asked
+				break
+			end
+		end
+		if not before then
+			check(`{label}: server came to rest`, false, "bodies still changing after 25 s; nothing compared")
+			return
+		end
+		local server = before :: { [string]: Checks.Body }
+		local count = 0
+		for _ in server do
+			count += 1
+		end
+		for _, player in present do
+			local reply = replies[player]
+			if not reply then
+				check(`{label}: {player.Name} matches the server exactly`, false, "no snapshot")
+				continue
+			end
+			local differences = Checks.compare(server, reply.fighters)
+			local armed = 0
+			for _, body in reply.fighters do
+				armed += if body.alive and body.weapon then 1 else 0
+			end
+			if reply.blades ~= armed then
+				table.insert(differences, `{reply.blades} blade parts for {armed} armed bodies`)
+			end
+			for _, id in reply.models do
+				if not server[id] then
+					table.insert(differences, `model left over for {id}`)
+				end
+			end
+			check(`{label}: {player.Name} matches the server exactly ({count} fighters)`, #differences == 0,
+				if #differences > 0 then table.concat(differences, ", ") else nil)
+
+			local worst, compared = 0, 0
+			for _, f in arena.fighters do
+				local shown = reply.fighters[tostring(f.id)]
+				local t = track[f.id]
+				if not shown or not shown.corner or not f.character.active or not t then
+					continue
+				end
+				local past = t[math.max(1, #t - 60)].p
+				if (t[#t].p - past).Magnitude > 0.05 then
+					continue -- walking: the client shows it in the past on purpose
+				end
+				local corner, poses = f.character:solve(f.character.now)
+				local grid = f.character.structure.grid
+				for _, idx in grid:occupied() do
+					local bone, p = buffer.readu8(grid.bone, idx), grid:center(idx)
+					local mine = corner * (poses[bone] or CFrame.identity) * p
+					local theirs = shown.corner * (shown.poses[tostring(bone)] or CFrame.identity) * p
+					worst = math.max(worst, (mine - theirs).Magnitude)
+				end
+				compared += 1
+			end
+			check(`{label}: {player.Name} pose of standing fighters`, compared > 0 and worst <= POSE_LIMIT,
+				string.format("max %.3f studs over %d fighters (limit %.2f)", worst, compared, POSE_LIMIT))
+			for _, message in reply.errors do
+				check(`{label}: no error on {player.Name}`, false, message)
+			end
+		end
+		quiet = false
+	end
+
+	-- 1. Everyone in --------------------------------------------------------------------------------------------
+	local all = waitFor(60, function()
+		return #Players:GetPlayers() >= clients
+	end)
+	local original = Players:GetPlayers()
+	check(`{clients} clients connected`, all, `{#original}`)
+	local ready: { Player } = {}
+	for _, player in original do
+		if join(player) then
+			table.insert(ready, player)
+		else
+			check(`{player.Name} has a fighter and a bot`, false)
+		end
+	end
+	check("every client has a fighter and a bot", #ready == clients and clients >= 2, `{#ready}/{clients}`)
+	if #ready < 2 then
+		return
+	end
+	for _, player in ready do
+		local parts = 0
+		for _, d in (player.Character :: Model):GetDescendants() do
+			parts += if d:IsA("BasePart") then 1 else 0
+		end
+		check(`{player.Name} has the capsule, not a default avatar`, parts == 1, `{parts} parts`)
+	end
+	local leaver, cheater = ready[1], ready[2]
+
+	local probe: string? = nil
+	local probeWindow = math.max(5, seconds - 5)
+	task.spawn(function()
+		probe = (require :: any)(ServerStorage.VoxelLab.Net.Probe).run(arena, probeWindow)
+	end)
+	task.wait(0.5)
+	local fightStart = os.clock()
+	for _, player in ready do
+		tell(player, { cmd = "fight" })
+	end
+	task.wait(seconds * 0.35)
+
+	local late: Player? = nil
+	local leaverName = leaver.Name
+
+	local function lateJoin()
+		local known = {}
+		for _, player in Players:GetPlayers() do
+			known[player] = true
+		end
+		local added, why = pcall(function()
+			StudioTestService:AddPlayers(1)
+		end)
+		if added then
+			waitFor(30, function()
+				for _, player in Players:GetPlayers() do
+					if not known[player] then
+						late = player
+					end
+				end
+				return late ~= nil
+			end)
+		end
+		local joined = late ~= nil and join(late :: Player)
+		check("late joiner has a fighter and a bot", joined, if added then nil else `AddPlayers: {why}`)
+		if joined then
+			tell(late :: Player, { cmd = "fight" })
+		end
+	end
+
+	-- In mid swing.
+	local function leave()
+		waitFor(10, function()
+			local f = binding:fighterOf(leaver)
+			return f ~= nil and f.status.alive
+		end)
+		local fighter = binding:fighterOf(leaver)
+		tell(leaver, { cmd = "leave" })
+		local gone = waitFor(12, function()
+			return leaver.Parent == nil
+		end)
+		check(`{leaverName} left`, gone)
+		if not gone or not fighter then
+			return
+		end
+		task.wait(0.5)
+		local action = fighter.character.now.action
+		check("leaver was in mid swing", action ~= nil and action.kind == "Attack")
+		local left: { string } = {}
+		if table.find(arena.fighters, fighter) then
+			table.insert(left, "fighter still in the arena")
+		end
+		for attack in arena.world.contacts do
+			if attack.owner == fighter.character.structure then
+				table.insert(left, "contacts of its swing")
+			end
+		end
+		if fighter.character.model then
+			table.insert(left, "weapon model")
+		end
+		-- A corpse stays as debris by design; a standing body must not.
+		if fighter.status.alive and fighter.character.structure.view.model.Parent ~= nil then
+			table.insert(left, "body parts")
+		end
+		check("leaver left nothing on the server", #left == 0, if #left > 0 then table.concat(left, ", ") else nil)
+	end
+
+	local function until_(at: number)
+		task.wait(math.max(0, fightStart + at - os.clock()))
+	end
+	until_(seconds * 0.35)
+	-- A session holds eight clients at most: with eight, one has to leave before another can join.
+	if clients >= 8 then
+		leave()
+		lateJoin()
+		until_(seconds)
+	else
+		lateJoin()
+		until_(seconds - 3)
+		waitFor(12, function()
+			return probe ~= nil
+		end)
+		leave()
+	end
+	waitFor(12, function()
+		return probe ~= nil
+	end)
+	task.wait(1)
+
+	local present: { Player } = {}
+	for _, player in Players:GetPlayers() do
+		if player.Parent and (table.find(ready, player) or player == late) then
+			table.insert(present, player)
+		end
+	end
+	settle("after the fight", present) -- clients no longer showing the leaver is part of "exact": a ghost fails it
+
+	for _, player in present do
+		check(`{player.Name}'s bot walked`, (travelled[player] or 0) > 2, string.format("%.0f studs", travelled[player] or 0))
+	end
+	check("the fight cut voxels", destroyed > 0, `{destroyed} voxels`)
+	check("players' swings hit", hitCount > 0, `{hitCount} attacks`)
+	local accepted, total = 0, 0
+	for _, list in requests do
+		for _, r in list do
+			if r.kind == "Attack" then
+				total += 1
+				accepted += if r.ok then 1 else 0
+			end
+		end
+	end
+	note(`attacks: {attackIntents} intents received, {total} passed the guard, {accepted} accepted, {hitCount} destroyed voxels`)
+
+	-- 2. Cheating client ----------------------------------------------------------------------------------------
+	quiet = true
+	waitFor(10, function()
+		local f = binding:fighterOf(cheater)
+		return f ~= nil and f.status.alive and not f.character.now.action
+	end)
+	local function cheat(what: string): any
+		tell(cheater, { cmd = "cheat", what = what })
+		local reply = await(cheater, `done_{what}`, 15)
+		if not reply then
+			check(`cheat {what} was carried out`, false, "no answer")
+		end
+		task.wait(1)
+		return reply
+	end
+	local function since(t: number): (number, number, number) -- guard passes, accepted while dead, passes while dead
+		local passed, wrong, dead = 0, 0, 0
+		for _, r in requests[cheater] or {} do
+			if r.at >= t then
+				passed += 1
+				dead += if r.dead then 1 else 0
+				wrong += if r.dead and r.ok then 1 else 0
+			end
+		end
+		return passed, wrong, dead
+	end
+
+	local t0, r0 = os.clock(), received[cheater] or 0
+	if cheat("garbage") then
+		local passed = since(t0)
+		local count = (received[cheater] or 0) - r0
+		check("garbage payloads are dropped", count >= 20 and passed == 0, `{count} received, {passed} reached the simulation`)
+	end
+
+	task.wait(1)
+	t0, r0 = os.clock(), received[cheater] or 0
+	local f = binding:fighterOf(cheater)
+	local before = if f then #(started[f.id] or {}) else 0
+	if cheat("flood") then
+		local passed = since(t0)
+		local count = (received[cheater] or 0) - r0
+		-- The window in which intents arrived, from the first to the last that passed.
+		local first, last = math.huge, 0
+		for _, r in requests[cheater] or {} do
+			if r.at >= t0 then
+				first, last = math.min(first, r.at), math.max(last, r.at)
+			end
+		end
+		local window = math.max(1, last - first)
+		local limit = Checks.allowed(window, RequestGuard.BURST, RequestGuard.RATE)
+		check("flood: intents are rate limited", count >= 250 and passed >= 1 and passed <= limit,
+			string.format("%d received, %d passed (limit %d over %.1f s)", count, passed, limit, window))
+		local swings = (if f then #(started[f.id] or {}) else 0) - before
+		local most = math.floor((window + 1) / FASTEST_ATTACK) + 1
+		check("flood: no more swings than the rules allow", swings <= most, `{swings} swings, at most {most}`)
+	end
+
+	task.wait(1.5) -- the bucket refills
+	t0, r0 = os.clock(), received[cheater] or 0
+	if cheat("replay") then
+		local passed = since(t0)
+		local count = (received[cheater] or 0) - r0
+		check("replayed sequence numbers are refused", count >= 7 and passed == 1, `{count} received, {passed} passed (expected 1)`)
+	end
+
+	for _, what in { "teleport", "speed" } do
+		waitFor(10, function()
+			local own = binding:fighterOf(cheater)
+			return own ~= nil and own.status.alive
+		end)
+		local own = binding:fighterOf(cheater)
+		if not own then
+			check(`{what}: cheater has a fighter`, false)
+			continue
+		end
+		t0 = os.clock()
+		local reply = cheat(what)
+		if reply then
+			local samples = {}
+			for _, s in track[own.id] or {} do
+				if s.t >= t0 then
+					table.insert(samples, s)
+				end
+			end
+			local rate = PlayerBinding.WALK_SPEED * MovementGuard.SLACK
+			local excess = Checks.excess(samples, rate, rate * MovementGuard.WINDOW + MovementGuard.MARGIN + 0.5)
+			local claimed: number = reply.claimed
+			local enough = if what == "teleport" then claimed > 80 else claimed > PlayerBinding.WALK_SPEED * 1.8
+			check(`{what}: the cheat moved the client's capsule`, enough, string.format("claimed %.1f %s", claimed, if what == "teleport" then "studs" else "studs/s"))
+			check(`{what}: fighter stayed within the legal range`, #samples > 10 and excess <= 0,
+				string.format("%.1f studs beyond it, %d samples", math.max(0, excess), #samples))
+		end
+	end
+
+	waitFor(10, function()
+		local own = binding:fighterOf(cheater)
+		return own ~= nil and own.status.alive
+	end)
+	local own = binding:fighterOf(cheater)
+	if own then
+		local r = own.character.resolution
+		local neck = Support.slab(4 * r, 13 * r, 0, 7 * r - 1, 14 * r - 1, 3 * r - 1)
+		Support.cutCells(arena.world, own.character.structure, neck)
+		local dead = waitFor(3, function()
+			return not own.status.alive
+		end)
+		check("beheading the cheater's fighter killed it", dead)
+		t0 = os.clock()
+		local before2 = #(started[own.id] or {})
+		if dead and cheat("dead") then
+			local _, wrong, whileDead = since(t0)
+			check("attacks while dead are refused", whileDead > 0 and wrong == 0 and #(started[own.id] or {}) == before2,
+				`{whileDead} reached the simulation while dead, {wrong} accepted`)
+		end
+	end
+	quiet = false
+
+	for i = #present, 1, -1 do
+		if not present[i].Parent then
+			table.remove(present, i)
+		end
+	end
+	settle("after the cheating", present)
+
+	-- 5. Numbers
+	for _, player in present do
+		local guard = binding.bound[player] and binding.bound[player].guard
+		note(string.format("%s: ping %.0f ms, movement rejections %d", player.Name, binding:latency(player) * 1000,
+			if guard then guard.rejected else -1))
+	end
+	note(probe or "probe: NO RESULT")
+	local silent = probe == nil
+	for _, line in string.split(probe or "", "\n") do
+		-- The one that was told to leave cannot answer.
+		silent = silent or (string.find(line, "NO REPLY", 1, true) ~= nil and string.find(line, leaverName .. ":", 1, true) ~= 1)
+	end
+	check("every client answered the probe", not silent)
+	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
+end
+
+return function(arena: any, binding: any, args: any)
+	local lines: { string } = {}
+	local failed = { 0 }
+	local began = os.clock()
+	local done = false
+	local function finish(extra: string?)
+		if done then
+			return
+		end
+		done = true
+		if extra then
+			failed[1] += 1
+			table.insert(lines, extra)
+		end
+		table.insert(lines, 1, string.format("%s: %d failed, %d clients, %.0f s", if failed[1] == 0 then "PASS" else "FAIL",
+			failed[1], args.clients or 2, os.clock() - began))
+		StudioTestService:EndTest(table.concat(lines, "\n"))
+	end
+	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)
+	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, lines, failed)
+	finish(if ok then nil else `FAIL the scenario itself broke; checks after the last line did not run: {why}`)
+end

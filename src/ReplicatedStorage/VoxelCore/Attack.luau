@@ -136,19 +136,22 @@ function Attack.advance(self: Attack, dt: number): ({ Segment }, boolean)
 	local done = target == ticks
 	local segments: { Segment } = {}
 	local gripAt = self.gripAt
+	local last: Segment? = nil -- each segment starts exactly where the one before it ended
 	while self.tick < target do
 		local t0 = self.tick * h
 		local t1 = math.min(t0 + h, active)
-		local alpha0 = (t0 + startup - before) / dt
+		local alpha0 = if last then last.alpha1 else (t0 + startup - before) / dt
 		local alpha1 = (t1 + startup - before) / dt
-		table.insert(segments, {
-			from = if gripAt then gripAt(alpha0) else self:pose(t0 / active),
+		local segment: Segment = {
+			from = if last then last.to elseif gripAt then gripAt(alpha0) else self:pose(t0 / active),
 			to = if gripAt then gripAt(alpha1) else self:pose(t1 / active),
 			dt = t1 - t0,
 			alpha0 = alpha0,
 			alpha1 = alpha1,
 			time = t0 + startup,
-		})
+		}
+		table.insert(segments, segment)
+		last = segment
 		self.tick += 1
 	end
 	return segments, done

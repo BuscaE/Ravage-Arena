@@ -15,6 +15,7 @@ local Integrity = require(Core.Integrity)
 local World = require(script.Parent.World)
 
 type State = Pose.State
+type Solved = { corner: CFrame, poses: Rig.Poses, grips: { [string]: CFrame }? }
 export type Kit = Pose.Kit
 export type SwingOptions = {
 	elapsed: number?, -- latency compensation: the action starts this far in
@@ -37,6 +38,7 @@ type Fields = {
 	attack: Attack.Attack?, nextAction: number,
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
 	model: Model?, -- the held weapon
+	solved: { [number]: Solved }, solvedPrev: State?, solvedNow: State?, -- poses of the current step, by instant
 	onDrop: ((model: Model) -> ())?,
 }
 export type Character = typeof(setmetatable({} :: Fields, Character))
@@ -64,10 +66,11 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		world = world, kit = kit, rig = rig, structure = structure, resolution = resolution, center = center,
 		past = {}, prev = state, now = state, dt = 1 / 60, revision = grid.revision, active = true,
 		speed = 0, turn = 0, drive = nil, attack = nil, nextAction = 1,
-		push = Vector3.zero, model = nil, onDrop = nil,
+		push = Vector3.zero, model = nil, solved = {}, solvedPrev = nil, solvedNow = nil, onDrop = nil,
 	} :: Fields, Character)
 	structure.sample = function(alpha: number, rewind: number?)
-		return self:solve(self:stateAt(alpha, rewind))
+		local at = self:poseAt(alpha, rewind)
+		return at.corner, at.poses
 	end
 	if weapon then
 		self:equip(weapon)
@@ -98,17 +101,37 @@ function Character.stateAt(self: Character, alpha: number, rewind: number?): Sta
 	return later
 end
 
-function Character.solve(self: Character, state: State): (CFrame, Rig.Poses)
+function Character.solve(self: Character, state: State): (CFrame, Rig.Poses, { [string]: CFrame }?)
 	return Pose.solve(self.kit, self.rig, self.center, state)
+end
+
+-- The solved pose at an instant of the current step. Everyone who asks for the same instant shares one solution, so the
+-- result must not be changed. States are replaced, never mutated, so the pair of them identifies the step.
+function Character.poseAt(self: Character, alpha: number, rewind: number?): Solved
+	if self.solvedPrev ~= self.prev or self.solvedNow ~= self.now then
+		self.solved, self.solvedPrev, self.solvedNow = {}, self.prev, self.now
+	end
+	local key = alpha - (rewind or 0) / self.dt
+	local found = self.solved[key]
+	if not found then
+		local corner, poses, grips = self:solve(self:stateAt(alpha, rewind))
+		found = { corner = corner, poses = poses, grips = grips }
+		self.solved[key] = found
+	end
+	return found
 end
 
 -- World frame of what `limb` holds (default: the limb that is acting, else the weapon hand); -Z runs along the weapon.
 function Character.gripAt(self: Character, alpha: number, limb: string?, rewind: number?): CFrame
-	local state = self:stateAt(alpha, rewind)
-	local name = limb or (if state.action then state.action.limb else state.hand) :: string
-	local corner, poses = self:solve(state)
-	local kit = self.kit :: any
-	return corner * poses[kit.limbs[name].lower] * kit.grip(state, name, Config.BaseVoxelSize)
+	local name = limb
+	if not name then
+		local state = self:stateAt(alpha, rewind)
+		name = if state.action then state.action.limb else state.hand
+	end
+	local at = self:poseAt(alpha, rewind)
+	local held = (self.kit.limbs :: { [string]: Pose.Limb })[name :: string]
+	local grip = (at.grips :: { [string]: CFrame })[name :: string]
+	return at.corner * at.poses[held.lower] * (CFrame.new(held.tip * Config.BaseVoxelSize) * grip)
 end
 
 local function works(self: Character, limb: string): boolean
@@ -318,7 +341,8 @@ function Character.step(self: Character, dt: number)
 	self.now = Pose.advance(a, self.kit, frame, dt)
 	local s = self.structure
 	s.stepDt = dt
-	s.view:setPoses(self:solve(self.now))
+	local at = self:poseAt(1)
+	s.view:setPoses(at.corner, at.poses)
 	if self.model and self.now.hand then
 		self.model:PivotTo(self:gripAt(1, self.now.hand))
 	end

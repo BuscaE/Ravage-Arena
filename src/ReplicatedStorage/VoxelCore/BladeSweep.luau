@@ -61,6 +61,19 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 		or math.min(b0.Z, b1.Z) - pad > gz1 + 1 or math.max(b0.Z, b1.Z) + pad < gz0 then
 		return
 	end
+	-- Then by the blade's length: the distance from its centre line to the sphere around these cells, less the furthest
+	-- any point of the line gets from its final place during the tick: its chord, plus at most half the part of the
+	-- chord that comes from turning, because that part is really an arc.
+	local along = Vector3.new(0, 0, half.Z)
+	local e0, e1 = (from * blade.offset).Rotation * along, (to * blade.offset).Rotation * along
+	local low, high = Vector3.new(gx0, gy0, gz0), Vector3.new(gx1 + 1, gy1 + 1, gz1 + 1)
+	local toCentre = (low + high) * 0.5 - b1
+	local nearest = e1 * math.clamp(toCentre:Dot(e1) / math.max(e1:Dot(e1), 1e-9), -1, 1)
+	local arc = (b1 - b0 - (to.Position - from.Position) * inv).Magnitude
+	local room = (high - low).Magnitude * 0.5 + math.sqrt(hx * hx + hy * hy) + (b1 - b0).Magnitude + 1.5 * (e1 - e0).Magnitude + 0.5 * arc
+	if (toCentre - nearest).Magnitude > room + 1e-3 then
+		return
+	end
 
 	local _, angle = from:ToObjectSpace(to):ToAxisAngle()
 	local wanted = math.max(1, math.ceil(reach * math.abs(angle) / (2 * Config.RotationTolerance)))

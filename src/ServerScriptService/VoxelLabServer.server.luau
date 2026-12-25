@@ -161,7 +161,7 @@ local function describe(x: number, y: number, z: number): string
 		for _, idx in s.grid:occupied() do
 			if s.grid:voxelId(idx) == id then
 				local region = "?"
-				for name, r in VoxelGrid.Region do
+				for name, r in VoxelGrid.Region :: { [string]: number } do
 					if r == buffer.readu8(s.grid.region, idx) then region = name end
 				end
 				return `voxel {x},{y},{z}: {region}, durability {buffer.readu8(s.grid.durability, idx)}, in {s.view.model.Name}, at {s.view.root.CFrame * s.grid:center(idx)}`
@@ -195,7 +195,9 @@ local function pad(i: number, text: string, run: () -> ())
 	prompt.MaxActivationDistance = 5
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = p
-	prompt.Triggered:Connect(run)
+	prompt.Triggered:Connect(function()
+		run()
+	end)
 end
 for i, name in ORDER do
 	pad(i, name, function() start(name) end)

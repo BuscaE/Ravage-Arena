@@ -52,7 +52,10 @@ local heartbeat = { Wait = function() clock += 1 / 60; taskLib.wait(); return 1 
 local services: { [string]: any } = {
 	RunService = { Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
 	Debris = { AddItem = function() end },
-	Stats = { InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end },
+	Stats = {
+		InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end,
+		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
+	},
 	Players = { GetPlayers = function() return {} end },
 	HttpService = {}, AssetService = {}, PhysicsService = {}, CollectionService = {},
 }

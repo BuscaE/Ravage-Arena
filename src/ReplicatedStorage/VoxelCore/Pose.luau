@@ -38,8 +38,9 @@ export type Limb = {
 export type Kit = {
 	name: string,
 	build: (resolution: number, baseVoxelSize: number, durability: number) -> (VoxelGrid.VoxelGrid, Rig.Rig),
-	-- Second result: height of the body above the ground, studs (a hop).
-	animate: (State) -> (Rig.Poses, number?),
+	-- Also: height of the body above the ground, studs (a hop), and how each limb holds something, as a rotation in the
+	-- rest space of its lower bone.
+	animate: (State) -> (Rig.Poses, number?, { [string]: CFrame }?),
 	grip: ((State, limb: string, baseVoxelSize: number) -> CFrame)?, -- in the rest space of limb.lower
 	limbs: { [string]: Limb }?,
 	body: any?, -- Integrity.Plan
@@ -109,8 +110,9 @@ function Pose.supports(rig: Rig.Rig, bones: { VoxelGrid.BoneBounds }, voxelSize:
 end
 
 -- Structure corner and bone poses. The body is raised or lowered until its lowest support is on the ground.
-function Pose.solve(kit: Kit, rig: Rig.Rig, center: CFrame, state: State): (CFrame, Rig.Poses)
-	local locals, lift = kit.animate(state)
+-- Third result: the kit's grips, see Kit.animate.
+function Pose.solve(kit: Kit, rig: Rig.Rig, center: CFrame, state: State): (CFrame, Rig.Poses, { [string]: CFrame }?)
+	local locals, lift, grips = kit.animate(state)
 	local poses = Rig.solve(rig, locals)
 	local low = math.huge
 	for _, p in state.supports do
@@ -119,7 +121,7 @@ function Pose.solve(kit: Kit, rig: Rig.Rig, center: CFrame, state: State): (CFra
 	if low == math.huge then
 		low = 0
 	end
-	return state.frame * center * CFrame.new(0, (lift or 0) - low, 0), poses
+	return state.frame * center * CFrame.new(0, (lift or 0) - low, 0), poses, grips
 end
 
 return Pose

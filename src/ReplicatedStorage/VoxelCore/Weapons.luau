@@ -32,8 +32,12 @@ export type Guard = {
 	raise: number, lower: number,
 	parryWindow: number, -- a block this soon after the guard was started is a parry
 	parryStagger: number,
-	armYaw: number, armPitch: number, -- where the hand is held, right-hand view (positive yaw = to the right)
-	bladeYaw: number, bladePitch: number, -- where the weapon points from there
+	-- A blade can only be on one side of a body at a time, so a guard covers a line: the side the blow comes from, as
+	-- the defender sees it. Each line holds one pose per GUARD_PITCHES entry, right-hand view:
+	-- { hand yaw, hand pitch, blade yaw, blade pitch, elbow bend }; positive yaw = to the right.
+	lines: { [string]: { { number } } },
+	blocks: { [string]: string }, -- move name -> the line that meets it, for a right-handed attacker
+	default: string,
 }
 export type Weapon = {
 	id: string, version: number,
@@ -48,6 +52,35 @@ export type Weapon = {
 }
 
 local rad = math.rad
+
+-- Aim values at which guard poses are given; between them they are interpolated.
+local GUARD_PITCHES = { -0.6, -0.3, 0, 0.25, 0.5 }
+
+-- Fitted by searching for the pose whose blade is met before the body over distance, aim and facing error.
+local SWORD_LINES = {
+	Left = {
+		{ -1.23, -0.14, -1.14, -1.45, 0.10 },
+		{ -1.24, 0.06, -1.28, -0.70, 0.10 },
+		{ -0.86, 0.62, -1.98, -0.43, 0.13 },
+		{ -0.87, 0.76, -1.68, -0.19, 0.10 },
+		{ -0.76, 0.91, -1.64, -0.10, 0.10 },
+	},
+	Right = {
+		{ -0.54, 0.31, 1.70, -1.46, 1.76 },
+		{ -0.01, 1.12, 1.85, -1.55, 0.65 },
+		{ -0.11, 1.25, 1.66, -1.55, 0.48 },
+		{ -0.23, 1.17, 1.56, -1.22, 0.31 },
+		{ -0.52, 0.99, 1.38, -0.15, 0.25 },
+	},
+	High = {
+		{ 0.49, 0.46, -1.84, -0.00, 0.26 },
+		{ 0.19, 0.57, -2.03, 0.70, 0.16 },
+		{ -0.18, 1.09, -1.71, 0.47, 0.35 },
+		{ 0.20, 0.47, -1.76, 0.62, 0.62 },
+		{ -0.09, 0.02, -1.75, 0.83, 0.43 },
+	},
+}
+local SWORD_BLOCKS = { Slash = "Left", Backslash = "Right", Chop = "High" }
 
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = 1, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
 local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = 2, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
@@ -79,7 +112,7 @@ Weapons.all = {
 			Chop = move("Chop", 0.3, 0.15, 0.4, 0.12, 0.2, { "Slash" }, arc(math.pi / 2, 75, -75, 0), SWORD_CUT),
 		},
 		openers = { "Slash", "Backslash", "Chop" },
-		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.7, armYaw = -0.1, armPitch = -0.35, bladeYaw = -0.9, bladePitch = 0.95 },
+		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.7, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
 		clashRecoil = 0.45,
 	},
 	-- Data only for now: proves two-handed eligibility, reach and timing are not sword constants.
@@ -91,7 +124,7 @@ Weapons.all = {
 			Chop = move("Chop", 0.5, 0.2, 0.6, 0.2, 0.3, { "Slash" }, arc(math.pi / 2, 80, -75, 0), GREAT_CUT),
 		},
 		openers = { "Slash", "Chop" },
-		guard = { raise = 0.2, lower = 0.18, parryWindow = 0.25, parryStagger = 0.8, armYaw = -0.2, armPitch = -0.4, bladeYaw = -0.8, bladePitch = 1.05 },
+		guard = { raise = 0.2, lower = 0.18, parryWindow = 0.25, parryStagger = 0.8, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
 		clashRecoil = 0.55,
 	},
 	-- A kick is a weapon on a foot: same type, same sweep.
@@ -106,6 +139,38 @@ Weapons.all = {
 
 function Weapons.get(id: string): Weapon
 	return assert(Weapons.all[id], `unknown weapon {id}`)
+end
+
+local OPPOSITE: { [string]: string } = { Left = "Right", Right = "Left" }
+
+-- The line that meets a move, given the hand (side +1 right, -1 left) the attacker swings it with.
+function Weapons.guardAgainst(w: Weapon, move: string, attackerSide: number): string?
+	local guard = w.guard
+	local line = guard and guard.blocks[move]
+	if line and attackerSide < 0 then
+		return OPPOSITE[line] or line
+	end
+	return line
+end
+
+-- { hand yaw, hand pitch, blade yaw, blade pitch, bend } of a line at an aim, for the hand on `side`.
+function Weapons.guardPose(w: Weapon, line: string, pitch: number, side: number): (number, number, number, number, number)
+	local guard = w.guard :: Guard
+	if side < 0 then
+		line = OPPOSITE[line] or line
+	end
+	local knots = guard.lines[line]
+	pitch = math.clamp(pitch, GUARD_PITCHES[1], GUARD_PITCHES[#GUARD_PITCHES])
+	local i = 1
+	while i < #GUARD_PITCHES - 1 and pitch > GUARD_PITCHES[i + 1] do
+		i += 1
+	end
+	local k = (pitch - GUARD_PITCHES[i]) / (GUARD_PITCHES[i + 1] - GUARD_PITCHES[i])
+	local a, b = knots[i], knots[i + 1]
+	local function at(j: number): number
+		return a[j] + (b[j] - a[j]) * k
+	end
+	return side * at(1), at(2), side * at(3), at(4), at(5)
 end
 
 function Weapons.duration(m: Move): number
@@ -154,6 +219,16 @@ function Weapons.validate(w: Weapon)
 	local g = w.guard
 	if g then
 		positive(g.raise, w.id); positive(g.lower, w.id); positive(g.parryStagger, w.id)
+		assert(g.lines[g.default], `{w.id}: default guard line`)
+		for line, knots in g.lines do
+			assert(#knots == #GUARD_PITCHES, `{w.id}.{line}: one pose per guard pitch`)
+			for _, pose in knots do
+				assert(#pose == 5, `{w.id}.{line}: a pose is five numbers`)
+			end
+		end
+		for move, line in g.blocks do
+			assert(g.lines[line], `{w.id}: blocks {move} with {line}`) -- the move is the attacker's, not this weapon's
+		end
 	end
 end
 

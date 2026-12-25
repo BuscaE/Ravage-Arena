@@ -75,7 +75,9 @@ end
 -- A copy of an action as it was at time t, keeping only as much history as its pose at t still depends on.
 local function frozen(a: Pose.Action, t: number): Pose.Action
 	local copy = table.clone(a)
-	local settled = a.kind == "Attack" and math.min(t, a.stopAt or math.huge) >= a.startup
+	local settled = if a.kind == "Attack" then math.min(t, a.stopAt or math.huge) >= a.startup
+		elseif a.kind == "Guard" then math.min(t, a.releasedAt or math.huge) >= (Weapons.all[a.weapon].guard :: Weapons.Guard).raise
+		else false
 	if settled or not a.from then
 		copy.from, copy.fromT = nil, nil
 	else
@@ -254,7 +256,20 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	local hand = caps.hand
 	if not w or not w.guard or not hand or not caps.limbs[hand] or working(w, caps) < w.hands then
 		return false, "cannot guard"
-	elseif a and not feintable and not (a.kind == "Guard" and a.releasedAt) then
+	end
+	-- A move name asks for the line that meets it; a line name asks for that line.
+	local guard = w.guard :: Weapons.Guard
+	local wanted = intent.move
+	local line = if wanted == nil then nil elseif guard.lines[wanted] then wanted else guard.blocks[wanted]
+	if wanted ~= nil and not line then
+		return false, "unknown guard line"
+	end
+	local aimed = math.clamp(pitch, -0.6, 0.6)
+	local up = a ~= nil and a.kind == "Guard" and not a.releasedAt
+	-- A raised guard may be moved to another line or aim. That is not a new guard: startup 0 marks it, so that it
+	-- cannot parry.
+	local moved = up and a ~= nil and ((line ~= nil and line ~= a.move) or math.abs(aimed - a.pitch) > 0.05)
+	if a and not feintable and not moved and not (a.kind == "Guard" and a.releasedAt) then
 		return false, "busy"
 	end
 	local from, fromT = nil :: Pose.Action?, nil :: number?
@@ -263,8 +278,8 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	end
 	m.buffered = nil
 	set(m, {
-		id = m.nextId, kind = "Guard", weapon = w.id, limb = hand, pitch = math.clamp(pitch, -0.6, 0.6),
-		startup = w.guard.raise, duration = math.huge, from = from, fromT = fromT,
+		id = m.nextId, kind = "Guard", weapon = w.id, move = line or (if moved and a then a.move else guard.default), limb = hand,
+		pitch = aimed, startup = if moved then 0 else guard.raise, duration = math.huge, from = from, fromT = fromT,
 	}, now)
 	return true, nil
 end

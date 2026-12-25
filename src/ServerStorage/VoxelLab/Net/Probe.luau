@@ -42,7 +42,7 @@ function Probe.run(arena: any, seconds: number?): string
 	end
 	local sampling = RunService.Heartbeat:Connect(record)
 	local listening = probe.OnServerEvent:Connect(function(player: Player, report: unknown)
-		if type(report) == "table" then
+		if type(report) == "table" and (report :: any).bodies then
 			replies[player] = report
 		end
 	end)
