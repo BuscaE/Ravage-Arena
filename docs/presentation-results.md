@@ -91,3 +91,6 @@ blow did (m a limb lost, k dead). Close up only the haft meets the body, at 25 t
 | hit-stop on a slash that lands | the blade turns at 1070 to 1120 degrees/s, falls to 80 for about 0.1 s, then cuts on at 700 to 1120 | 0fcfeef |
 | client frame during a fight with three opponents | mean 26.3 ms, 11 of 1067 frames over 50 ms (deaths and new bodies), worst 98 ms | 0fcfeef |
 | three hours of play without anybody at the controls | Lua heap 1.7 MB, server memory 444 MB, 27 moving parts, no error of the game (one of the old lab, fixed in 0fcfeef) | 4406e79 |
+| hammer Swing on a Raider | first blow from 2.2 studs: staggers it and shoves it 3 studs; second from 5.2 studs: the weapon arm breaks off and the sword falls with it | 595e9ef |
+| hammer Smash on the Brute from 3.2 studs | 42 voxels of its helmet gone, staggered, still fighting | 595e9ef |
+| hopping, frame by frame | 0.0 studs/s while the foot stands, crouches 0.15 to 0.2, flies 0.75 studs high at about 10 studs/s, a landing every 0.56 s | 1964abe |
