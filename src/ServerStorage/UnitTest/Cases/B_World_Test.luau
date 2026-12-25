@@ -160,14 +160,17 @@ return function(t)
 			local startLow = {}
 			for _, st in w.structures do startLow[st] = lowest(st) end
 			for _, st in w.structures do startY[st] = st.view.root.AssemblyCenterOfMass.Y; minY[st] = math.huge; last[st] = st.view.root.AssemblyCenterOfMass end
-			for _ = 1, 180 do
+			for step = 1, 480 do -- 3 s, and up to 8 while a piece still rolls
 				local dt = RunService.Heartbeat:Wait()
 				w:endStep()
+				local rolling = false
 				for st in startY do
 					local c = st.view.root.AssemblyCenterOfMass
 					maxStep = math.max(maxStep, (c - last[st]).Magnitude / dt)
 					last[st] = c; minY[st] = math.min(minY[st], lowest(st))
+					rolling = rolling or st.view.root.AssemblyLinearVelocity.Magnitude >= 0.5
 				end
+				if step >= 180 and not rolling then break end
 			end
 			local out, deepest = {}, 0
 			for st in startY do
