@@ -174,10 +174,11 @@ function PlayerBinding.start(self: PlayerBinding)
 	end
 end
 
--- Seconds of round trip to assume for this player.
+-- Seconds of round trip to assume for this player. Never zero: that means "run by the server" to the arena, which
+-- would skip the view-delay rewind for a player whose ping reads as nothing.
 function PlayerBinding.latency(self: PlayerBinding, player: Player): number
 	local b = self.bound[player]
-	return if b then b.rtt else 0
+	return math.max(if b then b.rtt else 0, 0.001)
 end
 
 function PlayerBinding.fighterOf(self: PlayerBinding, player: Player): any

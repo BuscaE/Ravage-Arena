@@ -157,6 +157,16 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 binding:start()
 
+-- Studio only: game.ServerStorage.CombatProbe:Invoke(seconds) reports what every client receives and shows.
+if RunService:IsStudio() then
+	local probe = Instance.new("BindableFunction")
+	probe.Name = "CombatProbe"
+	probe.OnInvoke = function(seconds: number?): string
+		return (require :: any)(Lab.Net.Probe).run(arena, seconds)
+	end
+	probe.Parent = ServerStorage
+end
+
 RunService.Heartbeat:Connect(function(dt: number)
 	local now = os.clock()
 	attacker.clock += dt

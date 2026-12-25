@@ -160,6 +160,9 @@ end
 
 -- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.
 function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (boolean, string?)
+	if type(intent) ~= "table" then
+		return false, "bad intent"
+	end
 	if intent.kind == "Pickup" then
 		return pickup(self, f)
 	end

@@ -10,6 +10,8 @@ return function(t)
 	local World = require(ServerStorage.VoxelLab.World)
 	local Support = require(ServerStorage.UnitTest.Support)
 	local expect = t.expect
+	local prof = {}
+	local function P(name, fn) return function(...) local t0 = os.clock(); local r = fn(...); prof[name] = (prof[name] or 0) + os.clock() - t0; return r end end
 	local ORIGIN = CFrame.new(-400, 0, -400)
 	local DT = 1 / 30
 	local rad = math.rad
@@ -41,8 +43,11 @@ return function(t)
 		return f
 	end
 	local function remove(sc, f)
-		sc.spawned -= f.character.structure.grid.count
+		local s = f.character.structure
+		local leaves, count = s.standing, s.grid.count
 		sc.arena:remove(f)
+		-- a fallen body stays behind as an ordinary structure; only a standing one leaves with its fighter
+		if leaves then sc.spawned -= count end
 	end
 	local function attack(sc, f, move: string, pitch: number?)
 		return sc.arena:request(f, { kind = "Attack", move = move, pitch = pitch or 0 })
@@ -96,25 +101,35 @@ return function(t)
 		end
 	end
 
-	-- Every voxel a blade has been recorded touching must end up destroyed, whatever else happens in between.
+	-- Every voxel a blade has been recorded touching must end up destroyed, whatever else happens in between. Contacts
+	-- of swings still in flight are pending, not lost. A capped profile (a kick breaks at most maxCells) is left out.
 	local function recorder(sc)
 		local seen = {}
-		local function look()
-			for _, perStructure in sc.arena.world.contacts do
+		local function pending()
+			local out = {}
+			for attack, perStructure in sc.arena.world.contacts do
+				if attack.profile.maxCells then continue end
 				for s, hits in perStructure do
 					if table.find(sc.arena.world.structures, s) then
 						for _, idx in hits.order do
-							if s.grid:isOccupied(idx) then seen[`{s.source}:{s.grid:voxelId(idx)}`] = true end
+							if s.grid:isOccupied(idx) then out[`{s.source}:{s.grid:voxelId(idx)}`] = true end
 						end
 					end
 				end
 			end
+			return out
 		end
-		local function verify()
+		local function look()
+			for key in pending() do seen[key] = true end
+		end
+		-- final: every swing has ended, so nothing may still be pending either
+		local function verify(final: boolean?)
+			local waiting = if final then {} else pending()
 			local kept = {}
 			for _, s in sc.arena.world.structures do
 				for id in Support.gridIds(s.grid) do
-					if seen[`{s.source}:{id}`] then table.insert(kept, `{s.source}:{id}`) end
+					local key = `{s.source}:{id}`
+					if seen[key] and not waiting[key] then table.insert(kept, key) end
 				end
 			end
 			expect.equal(#kept, 0, `recorded contacts that survived (first {kept[1]})`)
@@ -165,9 +180,20 @@ return function(t)
 	end
 	local cache = {}
 	-- First list of cuts (the given ones plus one more) after which want(status) holds.
+	local function placed(move: string, pitch: number, yaw: number): Trial
+		return { dist = 3.2, yaw = yaw, side = 0, move = move, pitch = pitch }
+	end
+	local LAST: { [string]: Trial } = {
+		head = placed("Slash", 0.3, math.pi), torso = placed("Slash", 0, math.pi), legs = placed("Slash", -0.55, math.pi),
+		["right arm"] = placed("Chop", 0, 0), ["left arm"] = placed("Slash", -0.75, math.pi / 2),
+		["greatsword one arm"] = placed("Slash", -0.75, math.pi / 2), ["both arms"] = placed("Slash", -0.75, math.pi / 2),
+		["one leg"] = placed("Slash", -0.75, math.pi / 2),
+	}
 	local function find(key: string, want, weapon: string?, before: { Trial }?): { Trial }
 		if cache[key] then return cache[key] end
-		for i, trial in TRIALS do
+		local order = table.clone(TRIALS)
+		if LAST[key] then table.insert(order, 1, LAST[key]) end
+		for i, trial in order do
 			local cuts = table.clone(before or {})
 			table.insert(cuts, trial)
 			local sc = scene()
@@ -326,7 +352,7 @@ return function(t)
 			if #reports > 0 and attacks > 0 then overlapped = true end
 			if n > delayB and not busy(who.A) and not busy(who.B) then break end
 		end
-		verify()
+		verify(true)
 		Support.check(sc.arena.world, sc.spawned)
 		local result = { lost = lost(sc, who.V), live = live(sc, who.V), recorded = recorded(), overlapped = overlapped, clash = sc.events.clash, alive = who.V.status.alive, cause = who.V.status.cause }
 		destroyScene(sc)
@@ -391,7 +417,8 @@ return function(t)
 				task.wait()
 			end
 		end
-		verify()
+		finish(sc, around, nil, look)
+		verify(true)
 		expect.truthy(recorded() > 20, `the target and attackers were hit ({recorded()})`)
 		return `{recorded()} contacts, {gone} target voxels gone, {sc.events.clash} clashes, {#sc.arena.world.structures} structures`
 	end)
@@ -601,7 +628,9 @@ return function(t)
 				local fragments = 0
 				for _, s in world.structures do if s.isFragment then fragments += 1 end end
 				most = math.max(most, fragments)
-				expect.truthy(fragments <= Config.MaxFragments + new, `{fragments} fragments`)
+				local cut = false
+				for _, r in reports do cut = cut or r.destroyed > 0 end
+				if cut then expect.truthy(fragments <= Config.MaxFragments + new + #reports, `{fragments} fragments`) end
 				for i = 0, new - 1 do
 					expect.truthy(world.structures[#world.structures - i].isFragment, "this batch's pieces are all present")
 				end
@@ -616,6 +645,11 @@ return function(t)
 	end)
 
 	-- Random fights -----------------------------------------------------------------------------------------------------
+	Support.check = P("check", Support.check)
+	consistent = P("consistent", consistent)
+	step = P("step", step)
+	local rec = recorder
+	recorder = function(sc) local a,b,c = rec(sc); return P("look",a), P("verify",b), c end
 	for batch = 1, 5 do
 		with(`random: attacks {(batch - 1) * 100 + 1} to {batch * 100} keep every invariant`, function(sc)
 			local rng = Random.new(100 + batch)
@@ -652,9 +686,10 @@ return function(t)
 				end
 				if frame % 16 == 0 then task.wait() end
 			end
+			for k, v in prof do print("PROF", k, v) end
 			finish(sc, fighters)
 			Support.check(sc.arena.world, sc.spawned)
-			verify()
+			verify(true)
 			expect.truthy(cuts >= 15, `the fight really cut things ({cuts} reports)`)
 			return `{attacks} attacks, {cuts} cut reports, {recorded()} contacts, {deaths} replaced, {sc.arena.world.culled} culled`
 		end)

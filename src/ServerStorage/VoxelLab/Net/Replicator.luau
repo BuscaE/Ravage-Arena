@@ -20,7 +20,7 @@ export type Transport = {
 
 type Sent = {
 	fighter: any, rev: number, gridRevision: number, count: number, occupancy: buffer,
-	action: any, supports: any, weapon: string?, hand: string?, statusRevision: number,
+	action: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?,
 }
 type Fields = {
 	transport: Transport, clock: () -> number,
@@ -48,8 +48,9 @@ local function missingLimbs(f: any): { string }
 	return list
 end
 
+-- A body the world has let go of is a corpse whatever its status says.
 local function alive(f: any): boolean
-	return f.status == nil or f.status.alive
+	return (f.status == nil or f.status.alive) and f.character.active ~= false
 end
 
 local function motion(f: any): Protocol.Motion
@@ -98,7 +99,7 @@ function Replicator.spawned(self: Replicator, f: any)
 	local sent: Sent = {
 		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
 		occupancy = Protocol.packOccupancy(grid), action = s.action, supports = s.supports,
-		weapon = s.weapon, hand = s.hand, statusRevision = if f.status then f.status.revision else 0,
+		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand,
 	}
 	table.insert(self.fighters, sent)
 	broadcast(self, snapshot(self, sent))
@@ -205,10 +206,10 @@ function Replicator.flush(self: Replicator)
 			})
 			self.destroyed[f.id], self.velocity[f.id] = nil :: any, nil :: any
 		end
-		local statusRevision = if f.status then f.status.revision else 0
-		if statusRevision ~= sent.statusRevision then
-			sent.statusRevision = statusRevision
-			broadcast(self, { type = "status", id = f.id, alive = alive(f), missing = missingLimbs(f) })
+		local isAlive = alive(f)
+		if isAlive ~= sent.alive or s.missing ~= sent.missing then
+			sent.alive, sent.missing = isAlive, s.missing
+			broadcast(self, { type = "status", id = f.id, alive = isAlive, missing = missingLimbs(f) })
 		end
 		if s.weapon ~= sent.weapon or s.hand ~= sent.hand then
 			sent.weapon, sent.hand = s.weapon, s.hand

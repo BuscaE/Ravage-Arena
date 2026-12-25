@@ -131,6 +131,19 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
+-- Studio only: the server's probe asks what this client has received and is showing.
+if RunService:IsStudio() then
+	local function attach(child: Instance)
+		if child.Name == "Probe" and child:IsA("RemoteEvent") then
+			(require :: any)(ReplicatedStorage.VoxelNet.ProbeClient)(child, world, worldRemote, motionRemote)
+		end
+	end
+	net.ChildAdded:Connect(attach)
+	for _, child in net:GetChildren() do
+		attach(child)
+	end
+end
+
 local groundRay = RaycastParams.new()
 groundRay.FilterType = Enum.RaycastFilterType.Exclude
 

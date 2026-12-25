@@ -230,7 +230,7 @@ function Bench.articulation(n)
 					s = w:spawn(Mannequin.build(res, 0.3, 1), corner(ORIGIN), true)
 				else
 					local at = if kind == "walking" then ORIGIN * CFrame.new(0, 0, 2.2) else ORIGIN
-					c = Character.new(w, if kind == "rest" then REST else Humanoid, at, res, false)
+					c = Character.new(w, if kind == "rest" then REST else Humanoid, at, res, nil)
 					s = c.structure
 					if kind == "walking" then c.speed = 8 end
 				end

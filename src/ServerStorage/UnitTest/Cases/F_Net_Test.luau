@@ -210,7 +210,7 @@ return function(t)
 		expect.equal(types("p"), "motion")
 		local grid = a.character.structure.grid
 		grid:damage(grid:index(3, 0, 0), 1); grid.revision += 1
-		a.status = { revision = 2, alive = true }
+		a.character.now.missing = { LeftArm = true }
 		a.character.now.action = { id = 1, kind = "Attack", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0.2, duration = 0.7 }
 		r:damaged(a, { grid:index(3, 0, 0) })
 		r:flush()
@@ -312,5 +312,252 @@ return function(t)
 		expect.equal(world.fighters[2].view, nil, "the corpse is the server's")
 		world:clear()
 		expect.equal(#folder:GetChildren(), 0)
+	end)
+
+	-- The whole server path without sockets: a real Arena, the real Replicator, its bytes decoded by real ClientWorlds.
+	local function session(count, options)
+		local Core = ReplicatedStorage.VoxelCore
+		local Pose = require(Core.Pose)
+		local Humanoid = require(Core.Humanoid)
+		local Weapons = require(Core.Weapons)
+		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local arena = Arena.new(folder, { looseCubes = false })
+		local S = { arena = arena, clock = 100, clients = {}, fighters = {}, history = {}, steps = 0 }
+		local function deliver(client, payload, motionPacket)
+			local c = S.clients[client]
+			c.bytes += buffer.len(payload)
+			table.insert(c.queue, { at = S.clock + c.latency, payload = payload, motion = motionPacket })
+		end
+		local replicator = Replicator.new({
+			send = function(client, payload) deliver(client, payload, false) end,
+			sendMotion = function(client, payload) deliver(client, payload, true) end,
+		}, function() return S.clock end)
+		S.replicator = replicator
+		arena.listener = {
+			spawned = function(f) replicator:spawned(f) end,
+			removed = function(f) replicator:removed(f) end,
+			damaged = function(f, cells, velocity) replicator:damaged(f, cells, velocity) end,
+		}
+		local function receive(c)
+			while c.queue[1] and c.queue[1].at <= S.clock + 1e-9 do
+				local m = table.remove(c.queue, 1)
+				if m.motion then
+					local packet = Protocol.decodeMotion(m.payload)
+					expect.truthy(packet, "motion decodes")
+					c.world:motion(packet, S.clock)
+				else
+					local message = Protocol.decode(m.payload)
+					expect.truthy(message, "message decodes")
+					c.world:receive(message)
+				end
+			end
+		end
+		function S.join(name, latency)
+			local view = Instance.new("Folder")
+			S.clients[name] = {
+				latency = latency or 0, queue = {}, bytes = 0, view = view,
+				world = ClientWorld.new({
+					parent = view, pose = Pose, weapons = Weapons, kit = function() return Humanoid end,
+					baseVoxelSize = 0.3, durability = 1,
+				}),
+			}
+			replicator:ready(name)
+			receive(S.clients[name]) -- with no latency the snapshots are there at once
+		end
+		function S.step(dt)
+			dt = dt or 1 / 60
+			for i, f in S.fighters do
+				if options.think then options.think(S, i, f) end
+			end
+			S.clock += dt
+			arena:step(dt)
+			replicator:step(dt)
+			local states = {}
+			for _, f in S.fighters do states[f.id] = f.character.now end
+			table.insert(S.history, { time = S.clock, states = states })
+			S.steps += 1
+			for _, c in S.clients do
+				receive(c)
+				c.world:render(S.clock)
+			end
+		end
+		for i = 1, count do
+			local frame, drive = options.place(i)
+			local f = arena:spawn({ kit = Humanoid, frame = frame, weapon = "Sword" })
+			if drive then f.character.drive = drive end
+			S.fighters[i] = f
+		end
+		function S.destroy()
+			arena:clear()
+			folder:Destroy()
+		end
+		return S
+	end
+
+	local function walking(i)
+		local x, z, walked = (i % 4) * 12, (i // 4) * 12, i * 0.7
+		local function frame(u)
+			local phase = u % 12
+			local out = phase < 6
+			return CFrame.new(x + (if out then phase else 12 - phase), 0, z) * CFrame.Angles(0, if out then -math.pi / 2 else math.pi / 2, 0)
+		end
+		return frame(walked), function(dt) walked += dt * 6; return frame(walked) end
+	end
+
+	-- Pairs facing each other, swinging in turn and edging in and out.
+	local function fighting(i)
+		local pair, side = (i - 1) // 2, (i - 1) % 2
+		local x, z, clock = pair * 14, 0, 0
+		local base = if side == 0 then CFrame.new(x, 0, z + 1.9) else CFrame.new(x, 0, z - 1.9) * CFrame.Angles(0, math.pi, 0)
+		return base, function(dt)
+			clock += dt
+			return base * CFrame.new(0, 0, 0.5 * math.sin(clock * 2 + i))
+		end
+	end
+	local MOVES = { "Slash", "Backslash", "Chop" }
+	local function swing(S, i, f)
+		if (S.steps + i * 17) % 40 == 0 then
+			local n = (S.steps // 40 + i)
+			S.arena:request(f, { kind = "Attack", move = MOVES[n % 3 + 1], pitch = math.rad(({ -35, -20, -8, 5 })[n % 4 + 1]) })
+		end
+	end
+
+	local LIMBS = { "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
+
+	-- Everything that must be identical the moment a client has read what was sent.
+	local function agree(S, c, label)
+		for _, f in S.arena.fighters do
+			local shown = c.world.fighters[f.id]
+			expect.truthy(shown, `{label}: fighter {f.id} known`)
+			local alive = f.status.alive and f.character.active
+			expect.equal(shown.alive, alive, `{label}: {f.id} alive`)
+			if not alive then
+				expect.equal(shown.view, nil, `{label}: {f.id} corpse not drawn twice`)
+				continue
+			end
+			local now = f.character.now
+			expect.equal(buffer.tostring(Protocol.packOccupancy(shown.grid)), buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)), `{label}: {f.id} occupancy`)
+			expect.equal(shown.state.weapon, now.weapon, `{label}: {f.id} weapon`)
+			expect.equal(shown.state.hand, now.hand, `{label}: {f.id} hand`)
+			for _, name in LIMBS do
+				expect.equal(shown.state.missing[name] == true, now.missing[name] == true, `{label}: {f.id} missing {name}`)
+			end
+			expect.equal(#shown.state.supports, #now.supports, `{label}: {f.id} supports`)
+			for k, p in now.supports do
+				local q = shown.state.supports[k]
+				expect.equal(q.bone, p.bone, `{label}: support bone`)
+				expect.near((q.point - p.point).Magnitude, 0, 1e-5, `{label}: support point`)
+			end
+		end
+	end
+
+	-- Farthest any voxel of a client's body is from where the server had it at the instant the client is showing.
+	local function poseError(S, c, f)
+		local shown = c.world.fighters[f.id]
+		if not shown or not shown.view then return nil end
+		local Pose = require(ReplicatedStorage.VoxelCore.Pose)
+		local at = S.clock + (c.world.offset or 0) - 0.07
+		local history = S.history
+		local a, b
+		for k = #history, 1, -1 do
+			if history[k].time <= at then a, b = history[k], history[k + 1] or history[k]; break end
+		end
+		if not a or not a.states[f.id] or not b.states[f.id] then return nil end
+		local state = if b.time > a.time then Pose.mix(a.states[f.id], b.states[f.id], (at - a.time) / (b.time - a.time)) else a.states[f.id]
+		local corner, poses = f.character:solve(state)
+		local worst = 0
+		local grid = shown.grid
+		for _, idx in grid:occupied() do
+			local bone, p = buffer.readu8(grid.bone, idx), grid:center(idx)
+			local server = corner * (poses[bone] or CFrame.identity) * p
+			local client = shown.corner * (shown.poses[bone] or CFrame.identity) * p
+			worst = math.max(worst, (server - client).Magnitude)
+		end
+		return worst, state
+	end
+
+	local function percentile(list, q)
+		table.sort(list)
+		return list[math.max(1, math.ceil(#list * q))] or 0
+	end
+
+	t.test("end to end: two fighters fight, every client agrees, late joiner too", function()
+		local S = session(2, { place = fighting, think = swing })
+		local Support = require(game:GetService("ServerStorage").UnitTest.Support)
+		S.join("early")
+		S.join("slow", 0.1)
+		local errors = { walk = {}, act = {} }
+		local function run(seconds)
+			for _ = 1, math.round(seconds * 60) do
+				S.step()
+				for name, c in S.clients do
+					if name ~= "slow" then agree(S, c, `{name} step {S.steps}`) end
+				end
+				for _, f in S.fighters do
+					local worst, state = poseError(S, S.clients.early, f)
+					if worst then table.insert(if state.action then errors.act else errors.walk, worst) end
+				end
+			end
+		end
+		run(3)
+		S.join("late")
+		agree(S, S.clients.late, "on joining")
+		run(2)
+		local a, b = S.fighters[1], S.fighters[2]
+		local cutByCombat = (342 - a.character.structure.grid.count) + (342 - b.character.structure.grid.count)
+		expect.truthy(cutByCombat > 0, "the fight damaged someone")
+		local function sever(f, cells)
+			if f.character.active then Support.cutCells(S.arena.world, f.character.structure, cells) end
+		end
+		sever(a, Support.slab(2, 11, 0, 2, 12, 2)) -- left arm at the shoulder
+		run(1)
+		sever(b, Support.slab(3, 5, 0, 4, 5, 2)) -- left leg at the hip: hopping
+		run(1)
+		sever(b, Support.slab(8, 11, 0, 8, 12, 2)) -- sword arm
+		run(1)
+		sever(a, Support.slab(4, 13, 0, 6, 13, 2)) -- neck
+		run(1)
+		expect.truthy(not a.status.alive, "beheaded")
+		-- The delayed client converges once the fight stops and its queue drains.
+		for _, f in S.fighters do f.character.drive = nil end
+		local slow = S.clients.slow
+		for _ = 1, 90 do
+			S.arena:step(1 / 60); S.clock += 1 / 60; S.replicator:step(1 / 60)
+			for _, c in S.clients do
+				while c.queue[1] and c.queue[1].at <= S.clock do
+					local m = table.remove(c.queue, 1)
+					if m.motion then c.world:motion(Protocol.decodeMotion(m.payload), S.clock) else c.world:receive(Protocol.decode(m.payload)) end
+				end
+			end
+		end
+		agree(S, slow, "100 ms client at the end")
+		S.destroy()
+		return string.format("cut by swords %d voxels; voxel error walking p50 %.3f p99 %.3f max %.3f studs, during actions p50 %.3f p99 %.3f max %.3f (%d, %d samples)",
+			cutByCombat, percentile(errors.walk, 0.5), percentile(errors.walk, 0.99), percentile(errors.walk, 1),
+			percentile(errors.act, 0.5), percentile(errors.act, 0.99), percentile(errors.act, 1), #errors.walk, #errors.act)
+	end)
+
+	t.test("bandwidth: payload bytes per client, walking and fighting", function()
+		local lines = {}
+		for _, case in { { "walking", walking, nil }, { "fighting", fighting, swing } } do
+			for _, count in { 2, 8, 16 } do
+				local S = session(count, { place = case[2], think = case[3] })
+				S.join("c")
+				local c = S.clients.c
+				local joined = c.bytes
+				for _ = 1, 30 do S.step() end
+				joined = c.bytes
+				for _ = 1, 120 do S.step() end -- two seconds; the test stays inside the runner's time limit
+				local damaged = 0
+				for _, f in S.fighters do damaged += 342 - f.character.structure.grid.count end
+				if case[3] then expect.truthy(damaged > 0, "cuts happened") end
+				table.insert(lines, string.format("%s %d: %.2f KB/s (%d voxels lost)", case[1], count, (c.bytes - joined) / 2 / 1024, damaged))
+				S.destroy()
+			end
+		end
+		return table.concat(lines, "; ")
 	end)
 end
