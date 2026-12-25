@@ -6,7 +6,9 @@
 -- is a single rigid assembly. The boxes reproduce the voxel geometry exactly; nothing is approximated.
 -- Mode "Greedy" merges neighbours that look the same into larger boxes. Mode "Voxel" makes one Part per voxel. Mode "Bare"
 -- makes none: a body that nobody sees or touches as parts (the server's standing fighters) costs nothing until it is cut
--- up, and its pieces are then built in the mode of the world.
+-- up, and its pieces are then built in the mode of the world. Mode "Drawn" is "Greedy" for a body that is only looked at
+-- (the clients' fighters): its carriers stand anchored on their own. The engine works through a whole assembly for each
+-- weld that is changed, which costs four times as much as moving the carriers one by one.
 --
 -- Articulated structures get one invisible carrier part per bone, welded straight to the root with C0 = that bone's
 -- pose. Boxes never span two bones. Carriers have no joints between them: the skeleton hierarchy exists only in
@@ -14,7 +16,7 @@
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 
-export type Mode = "Greedy" | "Voxel" | "Bare"
+export type Mode = "Greedy" | "Voxel" | "Bare" | "Drawn"
 type Box = { x: number, y: number, z: number, sx: number, sy: number, sz: number, bone: number, part: Part, weld: Weld }
 export type Poses = { [number]: CFrame } -- bone index -> rest space to structure space; missing = identity
 
@@ -104,14 +106,18 @@ function VoxelView.carrier(self: VoxelView, bone: number): Part
 	if not part then
 		part = frame(`Bone_{bone}`)
 		part.CFrame = self.root.CFrame * pose
-		local weld = Instance.new("Weld")
-		weld.Part0 = self.root
-		weld.Part1 = part
-		weld.C0 = pose
-		weld.Parent = part
+		if self.mode == "Drawn" then
+			part.Anchored = true
+		else
+			local weld = Instance.new("Weld")
+			weld.Part0 = self.root
+			weld.Part1 = part
+			weld.C0 = pose
+			weld.Parent = part
+			self.carrierWelds[bone] = weld
+		end
 		part.Parent = self.model
 		self.carriers[bone] = part
-		self.carrierWelds[bone] = weld
 	end
 	return part
 end
@@ -119,6 +125,15 @@ end
 -- Moves the whole representation to a new pose. Cost depends on bones, not voxels or boxes.
 function VoxelView.setPoses(self: VoxelView, corner: CFrame, poses: Poses)
 	self.poses = poses
+	if self.mode == "Drawn" then
+		local parts: { BasePart }, frames = { self.root }, { corner }
+		for bone, part in self.carriers do
+			table.insert(parts, part)
+			table.insert(frames, corner * poses[bone])
+		end
+		workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
+		return
+	end
 	self.root.CFrame = corner
 	for bone, weld in self.carrierWelds do
 		weld.C0 = poses[bone]
@@ -141,7 +156,7 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 	local px, pxy = grid.px, grid.px * grid.py
 	local size = grid.voxelSize
 	local corner = self.root.CFrame
-	local greedy = self.mode == "Greedy"
+	local greedy = self.mode ~= "Voxel"
 
 	for _, idx in list do
 		local region = buffer.readu32(todo, idx * 4)

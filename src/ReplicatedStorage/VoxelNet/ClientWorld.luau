@@ -142,7 +142,7 @@ local function spawn(self: ClientWorld, m: any)
 		return -- its corpse is ordinary replicated physics
 	end
 	solve(self, f)
-	local view = VoxelView.new(`Fighter_{m.id}`, f.corner, "Greedy", true, options.parent, f.poses)
+	local view = VoxelView.new(`Fighter_{m.id}`, f.corner, "Drawn", true, options.parent, f.poses)
 	view:cover(grid, grid:occupied())
 	inert(view)
 	f.view = view

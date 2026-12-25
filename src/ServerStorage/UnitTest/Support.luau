@@ -29,6 +29,17 @@ function Support.cutCells(w, s, cells, velocity: Vector3?)
 	return w:cut(s, hits, 255)
 end
 
+-- The cells a character still has on a bone of its kit.
+function Support.boneCells(character, bone: string)
+	local grid, cells = character.structure.grid, {}
+	for _, idx in grid:occupied() do
+		if buffer.readu8(grid.bone, idx) == character.rig.index[bone] then
+			table.insert(cells, { grid:coords(idx) })
+		end
+	end
+	return cells
+end
+
 -- Voxel ids -----------------------------------------------------------------------------------------------------
 function Support.id(x: number, y: number, z: number): number
 	return x + 1024 * y + 1048576 * z

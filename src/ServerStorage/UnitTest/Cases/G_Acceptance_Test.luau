@@ -698,12 +698,7 @@ return function(t)
 	end
 	-- Carried weapons ----------------------------------------------------------------------------------------------
 	local function cutBone(sc, f, bone: string)
-		local s = f.character.structure
-		local cells = {}
-		for _, idx in s.grid:occupied() do
-			if buffer.readu8(s.grid.bone, idx) == f.character.rig.index[bone] then table.insert(cells, { s.grid:coords(idx) }) end
-		end
-		Support.cutCells(sc.arena.world, s, cells)
+		Support.cutCells(sc.arena.world, f.character.structure, Support.boneCells(f.character, bone))
 	end
 
 	t.test("loadout: weapons are drawn by place, take their time, and a lost arm takes the one it held along", function()

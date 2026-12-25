@@ -781,4 +781,48 @@ return function(t)
 		S.destroy()
 		return `without the sword arm: refused "{why}"`
 	end)
+
+	t.test("client: a body that is only drawn has every box where a welded one has it, in any pose and after a cut", function()
+		local VoxelView = require(ReplicatedStorage.VoxelCore.VoxelView)
+		local Pose = require(ReplicatedStorage.VoxelCore.Pose)
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local worst = 0
+		for _, name in { "Player", "Brute" } do
+			local kit = require(ReplicatedStorage.VoxelCore.Kit).get(name)
+			local grid, rig = kit.build(1, 0.3, 100)
+			local center = Pose.center(grid.sx, grid.sz, grid.voxelSize)
+			local s = Pose.rest(CFrame.new(300, 50, 300) * CFrame.Angles(0, 1, 0), rig.supports)
+			local corner, poses = Pose.solve(kit, rig, center, s)
+			local welded = VoxelView.new("Welded", corner, "Greedy", true, folder, poses)
+			local drawn = VoxelView.new("Drawn", corner, "Drawn", true, folder, poses)
+			welded:cover(grid, grid:occupied()); drawn:cover(grid, grid:occupied())
+			local function same()
+				expect.equal(drawn.boxCount, welded.boxCount)
+				for _, idx in grid:occupied() do
+					local a, b = welded.owner[idx].part, drawn.owner[idx].part
+					expect.equal(a.Size, b.Size); expect.equal(a.Color, b.Color)
+					worst = math.max(worst, (a.CFrame.Position - b.CFrame.Position).Magnitude, (a.CFrame.LookVector - b.CFrame.LookVector).Magnitude)
+				end
+			end
+			same()
+			for i = 1, 3 do
+				s.frame *= CFrame.new(0.3, 0, -0.5) * CFrame.Angles(0, 0.4, 0)
+				s.phase += 1.3; s.walk = 1; s.vel = Vector3.new(0, 0, -8); s.time += 0.4
+				corner, poses = Pose.solve(kit, rig, center, s)
+				welded:setPoses(corner, poses); drawn:setPoses(corner, poses)
+				same()
+				if i == 1 then
+					local gone = {}
+					for k, idx in grid:occupied() do
+						if k % 9 == 0 then grid:damage(idx, 255); table.insert(gone, idx) end
+					end
+					welded:refresh(grid, gone); drawn:refresh(grid, gone)
+				end
+			end
+		end
+		folder:Destroy()
+		expect.truthy(worst < 2e-3, `off by {worst}`)
+		return `largest difference {worst}`
+	end)
 end

@@ -109,7 +109,7 @@ local instanceLib = setmetatable({
 -- Moves welded parts to where their welds hold them, which the engine does by itself.
 local function followWelds(view)
 	local root = view.root.CFrame
-	for bone, part in view.carriers do part.CFrame = root * view.carrierWelds[bone].C0 end
+	for bone, weld in view.carrierWelds do view.carriers[bone].CFrame = root * weld.C0 end
 	for _, box in rawget(view, "hiddenOwner") do box.part.CFrame = box.weld.Part0.CFrame * box.weld.C0 end
 end
 -- Done lazily: only reading view.owner (how everything reaches the parts) brings them up to date.
@@ -149,6 +149,7 @@ roblox.implementMethod("Workspace", "GetPartBoundsInBox", function(_, cf, size)
 	return found
 end)
 roblox.implementMethod("Workspace", "Raycast", function() return nil end) -- no walls here; "studio:" tests cover them
+roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
 roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
 
 local game_ = setmetatable({ GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })

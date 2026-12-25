@@ -809,9 +809,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		end)
 		local own = binding:fighterOf(cheater)
 		if own then
-			local r = own.character.resolution
-			local neck = Support.slab(4 * r, 13 * r, 0, 7 * r - 1, 14 * r - 1, 3 * r - 1)
-			Support.cutCells(arena.world, own.character.structure, neck)
+			Support.cutCells(arena.world, own.character.structure, Support.boneCells(own.character, "Neck"))
 			local dead = waitFor(3, function()
 				return not own.status.alive
 			end)
