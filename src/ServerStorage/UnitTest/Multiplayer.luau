@@ -269,6 +269,14 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		for _, player in present do
 			tell(player, { cmd = "stop" })
 		end
+		-- The bots fight well: everybody may lie dead just now, and only a standing body has a pose to compare.
+		waitFor(12, function()
+			local standing = 0
+			for _, f in arena.fighters do
+				standing += if f.status.alive then 1 else 0
+			end
+			return standing >= 2
+		end)
 		local till = os.clock() + 25
 		local replies: { [Player]: any } = {}
 		local before: { [string]: Checks.Body }? = nil
