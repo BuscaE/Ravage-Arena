@@ -94,3 +94,26 @@ blow did (m a limb lost, k dead). Close up only the haft meets the body, at 25 t
 | hammer Swing on a Raider | first blow from 2.2 studs: staggers it and shoves it 3 studs; second from 5.2 studs: the weapon arm breaks off and the sword falls with it | 595e9ef |
 | hammer Smash on the Brute from 3.2 studs | 42 voxels of its helmet gone, staggered, still fighting | 595e9ef |
 | hopping, frame by frame | 0.0 studs/s while the foot stands, crouches 0.15 to 0.2, flies 0.75 studs high at about 10 studs/s, a landing every 0.56 s | 1964abe |
+
+## Drawing a body on the client (Studio, 8 bodies of 134 to 159 boxes in view, 84e5995)
+
+| way to move the same boxes each frame | script ms per body | mean frame ms |
+|---|---:|---:|
+| nothing moves | 0 | 22.7 |
+| one assembly, a weld per bone changed (before) | 1.60 to 1.68 | 44.1 to 47.3 |
+| **bones anchored on their own, moved in one call (used)** | 0.38 to 0.43 | 33.3 to 33.9 |
+| every box anchored and moved | 0.98 to 1.00 | 38.4 to 39.0 |
+
+In a session with two clients and five bodies the client's combat code fell from 8.7 to between 2.4 and 3.2 ms per frame.
+
+## Real clients (Studio, 8bd6a1c)
+
+Two clients, a third joining in mid fight, one leaving in mid swing, then cheating: every phase, 204 s, 0 failed.
+
+| what | measured |
+|---|---|
+| bots | walked 182 and 25 studs, 135 swings accepted, 73 of them cut, 8301 voxels |
+| bodies on the clients against the server | identical voxel for voxel after every phase; pose at most 0.045 studs off |
+| honest players put back by the server | never |
+| teleport of 100 studs, running at 63 studs/s, attacks while dead, replay, flood, garbage | nothing gained |
+| traffic of the combat system | motion 2.2 to 4.4 KB/s per client, voxel changes 0.84 KB/s in the fight |
