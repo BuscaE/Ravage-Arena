@@ -364,6 +364,14 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	end
 	-- the blow moves the trunk at once, the arms are pulled along
 	local into = math.min(if why == "LegLost" then 0.13 elseif name then 0.09 else 0.065, 0.3 * action.duration)
+	local from = action.from
+	if not name and from and from.kind == "Attack" then
+		-- after its own blow the body is turned far away: thrown back as fast as a standing one, the weapon would whip around
+		local move = Weapons.get(from.weapon).moves[from.move :: string]
+		if (action.fromT or 0) > from.startup + move.active then
+			into *= 1.5
+		end
+	end
 	if t < 2 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (2 * into))
 	end
