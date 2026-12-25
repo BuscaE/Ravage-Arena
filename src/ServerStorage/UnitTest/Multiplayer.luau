@@ -94,7 +94,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		local dead = not f.status.alive
 		local ok, why = request(self, f, intent, rtt)
 		requests[player] = requests[player] or {}
-		table.insert(requests[player], { at = os.clock(), ok = ok, dead = dead, kind = intent.kind })
+		table.insert(requests[player], { at = os.clock(), ok = ok, why = why, dead = dead, kind = intent.kind })
 		return ok, why
 	end
 
@@ -523,6 +523,23 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 	end
 
 	-- In mid swing.
+	-- Why a fighter might not be able to swing, for the report.
+	local function describe(f: any): string
+		if not f then
+			return "no fighter"
+		end
+		local now, action = f.character.now, f.machine.action
+		local missing = {}
+		for name, gone in now.missing or {} do
+			if gone then
+				table.insert(missing, name)
+			end
+		end
+		return `alive {f.status.alive}, active {f.character.active}, weapon {now.weapon} in {now.hand}, missing [{table.concat(missing, ",")}], `
+			.. `machine dead {f.machine.dead}, action {if action then action.kind else "none"}{if action and action.stopAt then " (stopped)" else ""}`
+	end
+	local unremoved: Player? = nil -- a leaver the engine itself had not let go of
+
 	local function leave()
 		-- Nothing may meet the leaver's blade: the others stop, the dummies are held, and every swing and stagger ends first.
 		quiet = true
@@ -534,7 +551,16 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			local f = binding:fighterOf(leaver)
 			return f ~= nil and f.status.alive and not acting()
 		end)
+		-- The fight may have cost the leaver its sword arm. It gets a whole fighter for this, and the report says so.
 		local fighter = binding:fighterOf(leaver)
+		if not fighter or not fighter.status.alive or not fighter.character.active or not fighter.character.now.weapon or fighter.machine.dead then
+			note(`leaver given a new fighter before the order; the old one: {describe(fighter)}`)
+			binding:respawn(leaver)
+			check("leaver's new fighter is ready", join(leaver))
+			fighter = binding:fighterOf(leaver)
+		end
+		local ordered = describe(fighter)
+		local sent = received[leaver] or 0
 		local removedAt: number? = nil
 		local removing = Players.PlayerRemoving:Connect(function(player)
 			if player == leaver then
@@ -555,6 +581,12 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			elseif failure then `LeaveTest raised: {failure.why}`
 			elseif leaving.canLeave then "CanLeaveTest true, LeaveTest called 0.5 s after its message"
 			else "CanLeaveTest FALSE, LeaveTest not called"
+		if not gone and leaving and leaving.canLeave and not failure then
+			-- The client did everything it can; the disconnect is the engine's.
+			untested(`{leaverName} left, and everything that follows from it`, `the engine had not removed the player after 30 s ({branch})`)
+			unremoved = leaver
+			return
+		end
 		check(`{leaverName} left`, gone, branch .. (if not gone then "; still there after 30 s"
 			elseif leaving then string.format("; PlayerRemoving %.1f s after the message arrived", (removedAt :: number) - heard)
 			else string.format("; PlayerRemoving %.1f s after the order", (removedAt :: number) - asked)))
@@ -565,6 +597,16 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		task.wait(0.5)
 		local action = fighter.character.now.action
 		local swings: { number } = started[fighter.id] or {}
+		if not (action and action.kind == "Attack" and action.stopAt == nil) then
+			local answers = {}
+			for _, r in requests[leaver] or {} do
+				if r.at >= asked then
+					table.insert(answers, if r.ok then `{r.kind} ok` else `{r.kind} refused: {r.why}`)
+				end
+			end
+			note(`leaver at the order: {ordered}`)
+			note(`leaver at removal: {describe(fighter)}; {(received[leaver] or 0) - sent} intents received since the order, {#answers} reached the simulation; last: {table.concat(answers, "; ", math.max(1, #answers - 7))}`)
+		end
 		check("leaver was in mid swing", action ~= nil and action.kind == "Attack" and action.stopAt == nil, string.format(
 			"%s at removal; client saw its swing confirmed: %s (%.2f s after the order), gone %.2f s after it, last swing began %.2f s before that",
 			if action then action.kind else "no action", tostring(leaving ~= nil and leaving.confirmed), confirmedAfter, goneAfter,
@@ -606,7 +648,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 	local function presentNow()
 		table.clear(present)
 		for _, player in Players:GetPlayers() do
-			if player.Parent and (table.find(ready, player) or player == late) then
+			if player.Parent and player ~= unremoved and (table.find(ready, player) or player == late) then
 				table.insert(present, player)
 			end
 		end

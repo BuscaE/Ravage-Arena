@@ -127,6 +127,15 @@ local function despawn(self: PlayerBinding, b: Bound)
 	b.humanoid, b.guard = nil, nil
 end
 
+-- A new, whole fighter now (tests; the game itself respawns after death).
+function PlayerBinding.respawn(self: PlayerBinding, player: Player)
+	local b = self.bound[player]
+	if b then
+		despawn(self, b)
+		spawnFighter(self, b)
+	end
+end
+
 function PlayerBinding.add(self: PlayerBinding, player: Player)
 	if self.bound[player] then
 		return

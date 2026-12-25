@@ -670,4 +670,49 @@ return function(t)
 		S.destroy()
 		return string.format("max %.4f studs over %d samples", math.max(worst, late), samples)
 	end)
+
+	-- The multiplayer leaver asked for swings for six seconds and got none. Which states could do that?
+	t.test("a fighter swings again out of every state a stop can leave it in; without its sword arm it cannot", function()
+		local CombatState = require(ReplicatedStorage.VoxelCore.CombatState)
+		local Support = require(game:GetService("ServerStorage").UnitTest.Support)
+		local S = session(1, { place = function() return CFrame.new() end })
+		local f = S.fighters[1]
+		local function wait(seconds)
+			for _ = 1, math.round(seconds * 60) do S.step() end
+		end
+		local function ask(kind, move)
+			return S.arena:request(f, { kind = kind, move = move, pitch = 0 }, 0.001)
+		end
+		local states = {
+			["held guard"] = function() ask("GuardUp"); wait(1) end,
+			["guard just lowered"] = function() ask("GuardUp"); wait(0.5); ask("GuardDown") end,
+			["guard raised during a windup"] = function() ask("Attack", "Slash"); wait(0.05); ask("GuardUp") end,
+			["swing with another buffered"] = function() ask("Attack", "Slash"); wait(0.3); ask("Attack", "Backslash") end,
+			["swing stopped by a clash"] = function()
+				ask("Attack", "Slash"); wait(0.3)
+				CombatState.interrupt(f.machine, { kind = "Clash" }, S.arena.clock)
+			end,
+			["feinted"] = function() ask("Attack", "Slash"); wait(0.05); ask("Feint") end,
+		}
+		for name, enter in states do
+			wait(2)
+			enter()
+			local started = false
+			for n = 1, 40 do -- as the leaver does: a request every 0.15 s
+				ask("Attack", if n % 2 == 0 then "Slash" else "Backslash")
+				wait(0.15)
+				local action = f.machine.action
+				started = started or (action ~= nil and action.kind == "Attack")
+			end
+			expect.truthy(started, `{name}: a swing starts`)
+		end
+		wait(2)
+		Support.cutCells(S.arena.world, f.character.structure, Support.slab(8, 11, 0, 8, 12, 2)) -- sword arm
+		wait(0.5)
+		local ok, why = ask("Attack", "Slash")
+		expect.equal(ok, false, "no sword arm")
+		expect.equal(f.character.now.weapon, nil)
+		S.destroy()
+		return `without the sword arm: refused "{why}"`
+	end)
 end
