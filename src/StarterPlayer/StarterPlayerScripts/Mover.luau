@@ -58,10 +58,7 @@ local function bind(self: Mover): (BasePart?, Humanoid?)
 end
 
 local function mode(self: Mover, info: Self?): Locomotion.Mode
-	-- Studio only: lets a test hop without first cutting a leg off.
-	if RunService:IsStudio() and Players.LocalPlayer:GetAttribute("MoverTestHop") then
-		return "Hop"
-	elseif not info then
+	if not info then
 		return "Normal"
 	end
 	local left, right = info.missing.LeftLeg, info.missing.RightLeg

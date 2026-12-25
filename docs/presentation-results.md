@@ -55,3 +55,17 @@ Pieces of at most 4 voxels disappear after 2.5 s, others after 60 s; beyond 24 p
 | travel while the foot is on the ground | 0.000 studs |
 | leg really cut off in a running game, W held | server saw 28.3 studs in 5 s, status Hop |
 | hopping off the arena's edge | falls with its speed, lands 20 studs lower, goes on hopping |
+
+## Performance against the build before this milestone (Studio, 39a3ec4)
+
+The same benchmark, mannequins and swords as in `combat-test-results.md` (e7905b1), 9 s of melee per row, arena step in
+ms, p50 / p95 / max.
+
+| fighters | before (e7905b1) | now |
+|---:|---|---|
+| 2 | 0.44 / 2.48 / 8.09 | 0.24 / 2.41 / 16.34 |
+| 4 | 0.77 / 6.74 / 26.97 | 0.40 / 7.97 / 46.30 |
+| 8 | 3.53 / 14.75 / 51.34 | 1.69 / 13.11 / 35.87 |
+| 16 | 7.21 / 18.74 / 70.41 | 5.03 / 16.19 / 42.36 |
+
+Single runs of random fights: the worst frames vary from run to run.
