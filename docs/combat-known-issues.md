@@ -1,10 +1,15 @@
 # Known issues and limits
 
 Open
-- **Frame spikes with 16 fighters in one melee.** Server step median 8.5 ms, p95 24 ms, max 48 ms (Studio). Half of it is the
-  sweep, a quarter moving the bodies. See combat-test-results.md.
+- **Frame spikes with 16 fighters in one melee.** The median frame keeps 60 per second; p95 is 31 ms, the worst 96 ms (server
+  step 7 / 19 / 70 ms, Studio, `e7905b1`). The peaks are several cuts landing in one step.
 - **Cut spikes.** One committed cut costs 4 to 5 ms on the server, about half of it creating the pieces and their physics
   bodies. Several cuts in one frame add up.
+- **Leaving on a very bad connection.** With simulated 3G (measured ping 360 to 380 ms, jitter, 0.5 % loss) a client that left was
+  still listed by the server 30 s later, in two of two sessions, and its fighter kept standing, able to be hit. Without latency it is
+  gone in under a second. Whether this is Studio's own disconnect or ours is not established yet.
+- **The greatsword's guard is not fitted.** It borrows the sword's poses and has not been measured. Nobody carries a greatsword in
+  the place yet; it exists for the two-handed rule and its tests.
 
 Accepted limits
 - Studio runs our `--!native` modules in the interpreter (three identical timings with and without the directive), so

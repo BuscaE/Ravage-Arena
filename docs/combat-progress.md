@@ -2,6 +2,13 @@
 
 Newest first. Numbers and full test tables: combat-test-results.md. Open problems: combat-known-issues.md.
 
+## Kick against guard, cheaper sweeps (2026-12-25, `e7905b1`)
+- A kick goes past a raised guard and ends it. Low Slash against a guard at 2.5 studs: 94 % saved (was 75).
+- Sweeps skip a body by its ground position and a reach proven from the bone lengths, before any pose is solved. 12 random
+  fights compared with the previous code: identical voxel for voxel.
+- 16 fighters in one melee, Studio server: step 7.2 / 18.7 / 70 ms (p50 / p95 / max; `18afb02`: 11 / 54 / 182; first version: 172 / 580 /
+  607), frame 17 / 31 / 96 ms.
+
 ## Straight hits and a guard that follows (2026-12-25, `bd5ecb2`)
 - Chop and Kick now cross the midline (15 and 14 degrees inward, as data). Chop at 2.5 to 4.5 studs cuts 54 to 88 voxels of a target
   within 0.3 studs of straight ahead (before: 6 dead ahead); a kick connects from 1.5 to 2.4 studs.
@@ -15,6 +22,8 @@ Two or three real clients in Studio; every one matched the server voxel for voxe
   leave phase failed once on its own condition (the leaver had been staggered); the scenario was changed.
 - Simulated 4G (measured ping 120 ms, jitter, 0.4 to 0.5 % loss): fight, late join and cheats passed; 43 of 59 accepted
   swings cut voxels; nobody was put back while playing honestly.
+- Simulated 3G (measured ping 360 to 380 ms): the fight passed (20 of 20 swings accepted, 9 cut voxels, nobody put back, the
+  remaining client exact); the leave phase failed twice, see known issues.
 - 8 and 16 fighters (2 players, the rest driven by the server): 3.3 and 5.1 KB/s per client; server step median 1.6 and
   2.2 ms, p95 10 and 32 ms.
 - The unexplained 41 KB/s came from the old ArticulationLab, not from the combat system.
@@ -44,6 +53,5 @@ step order, network layer, player input. Pushed to Studio, all modules verified 
 Baseline snapshot, architecture and contracts, local test runner and type check.
 
 ## Next
-1. A kick beats a raised guard (in work).
-2. The whole suite in the real engine on the final code; load measurement again.
-3. Cost of a cut and of a crowded sweep, if a live server shows the need.
+1. Cost of several cuts in one step, if a live server shows the need.
+2. The user looks at the decisions listed at the end of combat-architecture.md.

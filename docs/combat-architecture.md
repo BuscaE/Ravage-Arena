@@ -138,9 +138,15 @@ another line stays up on the way and cannot parry again. An attacker with latenc
   the raised blade happens to stick out into its path. Towards the flanks it blocks less and less by geometry alone. Both are
   assumptions of the lead, not decisions of the user.
 
+- A kick (any profile marked `unblockable`) goes past a raised guard, and the stagger ends the guard: the answer to somebody
+  who only guards. It still meets a live swing.
+
 ## Decisions
+Taken by the lead where the specification left room; none was confirmed by the user. Each can be changed on its own.
 | question | decision |
 |---|---|
+| Who aims the guard? | The server, in line and height; the player only times it |
+| What beats a guard? | A kick, a second attacker, coming from the side or behind |
 | Does a flesh hit interrupt the victim? | Only by consequence: losing the hand, dying, or a profile with stagger (kick) |
 | Kick with one leg? | Yes, a hop kick. The survival contract says kick is available while alive |
 | One-handed sword after losing the right arm? | It drops; it can be picked up with the other hand |
