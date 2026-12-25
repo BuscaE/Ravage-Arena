@@ -41,10 +41,12 @@ Each character is rebuilt, saved and exported by one script, `../Characters/<Nam
 blender --background --factory-startup --python-exit-code 1 --python ../Characters/Raider/Source/build_raider.py
 blender --background --factory-startup --python-exit-code 1 --python export_kit.py -- --blend ../Characters/Raider/Source/Raider.blend
 blender --background --factory-startup --python-exit-code 1 --python render_kit.py -- --kit <Raider.luau> --out <sheet.jpg> --others <more.luau>
+blender --background --factory-startup --python-exit-code 1 --python pose_kit.py -- --kit <Raider.luau> --out <joints.jpg>
 ```
 
-- `charkit/voxparts.py` models closed, rigidly weighted parts in cells of 0.2 studs. Raider and Brute are built only from them; Player is the `player.json` species with parts added.
+- `charkit/voxparts.py` models closed, rigidly weighted parts in cells of 0.2 studs. Raider and Brute are built only from them; Player takes its skeleton and trunk from the `player.json` species, with limbs and head as parts (`kit_hide`).
 - Cells are mapped back through each bone's I-pose transform into the rest mesh, so a source in any pose voxelizes without holes.
+- The inner cells just below each elbow, knee and hip go to the upper bone, to fill the notch a bent joint opens (`--no-joint-cores` to compare).
 - The exporter removes cells that would join limbs anywhere but at their joints, and fails on a broken contract rule. `Documentation/Kit_Report.json` records what it removed and how the character fares at 0.25 and 0.15 studs.
 
 ## Making a new species

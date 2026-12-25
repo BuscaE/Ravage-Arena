@@ -1,0 +1,403 @@
+--!native
+-- Enemy AI: scripted duels over seeds through Arena's public API, with statistics. No physics, no walls (visibility is
+-- given to the director), flat floor.
+return function(t)
+	local Core = game:GetService("ReplicatedStorage").VoxelCore
+	local Kit = require(Core.Kit)
+	local Pose = require(Core.Pose)
+	local Weapons = require(Core.Weapons)
+	local VoxelLab = game:GetService("ServerStorage").VoxelLab
+	local Arena = require(VoxelLab.Arena)
+	local Director = require(VoxelLab.AI.Director)
+	local Perception = require(VoxelLab.AI.Perception)
+	local Integrity = require(Core.Integrity)
+	local expect = t.expect
+
+	local DT, SEEDS = 1 / 60, 6
+	local HUMANOID = Kit.get("Humanoid")
+
+	-- A character kit whose animation does not move the arms yet cannot hit; the mannequin stands in for it until then.
+	local function swings(name: string): boolean
+		local kit = Kit.get(name)
+		local grid, rig = kit.build(1, 0.3, 100)
+		local state = Pose.rest(CFrame.identity, rig.supports)
+		local move = Weapons.get("Longsword").moves.Slash
+		state.weapon, state.hand = "Longsword", "RightArm"
+		state.action = {
+			id = 1, kind = "Attack", weapon = "Longsword", move = "Slash", limb = "RightArm", pitch = 0,
+			startup = move.startup, duration = Weapons.duration(move),
+		}
+		local function hand(at: number): CFrame
+			state.actionT = at
+			local _, poses = Pose.solve(kit, rig, CFrame.identity, state)
+			return poses[kit.limbs.RightArm.lower]
+		end
+		return (hand(move.startup).LookVector - hand(move.startup + move.active).LookVector).Magnitude > 0.1
+	end
+	local function bodyFor(name: string): any
+		return if swings(name) then Kit.get(name) else HUMANOID
+	end
+
+	local function folder(): Folder
+		local f = Instance.new("Folder")
+		f.Parent = workspace
+		return f
+	end
+
+	-- A player stand-in: walks by its own drive, acts through request.
+	local function player(arena, frame: CFrame, weapon: string?)
+		local f = arena:spawn({ kit = HUMANOID, frame = frame, weapon = weapon })
+		local p = { f = f, move = Vector3.zero, face = nil :: Vector3? }
+		f.character.drive = function(dt)
+			local at = f.character.now.frame.Position + p.move * 10 * dt
+			return CFrame.lookAt(at, at + (p.face or f.character.now.frame.LookVector))
+		end
+		return p
+	end
+
+	local BOTS = {}
+	function BOTS.passive(_, _, _) end
+	local function approach(p, enemy, keep: number)
+		local to = (enemy.character.now.frame.Position - p.f.character.now.frame.Position) * Vector3.new(1, 0, 1)
+		p.face = to.Unit
+		p.move = if to.Magnitude > keep then to.Unit * 0.7 else Vector3.zero
+		return to.Magnitude
+	end
+	function BOTS.aggressive(arena, p, enemy, mind)
+		local d = approach(p, enemy, 3.8)
+		if d < 4.8 and not p.f.machine.action and mind.clock >= (mind.next or 0) then
+			mind.next = mind.clock + 0.55 + mind.rng:NextNumber(0, 0.3)
+			local moves = { "Slash", "Backslash", "Chop" }
+			arena:request(p.f, { kind = "Attack", move = moves[mind.rng:NextInteger(1, 3)], pitch = mind.rng:NextNumber(-0.3, 0.15) })
+		end
+	end
+	-- Raises its guard a quarter second after it sees a swing, and cuts back after it.
+	function BOTS.guarding(arena, p, enemy, mind)
+		local d = approach(p, enemy, 4.2)
+		local action = enemy.character.now.action
+		local coming = action ~= nil and action.kind == "Attack" and d < 7
+		local mine = p.f.machine.action
+		if coming then
+			mind.seen = mind.seen or mind.clock
+			if mind.clock - mind.seen > 0.12 and not mine then
+				arena:request(p.f, { kind = "GuardUp" })
+			end
+		else
+			mind.seen = nil
+			if mine and mine.kind == "Guard" and not mine.releasedAt then
+				arena:request(p.f, { kind = "GuardDown" })
+				mind.riposte = mind.clock + 0.2
+			elseif mind.riposte and mind.clock >= mind.riposte and not mine and d < 4.8 then
+				mind.riposte = nil
+				arena:request(p.f, { kind = "Attack", move = "Slash", pitch = -0.15 })
+			end
+		end
+	end
+
+	local function setup(kind: string, seed: number, options)
+		local o = options or {}
+		local arena = Arena.new(folder(), { hidden = folder() })
+		local s = { arena = arena, requests = 0, refused = 0, reasons = {}, attacks = 0, guards = 0, clock = 0 }
+		s.director = Director.new(arena, {
+			seed = seed, visible = o.visible or function() return true end, attackers = o.attackers,
+			onRequest = function(_, intent, ok, why)
+				s.requests += 1
+				if not ok then
+					s.refused += 1
+					s.reasons[`{intent.kind}:{why}`] = (s.reasons[`{intent.kind}:{why}`] or 0) + 1
+				elseif intent.kind == "Attack" then
+					s.attacks += 1
+					s.first = s.first or s.clock
+				elseif intent.kind == "GuardUp" then
+					s.guards += 1
+				end
+			end,
+		})
+		function s.add(spawnKind: string, frame: CFrame)
+			return s.director:add({ kind = spawnKind, frame = frame, kit = bodyFor(spawnKind) })
+		end
+		function s.step()
+			s.clock += DT
+			-- the stand-in engine does not derive Position from CFrame, and picking up reads Position
+			for _, drop in arena.world.drops do
+				drop.model.PrimaryPart.Position = drop.model.PrimaryPart.CFrame.Position
+			end
+			s.director:step(DT)
+			arena:step(DT)
+		end
+		function s.done()
+			s.director:clear()
+			arena:clear()
+		end
+		return s
+	end
+
+	local function duel(kind: string, bot: string, seed: number, seconds: number)
+		local s = setup(kind, seed)
+		local foe = s.add(kind, CFrame.identity)
+		local p = player(s.arena, CFrame.lookAt(Vector3.new(0, 0, -16), Vector3.zero), "Longsword")
+		local mind = { rng = Random.new(seed + 100), clock = 0 }
+		local r = { hits = 0, taken = 0, swingsAt = 0, blocked = 0 }
+		local enemy = foe.fighter
+		s.arena.listener.damaged = function(f, cells)
+			if #cells > 0 then
+				if f == p.f then r.hits += 1 else r.taken += 1 end
+			end
+		end
+		s.arena.listener.clash = function(_, a, b)
+			if a == p.f and b == enemy and enemy.machine.action and enemy.machine.action.kind == "Guard" then
+				r.blocked += 1
+			end
+		end
+		local lastId, swinging = 0, 0
+		for _ = 1, math.floor(seconds / DT) do
+			mind.clock = s.clock
+			BOTS[bot](s.arena, p, enemy, mind)
+			local action = p.f.machine.action
+			if action and action.kind == "Attack" and action.id ~= lastId then
+				lastId = action.id
+				r.swingsAt += 1
+			end
+			s.step()
+			local theirs = enemy.machine.action
+			if theirs and theirs.kind == "Attack" then
+				swinging += DT
+			end
+			if not p.f.status.alive or not enemy.status.alive then
+				break
+			end
+		end
+		r.first, r.attacks, r.guards, r.requests, r.refused, r.reasons = s.first, s.attacks, s.guards, s.requests, s.refused, s.reasons
+		r.swinging = swinging
+		r.time, r.playerDied, r.enemyDied = s.clock, not p.f.status.alive, not enemy.status.alive
+		local stats = s.director.stats
+		r.thinkMs = stats.thinkTime / math.max(stats.thinks, 1) * 1000
+		r.stepMs = stats.stepTime / math.max(stats.steps, 1) * 1000
+		s.done()
+		return r
+	end
+
+	for _, kind in { "Raider", "Brute" } do
+		for _, bot in { "passive", "aggressive", "guarding" } do
+			t.test(`duel: {kind} against a {bot} fighter`, function()
+				local total = { time = 0, attacks = 0, hits = 0, swingsAt = 0, blocked = 0, guards = 0, requests = 0, refused = 0, swinging = 0 }
+				local first, engaged, wins, deaths, think, step, reasons = 0, 0, 0, 0, 0, 0, {}
+				for seed = 1, SEEDS do
+					local r = duel(kind, bot, seed, 40)
+					for k in total do total[k] += r[k] end
+					if r.first then
+						first, engaged = first + r.first, engaged + 1
+					end
+					wins += if r.playerDied then 1 else 0
+					deaths += if r.enemyDied then 1 else 0
+					think, step = think + r.thinkMs, step + r.stepMs
+					for k, v in r.reasons do reasons[k] = (reasons[k] or 0) + v end
+				end
+				expect.truthy(engaged >= SEEDS / 2, `it attacked in only {engaged} of {SEEDS} duels`)
+				local perMinute = total.attacks / total.time * 60
+				local share = total.swinging / total.time
+				expect.truthy(share < 0.5, `attacks without end: {share} of the time`)
+				expect.truthy(total.requests / total.time < 3, "request spam")
+				local why = {}
+				for k, v in reasons do table.insert(why, `{k}={v}`) end
+				return string.format(
+					"first attack %.1f s, %.1f attacks/min (swinging %.0f%% of the time), %.0f%% of swings at it blocked (%d/%d), %.2f hits per attack, kills %d/%d, dies %d/%d, mean %.1f s, requests %.2f/s refused %d [%s], think %.3f ms, director step %.3f ms",
+					first / engaged, perMinute, 100 * share, 100 * total.blocked / math.max(total.swingsAt, 1), total.blocked, total.swingsAt,
+					total.hits / math.max(total.attacks, 1), wins, SEEDS, deaths, SEEDS, total.time / SEEDS,
+					total.requests / total.time, total.refused, table.concat(why, " "), think / SEEDS, step / SEEDS)
+			end)
+		end
+	end
+
+	local function run(s, seconds: number, each: (() -> ())?)
+		for _ = 1, math.floor(seconds / DT) do
+			s.step()
+			if each then each() end
+		end
+	end
+
+	-- A target that stands still and is replaced whenever it dies: how often each one strikes, and how it rests.
+	local function rhythm(kind: string, seconds: number)
+		local s = setup(kind, 11)
+		local foe = s.add(kind, CFrame.identity)
+		local p = player(s.arena, CFrame.new(0, 0, -6), "Longsword")
+		local openers, lastId, ended, shortest, inSwing = 0, 0, nil :: number?, math.huge, false
+		run(s, seconds, function()
+			if not p.f.status.alive then
+				s.arena:remove(p.f)
+				p = player(s.arena, CFrame.new(foe.fighter.character.now.frame.Position + Vector3.new(0, 0, -6)), "Longsword")
+			end
+			local action = foe.fighter.machine.action
+			local attacking = action ~= nil and action.kind == "Attack"
+			if attacking and not inSwing then
+				openers += 1
+				if ended then shortest = math.min(shortest, s.clock - ended) end
+			elseif inSwing and not attacking then
+				ended = s.clock
+			end
+			inSwing, lastId = attacking, if attacking then action.id else lastId
+		end)
+		s.done()
+		return openers / seconds * 60, shortest
+	end
+
+	t.test("rhythm: the Brute commits to fewer blows than the Raider and both rest between them", function()
+		local raider, restA = rhythm("Raider", 40)
+		local brute, restB = rhythm("Brute", 40)
+		expect.truthy(brute < raider, `Brute {brute}, Raider {raider} a minute`)
+		expect.truthy(restB > 0.25, `the Brute swung again after {restB} s`)
+		return string.format("attacks started a minute: Raider %.1f (shortest rest %.2f s), Brute %.1f (%.2f s)", raider, restA, brute, restB)
+	end)
+
+	t.test("senses: nothing is attacked without line of sight, nor noticed before the reaction time", function()
+		for _, kind in { "Raider", "Brute" } do
+			local s = setup(kind, 3, { visible = function() return false end })
+			local foe = s.add(kind, CFrame.identity)
+			player(s.arena, CFrame.new(0, 0, -5), "Longsword")
+			run(s, 8)
+			expect.equal(s.requests, 0, `{kind} acted on what it cannot see`)
+			expect.truthy(foe.brain.state ~= "Attack" and foe.brain.state ~= "Guard", `{kind}: {foe.brain.state}`)
+			s.done()
+		end
+		local clear = true
+		local s = setup("Raider", 4, { visible = function() return clear end })
+		local foe = s.add("Raider", CFrame.identity)
+		local p = player(s.arena, CFrame.new(0, 0, -9), nil)
+		run(s, 0.15)
+		expect.equal(foe.brain.target, nil, "noticed faster than it can react")
+		run(s, 6)
+		expect.truthy(s.attacks > 0, "attacked when it could see")
+		clear = false
+		run(s, 1.5)
+		local before = s.requests
+		run(s, 4)
+		expect.truthy(s.requests - before <= 1, "kept acting behind a wall")
+		p.f.character.drive = function() return CFrame.new(0, 0, -200) end -- gone
+		run(s, 10)
+		expect.equal(foe.brain.state, "Idle", "forgets and goes idle")
+		s.done()
+	end)
+
+	t.test("senses: somebody behind and out of earshot is not seen", function()
+		local s = setup("Raider", 5)
+		local foe = s.add("Raider", CFrame.identity) -- faces -Z
+		player(s.arena, CFrame.new(0, 0, 25), nil)
+		run(s, 3)
+		expect.equal(foe.brain.target, nil)
+		expect.equal(foe.brain.state, "Idle")
+		s.done()
+	end)
+
+	t.test("turns: two opponents do not swing at one fighter at the same moment", function()
+		local s = setup("Raider", 6)
+		local a, b = s.add("Raider", CFrame.new(-3, 0, 0)), s.add("Raider", CFrame.new(3, 0, 0))
+		player(s.arena, CFrame.new(0, 0, -10), nil)
+		local both, total = 0, 0
+		run(s, 30, function()
+			local one, two = a.fighter and a.fighter.machine.action, b.fighter and b.fighter.machine.action
+			if one and two and one.kind == "Attack" and two.kind == "Attack" then both += 1 end
+			total += 1
+		end)
+		expect.truthy(s.attacks > 1, "they attacked")
+		expect.truthy(both / total < 0.02, `both swinging {both / total}`)
+		local share = string.format("%d attacks, both swinging %.1f%% of the time", s.attacks, 100 * both / total)
+		s.done()
+		return share
+	end)
+
+	-- Takes a limb by changing the verdict the body is read with: the AI may only react to what the game reports.
+	local function cripple(f, limbs: { string })
+		local status = table.clone(f.character.structure.status)
+		status.limbs = table.clone(status.limbs)
+		for _, name in limbs do status.limbs[name] = false end
+		status.arms = (if status.limbs.LeftArm then 1 else 0) + (if status.limbs.RightArm then 1 else 0)
+		status.legs = (if status.limbs.LeftLeg then 1 else 0) + (if status.limbs.RightLeg then 1 else 0)
+		status.locomotion = if status.legs < 2 then "Hop" else "Normal"
+		status.revision += 1
+		f.character.structure.status = status
+		f.character.revision = -1
+		f.status = status
+	end
+
+	local function crippled(kind: string, limbs: { string }, seconds: number, prepare)
+		local s = setup(kind, 8)
+		local foe = s.add(kind, CFrame.identity)
+		local p = player(s.arena, CFrame.new(0, 0, -7), nil)
+		run(s, 1)
+		cripple(foe.fighter, limbs)
+		if prepare then prepare(s, foe, p) end
+		local kicks, swingsSeen, lastId = 0, 0, 0
+		run(s, seconds, function()
+			local f = foe.fighter
+			local action = f and f.machine.action
+			if action and action.kind == "Attack" and action.id ~= lastId then
+				lastId = action.id
+				if action.weapon == "Kick" then kicks += 1 else swingsSeen += 1 end
+			end
+			if not p.f.status.alive then p.f.status = p.f.status end
+		end)
+		return s, foe, kicks, swingsSeen
+	end
+
+	t.test("damage: a Brute that loses an arm cannot use the hammer and kicks", function()
+		local s, foe, kicks, others = crippled("Brute", { "LeftArm" }, 15)
+		expect.equal(foe.fighter.character.now.weapon, nil, "hammer dropped")
+		expect.truthy(kicks > 0, "kicks")
+		expect.equal(others, 0)
+		s.done()
+		return `{kicks} kicks`
+	end)
+
+	t.test("damage: with both arms lost a Raider still comes and kicks", function()
+		local s, _, kicks, others = crippled("Raider", { "LeftArm", "RightArm" }, 15)
+		expect.truthy(kicks > 0, "kicks")
+		expect.equal(others, 0)
+		s.done()
+		return `{kicks} kicks`
+	end)
+
+	t.test("damage: a one armed Brute takes a one handed weapon it finds", function()
+		local s, foe = crippled("Brute", { "LeftArm" }, 12, function(s)
+			local loose = player(s.arena, CFrame.new(8, 0, 4), "Sword")
+			loose.f.character:dropWeapon()
+			s.arena:remove(loose.f)
+			s.arena.world.drops[#s.arena.world.drops].model.PrimaryPart.CFrame = CFrame.new(5, 0.2, 2)
+
+		end)
+		expect.equal(foe.fighter.character.now.weapon, "Sword", `picked it up; state {foe.brain.state}`)
+		s.done()
+	end)
+
+	t.test("damage: on one leg it keeps fighting, hopping, and keeps further off", function()
+		local s, foe = crippled("Raider", { "LeftLeg" }, 20)
+		expect.equal(foe.fighter.status.locomotion, "Hop")
+		expect.truthy(s.attacks > 0, "still attacks")
+		s.done()
+		return `{s.attacks} attacks in 20 s`
+	end)
+
+	t.test("death: the body is taken away and the next one comes", function()
+		local s = setup("Raider", 9)
+		local foe = s.director:add({ kind = "Raider", frame = CFrame.identity, respawn = 2, kit = bodyFor("Raider") })
+		local first = foe.fighter
+		cripple(first, {})
+		first.status.alive, first.status.cause, first.status.locomotion = false, "HeadLost", "Dead"
+		run(s, 1)
+		expect.truthy(table.find(s.arena.fighters, first), "the body stays a while")
+		run(s, 2)
+		expect.truthy(foe.fighter and foe.fighter ~= first, "respawned")
+		expect.equal(table.find(s.arena.fighters, first), nil)
+		s.done()
+		expect.equal(#s.arena.fighters, 0)
+	end)
+
+	t.test("kits: the real characters spawn and fight without errors", function()
+		local s = setup("Raider", 10)
+		s.director:add({ kind = "Raider", frame = CFrame.identity })
+		s.director:add({ kind = "Brute", frame = CFrame.new(6, 0, 0) })
+		player(s.arena, CFrame.new(0, 0, -9), "Longsword")
+		run(s, 10)
+		s.done()
+		return `Raider swings: {swings("Raider")}, Brute: {swings("Brute")}`
+	end)
+end

@@ -14,6 +14,7 @@ local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
+local Mover = require(script.Parent.Mover)
 
 local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
 local intentRemote = net:WaitForChild("Intent") :: RemoteEvent
@@ -75,12 +76,19 @@ local world = ClientWorld.new({
 	end,
 })
 
-local function ownRoot(): (BasePart?, Humanoid?)
+local function ownHumanoid(): Humanoid?
 	local character = player.Character
-	local part = character and character:FindFirstChild("HumanoidRootPart")
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	return part :: BasePart?, humanoid
+	return character and character:FindFirstChildOfClass("Humanoid")
 end
+
+local mover = Mover.new(function(): Mover.Self?
+	local own = world.fighters[world.yourId]
+	if not own then
+		return nil
+	end
+	local s = own.state
+	return { kit = own.kit.name, missing = s.missing, action = s.action, actionT = s.actionT }
+end, { root })
 
 worldRemote.OnClientEvent:Connect(function(payload: unknown)
 	local message = Protocol.decode(payload)
@@ -89,10 +97,7 @@ worldRemote.OnClientEvent:Connect(function(payload: unknown)
 		return
 	end
 	if message.type == "shove" then
-		local part = ownRoot()
-		if part then
-			part.AssemblyLinearVelocity += message.velocity
-		end
+		mover:shove(message.velocity)
 		return
 	end
 	world:receive(message)
@@ -105,15 +110,12 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
-local groundRay = RaycastParams.new()
-groundRay.FilterType = Enum.RaycastFilterType.Exclude
-
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
 RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 	local now = workspace:GetServerTimeNow()
-	local part, humanoid = ownRoot()
+	local humanoid = ownHumanoid()
 	local camera = workspace.CurrentCamera
-	if part and humanoid and camera then
+	if humanoid and camera then
 		if camera.CameraSubject ~= humanoid then
 			camera.CameraSubject = humanoid
 		end
@@ -121,14 +123,10 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		humanoid.AutoRotate = false
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-		local look = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
-		if look.Magnitude > 1e-3 then
-			part.CFrame = CFrame.lookAlong(part.Position, look.Unit)
-		end
-		groundRay.FilterDescendantsInstances = { player.Character :: Instance, root }
-		local hit = workspace:Raycast(part.Position, Vector3.new(0, -6, 0), groundRay)
-		local ground = Vector3.new(part.Position.X, if hit then hit.Position.Y else part.Position.Y - 3, part.Position.Z)
-		world:moveOwn(CFrame.lookAlong(ground, part.CFrame.LookVector * Vector3.new(1, 0, 1)), dt)
+	end
+	local frame, air = mover:read()
+	if frame then
+		world:moveOwn(frame, dt, air)
 	end
 	world:render(now)
 end)
@@ -150,15 +148,40 @@ local function send(kind: Protocol.IntentKind, move: number)
 	intentRemote:FireServer(Protocol.encodeIntent({ seq = nextSequence(), kind = kind, move = move, pitch = aim() }))
 end
 
+local function attack(move: string)
+	local index = table.find(Protocol.MOVES, move)
+	if not index then
+		return
+	end
+	send("Attack", index)
+	-- Kicks are not predicted: only the held weapon's moves are.
+	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow())
+end
+
+local place = 1 -- of the loadout, last asked for
+local LOADOUT = 3
+
 local actions = {
-	attack = function(move: string)
-		local index = table.find(Protocol.MOVES, move)
-		if not index then
+	attack = attack,
+	-- An attack button names a move of whatever is in hand; during a swing, one that can follow it.
+	strike = function(slot: string)
+		local own = world.fighters[world.yourId]
+		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
+		if not weapon then
 			return
 		end
-		send("Attack", index)
-		-- Kicks are not predicted: only the held weapon's moves are.
-		world:predict(move, math.rad(aim()), workspace:GetServerTimeNow())
+		local slots: { [string]: string } = weapon.slots or { Primary = "Slash", Secondary = "Backslash", Heavy = "Chop" } :: any
+		local move = slots[slot]
+		local running = own.state.action
+		local current = if running and running.kind == "Attack" then weapon.moves[running.move] else nil
+		if current and #current.next > 0 and not table.find(current.next, move) then
+			move = current.next[1]
+		end
+		attack(move)
+	end,
+	draw = function(wanted: number?)
+		place = wanted or place % LOADOUT + 1
+		send("Equip", place)
 	end,
 	feint = function()
 		send("Feint", 0)

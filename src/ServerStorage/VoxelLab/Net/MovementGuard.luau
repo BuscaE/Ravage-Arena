@@ -3,6 +3,9 @@
 -- frame used for combat: horizontal travel is limited by a refilling allowance derived from the speed cap, climbing
 -- is limited, and shoves ordered by the server widen the allowance for a moment.
 --
+-- On one leg a body travels only in the air. Travel seen while the capsule stands on the ground comes out of a second,
+-- crawling allowance, so gliding does not pay. Nobody flies: staying up above the last place stood on is put back.
+--
 -- check() is pure (numbers in, verdict out). step() is the engine adapter.
 
 local MovementGuard = {}
@@ -17,6 +20,12 @@ MovementGuard.SHOVE_TIME = 0.6
 MovementGuard.STRIKES = 3 -- consecutive rejections before the root is put back
 MovementGuard.LIMIT = 10000 -- studs from the origin
 MovementGuard.ROOT_HEIGHT = 3 -- root centre above the ground
+MovementGuard.CRAWL = 1.5 -- studs/s a one-legged body may travel without leaving the ground
+MovementGuard.CRAWL_MARGIN = 3 -- studs; one whole hop can arrive between two samples in a lag burst
+MovementGuard.AIRBORNE = 0.12 -- studs above the ground from which the foot counts as off it
+MovementGuard.AIR_TIME = 0.8 -- seconds after which something that does not fall is no longer a hop
+MovementGuard.CLIMB = 3 -- studs above the last footing that staying up is allowed
+MovementGuard.HOP_GRACE = 12 -- studs/s of shove allowance when a leg is lost: the client learns of it late
 
 export type Verdict = { position: Vector3, accepted: boolean, correct: boolean }
 
@@ -24,6 +33,11 @@ type Fields = {
 	position: Vector3, at: number, bank: number, shoveStuds: number, shoveUntil: number, strikes: number,
 	rejected: number, yaw: number,
 	corrected: number, why: string?, -- diagnostics: times the capsule was put back, and the last rejection
+	footing: number, -- root height at which it last stood
+	airtime: number, -- seconds off the ground
+	grounded: boolean, -- at the last accepted sample
+	crawl: number, -- what is left of the crawling allowance
+	hopping: boolean?,
 }
 export type MovementGuard = typeof(setmetatable({} :: Fields, MovementGuard))
 
@@ -31,6 +45,7 @@ function MovementGuard.new(position: Vector3, now: number): MovementGuard
 	return setmetatable({
 		position = position, at = now, bank = MovementGuard.MARGIN, shoveStuds = 0, shoveUntil = 0, strikes = 0,
 		rejected = 0, yaw = 0, corrected = 0, why = nil,
+		footing = position.Y, airtime = 0, grounded = true, crawl = MovementGuard.CRAWL_MARGIN, hopping = nil,
 	} :: Fields, MovementGuard)
 end
 
@@ -38,6 +53,7 @@ end
 function MovementGuard.reset(self: MovementGuard, position: Vector3, now: number)
 	self.position, self.at, self.bank, self.strikes = position, now, MovementGuard.MARGIN, 0
 	self.shoveStuds, self.shoveUntil = 0, 0
+	self.footing, self.airtime, self.grounded, self.crawl = position.Y, 0, true, MovementGuard.CRAWL_MARGIN
 end
 
 -- The server ordered the client to be pushed at this speed (studs/s).
@@ -53,36 +69,65 @@ local function finite(v: number): boolean
 	return v == v and math.abs(v) <= MovementGuard.LIMIT
 end
 
-function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number, speedCap: number): Verdict
+-- motion: whether the body is down to one leg, and how high its foot is above the ground (math.huge over a void).
+-- Without it only speed and climbing are checked.
+function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number, speedCap: number, motion: { hop: boolean, air: number }?): Verdict
 	local dt = math.max(0, now - self.at)
 	self.at = now
+	local hop = motion ~= nil and motion.hop
+	if hop and self.hopping == false then
+		self:shove(MovementGuard.HOP_GRACE, now)
+	end
+	self.hopping = hop
 	local rate = math.max(0, speedCap) * MovementGuard.SLACK
 	-- The ceiling follows the cap; a lower cap (a lost leg) also shrinks what was saved up.
 	self.bank = math.min(self.bank + rate * dt, rate * MovementGuard.WINDOW + MovementGuard.MARGIN)
+	self.crawl = math.min(self.crawl + MovementGuard.CRAWL * dt, MovementGuard.CRAWL_MARGIN)
 	if now > self.shoveUntil then
 		self.shoveStuds = 0
 	end
 	local ok = finite(observed.X) and finite(observed.Y) and finite(observed.Z)
-	local distance = 0
+	local distance, rose = 0, 0
+	local grounded, airtime = true, 0
+	local flying = false
 	if ok then
 		local dx, dz = observed.X - self.position.X, observed.Z - self.position.Z
 		distance = math.sqrt(dx * dx + dz * dz)
-		ok = distance <= self.bank + self.shoveStuds
-			and observed.Y - self.position.Y <= MovementGuard.RISE_SPEED * dt + MovementGuard.RISE_MARGIN
+		rose = observed.Y - self.position.Y
+		if motion then
+			grounded = motion.air <= MovementGuard.AIRBORNE
+			airtime = if grounded then 0 else self.airtime + dt
+			flying = airtime > MovementGuard.AIR_TIME and rose > -0.05 and observed.Y > self.footing + MovementGuard.CLIMB
+		end
+		ok = distance <= self.bank + self.shoveStuds and not flying
+			and rose <= MovementGuard.RISE_SPEED * dt + MovementGuard.RISE_MARGIN
+	end
+	-- A foot that was down at both ends of this stretch, or that has been "up" for too long, did not hop it.
+	local dragged = ok and hop and ((grounded and self.grounded) or (airtime > MovementGuard.AIR_TIME and rose > -0.05))
+	if dragged and distance > self.crawl + self.shoveStuds then
+		ok = false
 	end
 	if not ok then
 		self.strikes += 1
 		self.rejected += 1
-		self.why = string.format("moved %.1f, allowed %.1f, rose %.1f, cap %.0f, after %.0f ms", distance,
-			self.bank + self.shoveStuds, if ok == false and finite(observed.Y) then observed.Y - self.position.Y else 0, speedCap, dt * 1000)
+		self.why = string.format("moved %.1f, allowed %.1f, rose %.1f, cap %.0f, after %.0f ms%s", distance,
+			(if dragged then self.crawl else self.bank) + self.shoveStuds, rose, speedCap, dt * 1000,
+			if flying then ", flying" elseif dragged then ", on the ground on one leg" else "")
 		self.corrected += if self.strikes >= MovementGuard.STRIKES then 1 else 0
 		return { position = self.position, accepted = false, correct = self.strikes >= MovementGuard.STRIKES }
 	end
 	local fromShove = math.min(self.shoveStuds, distance)
 	self.shoveStuds -= fromShove
 	self.bank = math.max(0, self.bank - (distance - fromShove))
+	if dragged then
+		self.crawl = math.max(0, self.crawl - (distance - fromShove))
+	end
 	self.strikes = 0
 	self.position = observed
+	self.airtime, self.grounded = airtime, grounded
+	if grounded then
+		self.footing = observed.Y
+	end
 	return { position = observed, accepted = true, correct = false }
 end
 
@@ -97,17 +142,33 @@ function MovementGuard.frame(self: MovementGuard, position: Vector3, look: Vecto
 	return CFrame.new(position.X, y, position.Z) * CFrame.Angles(0, self.yaw, 0)
 end
 
--- groundAt returns the height of the floor under a point, or nil.
-function MovementGuard.step(self: MovementGuard, root: BasePart, now: number, speedCap: number, groundAt: ((Vector3) -> number?)?): CFrame
+-- How high the body's feet are above the ground frame under them: a capsule that hops or crouches to take off shows it.
+-- Uneven ground must not read as a hop, so a body on two legs only counts as off the ground when it clearly is.
+function MovementGuard.lift(position: Vector3, frame: CFrame, hop: boolean): number
+	local air = position.Y - MovementGuard.ROOT_HEIGHT - frame.Position.Y
+	if math.abs(air) < (if hop then 0.06 else 0.5) then
+		return 0
+	end
+	return math.clamp(air, -0.3, 1.5)
+end
+
+-- groundAt returns the height of the floor under a point, or nil. Returns the ground frame and the height above it.
+function MovementGuard.step(self: MovementGuard, root: BasePart, now: number, speedCap: number, groundAt: ((Vector3) -> number?)?, hop: boolean?): (CFrame, number)
 	local cf = root.CFrame
-	local verdict = self:check(cf.Position, now, speedCap)
+	local motion = nil :: { hop: boolean, air: number }?
+	if groundAt then
+		local under = groundAt(cf.Position)
+		motion = { hop = hop == true, air = if under then cf.Position.Y - MovementGuard.ROOT_HEIGHT - under else math.huge }
+	end
+	local verdict = self:check(cf.Position, now, speedCap, motion)
 	if verdict.correct then
 		root.CFrame = cf - cf.Position + verdict.position
 		root.AssemblyLinearVelocity = Vector3.zero
 		self.strikes = 0
 	end
 	local ground = if groundAt then groundAt(verdict.position) else nil
-	return self:frame(verdict.position, cf.LookVector, ground)
+	local frame = self:frame(verdict.position, cf.LookVector, ground)
+	return frame, MovementGuard.lift(verdict.position, frame, hop == true)
 end
 
 return MovementGuard

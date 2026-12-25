@@ -1,5 +1,5 @@
 --!strict
--- The game server: makes the arena, binds players to fighters, puts out three training dummies and steps everything.
+-- The game server: makes the arena, binds players to fighters, puts in the opponents and steps everything.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,14 +8,17 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Lab = ServerStorage.VoxelLab
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
-local Humanoid = require(ReplicatedStorage.VoxelCore.Humanoid)
+local Config = require(ReplicatedStorage.VoxelCore.Config)
+local Kit = require(ReplicatedStorage.VoxelCore.Kit)
 local Arena = require(Lab.Arena)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
+local Director = require(Lab.AI.Director)
 
 local CENTER = CFrame.new(0, 20, 120) -- a platform of its own, clear of the labs
-local DUMMY_RESPAWN = 8
+local RESPAWN = 8
+local LOADOUT = { "Longsword", "Katana", "Hammer" }
 
 Players.CharacterAutoLoads = false
 
@@ -62,6 +65,10 @@ if RunService:IsStudio() then
 end
 
 PlayerBinding.setupCollisions()
+-- The first use of a kit takes a good part of a second; not in the middle of a fight.
+for _, name in { "Player", "Raider", "Brute" } do
+	Kit.get(name).build(1, Config.BaseVoxelSize, Config.VoxelDurability)
+end
 
 local arena: any = Arena.new(structures, { hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })
 local replicator = Replicator.new({
@@ -93,7 +100,7 @@ end
 
 local spawned = 0
 local binding = PlayerBinding.new({
-	arena = arena, replicator = replicator, kit = Humanoid, weapon = "Sword", groundAt = groundAt,
+	arena = arena, replicator = replicator, kit = "Player", loadout = LOADOUT, groundAt = groundAt,
 	spawnFrame = function()
 		spawned += 1
 		local angle = spawned * 2.4
@@ -117,34 +124,64 @@ arena.listener = {
 	end,
 }
 
--- Training dummies ---------------------------------------------------------------------------------------------
-type Dummy = { fighter: any, make: () -> any, respawnAt: number?, clock: number }
+-- Opponents ----------------------------------------------------------------------------------------------------
+-- Automated multiplayer tests run with dummies instead, whose behaviour is the same every time.
+local testing = false
+if RunService:IsStudio() then
+	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
+	testing = type(args) == "table" and args.combat ~= nil and not args.opponents
+end
+local director = Director.new(arena, { isTarget = function(f: any): boolean
+	return binding.byId[f.id] ~= nil
+end })
+type Dummy = { fighter: any, make: () -> any, respawnAt: number? }
 local dummies: { Dummy } = {}
+local walked, waited = 0, 0
 
-local function dummy(offset: CFrame, weapon: string?, drive: ((dt: number) -> CFrame)?): Dummy
-	local function make(): any
-		local f = arena:spawn({ kit = Humanoid, frame = CENTER * offset, weapon = weapon })
-		if drive then
-			f.character.drive = drive
+if not testing then
+	director:add({ kind = "Raider", frame = CENTER * CFrame.new(-9, 0, -14) * CFrame.Angles(0, math.pi, 0), respawn = RESPAWN })
+	director:add({ kind = "Raider", frame = CENTER * CFrame.new(11, 0, -16) * CFrame.Angles(0, math.pi, 0), respawn = RESPAWN })
+	director:add({ kind = "Brute", frame = CENTER * CFrame.new(1, 0, -24) * CFrame.Angles(0, math.pi, 0), respawn = RESPAWN })
+else
+	local function dummy(offset: CFrame, weapon: string?, drive: ((dt: number) -> CFrame)?)
+		local function make(): any
+			local f = arena:spawn({ kitName = "Player", frame = CENTER * offset, weapon = weapon })
+			if drive then
+				f.character.drive = drive
+			end
+			return f
 		end
-		return f
+		table.insert(dummies, { fighter = make(), make = make, respawnAt = nil })
 	end
-	local d: Dummy = { fighter = make(), make = make, respawnAt = nil, clock = 0 }
-	table.insert(dummies, d)
-	return d
+	dummy(CFrame.new(-8, 0, -6), nil, nil) -- idle
+	dummy(CFrame.new(0, 0, -12), nil, function(dt: number) -- walks a line
+		walked += dt * 6
+		local span = 16
+		local u = walked % (2 * span)
+		local outward = u < span
+		local x = (if outward then u else 2 * span - u) - span / 2
+		return CENTER * CFrame.new(x, 0, -12) * CFrame.Angles(0, if outward then -math.pi / 2 else math.pi / 2, 0)
+	end)
+	dummy(CFrame.new(8, 0, -6) * CFrame.Angles(0, math.pi, 0), "Longsword", nil) -- swings
 end
 
-local walked = 0
-dummy(CFrame.new(-8, 0, -6), nil, nil) -- idle
-dummy(CFrame.new(0, 0, -12), nil, function(dt: number) -- walks a line
-	walked += dt * 6
-	local span = 16
-	local u = walked % (2 * span)
-	local outward = u < span
-	local x = (if outward then u else 2 * span - u) - span / 2
-	return CENTER * CFrame.new(x, 0, -12) * CFrame.Angles(0, if outward then -math.pi / 2 else math.pi / 2, 0)
-end)
-local attacker = dummy(CFrame.new(8, 0, -6) * CFrame.Angles(0, math.pi, 0), "Sword", nil)
+local function stepDummies(dt: number, now: number)
+	waited += dt
+	if waited >= 1.5 then
+		waited = 0
+		arena:request(dummies[3].fighter, { kind = "Attack", move = "Slash", pitch = 0 }, 0)
+	end
+	for _, d in dummies do
+		if not d.fighter.status.alive then
+			if not d.respawnAt then
+				d.respawnAt = now + RESPAWN
+			elseif now >= d.respawnAt then
+				arena:remove(d.fighter)
+				d.fighter, d.respawnAt = d.make(), nil
+			end
+		end
+	end
+end
 
 -- Remotes ------------------------------------------------------------------------------------------------------
 local guard = RequestGuard.new()
@@ -183,22 +220,12 @@ end
 
 RunService.Heartbeat:Connect(function(dt: number)
 	local now = os.clock()
-	attacker.clock += dt
-	if attacker.clock >= 1.5 then
-		attacker.clock = 0
-		arena:request(attacker.fighter, { kind = "Attack", move = "Slash", pitch = 0 }, 0)
+	if testing then
+		stepDummies(dt, now)
+	else
+		director:step(dt)
 	end
 	arena:step(dt)
-	for _, d in dummies do
-		if d.fighter.status and not d.fighter.status.alive then
-			if not d.respawnAt then
-				d.respawnAt = now + DUMMY_RESPAWN
-			elseif now >= d.respawnAt then
-				arena:remove(d.fighter)
-				d.fighter, d.respawnAt = d.make(), nil
-			end
-		end
-	end
 	binding:step(now)
 	replicator:step(dt)
 end)

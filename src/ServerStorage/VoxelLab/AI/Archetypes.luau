@@ -1,0 +1,72 @@
+--!strict
+-- What makes one opponent fight unlike another, as data. Distances in studs, times in seconds, angles in radians;
+-- chances are per opportunity, not per step. Ranges are { low, high } and are drawn again each time.
+
+export type Range = { number }
+export type Combo = { weight: number, moves: { string } }
+export type Aim = { head: number, legs: number, error: number } -- shares of swings aimed there, and aim scatter
+export type Archetype = {
+	kit: string, weapon: string,
+	reaction: Range, -- everything seen is this old
+	sight: number, fov: number, -- fov is the half angle
+	hearing: number, memory: number,
+	turnRate: number, -- rad/s
+	walk: number, circle: number, -- share of top speed when closing in and when circling
+	preferred: number, -- gap kept beyond the own reach while waiting (negative: inside it)
+	aggression: number, -- chance per decision to start an attack that is possible
+	cooldown: Range, -- rest after an attack
+	greet: Range, -- sizes a newcomer up this long before the first blow
+	mistake: number, -- share of attacks started from too far off
+	patience: number, -- seconds of holding back before it attacks anyway
+	meet: number, -- chance to strike at somebody who rushes in
+	ward: number, -- chance to raise the guard before anything comes, when stepping into danger
+	guard: number, -- chance to answer a swing it noticed with a guard
+	guardError: number, -- chance that the guard takes the wrong line
+	guardDelay: Range,
+	backstep: number, -- chance to answer a swing by stepping out of it
+	punish: number, -- chance to use an opening it noticed
+	crowd: number, -- closer than this it kicks or backs off
+	kick: number, -- chance to kick when crowded or facing a guard
+	flinch: number, -- chance to give ground when hit
+	whiff: Range, -- stands still this long after a swing that hit nothing
+	combos: { Combo }, -- of its own weapon; another weapon is used by its openers and follow-ups
+	chain: number, -- chance to go on with a combo at each link
+	aim: Aim,
+}
+
+local Archetypes: { [string]: Archetype } = {
+	Raider = {
+		kit = "Raider", weapon = "Longsword",
+		reaction = { 0.2, 0.34 }, sight = 60, fov = 1.75, hearing = 10, memory = 5,
+		turnRate = 4.5, walk = 0.8, circle = 0.45,
+		preferred = 1.2, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, mistake = 0.15,
+		meet = 0.6, ward = 0.55, guard = 0.75, guardError = 0.2, guardDelay = { 0, 0.09 }, backstep = 0.15,
+		punish = 0.6, crowd = 2.4, kick = 0.35, flinch = 0.6, whiff = { 0, 0.2 },
+		combos = {
+			{ weight = 3, moves = { "Slash", "Backslash" } },
+			{ weight = 2, moves = { "Backslash", "Slash" } },
+			{ weight = 1, moves = { "Slash", "Backslash", "Chop" } },
+			{ weight = 2, moves = { "Slash" } },
+			{ weight = 1, moves = { "Chop" } },
+		},
+		chain = 0.75,
+		aim = { head = 0.15, legs = 0.2, error = 0.08 },
+	},
+	Brute = {
+		kit = "Brute", weapon = "Hammer",
+		reaction = { 0.28, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7,
+		turnRate = 2.6, walk = 0.55, circle = 0.3,
+		preferred = -0.8, aggression = 0.45, cooldown = { 1.8, 3.2 }, patience = 2.5, greet = { 0.4, 1 }, mistake = 0.2,
+		meet = 0.7, ward = 0.05, guard = 0.08, guardError = 0.35, guardDelay = { 0.05, 0.15 }, backstep = 0,
+		punish = 0.3, crowd = 2.6, kick = 0.6, flinch = 0.05, whiff = { 0.4, 0.8 },
+		combos = {
+			{ weight = 3, moves = { "Swing" } },
+			{ weight = 2, moves = { "Smash" } },
+			{ weight = 1, moves = { "Swing", "Smash" } },
+		},
+		chain = 0.6,
+		aim = { head = 0.2, legs = 0.15, error = 0.09 },
+	},
+}
+
+return Archetypes

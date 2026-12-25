@@ -281,6 +281,7 @@ return function(t)
 		expect.near(to("Attack", 2).pitch, -math.pi / 4, 1e-9)
 		expect.equal(to("Attack", 4).move, "Kick")
 		expect.equal(to("Feint", 0).move, nil)
+		expect.equal(to("Equip", 3).place, 3); expect.equal(to("Equip", 3).move, nil, "a place, not a move")
 		for _, bad in { { "Attack", 0 }, { "Attack", #Protocol.MOVES + 1 }, { "Feint", 1 } } do
 			local payload = Protocol.encodeIntent({ seq = 1, kind = bad[1], move = bad[2], pitch = 0 })
 			expect.equal(Protocol.decodeIntent(payload), nil, "move index")

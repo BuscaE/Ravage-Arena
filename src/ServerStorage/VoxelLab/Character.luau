@@ -41,7 +41,7 @@ type Fields = {
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
 	model: Model?, -- the held weapon, unless the world hides its standing bodies: clients draw it themselves
 	solved: { [number]: Solved }, solvedPrev: State?, solvedNow: State?, -- poses of the current step, by instant
-	onDrop: ((model: Model) -> ())?,
+	onDrop: ((model: Model, weapon: string) -> ())?,
 }
 export type Character = typeof(setmetatable({} :: Fields, Character))
 
@@ -225,7 +225,7 @@ function Character.dropWeapon(self: Character): Model?
 	handle.AssemblyLinearVelocity = velocity
 	self.world:drop(model, weapon)
 	if self.onDrop then
-		self.onDrop(model)
+		self.onDrop(model, weapon)
 	end
 	return model
 end

@@ -27,7 +27,7 @@ export type Structure = {
 	body: Integrity.Body?, status: Integrity.Status?, -- what its parts are for, and the verdict of the last batch
 	proofs: Integrity.Proofs?,
 	lastCorner: CFrame, -- corner pose at the previous step, for relative motion
-	isFragment: boolean,
+	isFragment: boolean, born: number, -- os.clock when it came loose
 	bones: { VoxelGrid.BoneBounds },
 	coreRegion: number, -- region that identifies "the body" after a split
 	regionTotals: { [number]: number }, -- voxels per region when spawned
@@ -133,7 +133,7 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 	local proofs = if body then table.clone(body.proofs) else nil
 	local s: Structure = {
 		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
-		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true,
+		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true, born = os.clock(),
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
 		sample = nil, place = nil, reach = 0, stepDt = 1 / 60,
 	}
@@ -259,12 +259,24 @@ function World.drop(self: World, model: Model, weapon: string)
 	end
 end
 
+local function crumb(s: Structure): boolean
+	return s.grid.count <= Config.CrumbVoxels
+end
+
+local function cull(self: World, s: Structure)
+	self.culledVoxels += s.grid.count
+	self.culled += 1
+	self:remove(s)
+end
+
 -- Call once per simulation step, after sweeping.
 function World.endStep(self: World)
 	for i = #self.structures, 1, -1 do
 		local s = self.structures[i]
 		if s.view.root.Parent == nil then
 			self:remove(s) -- fell out of the world
+		elseif s.isFragment and os.clock() - s.born > (if crumb(s) then Config.CrumbLifetime else Config.FragmentLifetime) then
+			cull(self, s)
 		else
 			s.lastCorner = s.view.root.CFrame
 		end
@@ -630,21 +642,23 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 
 	s.bones = grid:boneBounds() -- shrink the sweep bounds to what is left
 
-	-- 7. Fragment budget: oldest first, counted, and never a piece that was just cut off.
-	local fragments = 0
+	-- 7. Fragment budget: crumbs, then the oldest; counted, and never a piece that was just cut off.
+	local fragments, crumbs, others = 0, {}, {}
 	for _, other in self.structures do
-		if other.isFragment then fragments += 1 end
+		if other.isFragment then
+			fragments += 1
+			if other ~= s and not fresh[other] then
+				table.insert(if crumb(other) then crumbs else others, other)
+			end
+		end
 	end
-	local i = 1
-	while fragments > Config.MaxFragments and i <= #self.structures do
-		local other = self.structures[i]
-		if other.isFragment and other ~= s and not fresh[other] then
-			self.culledVoxels += other.grid.count
-			self:remove(other)
-			self.culled += 1
+	for _, list in { crumbs, others } do
+		for _, other in list do
+			if fragments <= Config.MaxFragments then
+				break
+			end
+			cull(self, other)
 			fragments -= 1
-		else
-			i += 1
 		end
 	end
 

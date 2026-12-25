@@ -31,7 +31,9 @@ export type State = {
 	time: number, phase: number, -- idle clock, gait phase (radians)
 	walk: number, -- 0 idle .. 1 full stride
 	vel: Vector3, turn: number, -- smoothed: studs/s as the body sees it (X right, -Z forward), rad/s (positive = to the left)
-	air: number, rise: number, -- height of the feet above the ground, studs, and its rate
+	-- Height of the feet above the ground, studs, and its rate. Below 0 the feet are on the ground and the body has sunk
+	-- by that much to jump or to land.
+	air: number, rise: number,
 	landed: number, -- seconds since the feet last came down; large when they never left the ground
 	flinch: Flinch?,
 	action: Action?, actionT: number, -- seconds since the action started
@@ -101,7 +103,7 @@ function Pose.mix(a: State, b: State, t: number): State
 end
 
 -- State after dt seconds of moving to a new ground frame. The gait follows the distance really covered, so feet do not
--- skate whoever moves the body. air: height of the feet above the ground, studs.
+-- skate whoever moves the body. air: see State.
 function Pose.advance(state: State, kit: Kit, frame: CFrame, dt: number, air: number?): State
 	local move = state.frame:PointToObjectSpace(frame.Position) * Vector3.new(1, 0, 1)
 	local look = state.frame:VectorToObjectSpace(frame.LookVector)
@@ -153,7 +155,7 @@ function Pose.solve(kit: Kit, rig: Rig.Rig, center: CFrame, state: State): (CFra
 	if low == math.huge then
 		low = 0
 	end
-	return state.frame * center * CFrame.new(0, state.air + (lift or 0) - low, 0), poses, grips
+	return state.frame * center * CFrame.new(0, math.max(0, state.air) + (lift or 0) - low, 0), poses, grips
 end
 
 return Pose

@@ -12,14 +12,14 @@
   "components": 1,
   "cross_sections": {
    "LeftShoulder": 12,
-   "LeftHip": 36,
+   "LeftHip": 28,
    "RightShoulder": 12,
-   "RightHip": 36,
+   "RightHip": 28,
    "Neck": 9,
    "HeadOnNeck": 9
   },
   "cells_per_bone": {
-   "Pelvis": 131,
+   "Pelvis": 125,
    "Torso": 413,
    "Neck": 9,
    "Head": 180,
@@ -29,10 +29,10 @@
    "RightUpperArm": 100,
    "RightForearm": 32,
    "RightHand": 48,
-   "LeftThigh": 91,
+   "LeftThigh": 94,
    "LeftShin": 73,
    "LeftFoot": 36,
-   "RightThigh": 91,
+   "RightThigh": 94,
    "RightShin": 73,
    "RightFoot": 36
   },
@@ -42,8 +42,8 @@
    "RightForearm": 4,
    "LeftShin": 5,
    "RightShin": 5,
-   "LeftThigh": 6,
-   "RightThigh": 6
+   "LeftThigh": 3,
+   "RightThigh": 3
   },
   "grid": [
    19,
@@ -108,14 +108,14 @@
    "components": 1,
    "cross_sections": {
     "LeftShoulder": 24,
-    "LeftHip": 68,
+    "LeftHip": 54,
     "RightShoulder": 24,
-    "RightHip": 69,
+    "RightHip": 55,
     "Neck": 16,
     "HeadOnNeck": 16
    },
    "cells_per_bone": {
-    "Pelvis": 279,
+    "Pelvis": 259,
     "Torso": 992,
     "Neck": 16,
     "Head": 448,
@@ -125,10 +125,10 @@
     "RightUpperArm": 256,
     "RightForearm": 80,
     "RightHand": 144,
-    "LeftThigh": 227,
+    "LeftThigh": 237,
     "LeftShin": 184,
     "LeftFoot": 96,
-    "RightThigh": 234,
+    "RightThigh": 244,
     "RightShin": 184,
     "RightFoot": 96
    },
@@ -138,8 +138,8 @@
     "RightForearm": 16,
     "LeftShin": 20,
     "RightShin": 20,
-    "LeftThigh": 20,
-    "RightThigh": 20
+    "LeftThigh": 10,
+    "RightThigh": 10
    }
   }
  ]

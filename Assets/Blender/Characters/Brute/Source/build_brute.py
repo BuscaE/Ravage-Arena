@@ -122,7 +122,7 @@ def head(b):
     b.decal(cols(1, 2), (-7, -6), (30, 31), "eye", "Head", mirror=True)
     b.box(cols(0), (-8, -7), (30, 34), "Head", "rust", layer=3)
     b.box((3.5, 5.5), (-4, -2), (31, 32), "Head", "bone", layer=3, mirror=True)
-    b.box((4.5, 6.5), (-4, -2), (32, 35), "Head", "bone", layer=3, mirror=True)
+    b.box((4.5, 6.5), (-4, -2), (32, 36), "Head", "bone", layer=3, mirror=True)
 
 
 main()

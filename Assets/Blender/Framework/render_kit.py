@@ -41,7 +41,7 @@ def read_kit(path):
             "cells": cells, "flesh": flesh}
 
 
-def kit_object(kit, label, offset=0.0, hide=()):
+def kit_object(kit, label, offset=0.0, hide=(), ember=True):
     """Exposed faces in Blender axes: blender = (-x, z, y) of Roblox. `hide` bones are left out to show a cut."""
     s, (sx, _, sz) = kit["voxel"], kit["size"]
     cells = {k: v for k, v in kit["cells"].items() if kit["bones"][v[0] - 1] not in hide}
@@ -66,7 +66,7 @@ def kit_object(kit, label, offset=0.0, hide=()):
             quad.reverse()
             faces.append(range(len(verts), len(verts) + 4))
             verts += quad
-            mats.append((kit["flesh"] if n in kit["cells"] else paint) - 1)
+            mats.append((kit["flesh"] if ember and n in kit["cells"] else paint) - 1)
     mesh = bpy.data.meshes.new(label)
     mesh.from_pydata(verts, [], faces)
     for i, (r, g, b, material) in enumerate(kit["palette"]):
@@ -154,4 +154,5 @@ def main():
     print("RENDER_OK", args.out)
 
 
-main()
+if __name__ == "__main__":
+    main()

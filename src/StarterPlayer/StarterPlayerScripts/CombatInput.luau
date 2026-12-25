@@ -7,22 +7,28 @@ local UserInputService = game:GetService("UserInputService")
 
 export type Handlers = {
 	attack: (move: string) -> (), -- a name in Protocol.MOVES
+	strike: (slot: string) -> (), -- Primary, Secondary or Heavy: what that is depends on the weapon
+	draw: (place: number?) -> (), -- a weapon of the loadout; nil: the next one
 	feint: () -> (),
 	guard: (raised: boolean) -> (),
 	pickup: () -> (),
 }
 
-type Definition = { name: string, label: string, keys: { Enum.KeyCode }, press: (Handlers) -> (), release: ((Handlers) -> ())? }
+type Definition = { name: string, label: string?, keys: { Enum.KeyCode }, press: (Handlers) -> (), release: ((Handlers) -> ())? }
 
 -- Right mouse and the right stick stay with the camera, Space and ButtonA with jumping.
 local ACTIONS: { Definition } = {
-	{ name = "Attack1", label = "1", keys = { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }, press = function(h) h.attack("Slash") end },
-	{ name = "Attack2", label = "2", keys = { Enum.KeyCode.Q, Enum.KeyCode.ButtonR1 }, press = function(h) h.attack("Backslash") end },
-	{ name = "Attack3", label = "3", keys = { Enum.KeyCode.E, Enum.KeyCode.ButtonX }, press = function(h) h.attack("Chop") end },
+	{ name = "Attack1", label = "1", keys = { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }, press = function(h) h.strike("Primary") end },
+	{ name = "Attack2", label = "2", keys = { Enum.KeyCode.Q, Enum.KeyCode.ButtonR1 }, press = function(h) h.strike("Secondary") end },
+	{ name = "Attack3", label = "3", keys = { Enum.KeyCode.E, Enum.KeyCode.ButtonX }, press = function(h) h.strike("Heavy") end },
 	{ name = "Kick", label = "Kick", keys = { Enum.KeyCode.C, Enum.KeyCode.ButtonB }, press = function(h) h.attack("Kick") end },
 	{ name = "Guard", label = "Guard", keys = { Enum.KeyCode.F, Enum.KeyCode.ButtonL2 }, press = function(h) h.guard(true) end, release = function(h) h.guard(false) end },
 	{ name = "Feint", label = "Feint", keys = { Enum.KeyCode.R, Enum.KeyCode.ButtonL1 }, press = function(h) h.feint() end },
 	{ name = "Pickup", label = "Take", keys = { Enum.KeyCode.G, Enum.KeyCode.ButtonY }, press = function(h) h.pickup() end },
+	{ name = "Swap", label = "Swap", keys = { Enum.KeyCode.X, Enum.KeyCode.DPadUp }, press = function(h) h.draw(nil) end },
+	{ name = "Draw1", keys = { Enum.KeyCode.One, Enum.KeyCode.DPadLeft }, press = function(h) h.draw(1) end },
+	{ name = "Draw2", keys = { Enum.KeyCode.Two, Enum.KeyCode.DPadRight }, press = function(h) h.draw(2) end },
+	{ name = "Draw3", keys = { Enum.KeyCode.Three, Enum.KeyCode.DPadDown }, press = function(h) h.draw(3) end },
 }
 
 local function touchButtons(bindings: { [string]: InputAction }, parent: Instance): ScreenGui
@@ -30,9 +36,13 @@ local function touchButtons(bindings: { [string]: InputAction }, parent: Instanc
 	gui.Name = "CombatTouch"
 	gui.ResetOnSpawn = false
 	for i, def in ACTIONS do
+		local label = def.label
+		if not label then
+			continue -- keys only
+		end
 		local button = Instance.new("TextButton")
 		button.Name = def.name
-		button.Text = def.label
+		button.Text = label
 		button.Size = UDim2.fromOffset(64, 64)
 		-- A column block above the jump button.
 		button.AnchorPoint = Vector2.new(1, 1)

@@ -391,7 +391,8 @@ def plug_joints(cells, pos, ground, size):
         parent = parents[child]
         top = math.floor((pos[child].z - ground) / size + 0.5)
         mine = {k for k, v in cells.items() if NAMES[v[0]] == child}
-        for z in (top - 1, top - 2):
+        # A hip core may only go as deep as a limb may touch the trunk (enforce_gaps).
+        for z in (top - 1,) if "Thigh" in child else (top - 1, top - 2):
             core = []
             for x, y, _ in (k for k in mine if k[2] == z):
                 if all((x + dx, y + dy, z) in mine for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
@@ -472,7 +473,7 @@ def write_module(path, name, size, data):
         fh.write("\n".join(lines))
 
 
-def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2):
+def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2, cores=True):
     """Export the currently open .blend."""
     scene = bpy.context.scene
     name, budget = scene["kit_name"], int(scene.get("kit_budget", 1600))
@@ -485,7 +486,10 @@ def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2
     def build(cell):
         cells, ground = voxelize(solids, decals, heads, rot, pos, cell, hidden)
         result = check(cells, pos, ground, cell)
-        result["joint_cores"] = plug_joints(cells, pos, ground, cell)
+        result["joint_cores"] = plug_joints(cells, pos, ground, cell) if cores else {}
+        late = enforce_gaps(dict(cells), pos, ground, cell)
+        if late:
+            result["broken"].append(f"joint cores join limbs where they may not: {late}")
         result["cross_sections"] = cross_sections(cells)
         counts = [0] * len(NAMES)
         for bone, _ in cells.values():
@@ -528,11 +532,14 @@ def main():
     ap.add_argument("--out", default=KITS)
     ap.add_argument("--sizes", type=float, nargs="*", default=[0.25, 0.15])
     ap.add_argument("--no-module", action="store_true")
+    ap.add_argument("--no-joint-cores", action="store_true", help="for comparing posed joints")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
     blend = os.path.abspath(args.blend)
     bpy.ops.wm.open_mainfile(filepath=blend)
     report = os.path.join(os.path.dirname(os.path.dirname(blend)), "Documentation", "Kit_Report.json")
-    export(os.path.abspath(args.out), tuple(args.sizes), not args.no_module, report)
+    if args.no_joint_cores:
+        report = None
+    export(os.path.abspath(args.out), tuple(args.sizes), not args.no_module, report, cores=not args.no_joint_cores)
 
 
 if __name__ == "__main__":

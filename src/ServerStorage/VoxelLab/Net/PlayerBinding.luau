@@ -1,7 +1,7 @@
 --!strict
 -- Ties a player to a fighter. The player's Character is an invisible capsule (root part + Humanoid) that gives input
--- on every device, collision, camera and prediction; the voxel body follows its validated position. Humanoid.Health is
--- not used.
+-- on every device, collision, camera and prediction; the voxel body follows its validated position. The client's Mover
+-- moves the capsule (Locomotion). Humanoid.Health is not used.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,8 +23,8 @@ local PING_SAMPLES = 9
 export type Options = {
 	arena: any,
 	replicator: Replicator.Replicator,
-	kit: any,
-	weapon: string,
+	kit: string, -- name of the kit, as Kit.get takes it
+	loadout: { string }, -- the first is in hand
 	spawnFrame: () -> CFrame, -- ground frame
 	groundAt: (Vector3) -> number?,
 }
@@ -100,14 +100,15 @@ local function spawnFighter(self: PlayerBinding, b: Bound)
 	root:SetNetworkOwner(b.player)
 
 	local guard = MovementGuard.new(root.Position, os.clock())
-	local fighter = options.arena:spawn({ kit = options.kit, frame = frame, weapon = options.weapon })
-	local last = frame
-	fighter.character.drive = function(_dt: number): CFrame
+	local fighter = options.arena:spawn({ kitName = options.kit, frame = frame, weapon = options.loadout[1], loadout = options.loadout })
+	local last, air = frame, 0
+	fighter.character.drive = function(_dt: number): (CFrame, number)
 		-- A client can delete or move anything in its own character; only the root position is read.
 		if root.Parent then
-			last = guard:step(root, os.clock(), PlayerBinding.speedFor(fighter.status), options.groundAt)
+			local status = fighter.status
+			last, air = guard:step(root, os.clock(), PlayerBinding.speedFor(status), options.groundAt, status ~= nil and status.locomotion == "Hop")
 		end
-		return last
+		return last, air
 	end
 	b.model, b.humanoid, b.guard, b.fighter, b.respawnAt = model, humanoid, guard, fighter, nil
 	self.byId[fighter.id] = b
@@ -215,10 +216,6 @@ function PlayerBinding.step(self: PlayerBinding, now: number)
 				table.remove(b.pings, 1)
 			end
 			b.rtt = PlayerBinding.median(b.pings)
-		end
-		local speed = PlayerBinding.speedFor(b.fighter.status)
-		if b.humanoid and b.humanoid.WalkSpeed ~= speed then
-			b.humanoid.WalkSpeed = speed
 		end
 		local lost = not b.model or not b.model:FindFirstChild("HumanoidRootPart")
 		local dead = b.fighter.status ~= nil and not b.fighter.status.alive

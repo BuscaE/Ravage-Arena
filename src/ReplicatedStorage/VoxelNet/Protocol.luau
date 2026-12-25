@@ -228,7 +228,7 @@ local function writeMotion(w: Writer, m: Motion)
 	u8(w, math.round(math.clamp(m.walk, 0, 1) * 255))
 	f32(w, m.time)
 	i8(w, m.vel.X * 8); i8(w, m.vel.Z * 8); i8(w, m.turn * 10)
-	u8(w, math.round(math.clamp(m.air * 64, 0, 255)))
+	u8(w, math.round(math.clamp((m.air + 0.5) * 64, 0, 255)))
 end
 
 local function readMotion(r: Reader): Motion
@@ -239,7 +239,7 @@ local function readMotion(r: Reader): Motion
 	local walk = ru8(r) / 255
 	local time = rf32(r)
 	local x, z, turn = ri8(r) / 8, ri8(r) / 8, ri8(r) / 10
-	return { id = id, pos = pos, yaw = yaw, phase = phase, walk = walk, time = time, vel = Vector3.new(x, 0, z), turn = turn, air = ru8(r) / 64 }
+	return { id = id, pos = pos, yaw = yaw, phase = phase, walk = walk, time = time, vel = Vector3.new(x, 0, z), turn = turn, air = ru8(r) / 64 - 0.5 }
 end
 
 function Protocol.encodeMotion(seq: number, time: number, records: { Motion }): buffer

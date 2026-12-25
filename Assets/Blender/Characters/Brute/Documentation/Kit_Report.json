@@ -3,144 +3,139 @@
  "budget": 3200,
  "result": {
   "voxel": 0.2,
-  "occupied": 3180,
-  "exposed": 1865,
+  "occupied": 3185,
+  "exposed": 1888,
   "carved_for_gaps": {
-   "trunk-rarm": 6,
-   "trunk-larm": 4
+   "trunk-rarm": 14,
+   "trunk-larm": 11
   },
   "specks_removed": 0,
   "components": 1,
   "cross_sections": {
-   "LeftShoulder": 4,
-   "LeftHip": 36,
-   "RightShoulder": 6,
-   "RightHip": 36,
+   "LeftShoulder": 12,
+   "LeftHip": 26,
+   "RightShoulder": 14,
+   "RightHip": 26,
    "Neck": 18,
    "HeadOnNeck": 9
   },
   "cells_per_bone": {
-   "Pelvis": 209,
-   "Torso": 1283,
+   "Pelvis": 197,
+   "Torso": 1240,
    "Neck": 18,
-   "Head": 250,
-   "LeftUpperArm": 296,
+   "Head": 258,
+   "LeftUpperArm": 316,
    "LeftForearm": 132,
    "LeftHand": 110,
-   "RightUpperArm": 196,
+   "RightUpperArm": 216,
    "RightForearm": 132,
    "RightHand": 110,
-   "LeftThigh": 94,
+   "LeftThigh": 100,
    "LeftShin": 68,
    "LeftFoot": 60,
-   "RightThigh": 94,
+   "RightThigh": 100,
    "RightShin": 68,
    "RightFoot": 60
   },
-  "broken": [
-   "LeftShoulder cross-section is 4 faces (need 6)"
-  ],
+  "broken": [],
   "joint_cores": {
    "LeftForearm": 18,
    "RightForearm": 18,
    "LeftShin": 12,
    "RightShin": 12,
-   "LeftThigh": 12,
-   "RightThigh": 12
+   "LeftThigh": 6,
+   "RightThigh": 6
   },
   "grid": [
    25,
-   35,
+   36,
    12
   ],
   "palette": 9,
-  "height_studs": 7.0
+  "height_studs": 7.2
  },
  "other_sizes": [
   {
    "voxel": 0.25,
-   "occupied": 1703,
-   "exposed": 1111,
+   "occupied": 1705,
+   "exposed": 1116,
    "carved_for_gaps": {
     "larm-lleg": 8,
-    "trunk-rarm": 2,
-    "trunk-larm": 2,
+    "trunk-rarm": 6,
+    "trunk-larm": 6,
     "trunk-head": 3
    },
    "specks_removed": 0,
    "components": 1,
    "cross_sections": {
-    "LeftShoulder": 4,
-    "LeftHip": 28,
-    "RightShoulder": 4,
-    "RightHip": 32,
+    "LeftShoulder": 11,
+    "LeftHip": 20,
+    "RightShoulder": 11,
+    "RightHip": 22,
     "Neck": 11,
     "HeadOnNeck": 6
    },
    "cells_per_bone": {
-    "Pelvis": 105,
-    "Torso": 699,
+    "Pelvis": 96,
+    "Torso": 679,
     "Neck": 6,
-    "Head": 120,
-    "LeftUpperArm": 148,
+    "Head": 124,
+    "LeftUpperArm": 158,
     "LeftForearm": 72,
     "LeftHand": 56,
-    "RightUpperArm": 120,
+    "RightUpperArm": 128,
     "RightForearm": 72,
     "RightHand": 56,
-    "LeftThigh": 50,
+    "LeftThigh": 53,
     "LeftShin": 40,
     "LeftFoot": 40,
-    "RightThigh": 47,
+    "RightThigh": 53,
     "RightShin": 32,
     "RightFoot": 40
    },
-   "broken": [
-    "LeftShoulder cross-section is 4 faces (need 6)",
-    "RightShoulder cross-section is 4 faces (need 6)"
-   ],
+   "broken": [],
    "joint_cores": {
     "LeftForearm": 8,
     "RightForearm": 8,
     "LeftShin": 8,
     "RightShin": 4,
-    "LeftThigh": 6,
-    "RightThigh": 12
+    "LeftThigh": 3,
+    "RightThigh": 6
    }
   },
   {
    "voxel": 0.15,
-   "occupied": 7811,
-   "exposed": 3700,
+   "occupied": 7789,
+   "exposed": 3712,
    "carved_for_gaps": {
-    "trunk-rarm": 8,
-    "trunk-larm": 8
+    "trunk-rarm": 17,
+    "trunk-larm": 17
    },
    "specks_removed": 0,
    "components": 1,
    "cross_sections": {
-    "LeftShoulder": 12,
-    "LeftHip": 72,
-    "RightShoulder": 12,
-    "RightHip": 62,
+    "LeftShoulder": 28,
+    "LeftHip": 54,
+    "RightShoulder": 28,
+    "RightHip": 46,
     "Neck": 28,
     "HeadOnNeck": 16
    },
    "cells_per_bone": {
-    "Pelvis": 539,
-    "Torso": 3170,
+    "Pelvis": 503,
+    "Torso": 3102,
     "Neck": 32,
-    "Head": 596,
-    "LeftUpperArm": 730,
+    "Head": 606,
+    "LeftUpperArm": 750,
     "LeftForearm": 342,
     "LeftHand": 308,
-    "RightUpperArm": 511,
+    "RightUpperArm": 527,
     "RightForearm": 296,
     "RightHand": 264,
-    "LeftThigh": 224,
+    "LeftThigh": 244,
     "LeftShin": 145,
     "LeftFoot": 168,
-    "RightThigh": 197,
+    "RightThigh": 213,
     "RightShin": 145,
     "RightFoot": 144
    },
@@ -150,8 +145,8 @@
     "RightForearm": 40,
     "LeftShin": 30,
     "RightShin": 30,
-    "LeftThigh": 40,
-    "RightThigh": 32
+    "LeftThigh": 20,
+    "RightThigh": 16
    }
   }
  ]

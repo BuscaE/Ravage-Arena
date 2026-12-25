@@ -694,6 +694,73 @@ return function(t)
 		p.Parent = sc.folder.Parent
 		return p
 	end
+	-- Carried weapons ----------------------------------------------------------------------------------------------
+	local function cutBone(sc, f, bone: string)
+		local s = f.character.structure
+		local cells = {}
+		for _, idx in s.grid:occupied() do
+			if buffer.readu8(s.grid.bone, idx) == f.character.rig.index[bone] then table.insert(cells, { s.grid:coords(idx) }) end
+		end
+		Support.cutCells(sc.arena.world, s, cells)
+	end
+
+	t.test("loadout: weapons are drawn by place, take their time, and a lost arm takes the one it held along", function()
+		local sc = scene()
+		local f = sc.arena:spawn({ kitName = "Player", frame = ORIGIN, weapon = "Longsword", loadout = { "Longsword", "Katana", "Hammer" } })
+		local function draw(place) return sc.arena:request(f, { kind = "Equip", place = place }) end
+		local function wait(seconds) for _ = 1, math.ceil(seconds / DT) do step(sc) end end
+		local function why(...) return select(2, ...) end
+		step(sc)
+		expect.equal(why(draw(4)), "nothing there"); expect.equal(why(draw(nil)), "nothing there")
+		expect.equal(why(draw(1)), "already in hand")
+		expect.truthy(draw(3), "the hammer")
+		expect.equal(f.character.now.weapon, "Hammer")
+		expect.equal(f.character.now.action.move, "Draw")
+		expect.equal(why(draw(2)), "busy", "one at a time")
+		wait(0.6)
+		expect.equal(f.character.now.action, nil, "drawn")
+		expect.truthy(attack(sc, f, "Swing"), "and used")
+		expect.equal(why(draw(2)), "busy", "not in the middle of a swing")
+		wait(1.7)
+
+		-- The left arm goes: the hammer needs both.
+		cutBone(sc, f, "LeftUpperArm")
+		step(sc)
+		expect.truthy(f.status.alive); expect.equal(f.character.now.weapon, nil, "it fell")
+		expect.equal(#sc.arena.world.drops, 1)
+		expect.equal(f.loadout[3], nil, "and is no longer carried")
+		wait(1)
+		expect.equal(why(draw(3)), "nothing there")
+		expect.equal(why(sc.arena:request(f, { kind = "Pickup" })), "nothing in reach", "one arm cannot take it up")
+		expect.truthy(draw(2), "the katana works with one")
+		wait(0.5)
+		expect.truthy(attack(sc, f, "Kesa"))
+		wait(1)
+
+		-- The sword arm goes as well: only kicks are left.
+		cutBone(sc, f, "RightUpperArm")
+		step(sc)
+		expect.truthy(f.status.alive, "alive without arms")
+		expect.equal(f.loadout[2], nil); expect.equal(f.loadout[1], "Longsword")
+		wait(1)
+		expect.equal(why(draw(1)), "no arm left")
+		expect.truthy(attack(sc, f, "Kick"), "still kicks")
+		destroyScene(sc)
+	end)
+
+	t.test("loadout: a weapon taken from the ground is carried from then on", function()
+		local sc = scene()
+		local f = sc.arena:spawn({ kitName = "Player", frame = ORIGIN, loadout = {} })
+		step(sc)
+		local model = require(Core.WeaponModel).build("Katana")
+		model.PrimaryPart.CFrame = ORIGIN * CFrame.new(1, 0, 0)
+		sc.arena.world:drop(model, "Katana")
+		expect.truthy(sc.arena:request(f, { kind = "Pickup" }))
+		expect.equal(f.character.now.weapon, "Katana"); expect.equal(f.loadout[1], "Katana")
+		expect.equal(#sc.arena.world.drops, 0)
+		destroyScene(sc)
+	end)
+
 	t.test("studio: a thin wall between stops the blade, a wall behind changes nothing", function()
 		local results = {}
 		for i, z in { false, 1.6, -3 } do

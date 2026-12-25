@@ -97,6 +97,7 @@ return function(t)
 		expect.truthy(Weapons.recoil(LONGSWORD, HAMMER) > LONGSWORD.clashRecoil, "a blade is knocked back longer")
 		expect.truthy(Weapons.recoil(HAMMER, LONGSWORD) < HAMMER.clashRecoil, "the hammer less")
 		expect.near(Weapons.recoil(Weapons.get("Sword"), Weapons.get("Greatsword")), Weapons.get("Sword").clashRecoil, 1e-9)
+		expect.truthy(KATANA.moves.Crosscut.lunge > LONGSWORD.moves.Slash.lunge and LONGSWORD.moves.Slash.lunge > h.lunge, "lunge")
 		-- the katana's three hit chain: falling diagonal, rising return, level finisher
 		expect.equal(KATANA.moves.Kesa.next[1], "Rise"); expect.equal(KATANA.moves.Rise.next[1], "Crosscut")
 		expect.equal(#KATANA.moves.Crosscut.next, 0)

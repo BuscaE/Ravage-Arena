@@ -30,7 +30,9 @@ return {
 	-- Physics
 	ImpulseTransfer = 0.8, -- share of the blade's velocity given to loose cubes
 	MaxBladeSpeed = 90, -- studs/s used for impulses
-	MaxFragments = 24, -- oldest fragments are removed beyond this, never one made by the cut just resolved
+	MaxFragments = 24, -- beyond this pieces are removed, crumbs first, then the oldest, never one made by the cut just resolved
+	FragmentLifetime = 60, -- seconds
+	CrumbVoxels = 4, CrumbLifetime = 2.5, -- pieces this small are gone soon
 	MaxDrops = 8, DropLifetime = 60, -- weapons lying around
 	MaxLooseCubesPerCut = 12, -- destroyed voxels shown as loose cubes; the remainder is counted, not shown
 	MaxLooseCubes = 48,

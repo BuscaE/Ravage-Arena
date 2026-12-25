@@ -1,0 +1,373 @@
+--!strict
+-- How a body travels, on two legs or one. Pure and deterministic: no services, no clock, no randomness. Player capsules,
+-- server fighters and tests run this same machine.
+--
+-- On one leg nothing travels while the foot is down: load (the leg bends), take-off, a ballistic flight whose direction
+-- was fixed at take-off, landing. Height alone tells an observer which of these a body is in, see hopStage.
+--
+-- Time is integrated in steps of at most STEP that end exactly on stage boundaries, so the frame rate does not matter.
+
+local Weapons = require(script.Parent.Weapons)
+local Pose = require(script.Parent.Pose)
+
+export type Mode = "Normal" | "Hop" | "Dead" -- as Integrity.Status.locomotion
+export type Stage = "Stand" | "Load" | "Flight" | "Land"
+export type Params = {
+	walk: number, accel: number, brake: number, turn: number, -- two legs: studs/s, studs/s^2, rad/s
+	back: number, side: number, -- shares of the speed when moving backwards or sideways
+	load: number, flight: number, land: number, -- seconds of one hop
+	speed: number, height: number, -- studs/s in flight, studs at the top
+	turnPlanted: number, turnAir: number, -- rad/s on one leg
+	crouch: number, -- studs the body sinks while loading
+}
+export type Input = {
+	wish: Vector3, -- world, planar, length 0..1
+	face: number?, -- yaw to turn to; nil: stay
+	mode: Mode,
+	action: Pose.Action?, actionT: number?, -- what the fighter is doing: slows, lunges, hop kicks
+}
+export type State = {
+	mode: Mode, stage: Stage, clock: number, -- seconds in the stage
+	yaw: number,
+	velocity: Vector3, -- own planar velocity, world, studs/s; zero whenever a hopping foot is down
+	knock: Vector3, -- what is left of a shove (two legs)
+	air: number, -- height of the foot above the ground, studs; negative while loading
+	-- the hop under way
+	load: number, flight: number, land: number, height: number, forced: boolean,
+	momentum: number, -- 0..1, how much of the full flight speed the next hop takes over
+	heading: Vector3, -- unit direction of the last take-off, zero if none
+	kick: number, -- id of the last kick a hop was started for
+}
+
+local Locomotion = {}
+
+Locomotion.STEP = 1 / 240
+local KNOCK_DECAY = 6 -- 1/s, as for bodies that are not driven
+local AIR_CONTROL = 1.5 -- studs/s^2
+local WISH = 0.15 -- less than this is not an intention to move
+local BALANCE_TURN = 1.1 -- rad still to turn that unsettles a body standing on one leg
+local FIRST_HOP = 0.75 -- momentum of a hop from a standstill
+-- Flight, height and landing of the hops that are not travel.
+local SETTLE = { flight = 0.18, height = 0.35, land = 0.12, speed = 0.3 }
+local BALANCE = { flight = 0.18, height = 0.3, land = 0.14 }
+local STUMBLE = { flight = 0.26, height = 0.35, land = 0.4 }
+local STUMBLE_SPEED = 8 -- studs/s of shove from which a flying hopper also lands badly
+local KICK_HEIGHT = 0.45
+
+local HUMAN: Params = {
+	walk = 12, accel = 60, brake = 75, turn = 14, back = 0.7, side = 0.85,
+	load = 0.14, flight = 0.32, land = 0.1, speed = 9.6, height = 0.75,
+	turnPlanted = 6, turnAir = 2.2, crouch = 0.2,
+}
+local KITS: { [string]: Params } = {
+	Humanoid = HUMAN,
+	Player = HUMAN,
+	Raider = HUMAN,
+	Brute = {
+		walk = 10, accel = 40, brake = 50, turn = 10, back = 0.65, side = 0.8,
+		load = 0.16, flight = 0.32, land = 0.11, speed = 8.7, height = 0.6,
+		turnPlanted = 4.5, turnAir = 1.6, crouch = 0.22,
+	},
+}
+
+function Locomotion.params(kit: string): Params
+	return KITS[kit] or HUMAN
+end
+
+-- What a pose needs to know about a full hop of a kit: seconds the foot is down between two hops while travelling,
+-- upward speed at take-off (studs/s) and the gravity of the flight.
+export type Hop = { ground: number, speed: number, gravity: number }
+function Locomotion.hop(kit: string): Hop
+	local p = Locomotion.params(kit)
+	return { ground = p.land + p.load, speed = 4 * p.height / p.flight, gravity = 8 * p.height / p.flight ^ 2 }
+end
+
+function Locomotion.new(yaw: number?): State
+	return {
+		mode = "Normal", stage = "Stand", clock = 0, yaw = yaw or 0, velocity = Vector3.zero, knock = Vector3.zero, air = 0,
+		load = 0, flight = 0, land = 0, height = 0, forced = false, momentum = 0, heading = Vector3.zero, kick = -1,
+	}
+end
+
+function Locomotion.facing(yaw: number): Vector3
+	return Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+end
+
+function Locomotion.yawOf(look: Vector3, fallback: number): number
+	return if look.X * look.X + look.Z * look.Z > 1e-8 then math.atan2(-look.X, -look.Z) else fallback
+end
+
+-- What an action does to the feet: the share of the own speed that is left, and a forward speed it adds (two legs).
+-- Heavier weapons root their wielder more. A move's `lunge` is the studs it steps forward around the start of the blow.
+function Locomotion.combat(action: Pose.Action?, actionT: number): (number, number)
+	if not action or action.kind == "Death" then
+		return 1, 0
+	end
+	local weapon = Weapons.all[action.weapon]
+	local heft = (weapon and weapon.heft) or 0.5
+	if action.kind == "Guard" then
+		return if action.releasedAt and actionT >= action.releasedAt then 1 else 0.65 - 0.25 * heft, 0
+	elseif action.kind == "Stagger" then
+		if action.move == "Draw" then
+			return 0.8, 0
+		end
+		return if action.move == "Feint" then 0.85 else 0.35, 0
+	end
+	local move = weapon and weapon.moves[action.move :: string]
+	if not weapon or not move then
+		return 1, 0
+	end
+	local factor, lunge = 0, 0
+	local strike = action.startup + move.active
+	if action.stopAt and actionT >= action.stopAt then
+		factor = 0.6 - 0.35 * heft
+	elseif actionT < action.startup then
+		factor = 0.85 - 0.3 * heft
+	elseif actionT < strike then
+		factor = 0.65 - 0.5 * heft
+	else
+		factor = 0.75 - 0.45 * heft
+	end
+	local distance = move.lunge or 0
+	local from = action.startup * 0.6
+	local to = math.min(strike, action.stopAt or math.huge)
+	if distance > 0 and actionT >= from and actionT < to then
+		lunge = distance / (strike - from)
+	end
+	return factor, lunge
+end
+
+local function directional(p: Params, direction: Vector3, yaw: number): number
+	local along = direction:Dot(Locomotion.facing(yaw))
+	return if along >= 0 then p.side + (1 - p.side) * along else p.side + (p.back - p.side) * -along
+end
+
+local function approach(v: Vector3, target: Vector3, most: number): Vector3
+	local d = target - v
+	local m = d.Magnitude
+	return if m <= most then target else v + d * (most / m)
+end
+
+local function enter(s: State, stage: Stage)
+	s.stage, s.clock = stage, 0
+end
+
+local function hop(s: State, p: Params, load: number, flight: number, height: number, land: number)
+	s.load, s.flight, s.height, s.land, s.forced = load, flight, height, land, false
+	enter(s, "Load")
+end
+
+-- Off the ground at once, not by choice.
+local function thrown(s: State, velocity: Vector3)
+	s.velocity = velocity
+	s.flight, s.height, s.land, s.forced = STUMBLE.flight, STUMBLE.height, STUMBLE.land, true
+	s.momentum = 0
+	enter(s, "Flight")
+end
+
+-- A blow that pushes (studs/s, world). On one leg it throws the body further and can make it stumble.
+function Locomotion.shove(s: State, velocity: Vector3)
+	local v = velocity * Vector3.new(1, 0, 1)
+	if s.mode ~= "Hop" then
+		s.knock += v
+		return
+	end
+	local speed = v.Magnitude
+	if speed < 0.5 then
+		return
+	end
+	if s.stage == "Flight" then
+		s.velocity += v * 0.5
+		if speed >= STUMBLE_SPEED then
+			s.land = STUMBLE.land
+		end
+		s.momentum = 0
+	else
+		local most = math.min(speed * 0.6, 10)
+		thrown(s, v.Unit * most)
+	end
+end
+
+local function switch(s: State, mode: Mode)
+	local was = s.mode
+	s.mode = mode
+	if mode == "Hop" then
+		local velocity = s.velocity + s.knock
+		s.knock, s.air, s.momentum, s.heading = Vector3.zero, 0, 0, Vector3.zero
+		if was == "Normal" and velocity.Magnitude > 3 then
+			thrown(s, velocity * 0.6) -- the leg went while running
+		else
+			s.velocity = Vector3.zero
+			enter(s, "Stand")
+		end
+	else
+		s.air, s.velocity, s.knock, s.momentum = 0, Vector3.zero, Vector3.zero, 0
+		enter(s, "Stand")
+	end
+end
+
+local function turnTo(s: State, face: number?, rate: number, h: number): number
+	if not face then
+		return 0
+	end
+	local d = (face - s.yaw + math.pi) % (2 * math.pi) - math.pi
+	s.yaw += math.clamp(d, -rate * h, rate * h)
+	return math.abs(d)
+end
+
+local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number, h: number): Vector3
+	local factor, lunge = Locomotion.combat(input.action, t)
+	turnTo(s, input.face, p.turn, h)
+	local target = Vector3.zero
+	if wish ~= Vector3.zero then
+		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor)
+	end
+	target += Locomotion.facing(s.yaw) * lunge
+	local braking = target.Magnitude < s.velocity.Magnitude or target:Dot(s.velocity) < 0
+	local before = s.velocity
+	s.velocity = approach(s.velocity, target, (if braking or lunge > 0 then p.brake else p.accel) * h)
+	local left = math.exp(-KNOCK_DECAY * h)
+	local moved = (before + s.velocity) * (h / 2) + s.knock * ((1 - left) / KNOCK_DECAY)
+	s.knock = if s.knock.Magnitude * left < 0.05 then Vector3.zero else s.knock * left
+	return moved
+end
+
+-- One slice of a hop, never longer than what is left of the stage. Returns the travel and the time used.
+local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: number, h: number): (Vector3, number)
+	local action = input.action
+	local staggered = action ~= nil and action.kind == "Stagger" and action.move ~= "Draw" and action.move ~= "Feint"
+	local moving = wish ~= Vector3.zero and not staggered
+
+	-- A kick on the only leg is a hop kick: the foot strikes at the top.
+	if action and action.kind == "Attack" and action.weapon == "Kick" and action.id ~= s.kick then
+		s.kick = action.id
+		if s.stage ~= "Flight" then
+			local move = Weapons.get("Kick").moves[action.move :: string]
+			local load = math.max(0.05, action.startup + move.active / 2 - p.flight / 2 - t)
+			hop(s, p, load, p.flight, KICK_HEIGHT, p.land)
+			s.forced, s.momentum = true, 0
+		end
+	end
+
+	if s.stage == "Stand" then
+		local off = turnTo(s, input.face, p.turnPlanted, h)
+		s.velocity, s.air, s.momentum = Vector3.zero, 0, 0
+		if moving then
+			hop(s, p, p.load, p.flight, p.height, p.land)
+		elseif off > BALANCE_TURN and not staggered then
+			hop(s, p, p.load / 2, BALANCE.flight, BALANCE.height, BALANCE.land)
+			s.forced = true
+		end
+		return Vector3.zero, h
+	end
+
+	local length = if s.stage == "Load" then s.load elseif s.stage == "Flight" then s.flight else s.land
+	h = math.min(h, math.max(length - s.clock, 0))
+	s.clock += h
+	local u = if length > 0 then math.min(s.clock / length, 1) else 1
+	local over = s.clock >= length - 1e-9
+	local moved = Vector3.zero
+
+	if s.stage == "Load" then
+		turnTo(s, input.face, p.turnPlanted, h)
+		s.velocity, s.air = Vector3.zero, -p.crouch * u
+		if not s.forced and not moving then
+			s.air, s.momentum = 0, 0
+			enter(s, "Stand")
+		elseif over then
+			local speed = 0
+			if moving and not s.forced then
+				local direction = wish.Unit
+				local carried = if s.heading:Dot(direction) > 0.3 then s.momentum else 0
+				s.momentum = math.min(1, carried + FIRST_HOP)
+				s.heading = direction
+				local factor = Locomotion.combat(action, t)
+				speed = p.speed * s.momentum * wish.Magnitude * directional(p, direction, s.yaw) * factor
+				s.velocity = direction * speed
+			end
+			enter(s, "Flight")
+			s.air = 0
+		end
+	elseif s.stage == "Flight" then
+		turnTo(s, input.face, p.turnAir, h)
+		local before = s.velocity
+		if moving and before ~= Vector3.zero then
+			s.velocity = approach(before, wish.Unit * before.Magnitude, AIR_CONTROL * h)
+		end
+		moved = (before + s.velocity) * (h / 2)
+		s.air = 4 * s.height * u * (1 - u)
+		if over then
+			s.velocity, s.air = Vector3.zero, 0
+			enter(s, "Land")
+		end
+	else
+		turnTo(s, input.face, p.turnPlanted, h)
+		s.velocity, s.air = Vector3.zero, 0
+		if over then
+			if moving then
+				hop(s, p, p.load, p.flight, p.height, p.land)
+			elseif s.momentum > 0.9 and not staggered then
+				-- the body does not stop dead out of a fast hop: one short one to settle
+				s.momentum = 0
+				s.velocity = s.heading * (p.speed * SETTLE.speed)
+				s.flight, s.height, s.land, s.forced = SETTLE.flight, SETTLE.height, SETTLE.land, true
+				enter(s, "Flight")
+			else
+				s.momentum = 0
+				enter(s, "Stand")
+			end
+		end
+	end
+	return moved, h
+end
+
+-- Advances the state and returns how far the body travelled (world, planar). s.air and s.yaw give the rest.
+function Locomotion.step(s: State, p: Params, input: Input, dt: number): Vector3
+	if input.mode ~= s.mode then
+		switch(s, input.mode)
+	end
+	if s.mode == "Dead" or dt <= 0 then
+		return Vector3.zero
+	end
+	local wish = input.wish * Vector3.new(1, 0, 1)
+	local length = wish.Magnitude
+	if length < WISH or length ~= length then
+		wish = Vector3.zero
+	elseif length > 1 then
+		wish = wish.Unit
+	end
+	local moved = Vector3.zero
+	local done = 0
+	local guard = 0
+	while dt - done > 1e-9 and guard < 1000 do
+		guard += 1
+		local h = math.min(Locomotion.STEP, dt - done)
+		local t = (input.actionT or 0) - dt + done -- actionT is the action's time at the end of this step
+		t = math.max(t, 0)
+		if s.mode == "Normal" then
+			moved += walk(s, p, input, wish, t, h)
+		else
+			local travel, used = hopping(s, p, input, wish, t, h)
+			moved += travel
+			h = used
+		end
+		done += h
+	end
+	return moved
+end
+
+-- Which part of a hop a body seen from outside is in, and how far through it (0..1). Takes only what every observer of
+-- a Pose.State has: height of the foot, its rate, and the time since it last touched down.
+function Locomotion.hopStage(p: Params, air: number, rise: number, landed: number): (Stage, number)
+	if air > 0.02 then
+		local v0 = 4 * p.height / p.flight
+		return "Flight", math.clamp(0.5 - rise / (2 * v0), 0, 1)
+	elseif air < -0.02 then
+		return "Load", math.clamp(-air / p.crouch, 0, 1)
+	elseif landed < p.land then
+		return "Land", math.clamp(landed / p.land, 0, 1)
+	end
+	return "Stand", 0
+end
+
+return Locomotion

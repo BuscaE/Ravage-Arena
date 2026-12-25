@@ -27,10 +27,12 @@ export type Fighter = {
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
 	reported: boolean, -- death has been announced
 	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
+	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
 }
 export type Intent = {
-	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup",
+	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip",
 	move: string?, pitch: number?,
+	place: number?, -- Equip: which weapon of the loadout to draw
 }
 export type Listener = {
 	spawned: ((Fighter) -> ())?, removed: ((Fighter) -> ())?,
@@ -40,7 +42,7 @@ export type Listener = {
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, resolution: number? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, resolution: number? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean }
 
 local Arena = {}
@@ -54,6 +56,7 @@ export type Arena = typeof(setmetatable({} :: Fields, Arena))
 
 local FAR = CFrame.new(0, 1e6, 0)
 local FLAT = Vector3.new(1, 0, 1)
+local PLACES = 4 -- weapons a fighter can carry
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
@@ -70,7 +73,11 @@ end
 
 local function capsOf(f: Fighter): CombatState.Caps
 	local now = f.character.now
-	return { alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand }
+	local v = now.vel
+	return {
+		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand,
+		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
+	}
 end
 
 -- Makes the body do what the state machine says. Returns a swing that this ended before it was committed.
@@ -106,9 +113,16 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil,
+		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
 	}
 	self.nextId += 1
-	character.onDrop = function(model: Model)
+	character.onDrop = function(model: Model, weapon: string)
+		for place, id in f.loadout do
+			if id == weapon then
+				f.loadout[place] = nil
+				break
+			end
+		end
 		if self.listener.dropped then
 			self.listener.dropped(f, model)
 		end
@@ -149,7 +163,7 @@ local function pickup(self: Arena, f: Fighter): (boolean, string?)
 	local best, nearest = nil :: number?, Config.PickupReach
 	for i, d in world.drops do
 		local handle = d.model.PrimaryPart
-		local distance = if handle then (handle.Position - c.now.frame.Position).Magnitude else math.huge
+		local distance = if handle then (handle.CFrame.Position - c.now.frame.Position).Magnitude else math.huge
 		if distance <= nearest and c:handFor(d.weapon) then
 			best, nearest = i, distance
 		end
@@ -159,7 +173,31 @@ local function pickup(self: Arena, f: Fighter): (boolean, string?)
 	end
 	local d = table.remove(world.drops, best) :: World.Drop
 	d.model:Destroy()
+	for place = 1, PLACES do
+		if not f.loadout[place] then
+			f.loadout[place] = d.weapon
+			break
+		end
+	end
 	return c:equip(d.weapon), nil
+end
+
+local function draw(self: Arena, f: Fighter, place: number?): (boolean, string?)
+	local weapon = if place then f.loadout[place] else nil
+	if not weapon then
+		return false, "nothing there"
+	end
+	local ok, why = CombatState.request(f.machine, { kind = "Equip", move = weapon }, self.clock, capsOf(f))
+	if ok then
+		f.guard = nil
+		f.character:unequip()
+		f.character:equip(weapon)
+	end
+	local ended = sync(self, f)
+	if ended then
+		self.world:commitAll({ ended })
+	end
+	return ok, why
 end
 
 -- The line and height that meet the swing coming at a fighter, as far as its player can have seen it.
@@ -190,6 +228,8 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 	end
 	if intent.kind == "Pickup" then
 		return pickup(self, f)
+	elseif intent.kind == "Equip" then
+		return draw(self, f, intent.place)
 	end
 	f.rtt = math.clamp(rtt or 0, 0, 1)
 	local move, pitch = intent.move, intent.pitch
@@ -372,7 +412,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 						push(self, victim, attacker.character.now.frame.LookVector * profile.shove)
 					end
 					if profile.stagger > 0 then
-						CombatState.interrupt(victim.machine, { kind = "Hit", duration = profile.stagger }, self.clock)
+						CombatState.interrupt(victim.machine, {
+							kind = "Hit", duration = profile.stagger, yaw = yawOf(victim, attacker.character.now.frame.LookVector),
+						}, self.clock)
 						local ended = sync(self, victim)
 						if ended then
 							table.insert(finished, ended)

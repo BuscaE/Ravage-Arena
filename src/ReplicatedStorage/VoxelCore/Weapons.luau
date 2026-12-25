@@ -38,6 +38,7 @@ export type Move = {
 	next: { string },
 	arc: Arc,
 	profile: DamageProfile,
+	lunge: number?, -- studs the attacker steps forward, from late windup to the end of the active window
 	ease: number?, -- above 1 the blade starts the active window slower and ends it faster (Weapons.progress)
 	windup: number?, -- radians the blade is drawn back beyond arc.from during the windup; back at arc.from when active starts
 	follow: number?, -- radians it carries on past arc.to in recovery, unless the swing was stopped
@@ -135,8 +136,8 @@ local function move(id: string, startup: number, active: number, recovery: numbe
 	}
 end
 
-local function styled(m: Move, ease: number, windup: number, follow: number, cancelUntil: number?): Move
-	m.ease, m.windup, m.follow = ease, rad(windup), rad(follow)
+local function styled(m: Move, lunge: number, ease: number, windup: number, follow: number, cancelUntil: number?): Move
+	m.lunge, m.ease, m.windup, m.follow = lunge, ease, rad(windup), rad(follow)
 	m.cancelUntil = cancelUntil or m.cancelUntil
 	return m
 end
@@ -191,9 +192,9 @@ Weapons.all = {
 			{ size = Vector3.new(0.18, 0.1, 0.4), offset = CFrame.new(0, 0, -3.55) },
 		},
 		moves = {
-			Slash = styled(move("Slash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Backslash", "Chop" }, arc(0, 80, -75, 1.0), LONGSWORD_CUT), 1.3, 30, 25),
-			Backslash = styled(move("Backslash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Slash", "Chop" }, arc(0, -75, 80, 1.0), LONGSWORD_CUT), 1.3, 30, 25),
-			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0, nil, nil, 15), LONGSWORD_CUT), 1.45, 35, 20),
+			Slash = styled(move("Slash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Backslash", "Chop" }, arc(0, 80, -75, 1.0), LONGSWORD_CUT), 0.8, 1.3, 30, 25),
+			Backslash = styled(move("Backslash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Slash", "Chop" }, arc(0, -75, 80, 1.0), LONGSWORD_CUT), 0.8, 1.3, 30, 25),
+			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0, nil, nil, 15), LONGSWORD_CUT), 1.1, 1.45, 35, 20),
 		},
 		openers = { "Slash", "Backslash", "Chop" },
 		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.75, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
@@ -211,9 +212,9 @@ Weapons.all = {
 			chord(0.1, 0.08, point(-0.321, -3.32), point(-0.392, -3.64)),
 		},
 		moves = {
-			Kesa = styled(move("Kesa", 0.2, 0.12, 0.28, 0.07, 0.12, { "Rise" }, arc(rad(40), 85, -70, 0.85, nil, nil, 15), KATANA_CUT), 1.2, 25, 30),
-			Rise = styled(move("Rise", 0.2, 0.12, 0.3, 0.07, 0.12, { "Crosscut" }, arc(rad(35), -70, 80, 0.85, nil, nil, 15), KATANA_CUT), 1.15, 20, 30),
-			Crosscut = styled(move("Crosscut", 0.18, 0.11, 0.38, 0.1, 0.13, {}, arc(0, 70, -85, 1.0), KATANA_CUT), 1.1, 25, 35),
+			Kesa = styled(move("Kesa", 0.2, 0.12, 0.28, 0.07, 0.12, { "Rise" }, arc(rad(40), 85, -70, 0.85, nil, nil, 15), KATANA_CUT), 1.2, 1.2, 25, 30),
+			Rise = styled(move("Rise", 0.2, 0.12, 0.3, 0.07, 0.12, { "Crosscut" }, arc(rad(35), -70, 80, 0.85, nil, nil, 15), KATANA_CUT), 1.1, 1.15, 20, 30),
+			Crosscut = styled(move("Crosscut", 0.18, 0.11, 0.38, 0.1, 0.13, {}, arc(0, 70, -85, 1.0), KATANA_CUT), 1.5, 1.1, 25, 35),
 		},
 		openers = { "Kesa", "Rise", "Crosscut" },
 		guard = { raise = 0.09, lower = 0.1, parryWindow = 0.28, parryStagger = 0.55, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
@@ -231,8 +232,8 @@ Weapons.all = {
 			{ size = Vector3.new(0.2, 0.2, 1.95), offset = CFrame.new(0, 0, -1.745) },
 		},
 		moves = {
-			Swing = styled(move("Swing", 0.52, 0.22, 0.62, 0.3, 0.42, { "Smash" }, arc(0, 95, -75, 1.4), HAMMER_SWING), 1.8, 45, 40, 0.2),
-			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0, nil, nil, 15), HAMMER_SMASH), 2, 45, 15, 0.24),
+			Swing = styled(move("Swing", 0.52, 0.22, 0.62, 0.3, 0.42, { "Smash" }, arc(0, 95, -75, 1.4), HAMMER_SWING), 0.7, 1.8, 45, 40, 0.2),
+			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0, nil, nil, 15), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
 		},
 		openers = { "Swing", "Smash" },
 		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
@@ -331,6 +332,7 @@ function Weapons.validate(w: Weapon)
 		assert(m.arc.pitchMin <= m.arc.pitchMax and m.arc.from ~= m.arc.to, `{name}: arc`)
 		positive(m.profile.damage, name)
 		positive(m.ease or 1, name)
+		assert((m.lunge or 0) >= 0, `{name}: lunge`)
 		assert((m.windup or 0) >= 0 and (m.follow or 0) >= 0, `{name}: windup or follow`)
 		local impact = m.profile.impact
 		if impact then

@@ -59,8 +59,11 @@ end
 
 -- The request as the simulation takes it: the move by name (which weapon and limb that means is the combat state
 -- machine's business). The wire carries degrees, the simulation radians.
-function RequestGuard.toRequest(intent: Protocol.Intent): { kind: string, move: string?, pitch: number }
-	return { kind = intent.kind, move = Protocol.MOVES[intent.move], pitch = math.rad(intent.pitch) }
+function RequestGuard.toRequest(intent: Protocol.Intent): { kind: string, move: string?, pitch: number, place: number? }
+	if intent.kind == "Equip" then
+		return { kind = "Equip", move = nil, pitch = 0, place = intent.move }
+	end
+	return { kind = intent.kind, move = Protocol.MOVES[intent.move], pitch = math.rad(intent.pitch), place = nil }
 end
 
 return RequestGuard

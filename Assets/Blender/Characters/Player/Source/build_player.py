@@ -98,4 +98,8 @@ def main():
     outfit(ctx["rig"])
     path = os.path.join(HERE, "Player.blend")
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
-    report = os.path.join(HERE, "..", "Documentation", "Kit_Repor
+    report = os.path.join(HERE, "..", "Documentation", "Kit_Report.json")
+    export_kit.export(report_path=report)
+
+
+main()

@@ -1,0 +1,533 @@
+-- How bodies travel (Locomotion, Legs), what the server accepts of a player's capsule (MovementGuard), and what damage
+-- does to a fighter's abilities.
+return function(t)
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local ServerStorage = game:GetService("ServerStorage")
+	local expect = t.expect
+	local Core = ReplicatedStorage.VoxelCore
+	local Locomotion = require(Core.Locomotion)
+	local Support = require(ServerStorage.UnitTest.Support)
+
+	local FORWARD, RIGHT = Vector3.new(0, 0, -1), Vector3.new(1, 0, 0)
+
+	-- Runs one input for a while. each(state, travel, stageBefore) sees every frame.
+	local function run(s, p, input, seconds, hz, each)
+		local travel = Vector3.zero
+		for _ = 1, math.round(seconds * hz) do
+			local before = s.stage
+			local d = Locomotion.step(s, p, input, 1 / hz)
+			travel += d
+			if each then each(s, d, before) end
+		end
+		return travel
+	end
+	local function hopInput(wish, face, action, actionT)
+		return { wish = wish or FORWARD, face = face, mode = "Hop", action = action, actionT = actionT }
+	end
+
+	t.test("hop: a planted foot does not travel, and the flight keeps the direction of take-off", function()
+		for _, kit in { "Player", "Brute" } do
+			local p, s = Locomotion.params(kit), Locomotion.new(0)
+			local planted, worst, direction, flights = 0, 0, nil, 0
+			local wish = FORWARD
+			local clock = 0
+			for _ = 1, 600 do
+				clock += 1 / 60
+				-- the player keeps changing their mind, also in mid air
+				wish = if clock % 1.3 < 0.4 then FORWARD elseif clock % 1.3 < 0.8 then RIGHT else -FORWARD
+				local before = s.stage
+				local d = Locomotion.step(s, p, hopInput(wish), 1 / 60)
+				if before == "Flight" and s.stage == "Flight" then
+					if direction then
+						worst = math.max(worst, math.deg(math.acos(math.clamp(direction:Dot(s.velocity.Unit), -1, 1))))
+					else
+						direction = s.velocity.Unit
+						flights += 1
+					end
+				else
+					direction = nil
+					if before ~= "Flight" and s.stage ~= "Flight" then
+						planted += d.Magnitude
+					end
+				end
+			end
+			expect.equal(planted, 0, `{kit} travel with the foot down`)
+			expect.truthy(flights > 10, `{kit} hops: {flights}`)
+			expect.truthy(worst < 4, `{kit} direction changed {worst} degrees in flight`)
+		end
+	end)
+
+	t.test("hop: average speed and height are those of a heavy, one-legged body", function()
+		local out = {}
+		for kit, range in { Player = { 5, 6 }, Raider = { 5, 6 }, Humanoid = { 5, 6 }, Brute = { 4, 5 } } do
+			local p, s = Locomotion.params(kit), Locomotion.new(0)
+			local top, contacts, air = 0, {}, false
+			local clock = 0
+			run(s, p, hopInput(), 2, 120)
+			local travel = run(s, p, hopInput(), 6, 120, function(state)
+				clock += 1 / 120
+				top = math.max(top, state.air)
+				if air and state.stage ~= "Flight" then table.insert(contacts, clock) end
+				air = state.stage == "Flight"
+			end)
+			local speed = travel.Magnitude / 6
+			local period = (contacts[#contacts] - contacts[1]) / (#contacts - 1)
+			expect.truthy(speed >= range[1] and speed <= range[2], `{kit} speed {speed}`)
+			expect.truthy(top >= 0.59 and top <= 0.9, `{kit} height {top}`)
+			expect.truthy(period >= 0.45 and period <= 0.6, `{kit} seconds per hop {period}`)
+			table.insert(out, string.format("%s %.2f studs/s, %.2f high, %.3f s", kit, speed, top, period))
+		end
+		table.sort(out)
+		return table.concat(out, "; ")
+	end)
+
+	t.test("hop: the same at 30, 60 and 144 frames per second", function()
+		local ends = {}
+		for _, hz in { 30, 60, 144 } do
+			local p, s = Locomotion.params("Player"), Locomotion.new(0)
+			local at = run(s, p, hopInput(FORWARD), 2, hz)
+			at += run(s, p, hopInput(RIGHT, 1.5), 2, hz)
+			at += run(s, p, hopInput(Vector3.zero), 1, hz)
+			at += run(s, p, hopInput(-FORWARD), 1.5, hz)
+			table.insert(ends, { at = at, air = s.air, yaw = s.yaw, stage = s.stage })
+		end
+		for i = 2, 3 do
+			expect.near((ends[i].at - ends[1].at).Magnitude, 0, 0.02, "position")
+			expect.near(ends[i].air, ends[1].air, 0.02, "height")
+			expect.near(ends[i].yaw, ends[1].yaw, 0.02, "yaw")
+			expect.equal(ends[i].stage, ends[1].stage, "stage")
+		end
+	end)
+
+	t.test("hop: starts gently, settles with a small hop, loses momentum when reversing", function()
+		local p = Locomotion.params("Player")
+		local function flights(s, input, seconds)
+			local list, current = {}, nil
+			run(s, p, input, seconds, 120, function(state, d, before)
+				if state.stage == "Flight" or before == "Flight" then
+					if not current then current = { length = 0, top = 0 } table.insert(list, current) end
+					current.length += d.Magnitude
+					current.top = math.max(current.top, state.air)
+					if state.stage ~= "Flight" then current = nil end
+				end
+			end)
+			return list
+		end
+		local s = Locomotion.new(0)
+		local going = flights(s, hopInput(), 2)
+		expect.truthy(going[1].length < going[2].length * 0.85, "the first hop is shorter")
+		-- let go while planted after a full hop
+		while s.stage ~= "Land" do Locomotion.step(s, p, hopInput(), 1 / 120) end
+		local stopping = flights(s, hopInput(Vector3.zero), 2)
+		expect.equal(#stopping, 1, "one settling hop")
+		expect.truthy(stopping[1].length < going[2].length * 0.3 and stopping[1].top < p.height * 0.6, "it is small")
+		expect.equal(s.stage, "Stand")
+		s = Locomotion.new(0)
+		flights(s, hopInput(), 2)
+		while s.stage ~= "Land" do Locomotion.step(s, p, hopInput(), 1 / 120) end
+		local back = flights(s, hopInput(-FORWARD), 1)
+		expect.truthy(back[1].length < going[2].length * 0.65, "reversing starts over")
+	end)
+
+	t.test("hop: turning is limited, and turning hard on the spot takes a balance hop", function()
+		local p, s = Locomotion.params("Player"), Locomotion.new(0)
+		Locomotion.step(s, p, hopInput(Vector3.zero, 3), 0.05)
+		expect.truthy(s.yaw <= p.turnPlanted * 0.05 + 1e-6, "no instant turn")
+		local top = 0
+		local travel = run(s, p, hopInput(Vector3.zero, 3), 1.5, 60, function(state) top = math.max(top, state.air) end)
+		expect.near(s.yaw, 3, 1e-6)
+		expect.truthy(top > 0.2 and top < p.height, `balance hop height {top}`)
+		expect.equal(travel, Vector3.zero, "it hops on the spot")
+		local calm = Locomotion.new(0)
+		top = 0
+		run(calm, p, hopInput(Vector3.zero, 0.5), 1, 60, function(state) top = math.max(top, state.air) end)
+		expect.equal(top, 0, "a small turn needs no hop")
+	end)
+
+	t.test("hop: a shove moves a planted body by throwing it, and throws a flying one further", function()
+		local p = Locomotion.params("Player")
+		local s = Locomotion.new(0)
+		s.mode = "Hop"
+		Locomotion.shove(s, RIGHT * 12)
+		expect.equal(s.stage, "Flight")
+		local travel = run(s, p, hopInput(Vector3.zero), 1.5, 60)
+		expect.truthy(travel.X > 1 and math.abs(travel.Z) < 1e-6, `stumbled {travel}`)
+		local function flight(shove)
+			local state = Locomotion.new(0)
+			while state.stage ~= "Flight" do Locomotion.step(state, p, hopInput(), 1 / 120) end
+			if shove then Locomotion.shove(state, FORWARD * 12) end
+			local d, land = Vector3.zero, nil
+			while state.stage == "Flight" do d += Locomotion.step(state, p, hopInput(), 1 / 120) end
+			land = state.land
+			return d.Magnitude, land
+		end
+		local plain, plainLand = flight(false)
+		local shoved, stumbleLand = flight(true)
+		expect.truthy(shoved > plain + 1, `further: {plain} -> {shoved}`)
+		expect.truthy(stumbleLand > plainLand, "and lands badly")
+	end)
+
+	t.test("hop: losing a leg while running throws the body on in that direction", function()
+		local p, s = Locomotion.params("Player"), Locomotion.new(0)
+		run(s, p, { wish = FORWARD, mode = "Normal" }, 1, 60)
+		local travel = Locomotion.step(s, p, hopInput(Vector3.zero), 1 / 60)
+		expect.equal(s.stage, "Flight")
+		travel += run(s, p, hopInput(Vector3.zero), 1.5, 60)
+		expect.truthy(-travel.Z > 1.5 and s.stage == "Stand", `stumble {travel}`)
+		local still = Locomotion.new(0)
+		Locomotion.step(still, p, hopInput(Vector3.zero), 1 / 60)
+		expect.equal(still.stage, "Stand", "standing, nothing to stumble from")
+	end)
+
+	t.test("hop: a kick on the only leg is a hop kick, at the top when the foot strikes", function()
+		local p, s = Locomotion.params("Player"), Locomotion.new(0)
+		local action = { id = 7, kind = "Attack", weapon = "Kick", move = "Kick", limb = "RightLeg", pitch = 0, startup = 0.3, duration = 0.82 }
+		local clock, best, at = 0, 0, 0
+		run(s, p, hopInput(Vector3.zero), 0.8, 120, function() end)
+		for _ = 1, 100 do
+			clock += 1 / 120
+			local travel = Locomotion.step(s, p, hopInput(Vector3.zero, nil, action, clock), 1 / 120)
+			expect.equal(travel, Vector3.zero)
+			if s.air > best then best, at = s.air, clock end
+		end
+		expect.near(at, 0.36, 0.03, "top of the hop")
+		expect.truthy(best > 0.3, "off the ground")
+		expect.equal(s.stage, "Stand", "one hop per kick")
+	end)
+
+	t.test("hop: an observer reads the stage of a hop from the height alone", function()
+		local p, s = Locomotion.params("Player"), Locomotion.new(0)
+		local landed, previous, wrong, frames = 10, 0, 0, 0
+		run(s, p, hopInput(), 3, 60, function(state)
+			landed = if state.air > 0 then 0 else landed + 1 / 60
+			local stage, fraction = Locomotion.hopStage(p, state.air, (state.air - previous) * 60, landed)
+			previous = state.air
+			expect.truthy(fraction >= 0 and fraction <= 1)
+			frames += 1
+			if stage ~= state.stage then wrong += 1 end
+		end)
+		expect.truthy(wrong < frames * 0.1, `{wrong} of {frames} frames misread`)
+	end)
+
+	t.test("walk: speeds up, brakes, is slower backwards and sideways, and reverses with momentum", function()
+		local p = Locomotion.params("Player")
+		local function input(wish) return { wish = wish, face = 0, mode = "Normal" } end
+		local s = Locomotion.new(0)
+		run(s, p, input(FORWARD), 0.1, 60)
+		expect.truthy(s.velocity.Magnitude > 1 and s.velocity.Magnitude < p.walk * 0.8, "not at once")
+		run(s, p, input(FORWARD), 1, 60)
+		expect.near(s.velocity.Magnitude, p.walk, 1e-3)
+		Locomotion.step(s, p, input(-FORWARD), 1 / 60)
+		expect.truthy(s.velocity.Z < -p.walk / 2, "still going forward")
+		run(s, p, input(-FORWARD), 1, 60)
+		expect.near(s.velocity.Magnitude, p.walk * p.back, 1e-3, "backwards")
+		run(s, p, input(RIGHT), 1, 60)
+		expect.near(s.velocity.Magnitude, p.walk * p.side, 1e-3, "sideways")
+		local travel = run(s, p, input(Vector3.zero), 1, 60)
+		expect.truthy(s.velocity == Vector3.zero and travel.Magnitude < 1.5, "stops")
+		local ends = {}
+		for _, hz in { 30, 60, 144 } do
+			local state = Locomotion.new(0)
+			local at = run(state, p, input(FORWARD), 1, hz)
+			at += run(state, p, input(RIGHT), 1, hz)
+			table.insert(ends, at)
+		end
+		expect.near((ends[1] - ends[3]).Magnitude, 0, 0.02, "30 and 144 frames per second")
+		expect.near((ends[2] - ends[3]).Magnitude, 0, 0.02, "60 and 144 frames per second")
+	end)
+
+	t.test("combat: heavy weapons root their wielder, and a lunge steps as far as the move says", function()
+		local function attack(weapon, move)
+			local m = require(Core.Weapons).get(weapon).moves[move]
+			return { id = 1, kind = "Attack", weapon = weapon, move = move, limb = "RightArm", pitch = 0, startup = m.startup, duration = m.startup + m.active + m.recovery }, m
+		end
+		local katana, k = attack("Katana", "Kesa")
+		local hammer, h = attack("Hammer", "Smash")
+		local light = Locomotion.combat(katana, k.startup + k.active / 2)
+		local heavy = Locomotion.combat(hammer, h.startup + h.active / 2)
+		expect.truthy(heavy < light and heavy >= 0, `{heavy} < {light}`)
+		expect.equal(Locomotion.combat(nil, 0), 1)
+		local before = k.lunge
+		k.lunge = 1.5
+		local s, p, travel = Locomotion.new(0), Locomotion.params("Player"), 0
+		local clock = 0
+		for _ = 1, 120 do
+			clock += 1 / 120
+			travel += Locomotion.step(s, p, { wish = Vector3.zero, mode = "Normal", action = katana, actionT = clock }, 1 / 120).Magnitude
+		end
+		k.lunge = before
+		expect.near(travel, 1.5, 0.35, "lunge")
+	end)
+
+	local function fighter(arena, kit, frame)
+		return arena:spawn({ kitName = kit, frame = frame, weapon = "Sword" })
+	end
+	local function legless(arena, f)
+		local region = require(Core.VoxelGrid).Region.LeftLeg
+		local g = f.character.structure.grid
+		local cells = {}
+		for _, idx in g:occupied() do
+			if buffer.readu8(g.region, idx) == region then
+				local x, y, z = g:coords(idx)
+				table.insert(cells, { x, y, z })
+			end
+		end
+		Support.cutCells(arena.world, f.character.structure, cells)
+	end
+
+	t.test("legs: a server fighter walks, loses a leg and from then on only travels in flight", function()
+		local Arena = require(ServerStorage.VoxelLab.Arena)
+		local Legs = require(ServerStorage.VoxelLab.Legs)
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local arena = Arena.new(folder, {})
+		local f = fighter(arena, "Humanoid", CFrame.new(0, 0, 0))
+		local other = fighter(arena, "Humanoid", CFrame.new(0, 0, -30))
+		local legs = Legs.new(f.character, { others = function() return { f.character, other.character } end })
+		legs:steer(FORWARD, 0)
+		for _ = 1, 60 do arena:step(1 / 60) end
+		expect.truthy(-f.character.now.frame.Position.Z > 9, "walked")
+		legless(arena, f)
+		local from = f.character.now.frame.Position
+		local planted, top = 0, 0
+		for _ = 1, 120 do
+			local before, stage = f.character.now.frame.Position, legs.state.stage
+			arena:step(1 / 60)
+			top = math.max(top, f.character.now.air)
+			if stage ~= "Flight" and legs.state.stage ~= "Flight" then
+				planted += (f.character.now.frame.Position - before).Magnitude
+			end
+		end
+		expect.truthy(f.status.alive and f.status.locomotion == "Hop")
+		expect.near(planted, 0, 1e-3, "travel with the foot down")
+		expect.truthy(top > 0.5, "hops")
+		expect.truthy((f.character.now.frame.Position - from).Magnitude > 4, "and gets somewhere")
+		for _ = 1, 600 do arena:step(1 / 60) end
+		expect.truthy((f.character.now.frame.Position - other.character.now.frame.Position).Magnitude > 2, "stops short of the other")
+		arena:clear()
+		folder:Destroy()
+	end)
+
+	local MovementGuard = require(ServerStorage.VoxelLab.Net.MovementGuard)
+	local ROOT = MovementGuard.ROOT_HEIGHT
+
+	-- A one-legged player's capsule as the server sees it: positions arrive `net` times a second, late by a jittering
+	-- delay, and are interpolated in between. path(time) returns where the client really was.
+	local function observe(path, seconds, net, jitter, random)
+		local samples = {}
+		for i = 0, math.ceil(seconds * net) do
+			local sent = i / net
+			table.insert(samples, { sent = sent, arrives = sent + 0.05 + random:NextNumber(0, jitter), at = path(sent) })
+		end
+		local shown, index = samples[1].at, 1
+		local guard = MovementGuard.new(shown, 0)
+		local rejected, corrected = 0, 0
+		for frame = 1, math.round(seconds * 60) do
+			local now = frame / 60
+			while samples[index + 1] and samples[index + 1].arrives <= now do index += 1 end
+			shown = shown:Lerp(samples[index].at, 0.6)
+			local verdict = guard:check(shown, now, 6, { hop = true, air = shown.Y - ROOT })
+			if not verdict.accepted then rejected += 1 end
+			if verdict.correct then corrected += 1 end
+		end
+		return rejected, corrected, guard
+	end
+	local function hopped(seconds, wish)
+		local p, s = Locomotion.params("Player"), Locomotion.new(0)
+		local at, list = Vector3.new(0, ROOT, 0), {}
+		for i = 0, math.ceil(seconds * 240) do
+			list[i] = at
+			local clock = i / 240
+			local d = Locomotion.step(s, p, hopInput(wish(clock)), 1 / 240)
+			at = Vector3.new(at.X + d.X, ROOT + s.air, at.Z + d.Z)
+		end
+		return function(time)
+			return list[math.clamp(math.floor(time * 240), 0, #list)]
+		end
+	end
+
+	t.test("movement guard: legitimate hops pass, with slow sending, jitter and a lag burst", function()
+		local out = {}
+		local circle = function(clock) return Vector3.new(math.sin(clock), 0, math.cos(clock)) end
+		for _, case in { { net = 60, jitter = 0.01 }, { net = 20, jitter = 0.05 }, { net = 30, jitter = 0.3 } } do
+			for seed = 1, 3 do
+				for _, wish in { function() return FORWARD end, circle } do
+					local rejected, corrected = observe(hopped(20, wish), 20, case.net, case.jitter, Random.new(seed))
+					expect.equal(corrected, 0, `put back at {case.net} Hz, jitter {case.jitter}`)
+					expect.truthy(rejected <= 4, `{rejected} rejected samples at {case.net} Hz, jitter {case.jitter}`)
+					table.insert(out, rejected)
+				end
+			end
+		end
+		return `rejected samples per run: {table.concat(out, " ")}`
+	end)
+
+	t.test("movement guard: on one leg gliding is limited to a crawl, and speed, flight and teleport are refused", function()
+		local function glide(speed, height, seconds)
+			local _, _, guard = observe(function(time) return Vector3.new(speed * time, ROOT + height, 0) end, seconds, 60, 0, Random.new(1))
+			return guard.position.X
+		end
+		local far = glide(6, 0, 20)
+		expect.truthy(far <= MovementGuard.CRAWL * 20 + MovementGuard.CRAWL_MARGIN + 6.5, `gliding got {far}`)
+		expect.truthy(glide(1.4, 0, 20) > 1.4 * 19, "a crawling pace passes")
+		local hovering = glide(6, 0.5, 20)
+		expect.truthy(hovering <= MovementGuard.CRAWL * 20 + MovementGuard.CRAWL_MARGIN + 6.5 * 1.5, `gliding just above the ground got {hovering}`)
+		local bobbing = select(3, observe(function(time) return Vector3.new(20 * time, ROOT + (time % 0.5), 0) end, 10, 60, 0, Random.new(1)))
+		expect.truthy(bobbing.position.X <= 6 * MovementGuard.SLACK * 10 + 12, `speed hack got {bobbing.position.X}`)
+		for _, hop in { true, false } do
+			local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+			local corrected = false
+			for frame = 1, 600 do
+				local at = Vector3.new(0, ROOT + frame / 60 * 4, 0)
+				corrected = corrected or guard:check(at, frame / 60, 6, { hop = hop, air = at.Y - ROOT }).correct
+			end
+			expect.truthy(corrected and guard.position.Y <= ROOT + MovementGuard.CLIMB + 4, `flew to {guard.position.Y}`)
+			local v
+			for i = 1, MovementGuard.STRIKES do v = guard:check(Vector3.new(60, ROOT, 0), 11 + i / 60, 6, { hop = hop, air = 0 }) end
+			expect.truthy(not v.accepted and v.correct, "teleport")
+		end
+	end)
+
+	t.test("movement guard: falling, standing at an edge and losing a leg at a run are not cheating", function()
+		local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		for frame = 1, 240 do -- the floor ends under the middle of the capsule
+			expect.truthy(guard:check(Vector3.new(0, ROOT, 0), frame / 60, 6, { hop = true, air = 4 }).accepted, "edge")
+		end
+		for frame = 1, 120 do
+			local y = ROOT - 40 * (frame / 60) ^ 2
+			expect.truthy(guard:check(Vector3.new(0, y, 0), 4 + frame / 60, 6, { hop = false, air = math.huge }).accepted, "fall")
+		end
+		local runner = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		local x = 0
+		for frame = 1, 60 do
+			x += 12 / 60
+			runner:check(Vector3.new(x, ROOT, 0), frame / 60, 12, { hop = false, air = 0 })
+		end
+		for frame = 1, 9 do -- the client has not heard of it yet
+			x += 12 / 60
+			expect.truthy(runner:check(Vector3.new(x, ROOT, 0), 1 + frame / 60, 6, { hop = true, air = 0 }).accepted, `latency {frame}`)
+		end
+	end)
+
+	t.test("movement guard: a player's hop reaches the body as height", function()
+		local frame = CFrame.new(0, 0, 0)
+		expect.near(MovementGuard.lift(Vector3.new(0, ROOT + 0.6, 0), frame, true), 0.6, 1e-6)
+		expect.near(MovementGuard.lift(Vector3.new(0, ROOT - 0.2, 0), frame, true), -0.2, 1e-6, "loading")
+		expect.equal(MovementGuard.lift(Vector3.new(0, ROOT + 0.3, 0), frame, false), 0, "a bump is not a hop")
+	end)
+
+	local CombatState = require(Core.CombatState)
+	local Weapons = require(Core.Weapons)
+	local ARMS = { "RightArm", "LeftArm" }
+	local function body()
+		return { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true, Head = true, Torso = true }, weapon = "Longsword", hand = "RightArm" }
+	end
+	-- Takes a limb as the arena sees it happen: the weapon falls when its hand, or a needed arm, is gone.
+	local function lose(caps, limb)
+		caps.limbs[limb] = false
+		local w = caps.weapon and Weapons.all[caps.weapon]
+		local arms = (if caps.limbs.RightArm then 1 else 0) + (if caps.limbs.LeftArm then 1 else 0)
+		if w and (caps.hand == limb or arms < w.hands) then caps.weapon, caps.hand = nil, nil end
+	end
+
+	t.test("damage: losing a limb staggers, once, and says which kind of loss it was", function()
+		for _, case in { { "LeftLeg", "LimbLost", "Longsword" }, { "LeftArm", "LimbLost", "Longsword" }, { "RightArm", "WeaponLost" }, { "LeftArm", "WeaponLost", "Hammer" } } do
+			local m, caps = CombatState.new(), body()
+			caps.weapon = case[3] or "Longsword"
+			CombatState.update(m, 0, caps)
+			local w = Weapons.get(caps.weapon)
+			CombatState.request(m, { kind = "Attack", move = w.openers[1] }, 0, caps)
+			lose(caps, case[1])
+			caps.yaw = 0.7
+			CombatState.update(m, 0.1, caps)
+			expect.equal(m.action.kind, "Stagger", case[1])
+			expect.equal(m.action.move, case[2], case[1])
+			expect.equal(m.action.yaw, 0.7)
+			local id = m.action.id
+			CombatState.update(m, 0.12, caps)
+			expect.equal(m.action.id, id, "told once")
+			CombatState.update(m, 2, caps)
+			expect.equal(m.action, nil, "and it passes")
+		end
+	end)
+
+	t.test("damage: requests the body can no longer carry out are refused with the reason", function()
+		local m, caps = CombatState.new(), body()
+		CombatState.update(m, 0, caps)
+		lose(caps, "RightArm")
+		CombatState.update(m, 0, caps)
+		local function ask(intent, at) return CombatState.request(m, intent, at, caps) end
+		local ok, why = ask({ kind = "Attack", move = "Slash" }, 2)
+		expect.truthy(not ok and why == "unarmed", why)
+		ok, why = ask({ kind = "Equip", move = "Hammer" }, 2)
+		expect.truthy(not ok and why == "needs both arms", why)
+		expect.truthy(ask({ kind = "Equip", move = "Katana" }, 2), "the other hand draws")
+		expect.equal(m.action.move, "Draw"); expect.equal(m.action.limb, "LeftArm")
+		caps.weapon, caps.hand = "Katana", "LeftArm"
+		expect.truthy(ask({ kind = "Attack", move = "Kesa" }, 2 + m.action.duration - 0.1), "a blow asked for late in the draw follows it")
+		CombatState.update(m, 2 + m.action.duration, caps)
+		expect.equal(m.action.kind, "Attack")
+		lose(caps, "LeftArm")
+		CombatState.update(m, 3, caps)
+		for _, intent in { { kind = "Attack", move = "Kesa" }, { kind = "Equip", move = "Katana" }, { kind = "GuardUp" } } do
+			ok, why = ask(intent, 6)
+			expect.truthy(not ok, intent.kind)
+		end
+		expect.equal(select(2, ask({ kind = "Equip", move = "Katana" }, 6)), "no arm left")
+		expect.truthy(ask({ kind = "Attack", move = "Kick" }, 6), "the kick is left")
+	end)
+
+	t.test("damage: drawing takes longer the heavier the weapon, and only when nothing else is going on", function()
+		local function draw(weapon)
+			local m, caps = CombatState.new(), body()
+			caps.weapon, caps.hand = nil, nil
+			expect.truthy(CombatState.request(m, { kind = "Equip", move = weapon }, 0, caps))
+			return m.action.duration, m, caps
+		end
+		expect.truthy(draw("Katana") < draw("Longsword") and draw("Longsword") < draw("Hammer"))
+		local _, m, caps = draw("Longsword")
+		expect.equal(select(2, CombatState.request(m, { kind = "Equip", move = "Katana" }, 0.1, caps)), "busy")
+		caps.weapon, caps.hand = "Longsword", "RightArm"
+		expect.equal(select(2, CombatState.request(m, { kind = "Equip", move = "Longsword" }, 1, caps)), "already in hand")
+	end)
+
+	t.test("damage: any sequence of losses leaves a consistent fighter", function()
+		local random = Random.new(11)
+		local limbs = { "RightArm", "LeftArm", "RightLeg", "LeftLeg" }
+		for trial = 1, 300 do
+			local m, caps, now = CombatState.new(), body(), 0
+			caps.weapon = ({ "Longsword", "Katana", "Hammer" })[random:NextInteger(1, 3)]
+			CombatState.update(m, now, caps)
+			for _ = 1, 40 do
+				now += random:NextNumber(0.01, 0.4)
+				local roll = random:NextNumber()
+				if roll < 0.12 then
+					lose(caps, limbs[random:NextInteger(1, 4)])
+					if not caps.limbs.LeftLeg and not caps.limbs.RightLeg then caps.alive = false end
+				elseif roll < 0.7 then
+					local kinds = { "Attack", "Attack", "Feint", "GuardUp", "GuardDown", "Equip" }
+					local moves = { "Slash", "Kick", "Chop", "Kesa", "Swing", "Longsword", "Katana", "Hammer" }
+					local kind = kinds[random:NextInteger(1, #kinds)]
+					local move = if kind == "Attack" then moves[random:NextInteger(1, 5)] elseif kind == "Equip" then moves[random:NextInteger(6, 8)] else nil
+					local ok, why = CombatState.request(m, { kind = kind, move = move }, now, caps)
+					expect.truthy(ok or why, "a refusal has a reason")
+					if ok and kind == "Equip" then caps.weapon, caps.hand = move, m.action.limb end
+				elseif roll < 0.75 then
+					CombatState.interrupt(m, { kind = "Hit", duration = 0.3 }, now)
+				end
+				CombatState.update(m, now, caps)
+				local a = m.action
+				if not caps.alive then
+					expect.truthy(m.dead and a == nil, "the dead do nothing")
+				elseif a and a.kind ~= "Stagger" then
+					expect.truthy(caps.limbs[a.limb], `{trial}: {a.kind} with a lost {a.limb}`)
+					local w = Weapons.get(a.weapon)
+					if w.hands > 0 then
+						expect.equal(caps.weapon, a.weapon, "holds what it uses")
+						expect.truthy(w.hands < 2 or (caps.limbs.RightArm and caps.limbs.LeftArm), "both arms for a heavy weapon")
+					end
+				end
+			end
+		end
+	end)
+end
