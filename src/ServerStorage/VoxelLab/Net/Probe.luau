@@ -3,6 +3,8 @@
 --     return game.ServerStorage.CombatProbe:Invoke(10)
 -- Asks every client what it received over that many seconds and compares the occupancy of each fighter it shows with
 -- the server's. Does nothing until required, and refuses to run outside Studio.
+--     return game.ServerStorage.CombatProbe:Invoke("cut", <fighter id>, "RightThigh")
+-- cuts a fighter through the middle of a bone and answers with everybody's condition; without a bone it only answers.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -159,6 +161,44 @@ function Probe.run(arena: any, seconds: number?): string
 			.. (if r.frameMs[1] > 55 then " (window throttled in the background: frame times are not the game's, ClientWorld times are)" else ""))
 	end
 	table.move(late, 1, #late, #lines + 1, lines)
+	return table.concat(lines, "\n")
+end
+
+function Probe.cut(arena: any, id: number?, bone: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local lines = {}
+	for _, f in arena.fighters do
+		local c = f.character
+		local grid = c.structure.grid
+		if f.id == id and bone then
+			local cells: { number } = {}
+			local low, high = math.huge, 0
+			for _, idx in grid:occupied() do
+				if buffer.readu8(grid.bone, idx) == c.rig.index[bone] then
+					table.insert(cells, idx)
+					local _, y = grid:coords(idx)
+					low, high = math.min(low, y), math.max(high, y)
+				end
+			end
+			local hits: any = { map = {}, at = {}, order = {}, duplicates = 0 }
+			for _, idx in cells do
+				local _, y = grid:coords(idx)
+				if y == (low + high) // 2 then
+					hits.map[idx] = c.now.frame.RightVector * 20
+					table.insert(hits.order, idx)
+				end
+			end
+			local report = arena.world:cut(c.structure, hits, 255)
+			local damaged = arena.listener.damaged :: ((any, { number }, Vector3) -> ())?
+			if damaged then
+				damaged(f, report.cells, report.velocity)
+			end
+		end
+		local s = c.structure.status or f.status
+		local action = c.now.action
+		table.insert(lines, `{f.id} {f.kitName} at {c.now.frame.Position}: alive {s.alive} {s.cause or ""}, {s.locomotion}, arms {s.arms}, legs {s.legs}, `
+			.. `weapon {c.now.weapon}, action {action and action.kind} {action and action.move}, {grid.count} voxels, air {math.round(c.now.air * 100) / 100}`)
+	end
 	return table.concat(lines, "\n")
 end
 

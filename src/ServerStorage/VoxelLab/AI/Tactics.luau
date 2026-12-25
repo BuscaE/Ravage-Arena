@@ -45,7 +45,7 @@ end
 function Tactics.part(aim: Archetypes.Aim, rng: Random, hopping: boolean): number
 	local roll = rng:NextNumber()
 	local legs = if hopping then aim.legs * 2 else aim.legs -- the last leg is worth going for
-	return if roll < aim.head then 0.9 elseif roll < aim.head + legs then 0.25 else 0.6
+	return if roll < aim.head then 0.9 elseif roll < aim.head + legs then 0.25 else 0.66 -- high enough on the trunk to meet an arm on the way
 end
 
 -- Why this is a good moment to hit it, or nil.

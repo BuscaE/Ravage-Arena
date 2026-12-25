@@ -126,7 +126,7 @@ arena.listener = {
 
 -- Opponents ----------------------------------------------------------------------------------------------------
 -- Automated multiplayer tests run with dummies instead, whose behaviour is the same every time.
-local testing = false
+local testing, calm = false, false
 if RunService:IsStudio() then
 	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
 	testing = type(args) == "table" and args.combat ~= nil and not args.opponents
@@ -207,8 +207,13 @@ binding:start()
 if RunService:IsStudio() then
 	local probe = Instance.new("BindableFunction")
 	probe.Name = "CombatProbe"
-	probe.OnInvoke = function(seconds: number?): string
-		return (require :: any)(Lab.Net.Probe).run(arena, seconds)
+	probe.OnInvoke = function(what: any, id: number?, bone: string?): string
+		local Probe = (require :: any)(Lab.Net.Probe)
+		if what == "calm" then
+			calm = not calm
+			return `opponents {if calm then "stand still" else "fight"}`
+		end
+		return if what == "cut" then Probe.cut(arena, id, bone) else Probe.run(arena, what)
 	end
 	probe.Parent = ServerStorage
 
@@ -220,7 +225,9 @@ end
 
 RunService.Heartbeat:Connect(function(dt: number)
 	local now = os.clock()
-	if testing then
+	if calm then
+		-- held by the probe
+	elseif testing then
 		stepDummies(dt, now)
 	else
 		director:step(dt)

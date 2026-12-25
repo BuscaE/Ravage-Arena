@@ -19,7 +19,7 @@ export type Spawn = {
 	kind: string, -- an archetype
 	frame: CFrame,
 	respawn: number?, -- seconds after its death the next one comes; nil: never
-	kit: any?, weapon: string?, -- override the archetype's
+	kit: any?, loadout: { string }?, -- override the archetype's
 }
 export type Opponent = {
 	spawn: Spawn, fighter: any?, brain: Brain.Brain?, legs: Legs.Legs?,
@@ -105,7 +105,8 @@ local function enter(self: Director, o: Opponent)
 	local archetype = assert(Archetypes[o.spawn.kind], `there is no archetype {o.spawn.kind}`)
 	local arena = self.arena
 	local fighter = arena:spawn({
-		kit = o.spawn.kit, kitName = archetype.kit, frame = o.spawn.frame, weapon = o.spawn.weapon or archetype.weapon,
+		kit = o.spawn.kit, kitName = archetype.kit, frame = o.spawn.frame,
+		weapon = (o.spawn.loadout or archetype.loadout)[1], loadout = o.spawn.loadout or archetype.loadout,
 	})
 	self.spawned += 1
 	local visible = self.options.visible

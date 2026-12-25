@@ -21,7 +21,7 @@ export type Io = {
 	allies: () -> { any },
 	drops: () -> { any },
 }
-type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, stopped: boolean }
+type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, stopped: boolean, feintAt: number? }
 
 local Brain = {}
 Brain.__index = Brain
@@ -40,7 +40,7 @@ type Fields = {
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, retreatUntil: number, punishUntil: number,
 	side: number, sideAt: number,
 	met: { [any]: boolean }, sloppy: number, -- extra studs the next attack is started from
-	judged: { [string]: boolean }, guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number, meetAt: number,
+	judged: { [string]: boolean }, guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number, meetAt: number, probeAt: number, probeUntil: number, drawAt: number,
 	flinchAt: number, attacker: any?, attackerUntil: number, pickupAt: number,
 }
 export type Brain = typeof(setmetatable({} :: Fields, Brain))
@@ -58,7 +58,7 @@ function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, i
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, retreatUntil = 0, punishUntil = 0,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0,
-		met = {}, sloppy = 0, judged = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0,
+		met = {}, sloppy = 0, judged = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0, probeAt = 0, probeUntil = 0, drawAt = 0,
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0, pickupAt = 0,
 	} :: Fields, Brain)
 end
@@ -231,9 +231,27 @@ local function begin(self: Brain, target: any, plan: { string }, pitch: number, 
 		return false
 	end
 	local flinch = target.character.now.flinch
-	self.swing = { id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, stopped = false }
+	self.swing = { id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, stopped = false,
+		feintAt = if plan[1] ~= "Kick" and self.rng:NextNumber() < self.archetype.feint then now + 0.05 else nil,
+	}
 	self.heldBack = nil
 	self.sloppy = if self.rng:NextNumber() < self.archetype.mistake then self.rng:NextNumber(0.6, 1.6) else 0
+	return true
+end
+
+-- Breaks a started blow off while it still can, and comes again.
+local function feint(self: Brain, now: number): boolean
+	local swing = self.swing
+	if not swing or not swing.feintAt or now < swing.feintAt then
+		return false
+	end
+	swing.feintAt = nil
+	if not self.io.request({ kind = "Feint" }) then
+		return false
+	end
+	self.swing = nil
+	self.nextAttack = now + self.rng:NextNumber(0.2, 0.45)
+	self.punishUntil = self.nextAttack + 0.6
 	return true
 end
 
@@ -271,6 +289,25 @@ local function inTheWay(self: Brain, direction: Vector3, distance: number, reach
 		end
 	end
 	return false
+end
+
+-- Takes another carried weapon in hand when it has none it can use.
+local function rearm(self: Brain, now: number): boolean
+	local c = self.fighter.character
+	if self.fighter.machine.action or c.now.weapon or now < self.drawAt then
+		return false
+	end
+	local best: number?
+	for place, weapon in self.fighter.loadout do
+		if c:handFor(weapon) and (not best or place < best) then
+			best = place
+		end
+	end
+	if not best then
+		return false
+	end
+	self.drawAt = now + 0.5
+	return (self.io.request({ kind = "Equip", place = best }))
 end
 
 -- Nearest weapon lying in sight that this body could still hold.
@@ -342,6 +379,10 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		end
 		return
 	elseif action and action.kind == "Attack" then
+		if feint(self, now) then
+			self.state, self.move = "Recover", Vector3.zero
+			return
+		end
 		self.state = "Attack"
 		-- steps in behind the blow, but not into the other body
 		self.move = if distance > reach - 1.2 then direction * 0.5 else Vector3.zero
@@ -388,6 +429,17 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		wanted = range + self.sloppy - (if weapon then math.max(0.9, -a.preferred) else 0.3)
 	elseif rested then
 		wanted += 2.5 -- others have the turn
+	end
+	if not turn and weapon then
+		if now >= self.probeAt then
+			self.probeAt = now + rng:NextNumber(1.5, 3.5)
+			if rng:NextNumber() < a.probe then
+				self.probeUntil = now + 0.4
+			end
+		end
+		if now < self.probeUntil then
+			wanted = range - 0.1
+		end
 	end
 	if hopping and not turn then
 		wanted += 1.2 -- on one leg it waits further off, but still has to step in to strike
@@ -477,6 +529,10 @@ function Brain.think(self: Brain, now: number)
 
 	local weapon = weaponOf(self)
 	if not weapon then
+		if rearm(self, now) then
+			self.state, self.move = "Recover", Vector3.zero
+			return
+		end
 		local drop = findDrop(self)
 		-- not across an enemy who is in striking distance
 		if drop and (not seen or (seen.position - fighter.character.now.frame.Position).Magnitude > 4 or seen.weapon == nil) then

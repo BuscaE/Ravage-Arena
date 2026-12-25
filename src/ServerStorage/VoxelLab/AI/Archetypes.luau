@@ -6,7 +6,9 @@ export type Range = { number }
 export type Combo = { weight: number, moves: { string } }
 export type Aim = { head: number, legs: number, error: number } -- shares of swings aimed there, and aim scatter
 export type Archetype = {
-	kit: string, weapon: string,
+	kit: string,
+	weapon: string, -- the one it fights with, and in hand at the start
+	loadout: { string }, -- all it carries, `weapon` first
 	reaction: Range, -- everything seen is this old
 	sight: number, fov: number, -- fov is the half angle
 	hearing: number, memory: number,
@@ -31,12 +33,14 @@ export type Archetype = {
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	combos: { Combo }, -- of its own weapon; another weapon is used by its openers and follow-ups
 	chain: number, -- chance to go on with a combo at each link
+	feint: number, -- share of attacks broken off early to draw an answer
+	probe: number, -- chance, now and then while waiting, to step to the edge of its reach and back
 	aim: Aim,
 }
 
 local Archetypes: { [string]: Archetype } = {
 	Raider = {
-		kit = "Raider", weapon = "Longsword",
+		kit = "Raider", weapon = "Longsword", loadout = { "Longsword", "Katana" },
 		reaction = { 0.2, 0.34 }, sight = 60, fov = 1.75, hearing = 10, memory = 5,
 		turnRate = 4.5, walk = 0.8, circle = 0.45,
 		preferred = 1.2, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, mistake = 0.15,
@@ -47,13 +51,13 @@ local Archetypes: { [string]: Archetype } = {
 			{ weight = 2, moves = { "Backslash", "Slash" } },
 			{ weight = 1, moves = { "Slash", "Backslash", "Chop" } },
 			{ weight = 2, moves = { "Slash" } },
-			{ weight = 1, moves = { "Chop" } },
+			{ weight = 3, moves = { "Chop" } }, -- the longest windup, the easiest to read
 		},
-		chain = 0.75,
-		aim = { head = 0.15, legs = 0.2, error = 0.08 },
+		chain = 0.55, feint = 0.18, probe = 0.5,
+		aim = { head = 0.1, legs = 0.3, error = 0.08 },
 	},
 	Brute = {
-		kit = "Brute", weapon = "Hammer",
+		kit = "Brute", weapon = "Hammer", loadout = { "Hammer", "Longsword" },
 		reaction = { 0.28, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7,
 		turnRate = 2.6, walk = 0.55, circle = 0.3,
 		preferred = -0.8, aggression = 0.45, cooldown = { 1.8, 3.2 }, patience = 2.5, greet = { 0.4, 1 }, mistake = 0.2,
@@ -64,8 +68,8 @@ local Archetypes: { [string]: Archetype } = {
 			{ weight = 2, moves = { "Smash" } },
 			{ weight = 1, moves = { "Swing", "Smash" } },
 		},
-		chain = 0.6,
-		aim = { head = 0.2, legs = 0.15, error = 0.09 },
+		chain = 0.6, feint = 0.05, probe = 0,
+		aim = { head = 0.1, legs = 0.3, error = 0.09 },
 	},
 }
 

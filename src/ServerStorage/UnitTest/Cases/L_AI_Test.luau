@@ -113,15 +113,11 @@ return function(t)
 				end
 			end,
 		})
-		function s.add(spawnKind: string, frame: CFrame)
-			return s.director:add({ kind = spawnKind, frame = frame, kit = bodyFor(spawnKind) })
+		function s.add(spawnKind: string, frame: CFrame, loadout: { string }?)
+			return s.director:add({ kind = spawnKind, frame = frame, kit = bodyFor(spawnKind), loadout = loadout })
 		end
 		function s.step()
 			s.clock += DT
-			-- the stand-in engine does not derive Position from CFrame, and picking up reads Position
-			for _, drop in arena.world.drops do
-				drop.model.PrimaryPart.Position = drop.model.PrimaryPart.CFrame.Position
-			end
 			s.director:step(DT)
 			arena:step(DT)
 		end
@@ -319,9 +315,9 @@ return function(t)
 		f.status = status
 	end
 
-	local function crippled(kind: string, limbs: { string }, seconds: number, prepare)
+	local function crippled(kind: string, limbs: { string }, seconds: number, prepare, loadout: { string }?)
 		local s = setup(kind, 8)
-		local foe = s.add(kind, CFrame.identity)
+		local foe = s.add(kind, CFrame.identity, loadout)
 		local p = player(s.arena, CFrame.new(0, 0, -7), nil)
 		run(s, 1)
 		cripple(foe.fighter, limbs)
@@ -340,12 +336,26 @@ return function(t)
 	end
 
 	t.test("damage: a Brute that loses an arm cannot use the hammer and kicks", function()
-		local s, foe, kicks, others = crippled("Brute", { "LeftArm" }, 15)
+		local s, foe, kicks, others = crippled("Brute", { "LeftArm" }, 15, nil, { "Hammer" })
 		expect.equal(foe.fighter.character.now.weapon, nil, "hammer dropped")
 		expect.truthy(kicks > 0, "kicks")
 		expect.equal(others, 0)
 		s.done()
 		return `{kicks} kicks`
+	end)
+
+	t.test("damage: a one armed Brute draws the sword it carries", function()
+		local s, foe = crippled("Brute", { "LeftArm" }, 6)
+		expect.equal(foe.fighter.character.now.weapon, "Longsword")
+		expect.truthy(s.attacks > 0, "and uses it")
+		s.done()
+	end)
+
+	t.test("damage: a Raider that loses the sword arm draws the other blade in the other hand", function()
+		local s, foe = crippled("Raider", { "RightArm" }, 6)
+		expect.equal(foe.fighter.character.now.weapon, "Katana")
+		expect.equal(foe.fighter.character.now.hand, "LeftArm")
+		s.done()
 	end)
 
 	t.test("damage: with both arms lost a Raider still comes and kicks", function()
@@ -363,7 +373,7 @@ return function(t)
 			s.arena:remove(loose.f)
 			s.arena.world.drops[#s.arena.world.drops].model.PrimaryPart.CFrame = CFrame.new(5, 0.2, 2)
 
-		end)
+		end, { "Hammer" })
 		expect.equal(foe.fighter.character.now.weapon, "Sword", `picked it up; state {foe.brain.state}`)
 		s.done()
 	end)

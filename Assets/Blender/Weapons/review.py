@@ -141,13 +141,12 @@ def review(name):
     for row in reversed(rows):
         stacked += [row, gap]
     sheet = np.concatenate(stacked[:-1], axis=0)
-    out = os.path.join(HERE, name, "Documentation", f"{name}_Review.png")
+    out = os.path.join(HERE, name, "Documentation", f"{name}_Review.jpg")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     image = bpy.data.images.new("Sheet", WIDTH, sheet.shape[0], alpha=True)
     image.pixels.foreach_set(sheet.ravel())
-    image.filepath_raw = out
-    image.file_format = "PNG"
-    image.save()
+    image.file_format = "JPEG"
+    image.save(filepath=out, quality=85)
     print(f"sheet {out}")
 
 
