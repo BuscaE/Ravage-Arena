@@ -49,4 +49,26 @@ function Checks.allowed(seconds: number, burst: number, rate: number): number
 	return math.floor(burst + rate * seconds) + 1
 end
 
+Checks.PHASES = { "fight", "join", "leave", "cheat", "traffic" }
+
+-- Which phases to run (nil = all), and the words the report's header uses for them. A partial run says so and names
+-- what it left out, so that it cannot be read as a full one. Names that are not phases are returned to be failed.
+function Checks.phases(asked: { string }?): ({ [string]: boolean }, string, { string })
+	local run: { [string]: boolean }, unknown: { string } = {}, {}
+	for _, name in asked or Checks.PHASES do
+		if table.find(Checks.PHASES, name) then
+			run[name] = true
+		else
+			table.insert(unknown, name)
+		end
+	end
+	local ran, skipped = {}, {}
+	for _, name in Checks.PHASES do
+		table.insert(if run[name] then ran else skipped, name)
+	end
+	local header = if #skipped == 0 then "all phases"
+		else `PARTIAL: ran {if #ran > 0 then table.concat(ran, "+") else "no phase"}, NOT run {table.concat(skipped, "+")}`
+	return run, header, unknown
+end
+
 return Checks

@@ -608,4 +608,61 @@ return function(t)
 		expect.truthy(passed >= 1 and passed <= limit, "guarded flood passes")
 		expect.truthy(300 > limit, "unguarded flood would fail")
 	end)
+
+	t.test("multiplayer phases: a partial run is named as one", function()
+		local Checks = require(game:GetService("ServerStorage").UnitTest.MultiplayerChecks)
+		local run, header, unknown = Checks.phases(nil)
+		expect.equal(header, "all phases")
+		expect.truthy(run.fight and run.join and run.leave and run.cheat and run.traffic and #unknown == 0)
+		run, header, unknown = Checks.phases({ "cheat" })
+		expect.equal(header, "PARTIAL: ran cheat, NOT run fight+join+leave+traffic")
+		expect.truthy(run.cheat and not run.fight)
+		run, header, unknown = Checks.phases({ "chaet" })
+		expect.equal(unknown[1], "chaet")
+		expect.equal(header, "PARTIAL: ran no phase, NOT run fight+join+leave+cheat+traffic")
+	end)
+
+	t.test("end to end: a held guard moved from Left to High is drawn like the server's", function()
+		local function facing(i)
+			return if i == 1 then CFrame.new(0, 0, 4) else CFrame.new(0, 0, -4) * CFrame.Angles(0, math.pi, 0)
+		end
+		local S = session(2, { place = facing })
+		S.join("early")
+		local f = S.fighters[1]
+		local worst, samples = 0, 0
+		local function run(steps)
+			for _ = 1, steps do
+				S.step()
+				agree(S, S.clients.early, `step {S.steps}`)
+				local err = poseError(S, S.clients.early, f)
+				if err then
+					worst, samples = math.max(worst, err), samples + 1
+				end
+			end
+		end
+		local function guard(line)
+			local ok, why = S.arena:request(f, { kind = "GuardUp", move = line, pitch = 0 })
+			expect.truthy(ok, `guard {line}: {why}`)
+		end
+		local function shown(client)
+			return S.clients[client].world.fighters[f.id].state.action
+		end
+		run(10)
+		guard("Left")
+		run(30)
+		expect.equal(shown("early").move, "Left")
+		guard("High")
+		expect.equal(f.character.now.action.move, "High", "the server moved the line")
+		run(3) -- the blade is on its way
+		S.join("late")
+		run(30)
+		expect.equal(shown("early").move, "High")
+		expect.equal(shown("late").move, "High")
+		agree(S, S.clients.late, "late joiner")
+		local late = poseError(S, S.clients.late, f)
+		expect.truthy(samples > 50 and late, "measured")
+		expect.truthy(math.max(worst, late) < 0.05, `guard drawn {math.max(worst, late)} studs from the server's`)
+		S.destroy()
+		return string.format("max %.4f studs over %d samples", math.max(worst, late), samples)
+	end)
 end

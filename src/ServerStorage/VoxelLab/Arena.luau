@@ -26,6 +26,7 @@ export type Fighter = {
 	status: Integrity.Status, -- verdict of the last batch that changed the body
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
 	reported: boolean, -- death has been announced
+	guard: { pitch: number }?, -- a guard is held whose line the arena chooses
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup",
@@ -102,7 +103,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	local character = Character.new(self.world, options.kit or Humanoid :: any, options.frame, options.resolution or self.resolution, options.weapon)
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
-		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false,
+		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil,
 	}
 	self.nextId += 1
 	character.onDrop = function(model: Model)
@@ -159,6 +160,27 @@ local function pickup(self: Arena, f: Fighter): (boolean, string?)
 	return c:equip(d.weapon), nil
 end
 
+-- The line that meets the swing coming at a fighter, as far as its player can have seen it.
+local function guardLine(self: Arena, f: Fighter): string?
+	local c = f.character
+	local weapon = c.now.weapon
+	if not weapon then
+		return nil
+	end
+	local threats: { CombatState.Threat } = {}
+	for _, other in self.fighters do
+		if other ~= f and other.character.active then
+			local seen = other.character:stateAt(1, f.rtt / 2)
+			local action = seen.action
+			if action and action.kind == "Attack" then
+				local limb = other.character.kit.limbs and other.character.kit.limbs[action.limb]
+				table.insert(threats, { frame = seen.frame, action = action, t = seen.actionT, side = if limb then limb.side else 1 })
+			end
+		end
+	end
+	return CombatState.guardLine(weapon, c.now.frame, threats)
+end
+
 -- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.
 function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (boolean, string?)
 	if type(intent) ~= "table" then
@@ -168,9 +190,16 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 		return pickup(self, f)
 	end
 	f.rtt = math.clamp(rtt or 0, 0, 1)
+	local move = intent.move
+	if intent.kind == "GuardUp" and move == nil then
+		move = guardLine(self, f)
+	end
 	local ok, why = CombatState.request(f.machine, {
-		kind = intent.kind, move = intent.move, pitch = intent.pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+		kind = intent.kind, move = move, pitch = intent.pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
 	}, self.clock, capsOf(f))
+	if ok then
+		f.guard = if intent.kind == "GuardUp" and intent.move == nil then { pitch = intent.pitch or 0 } else nil
+	end
 	local ended = sync(self, f)
 	if ended then
 		self.world:commitAll({ ended }) -- only a swing whose window had closed can be replaced by a request
@@ -341,6 +370,19 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		ended = sync(self, f)
 		if ended then
 			table.insert(early, ended)
+		end
+	end
+	-- Held guards follow, once every new swing of this step has begun.
+	for _, f in self.fighters do
+		local action = f.machine.action
+		if f.guard and (not action or action.kind ~= "Guard" or action.releasedAt) then
+			f.guard = nil
+		elseif f.guard and action then
+			local line = guardLine(self, f)
+			if line and line ~= action.move then
+				CombatState.request(f.machine, { kind = "GuardUp", move = line, pitch = f.guard.pitch }, self.clock, capsOf(f))
+				sync(self, f)
+			end
 		end
 	end
 	if #early > 0 then

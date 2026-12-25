@@ -1,6 +1,7 @@
 --!strict
 -- Automated multiplayer session, run from the edit datamodel:
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(n, { combat = true, clients = n, seconds = 15 })
+-- args.phases = any of "fight", "join", "leave", "cheat", "traffic" (nil = all); each brings the setup it needs.
 -- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
 -- remotes as a player; this side only tells them when, and watches. The one thing it does to the game itself is
 -- behead the cheating client's fighter (to test attacking while dead) and hold the dummies' attacks during the quiet
@@ -25,7 +26,7 @@ local TIME_LIMIT = 420 -- seconds; the session is ended with whatever has been f
 local POSE_LIMIT = 0.25 -- studs, a voxel is 0.3
 local FASTEST_ATTACK = 0.4 -- seconds; a chained sword swing is 0.41 from start to the next start
 
-local function scenario(arena: any, binding: any, args: any, lines: { string }, failed: { number })
+local function scenario(arena: any, binding: any, args: any, run: { [string]: boolean }, lines: { string }, failed: { number })
 	local seconds: number = args.seconds or 15
 	local clients: number = args.clients or 2
 
@@ -424,20 +425,27 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		check(`{player.Name} has the capsule, not a default avatar`, parts == 1, `{parts} parts`)
 	end
 	local leaver, cheater = ready[1], ready[2]
+	-- Joining and leaving happen in mid fight, and traffic is measured during one, so each of those phases brings its own.
+	local fighting = run.fight or run.join or run.leave or run.traffic
 
-	measureQuiet("before the fight", ready)
+	if run.traffic then
+		measureQuiet("before the fight", ready)
+	end
 	local probe: string? = nil
 	local probeWindow = math.max(5, seconds - 5)
-	task.spawn(function()
-		probe = (require :: any)(ServerStorage.VoxelLab.Net.Probe).run(arena, probeWindow)
-	end)
-	task.wait(0.5)
-	local fightStart = os.clock()
-	phase = "fight"
-	for _, player in ready do
-		tell(player, { cmd = "fight" })
+	if run.traffic then
+		task.spawn(function()
+			probe = (require :: any)(ServerStorage.VoxelLab.Net.Probe).run(arena, probeWindow)
+		end)
+		task.wait(0.5)
 	end
-	task.wait(seconds * 0.35)
+	local fightStart = os.clock()
+	if fighting then
+		phase = "fight"
+		for _, player in ready do
+			tell(player, { cmd = "fight" })
+		end
+	end
 
 	local late: Player? = nil
 	local leaverName = leaver.Name
@@ -555,181 +563,201 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local function until_(at: number)
 		task.wait(math.max(0, fightStart + at - os.clock()))
 	end
-	until_(seconds * 0.35)
-	-- A session holds eight clients at most: with eight, one has to leave before another can join. The fight goes on
-	-- until the joiner is in it, however long its client takes to start.
-	if clients >= 8 then
-		leave()
-		lateJoin()
-		task.wait(3)
-		until_(seconds)
-	else
-		lateJoin()
-		task.wait(3)
-		until_(seconds - 3)
-		waitFor(80, function()
-			return probe ~= nil
-		end)
-		leave()
-	end
-	waitFor(80, function()
-		return probe ~= nil
-	end)
-	task.wait(1)
-
-	local present: { Player } = {}
-	for _, player in Players:GetPlayers() do
-		if player.Parent and (table.find(ready, player) or player == late) then
-			table.insert(present, player)
+	local function probed()
+		if run.traffic then
+			waitFor(80, function()
+				return probe ~= nil
+			end)
 		end
 	end
-	-- clients no longer showing the leaver is part of "exact": a ghost fails it
-	local compared = settle("after the fight", present)
-	check("late joiner was compared with the server", late ~= nil and compared[late :: Player] == true,
-		if late then late.Name else "there is none")
-	measureQuiet("after the fight", present)
-
-	for _, player in present do
-		check(`{player.Name}'s bot walked`, (travelled[player] or 0) > 2, string.format("%.0f studs", travelled[player] or 0))
-	end
-	check("the fight cut voxels", destroyed > 0, `{destroyed} voxels`)
-	check("players' swings hit", hitCount > 0, `{hitCount} attacks`)
-	local accepted, total = 0, 0
-	for _, list in requests do
-		for _, r in list do
-			if r.kind == "Attack" then
-				total += 1
-				accepted += if r.ok then 1 else 0
+	local present: { Player } = {}
+	local function presentNow()
+		table.clear(present)
+		for _, player in Players:GetPlayers() do
+			if player.Parent and (table.find(ready, player) or player == late) then
+				table.insert(present, player)
 			end
 		end
 	end
-	note(`attacks: {attackIntents} intents received, {total} passed the guard, {accepted} accepted, {hitCount} destroyed voxels`)
+
+	if fighting then
+		until_(seconds * 0.35)
+		-- A session holds eight clients at most: with eight, one has to leave before another can join. The fight goes on
+		-- until the joiner is in it, however long its client takes to start.
+		if run.leave and run.join and clients >= 8 then
+			leave()
+			lateJoin()
+			task.wait(3)
+		else
+			if run.join then
+				lateJoin()
+				task.wait(3)
+			end
+			if run.leave then
+				until_(seconds - 3)
+				probed()
+				leave()
+			end
+		end
+		until_(seconds)
+		probed()
+		task.wait(1)
+
+		presentNow()
+		-- clients no longer showing the leaver is part of "exact": a ghost fails it
+		local compared = settle("after the fight", present)
+		if run.join then
+			check("late joiner was compared with the server", late ~= nil and compared[late :: Player] == true,
+				if late then late.Name else "there is none")
+		end
+		if run.traffic then
+			measureQuiet("after the fight", present)
+		end
+		if run.fight or run.join then
+			for _, player in present do
+				check(`{player.Name}'s bot walked`, (travelled[player] or 0) > 2, string.format("%.0f studs", travelled[player] or 0))
+			end
+		end
+		if run.fight then
+			check("the fight cut voxels", destroyed > 0, `{destroyed} voxels`)
+			check("players' swings hit", hitCount > 0, `{hitCount} attacks`)
+			local accepted, total = 0, 0
+			for _, list in requests do
+				for _, r in list do
+					if r.kind == "Attack" then
+						total += 1
+						accepted += if r.ok then 1 else 0
+					end
+				end
+			end
+			note(`attacks: {attackIntents} intents received, {total} passed the guard, {accepted} accepted, {hitCount} destroyed voxels`)
+		end
+	end
 
 	-- 2. Cheating client ----------------------------------------------------------------------------------------
-	phase, quiet = "cheat", true
-	waitFor(10, function()
-		local f = binding:fighterOf(cheater)
-		return f ~= nil and f.status.alive and not f.character.now.action
-	end)
-	local function cheat(what: string): any
-		tell(cheater, { cmd = "cheat", what = what })
-		local reply = await(cheater, `done_{what}`, 15)
-		if not reply then
-			check(`cheat {what} was carried out`, false, "no answer")
+	if run.cheat then
+		phase, quiet = "cheat", true
+		waitFor(10, function()
+			local f = binding:fighterOf(cheater)
+			return f ~= nil and f.status.alive and not f.character.now.action
+		end)
+		local function cheat(what: string): any
+			tell(cheater, { cmd = "cheat", what = what })
+			local reply = await(cheater, `done_{what}`, 15)
+			if not reply then
+				check(`cheat {what} was carried out`, false, "no answer")
+			end
+			task.wait(1)
+			return reply
 		end
+		local function since(t: number): (number, number, number) -- guard passes, accepted while dead, passes while dead
+			local passed, wrong, dead = 0, 0, 0
+			for _, r in requests[cheater] or {} do
+				if r.at >= t then
+					passed += 1
+					dead += if r.dead then 1 else 0
+					wrong += if r.dead and r.ok then 1 else 0
+				end
+			end
+			return passed, wrong, dead
+		end
+
+		local t0, r0 = os.clock(), received[cheater] or 0
+		if cheat("garbage") then
+			local passed = since(t0)
+			local count = (received[cheater] or 0) - r0
+			check("garbage payloads are dropped", count >= 20 and passed == 0, `{count} received, {passed} reached the simulation`)
+		end
+
 		task.wait(1)
-		return reply
-	end
-	local function since(t: number): (number, number, number) -- guard passes, accepted while dead, passes while dead
-		local passed, wrong, dead = 0, 0, 0
-		for _, r in requests[cheater] or {} do
-			if r.at >= t then
-				passed += 1
-				dead += if r.dead then 1 else 0
-				wrong += if r.dead and r.ok then 1 else 0
+		t0, r0 = os.clock(), received[cheater] or 0
+		local f = binding:fighterOf(cheater)
+		local before = if f then #(started[f.id] or {}) else 0
+		if cheat("flood") then
+			local passed = since(t0)
+			local count = (received[cheater] or 0) - r0
+			-- The window in which intents arrived, from the first to the last that passed.
+			local first, last = math.huge, 0
+			for _, r in requests[cheater] or {} do
+				if r.at >= t0 then
+					first, last = math.min(first, r.at), math.max(last, r.at)
+				end
+			end
+			local window = math.max(1, last - first)
+			local limit = Checks.allowed(window, RequestGuard.BURST, RequestGuard.RATE)
+			check("flood: intents are rate limited", count >= 250 and passed >= 1 and passed <= limit,
+				string.format("%d received, %d passed (limit %d over %.1f s)", count, passed, limit, window))
+			local swings = (if f then #(started[f.id] or {}) else 0) - before
+			local most = math.floor((window + 1) / FASTEST_ATTACK) + 1
+			check("flood: no more swings than the rules allow", swings <= most, `{swings} swings, at most {most}`)
+		end
+
+		task.wait(1.5) -- the bucket refills
+		t0, r0 = os.clock(), received[cheater] or 0
+		if cheat("replay") then
+			local passed = since(t0)
+			local count = (received[cheater] or 0) - r0
+			check("replayed sequence numbers are refused", count >= 7 and passed == 1, `{count} received, {passed} passed (expected 1)`)
+		end
+
+		for _, what in { "teleport", "speed" } do
+			waitFor(10, function()
+				local own = binding:fighterOf(cheater)
+				return own ~= nil and own.status.alive
+			end)
+			local own = binding:fighterOf(cheater)
+			if not own then
+				check(`{what}: cheater has a fighter`, false)
+				continue
+			end
+			t0 = os.clock()
+			local reply = cheat(what)
+			if reply then
+				local samples = {}
+				for _, s in track[own.id] or {} do
+					if s.t >= t0 then
+						table.insert(samples, s)
+					end
+				end
+				local rate = PlayerBinding.WALK_SPEED * MovementGuard.SLACK
+				local excess = Checks.excess(samples, rate, rate * MovementGuard.WINDOW + MovementGuard.MARGIN + 0.5)
+				local claimed: number = reply.claimed
+				local enough = if what == "teleport" then claimed > 80 else claimed > PlayerBinding.WALK_SPEED * 1.8
+				check(`{what}: the cheat moved the client's capsule`, enough, string.format("claimed %.1f %s", claimed, if what == "teleport" then "studs" else "studs/s"))
+				check(`{what}: fighter stayed within the legal range`, #samples > 10 and excess <= 0,
+					string.format("%.1f studs beyond it, %d samples", math.max(0, excess), #samples))
 			end
 		end
-		return passed, wrong, dead
-	end
 
-	local t0, r0 = os.clock(), received[cheater] or 0
-	if cheat("garbage") then
-		local passed = since(t0)
-		local count = (received[cheater] or 0) - r0
-		check("garbage payloads are dropped", count >= 20 and passed == 0, `{count} received, {passed} reached the simulation`)
-	end
-
-	task.wait(1)
-	t0, r0 = os.clock(), received[cheater] or 0
-	local f = binding:fighterOf(cheater)
-	local before = if f then #(started[f.id] or {}) else 0
-	if cheat("flood") then
-		local passed = since(t0)
-		local count = (received[cheater] or 0) - r0
-		-- The window in which intents arrived, from the first to the last that passed.
-		local first, last = math.huge, 0
-		for _, r in requests[cheater] or {} do
-			if r.at >= t0 then
-				first, last = math.min(first, r.at), math.max(last, r.at)
-			end
-		end
-		local window = math.max(1, last - first)
-		local limit = Checks.allowed(window, RequestGuard.BURST, RequestGuard.RATE)
-		check("flood: intents are rate limited", count >= 250 and passed >= 1 and passed <= limit,
-			string.format("%d received, %d passed (limit %d over %.1f s)", count, passed, limit, window))
-		local swings = (if f then #(started[f.id] or {}) else 0) - before
-		local most = math.floor((window + 1) / FASTEST_ATTACK) + 1
-		check("flood: no more swings than the rules allow", swings <= most, `{swings} swings, at most {most}`)
-	end
-
-	task.wait(1.5) -- the bucket refills
-	t0, r0 = os.clock(), received[cheater] or 0
-	if cheat("replay") then
-		local passed = since(t0)
-		local count = (received[cheater] or 0) - r0
-		check("replayed sequence numbers are refused", count >= 7 and passed == 1, `{count} received, {passed} passed (expected 1)`)
-	end
-
-	for _, what in { "teleport", "speed" } do
 		waitFor(10, function()
 			local own = binding:fighterOf(cheater)
 			return own ~= nil and own.status.alive
 		end)
 		local own = binding:fighterOf(cheater)
-		if not own then
-			check(`{what}: cheater has a fighter`, false)
-			continue
-		end
-		t0 = os.clock()
-		local reply = cheat(what)
-		if reply then
-			local samples = {}
-			for _, s in track[own.id] or {} do
-				if s.t >= t0 then
-					table.insert(samples, s)
-				end
+		if own then
+			local r = own.character.resolution
+			local neck = Support.slab(4 * r, 13 * r, 0, 7 * r - 1, 14 * r - 1, 3 * r - 1)
+			Support.cutCells(arena.world, own.character.structure, neck)
+			local dead = waitFor(3, function()
+				return not own.status.alive
+			end)
+			check("beheading the cheater's fighter killed it", dead)
+			t0 = os.clock()
+			local before2 = #(started[own.id] or {})
+			if dead and cheat("dead") then
+				local _, wrong, whileDead = since(t0)
+				check("attacks while dead are refused", whileDead > 0 and wrong == 0 and #(started[own.id] or {}) == before2,
+					`{whileDead} reached the simulation while dead, {wrong} accepted`)
 			end
-			local rate = PlayerBinding.WALK_SPEED * MovementGuard.SLACK
-			local excess = Checks.excess(samples, rate, rate * MovementGuard.WINDOW + MovementGuard.MARGIN + 0.5)
-			local claimed: number = reply.claimed
-			local enough = if what == "teleport" then claimed > 80 else claimed > PlayerBinding.WALK_SPEED * 1.8
-			check(`{what}: the cheat moved the client's capsule`, enough, string.format("claimed %.1f %s", claimed, if what == "teleport" then "studs" else "studs/s"))
-			check(`{what}: fighter stayed within the legal range`, #samples > 10 and excess <= 0,
-				string.format("%.1f studs beyond it, %d samples", math.max(0, excess), #samples))
 		end
-	end
+		quiet, phase = false, "after"
 
-	waitFor(10, function()
-		local own = binding:fighterOf(cheater)
-		return own ~= nil and own.status.alive
-	end)
-	local own = binding:fighterOf(cheater)
-	if own then
-		local r = own.character.resolution
-		local neck = Support.slab(4 * r, 13 * r, 0, 7 * r - 1, 14 * r - 1, 3 * r - 1)
-		Support.cutCells(arena.world, own.character.structure, neck)
-		local dead = waitFor(3, function()
-			return not own.status.alive
-		end)
-		check("beheading the cheater's fighter killed it", dead)
-		t0 = os.clock()
-		local before2 = #(started[own.id] or {})
-		if dead and cheat("dead") then
-			local _, wrong, whileDead = since(t0)
-			check("attacks while dead are refused", whileDead > 0 and wrong == 0 and #(started[own.id] or {}) == before2,
-				`{whileDead} reached the simulation while dead, {wrong} accepted`)
-		end
+		presentNow()
+		settle("after the cheating", present)
 	end
-	quiet, phase = false, "after"
-
-	for i = #present, 1, -1 do
-		if not present[i].Parent then
-			table.remove(present, i)
-		end
-	end
-	settle("after the cheating", present)
 
 	-- 5. Numbers
+	presentNow()
 	for _, player in present do
 		note(string.format("%s: ping %.0f ms", player.Name, binding:latency(player) * 1000))
 	end
@@ -738,20 +766,22 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			note(`{name} movement in phase {at}: {m.rejected} rejected, {m.corrected} put back; last: {m.why}`)
 		end
 	end
-	for _, player in present do
+	for _, player in if fighting then present else {} do
 		-- Nobody cheats while fighting: being put back then is the server wronging an honest player.
 		local m = moves[player.Name] and moves[player.Name].fight
 		check(`{player.Name} was never put back while fighting honestly`, not m or m.corrected == 0,
 			if m then `{m.rejected} rejected, {m.corrected} put back` else nil)
 	end
-	note(probe or "probe: NO RESULT")
-	local silent = probe == nil
-	for _, line in string.split(probe or "", "\n") do
-		-- The one that was told to leave cannot answer.
-		silent = silent or (string.find(line, "NO REPLY", 1, true) ~= nil and string.find(line, leaverName .. ":", 1, true) ~= 1)
+	if run.traffic then
+		note(probe or "probe: NO RESULT")
+		local silent = probe == nil
+		for _, line in string.split(probe or "", "\n") do
+			-- The one that was told to leave cannot answer.
+			silent = silent or (string.find(line, "NO REPLY", 1, true) ~= nil and not (run.leave and string.find(line, leaverName .. ":", 1, true) == 1))
+		end
+		check("every client answered the probe", not silent)
+		check("every client had caught up before the probe", probe ~= nil and not string.find(probe, "NOT CAUGHT UP", 1, true))
 	end
-	check("every client answered the probe", not silent)
-	check("every client had caught up before the probe", probe ~= nil and not string.find(probe, "NOT CAUGHT UP", 1, true))
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
 end
 
@@ -760,6 +790,15 @@ return function(arena: any, binding: any, args: any)
 	local failed = { 0, 0 } -- failed, not tested
 	local began = os.clock()
 	local done = false
+	local run, header, unknown = Checks.phases(args.phases)
+	for _, name in unknown do
+		failed[1] += 1
+		table.insert(lines, `FAIL unknown phase "{name}"`)
+	end
+	if not next(run) then
+		failed[1] += 1
+		table.insert(lines, "FAIL no phase to run")
+	end
 	local function finish(extra: string?)
 		if done then
 			return
@@ -769,11 +808,11 @@ return function(arena: any, binding: any, args: any)
 			failed[1] += 1
 			table.insert(lines, extra)
 		end
-		table.insert(lines, 1, string.format("%s: %d failed, %d not tested, %d clients, %.0f s", if failed[1] == 0 then "PASS" else "FAIL",
-			failed[1], failed[2], args.clients or 2, os.clock() - began))
+		table.insert(lines, 1, string.format("%s: %d failed, %d not tested, %s, %d clients, %.0f s", if failed[1] == 0 then "PASS" else "FAIL",
+			failed[1], failed[2], header, args.clients or 2, os.clock() - began))
 		StudioTestService:EndTest(table.concat(lines, "\n"))
 	end
 	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)
-	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, lines, failed)
+	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, run, lines, failed)
 	finish(if ok then nil else `FAIL the scenario itself broke; checks after the last line did not run: {why}`)
 end
