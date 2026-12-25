@@ -105,6 +105,9 @@ end
 -- State after dt seconds of moving to a new ground frame. The gait follows the distance really covered, so feet do not
 -- skate whoever moves the body. air: see State.
 function Pose.advance(state: State, kit: Kit, frame: CFrame, dt: number, air: number?): State
+	if dt <= 0 then
+		return state -- no time, no speed: the engine sometimes delivers such a frame, and a NaN would stay for good
+	end
 	local move = state.frame:PointToObjectSpace(frame.Position) * Vector3.new(1, 0, 1)
 	local look = state.frame:VectorToObjectSpace(frame.LookVector)
 	local turned = math.atan2(-look.X, -look.Z)

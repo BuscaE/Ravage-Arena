@@ -421,6 +421,9 @@ end
 -- One step for a group of characters without a combat state machine. All bodies move first and all sweeps finish before
 -- any commit, so the result does not depend on list order. The caller runs world:endStep() afterwards.
 function Character.updateAll(world: World.World, characters: { Character }, dt: number): { World.Report }
+	if dt <= 0 then
+		return {}
+	end
 	local finished = {}
 	for _, c in characters do
 		local ended = c:refresh() -- voxels may have been changed by someone else since the last step

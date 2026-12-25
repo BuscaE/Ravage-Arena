@@ -125,6 +125,19 @@ return function(t)
 	end
 
 	---------------------------------------------------------------- articulation
+	case("a frame of no length leaves the body as it is", function(w)
+		local c = spawn(w, nil, nil, true)
+		c.speed = 6
+		advance(w, { c }, 5)
+		local before = c.now
+		advance(w, { c }, 1, 0)
+		expect.equal(c.now, before)
+		expect.equal(require(Core.Pose).advance(before, Humanoid, before.frame, 0), before, "nor does the clock of a client")
+		advance(w, { c }, 5)
+		local after = c.now
+		expect.truthy(after.vel.Magnitude < 100 and after.turn == after.turn and after.walk > 0, "and it walks on")
+	end)
+
 	case("articulation: rest pose reproduces the static mannequin exactly", function(w)
 		local c = spawn(w, REST)
 		check(w, 342)

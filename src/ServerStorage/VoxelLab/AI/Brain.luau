@@ -32,6 +32,13 @@ local AIMED = 0.45 -- rad off the target within which a blow is started
 local GUARD_HOLD = 0.3 -- keeps a guard up this long after the last threat
 local GUARD_MOST = 1.8
 local DROP_SEARCH = 35
+-- with nobody about
+local FIRST_WAIT = { 3.2, 4.2 }
+local WAIT = { 1.5, 2.8 }
+local SWEEP = { 1.9, 2.5 } -- rad turned at a time, always the same way round, so that nothing stays behind it
+local CALM_TURN = 1.6 -- rad/s
+local ROAM = 6 -- studs from its post
+local STROLL = 0.3
 
 type Fields = {
 	fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io,
@@ -43,6 +50,7 @@ type Fields = {
 	met: { [any]: boolean }, sloppy: number, -- extra studs the next attack is started from
 	judged: { [any]: string }, opened: { [any]: string }, -- fighter -> the last swing and opening weighed
 	 guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number, meetAt: number, probeAt: number, probeUntil: number, drawAt: number, breathUntil: number,
+	post: Vector3, idle: boolean, waitUntil: number, looks: number, spot: Vector3?, lastAt: Vector3?,
 	noticed: { { seen: Perception.Seen, due: number } },
 	flinchAt: number, attacker: any?, attackerUntil: number, pickupAt: number,
 }
@@ -61,6 +69,7 @@ function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, i
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, retreatUntil = 0, punishUntil = 0,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0,
+		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil,
 		noticed = {}, met = {}, sloppy = 0, judged = {}, opened = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0, probeAt = 0, probeUntil = 0, drawAt = 0, breathUntil = 0,
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0, pickupAt = 0,
 	} :: Fields, Brain)
@@ -119,6 +128,7 @@ local function feel(self: Brain, now: number)
 	else
 		-- turn against the push
 		self.face = state.frame:VectorToWorldSpace(Vector3.new(math.sin(flinch.yaw), 0, -math.cos(flinch.yaw)))
+		self.idle, self.waitUntil, self.spot = true, now + 2, nil
 	end
 	if self.rng:NextNumber() < self.archetype.flinch then
 		self.retreatUntil = now + self.rng:NextNumber(0.4, 0.9)
@@ -556,6 +566,47 @@ function Brain.react(self: Brain, now: number)
 	raiseGuard(self, now)
 end
 
+-- Nobody in sight: it waits, looks round in slow sweeps and now and then strolls to another spot near its post. It
+-- knows nothing of where anybody is beyond what it last sensed.
+local function watch(self: Brain, now: number)
+	local rng = self.rng
+	local here = self.fighter.character.now.frame.Position
+	self.state = "Idle"
+	if not self.idle then
+		self.idle, self.spot, self.looks = true, nil, 0
+		self.waitUntil = now + draw(rng, FIRST_WAIT)
+		self.move = Vector3.zero
+		local last = self.lastAt
+		local to = if last then (last - here) * FLAT else Vector3.zero
+		self.face = if to.Magnitude > 0.5 then to.Unit else self.heading
+		return
+	end
+	local spot = self.spot
+	if spot then
+		local to = (spot - here) * FLAT
+		if to.Magnitude > 1 and now < self.waitUntil then
+			self.face, self.move = to.Unit, to.Unit * STROLL
+			return
+		end
+		self.spot, self.waitUntil = nil, now + draw(rng, WAIT)
+	end
+	self.move = Vector3.zero
+	if now < self.waitUntil then
+		return
+	end
+	self.looks += 1
+	if self.looks % 3 == 0 then
+		local angle = rng:NextNumber(0, 2 * math.pi)
+		self.spot = self.post + Vector3.new(math.cos(angle), 0, math.sin(angle)) * rng:NextNumber(2, ROAM)
+		self.waitUntil = now + 4 -- gives up on a spot it cannot get to
+	else
+		local angle = draw(rng, SWEEP)
+		local h = self.heading
+		self.face = Vector3.new(h.X * math.cos(angle) - h.Z * math.sin(angle), 0, h.X * math.sin(angle) + h.Z * math.cos(angle))
+		self.waitUntil = now + angle / CALM_TURN + draw(rng, WAIT)
+	end
+end
+
 function Brain.think(self: Brain, now: number)
 	local fighter = self.fighter
 	if not fighter.status.alive or not fighter.character.active then
@@ -580,6 +631,9 @@ function Brain.think(self: Brain, now: number)
 
 	local target, seen = choose(self, now)
 	self.target = target
+	if target and seen then
+		self.idle, self.lastAt = false, seen.position
+	end
 
 	local weapon = weaponOf(self)
 	if not weapon then
@@ -590,6 +644,7 @@ function Brain.think(self: Brain, now: number)
 		local drop = findDrop(self)
 		-- not across an enemy who is in striking distance
 		if drop and (not seen or (seen.position - fighter.character.now.frame.Position).Magnitude > 4 or seen.weapon == nil) then
+			self.idle = false
 			fetch(self, drop, now)
 			return
 		end
@@ -608,7 +663,7 @@ function Brain.think(self: Brain, now: number)
 		end
 	else
 		self.io.release()
-		self.state, self.move = "Idle", Vector3.zero
+		watch(self, now)
 	end
 	if action and action.kind == "Guard" and not action.releasedAt and (not seen or not target) then
 		self.io.request({ kind = "GuardDown" })
@@ -623,7 +678,7 @@ function Brain.steer(self: Brain, dt: number): (Vector3, Vector3)
 		local to = math.atan2(face.X, face.Z)
 		local difference = (to - from + math.pi) % (2 * math.pi) - math.pi
 		local action = self.fighter.machine.action
-		local rate = self.archetype.turnRate
+		local rate = if self.idle then math.min(self.archetype.turnRate, CALM_TURN) else self.archetype.turnRate
 		if action and action.kind == "Attack" then
 			rate *= 0.35 -- a committed blow barely follows
 		end

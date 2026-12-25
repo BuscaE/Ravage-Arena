@@ -310,6 +310,39 @@ return function(t)
 		Support.cutCells(arena.world, f.character.structure, cells)
 	end
 
+	t.test("bodies: one stops APART from another, slides past it, and two that overlap ease apart", function()
+		local APART, separate = Locomotion.APART, Locomotion.separate
+		local back = -FORWARD
+		local other = { FORWARD * 5 }
+		for _, step in { 0.05, 0.2, 3 } do -- walking, hopping or lunging, shoved
+			local at = Vector3.zero
+			for _ = 1, 200 do at += separate(at, FORWARD * step, other, 1 / 60, true, back) end
+			expect.near((other[1] - at).Magnitude, APART, 1e-3, `stops, {step} studs a step`)
+		end
+		local at = Vector3.new(0.5, 0, 0)
+		for _ = 1, 200 do
+			at += separate(at, FORWARD * 0.2, other, 1 / 60, true, back)
+			expect.truthy((other[1] - at).Magnitude > APART - 0.01, "never inside")
+		end
+		expect.truthy(-at.Z > 10, `slid past: {at}`)
+		-- two clients, each seeing the other 0.15 s late, both pushing forward
+		local a, b, seen = Vector3.zero, FORWARD * 1, {}
+		for frame = 1, 300 do
+			seen[frame] = { a, b }
+			local old = seen[math.max(1, frame - 9)]
+			local before = (b - a).Magnitude
+			a += separate(a, if frame < 150 then FORWARD * 0.2 else Vector3.zero, { old[2] }, 1 / 60, true, back)
+			b += separate(b, if frame < 150 then -FORWARD * 0.2 else Vector3.zero, { old[1] }, 1 / 60, true, -back)
+			local distance = (b - a).Magnitude
+			expect.truthy(math.abs(distance - before) <= 0.07, `a jump of {distance - before}`)
+			-- the late view makes one soft swing past the mark, then they rest
+			expect.truthy(frame < 30 or math.abs(distance - APART) < 0.2, `{distance} at frame {frame}`)
+			expect.truthy(frame < 90 or math.abs(distance - before) < 0.005, `still moving at frame {frame}`)
+		end
+		expect.equal(separate(Vector3.zero, Vector3.zero, { FORWARD }, 1 / 60, false, back), Vector3.zero, "a planted foot stays")
+		expect.equal(separate(Vector3.zero, FORWARD, { Vector3.new(0, 9, -1) }, 1 / 60, true, back), FORWARD, "another floor")
+	end)
+
 	t.test("legs: a server fighter walks, loses a leg and from then on only travels in flight", function()
 		local Arena = require(ServerStorage.VoxelLab.Arena)
 		local Legs = require(ServerStorage.VoxelLab.Legs)

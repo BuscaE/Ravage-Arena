@@ -309,6 +309,29 @@ return function(t)
 		s.done()
 	end)
 
+	t.test("watch: somebody standing still behind is noticed by looking round, neither at once nor never", function()
+		local out = {}
+		for _, kind in { "Raider", "Brute" } do
+			for _, degrees in { 120, 180, -120 } do
+				for seed = 1, 3 do
+					local s = setup(kind, seed)
+					local foe = s.add(kind, CFrame.identity) -- faces -Z
+					local a = math.rad(degrees)
+					player(s.arena, CFrame.new(math.sin(a) * 20, 0, -math.cos(a) * 20), nil)
+					while not foe.brain.target and s.clock < 14 do
+						s.step()
+					end
+					expect.truthy(foe.brain.target and s.clock <= 12, `{kind} {degrees} deg seed {seed}: {s.clock} s`)
+					expect.truthy(s.clock >= 1, `{kind} {degrees} deg seed {seed}: at once, {s.clock} s`)
+					table.insert(out, s.clock)
+					s.done()
+				end
+			end
+		end
+		table.sort(out)
+		return string.format("noticed after %.1f .. %.1f s", out[1], out[#out])
+	end)
+
 	t.test("turns: two opponents do not swing at one fighter at the same moment", function()
 		local s = setup("Raider", 6)
 		local a, b = s.add("Raider", CFrame.new(-3, 0, 0)), s.add("Raider", CFrame.new(3, 0, 0))
@@ -328,6 +351,25 @@ return function(t)
 		local share = string.format("%d attacks, both swinging %.1f%% of the time", s.attacks, 100 * both / total)
 		s.done()
 		return share
+	end)
+
+	t.test("time: a frame of no length changes nothing for good", function()
+		local s = setup("Raider", 4)
+		local foe = s.add("Raider", CFrame.identity)
+		local p = player(s.arena, CFrame.new(0, 0, -14), "Longsword")
+		run(s, 0.5)
+		s.director:step(0)
+		s.arena:step(0)
+		run(s, 0.1)
+		for _, f in { p.f, foe.fighter } do
+			local now = f.character.now
+			for _, v in { now.vel.X, now.vel.Z, now.turn, now.rise, now.walk, now.frame.X } do
+				expect.truthy(v == v, "not a number")
+			end
+		end
+		run(s, 12)
+		expect.truthy(s.attacks > 0, "it still attacks")
+		s.done()
 	end)
 
 	t.test("group: of two Raiders and a Brute only one goes for a fighter at a time, and none from behind", function()

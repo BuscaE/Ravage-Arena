@@ -23,10 +23,8 @@ Legs.__index = Legs
 export type Legs = typeof(setmetatable({} :: Fields, Legs))
 
 local RADIUS = 1.1 -- studs a body keeps between its middle and a wall
-local APART = 2.2 -- studs between the middles of two bodies
 local WAIST = 2 -- studs above the ground at which walls are looked for
 local STEP_UP, STEP_DOWN = 1.5, 2.5
-local FLAT = Vector3.new(1, 0, 1)
 
 local function floorAt(self: Legs, position: Vector3): number?
 	local params = RaycastParams.new()
@@ -45,7 +43,24 @@ local function open(self: Legs, from: Vector3, move: Vector3): boolean
 	return Obstacles.visible(waist, waist + move + move.Unit * RADIUS, self.options.exclude or {}, self.options.group)
 end
 
--- What is left of a wanted move: walls stop it or turn it along them, drops and other bodies stop it.
+-- What is left of a move next to the other living bodies.
+local function apart(self: Legs, from: Vector3, move: Vector3, dt: number): Vector3
+	local others = self.options.others
+	if not others then
+		return move
+	end
+	local at: { Vector3 } = {}
+	for _, other in others() do
+		local status = other.structure.status
+		if other ~= self.character and other.active and not (status and not status.alive) then
+			table.insert(at, other.now.frame.Position)
+		end
+	end
+	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
+	return Locomotion.separate(from, move, at, dt, not planted, -Locomotion.facing(self.state.yaw))
+end
+
+-- What is left of a wanted move: walls stop it or turn it along them, drops stop it.
 local function allowed(self: Legs, from: Vector3, move: Vector3): Vector3
 	if move.Magnitude < 1e-6 then
 		return Vector3.zero
@@ -56,22 +71,6 @@ local function allowed(self: Legs, from: Vector3, move: Vector3): Vector3
 		for _, part in { Vector3.new(move.X, 0, 0), Vector3.new(0, 0, move.Z) } do
 			if part.Magnitude > 1e-6 and part.Magnitude > result.Magnitude and open(self, from, part) then
 				result = part
-			end
-		end
-	end
-	local others = self.options.others
-	if others then
-		for _, other in others() do
-			if other == self.character or not other.active then
-				continue
-			end
-			local towards = (other.now.frame.Position - from) * FLAT
-			local distance = towards.Magnitude
-			if distance > 1e-3 and (towards - result).Magnitude < APART then
-				local inward = result:Dot(towards.Unit)
-				if inward > 0 then
-					result -= towards.Unit * inward
-				end
 			end
 		end
 	end
@@ -96,8 +95,9 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		action = action, actionT = c.now.actionT + dt,
 	}, dt)
 	local from = frame.Position
-	local result = allowed(self, from, moved)
-	if (result - moved).Magnitude > 1e-4 then
+	local wanted = apart(self, from, moved, dt)
+	local result = allowed(self, from, wanted)
+	if (result - wanted).Magnitude > 1e-4 then
 		s.velocity, s.knock = Vector3.zero, Vector3.zero -- it ran into something
 	end
 	local to = from + result

@@ -22,7 +22,7 @@ export type Self = {
 	action: Pose.Action?, actionT: number,
 }
 type Fields = {
-	provide: () -> Self?, ignore: { Instance },
+	provide: () -> Self?, ignore: { Instance }, others: () -> { Vector3 },
 	root: BasePart?, humanoid: Humanoid?,
 	state: Locomotion.State, pushed: Vector3,
 	wish: Vector3, face: number?,
@@ -77,6 +77,13 @@ local function advance(self: Mover, dt: number): Vector3
 	}, dt)
 end
 
+-- What is left of a travel next to the other living bodies, as for server fighters.
+local function apart(self: Mover, root: BasePart, move: Vector3, dt: number): Vector3
+	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
+	local feet = root.Position - Vector3.yAxis * (ROOT_HEIGHT + self.state.air)
+	return Locomotion.separate(feet, move, self.others(), dt, not planted, -Locomotion.facing(self.state.yaw))
+end
+
 local function hopping(self: Mover): boolean
 	return mode(self, self.provide()) == "Hop"
 end
@@ -115,6 +122,9 @@ end
 
 -- Render step: read what the player wants; walk on two legs.
 local function input(self: Mover, dt: number)
+	if dt <= 0 then
+		return -- the engine sometimes sends an empty frame; 0 / 0 would lose the capsule for good
+	end
 	local root, humanoid = bind(self)
 	if not root or not humanoid then
 		return
@@ -130,7 +140,7 @@ local function input(self: Mover, dt: number)
 	end
 	humanoid.EvaluateStateMachine = true
 	dt = math.min(dt, 0.1)
-	local moved = advance(self, dt)
+	local moved = apart(self, root, advance(self, dt), dt)
 	local speed = moved.Magnitude / math.max(dt, 1e-4)
 	humanoid.WalkSpeed = speed
 	humanoid:Move(if speed > 0.05 then moved.Unit else Vector3.zero, false)
@@ -141,6 +151,9 @@ end
 
 -- Physics step: hop.
 local function hop(self: Mover, dt: number)
+	if dt <= 0 then
+		return -- the engine sometimes sends an empty frame; 0 / 0 would lose the capsule for good
+	end
 	local root, humanoid = self.root, self.humanoid
 	if not root or not root.Parent or not humanoid or not hopping(self) then
 		return
@@ -168,6 +181,7 @@ local function hop(self: Mover, dt: number)
 	else
 		self.drift = velocity
 	end
+	velocity = apart(self, root, velocity * dt, dt) / math.max(dt, 1e-4)
 	local height = self.footing + ROOT_HEIGHT + self.state.air
 	local vertical = math.clamp((height - root.Position.Y) / dt, -80, 30)
 	-- gravity takes its share during this step before the capsule moves
@@ -176,10 +190,11 @@ local function hop(self: Mover, dt: number)
 	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, self.state.yaw, 0)
 end
 
--- provide: what the client knows about its own fighter (nil before it has one). ignore: never ground.
-function Mover.new(provide: () -> Self?, ignore: { Instance }): Mover
+-- provide: what the client knows about its own fighter (nil before it has one). ignore: never ground. others: where the
+-- other living fighters are shown to stand (on the ground).
+function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> { Vector3 }): Mover
 	local self: Mover = setmetatable({
-		provide = provide, ignore = ignore, root = nil, humanoid = nil,
+		provide = provide, ignore = ignore, others = others, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
 		footing = 0, fall = 0, falling = false, drift = Vector3.zero,
 	} :: Fields, Mover)

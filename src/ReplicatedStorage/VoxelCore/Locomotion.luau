@@ -43,6 +43,8 @@ export type State = {
 local Locomotion = {}
 
 Locomotion.STEP = 1 / 240
+Locomotion.APART = 2.2 -- studs between the middles of two living bodies
+local PART_RATE, PART_SPEED = 4, 2 -- 1/s and studs/s at which two that overlap ease apart
 local KNOCK_DECAY = 6 -- 1/s, as for bodies that are not driven
 local AIR_CONTROL = 1.5 -- studs/s^2
 local WISH = 0.15 -- less than this is not an intention to move
@@ -319,6 +321,35 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 		end
 	end
 	return moved, h
+end
+
+-- What is left of a travel next to other bodies (all positions on the ground). The way into a body ends APART from it,
+-- the way along it stays, so one slides past. Bodies that already overlap ease apart, the faster the deeper, and never
+-- further than APART, so two that see each other late do not jitter. part = false keeps a planted foot where it is.
+-- back: a unit direction for the case of two bodies in one spot.
+function Locomotion.separate(from: Vector3, move: Vector3, others: { Vector3 }, dt: number, part: boolean, back: Vector3): Vector3
+	local result = move
+	local out = Vector3.zero
+	for pass = 1, 2 do -- twice: keeping out of one body may lead into another
+		for _, other in others do
+			local towards = other - from
+			if math.abs(towards.Y) > 4 then
+				continue -- on another floor
+			end
+			towards *= Vector3.new(1, 0, 1)
+			local distance = towards.Magnitude
+			local direction = if distance > 1e-3 then towards / distance else -back
+			local excess = result:Dot(direction) - math.max(0, distance - Locomotion.APART)
+			if excess > 0 and (towards - result).Magnitude < Locomotion.APART then
+				result -= direction * excess
+			end
+			local overlap = Locomotion.APART - distance
+			if pass == 1 and part and overlap > 0 then
+				out -= direction * math.min(overlap, math.min(overlap * PART_RATE, PART_SPEED) * dt)
+			end
+		end
+	end
+	return result + out
 end
 
 -- Advances the state and returns how far the body travelled (world, planar). s.air and s.yaw give the rest.

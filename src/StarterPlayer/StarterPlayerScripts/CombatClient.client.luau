@@ -92,7 +92,16 @@ local mover = Mover.new(function(): Mover.Self?
 	end
 	local s = own.state
 	return { kit = own.kit.name, missing = s.missing, action = s.action, actionT = s.actionT }
-end, { root })
+end, { root }, function(): { Vector3 }
+	local at: { Vector3 } = {}
+	for id, f in world.fighters do
+		local action = f.state.action
+		if id ~= world.yourId and f.alive and not (action and action.kind == "Death") then
+			table.insert(at, f.state.frame.Position)
+		end
+	end
+	return at
+end)
 
 worldRemote.OnClientEvent:Connect(function(payload: unknown)
 	local message = Protocol.decode(payload)
