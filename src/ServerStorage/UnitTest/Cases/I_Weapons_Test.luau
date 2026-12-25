@@ -240,15 +240,14 @@ return function(t)
 		expect.truthy(finished > 0, "cracked voxels give way")
 	end)
 
-	-- The Player kit's animator draws no strikes yet, so the mannequin swings and the Player is what gets hit.
 	t.test("arsenal: on the player's 0.2 stud body blades only cut; the hammer crushes and cracks a share of it", function()
 		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
 		local kit = require(Core.Kit).get("Player")
-		local function hit(weapon, move)
+		local function hit(weapon, move, attacker)
 			local folder = Instance.new("Folder")
 			folder.Parent = workspace
 			local arena = Arena.new(folder, { looseCubes = false })
-			local a = arena:spawn({ frame = CFrame.new(), weapon = weapon, resolution = 1 })
+			local a = arena:spawn({ kit = require(Core.Kit).get(attacker), frame = CFrame.new(), weapon = weapon })
 			local v = arena:spawn({ kit = kit, frame = CFrame.new(0, 0, -4) * CFrame.Angles(0, math.pi, 0) })
 			local total, destroyed, cracked = v.character.structure.grid.count, 0, 0
 			assert(arena:request(a, { kind = "Attack", move = move, pitch = 0 }))
@@ -266,14 +265,16 @@ return function(t)
 		local notes = {}
 		for _, id in ARSENAL do
 			for _, move in Weapons.get(id).openers do
-				local destroyed, cracked, share = hit(id, move)
-				table.insert(notes, `{move} {destroyed}/{cracked}`)
-				expect.truthy(destroyed >= 30, `{id} {move}: {destroyed} cells`)
-				if id == "Hammer" then
-					expect.truthy(cracked >= destroyed / 2, `{move}: {cracked} cracked, {destroyed} crushed`)
-					expect.truthy(share < 0.12, `{move}: a blow is not the whole body`)
-				else
-					expect.equal(cracked, 0, `{id} {move}: a blade cracks nothing`)
+				for _, attacker in if id == "Hammer" then { "Player", "Brute" } else { "Player" } do
+					local destroyed, cracked, share = hit(id, move, attacker)
+					table.insert(notes, `{attacker} {move} {destroyed}/{cracked}`)
+					expect.truthy(destroyed >= 30, `{attacker} {id} {move}: {destroyed} cells`)
+					if id == "Hammer" then
+						expect.truthy(cracked >= destroyed / 2, `{attacker} {move}: {cracked} cracked, {destroyed} crushed`)
+						expect.truthy(share < 0.12, `{attacker} {move}: a blow is not the whole body, {destroyed} cells`)
+					else
+						expect.equal(cracked, 0, `{id} {move}: a blade cracks nothing`)
+					end
 				end
 			end
 			task.wait()

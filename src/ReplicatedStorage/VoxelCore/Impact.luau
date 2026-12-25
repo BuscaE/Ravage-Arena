@@ -96,7 +96,7 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 	end)
 
 	local budget = energy / spec.cost -- cubic studs crushed
-	local crush = budget * CRUSH_SHARE
+	local crush = math.min(budget * CRUSH_SHARE, spec.most)
 	local volume = grid.voxelSize ^ 3
 	for _, idx in found do
 		local amount = FULL

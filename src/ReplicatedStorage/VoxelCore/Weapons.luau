@@ -21,6 +21,7 @@ export type Impact = {
 	core: number, -- crushed (destroyed) within this distance of the contact patch
 	reach: number, -- cracked, less and less, out to this distance
 	cost: number, -- energy (0.5 * mass * speed^2) per cubic stud crushed; it bounds the whole blow
+	most: number, -- cubic studs crushed at most: a head cannot displace more than its own volume
 }
 export type Arc = {
 	roll: number, -- swing plane: 0 = level (constant elevation), pi/2 = vertical
@@ -111,13 +112,14 @@ local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 255, minSpee
 
 local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
 local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
+local HAMMER_HEAD = 1.7 * 0.72 * 0.72 -- cubic studs
 local HAMMER_SWING: DamageProfile = {
 	id = "HammerSwing", kind = "Blunt", damage = 100, minSpeed = 10, mass = 9, impulse = 1, stagger = 0.6, shove = 18,
-	impact = { window = 0.03, core = 0.45, reach = 1.15, cost = 19000 }, stops = true,
+	impact = { window = 0.03, core = 0.45, reach = 1.15, cost = 9500, most = HAMMER_HEAD }, stops = true,
 }
 local HAMMER_SMASH: DamageProfile = {
 	id = "HammerSmash", kind = "Blunt", damage = 100, minSpeed = 10, mass = 10, impulse = 1, stagger = 0.8, shove = 8,
-	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 16000 }, stops = true,
+	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 6400, most = HAMMER_HEAD }, stops = true,
 }
 
 local Weapons = {}
