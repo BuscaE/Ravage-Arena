@@ -380,12 +380,18 @@ return function(t)
 	local ROOT = MovementGuard.ROOT_HEIGHT
 
 	-- A one-legged player's capsule as the server sees it: positions arrive `net` times a second, late by a jittering
-	-- delay, and are interpolated in between. path(time) returns where the client really was.
-	local function observe(path, seconds, net, jitter, random)
+	-- delay, and are interpolated in between. path(time) returns where the client really was. stall: every now and then
+	-- nothing arrives for that long, then everything at once and without interpolation (seen with real clients over 4G).
+	local function observe(path, seconds, net, jitter, random, stall)
 		local samples = {}
+		local held, nextStall = 0, 0.5
 		for i = 0, math.ceil(seconds * net) do
 			local sent = i / net
-			table.insert(samples, { sent = sent, arrives = sent + 0.05 + random:NextNumber(0, jitter), at = path(sent) })
+			local arrives = sent + 0.05 + random:NextNumber(0, jitter)
+			if stall and sent >= nextStall then
+				held, nextStall = sent + stall, sent + stall + random:NextNumber(0.1, 0.9)
+			end
+			table.insert(samples, { sent = sent, arrives = math.max(arrives, held), at = path(sent) })
 		end
 		local shown, index = samples[1].at, 1
 		local guard = MovementGuard.new(shown, 0)
@@ -393,7 +399,7 @@ return function(t)
 		for frame = 1, math.round(seconds * 60) do
 			local now = frame / 60
 			while samples[index + 1] and samples[index + 1].arrives <= now do index += 1 end
-			shown = shown:Lerp(samples[index].at, 0.6)
+			shown = if stall then samples[index].at else shown:Lerp(samples[index].at, 0.6)
 			local verdict = guard:check(shown, now, 6, { hop = true, air = shown.Y - ROOT })
 			if not verdict.accepted then rejected += 1 end
 			if verdict.correct then corrected += 1 end
@@ -430,6 +436,18 @@ return function(t)
 		return `rejected samples per run: {table.concat(out, " ")}`
 	end)
 
+	t.test("movement guard: hops that arrive whole, hidden by a stalled connection, are not gliding", function()
+		local worst = 0
+		for _, case in { { net = 15, jitter = 0.05, stall = 0.3 }, { net = 15, jitter = 0.05, stall = 0.45 }, { net = 30, jitter = 0.03, stall = 0.6 } } do
+			for seed = 1, 6 do
+				local rejected, corrected = observe(hopped(30, function() return FORWARD end), 30, case.net, case.jitter, Random.new(seed), case.stall)
+				expect.equal(corrected, 0, `put back {corrected} times at {case.net} Hz with stalls of {case.stall} s (seed {seed})`)
+				worst = math.max(worst, rejected)
+			end
+		end
+		return `at most {worst} rejected samples in 30 s`
+	end)
+
 	t.test("movement guard: on one leg gliding is limited to a crawl, and speed, flight and teleport are refused", function()
 		local function glide(speed, height, seconds)
 			local _, _, guard = observe(function(time) return Vector3.new(speed * time, ROOT + height, 0) end, seconds, 60, 0, Random.new(1))
@@ -438,6 +456,11 @@ return function(t)
 		local far = glide(6, 0, 20)
 		expect.truthy(far <= MovementGuard.CRAWL * 20 + MovementGuard.CRAWL_MARGIN + 6.5, `gliding got {far}`)
 		expect.truthy(glide(1.4, 0, 20) > 1.4 * 19, "a crawling pace passes")
+		-- standing still to look like a stall and then jumping ahead must not beat honest hopping (5.4 studs/s)
+		for _, period in { 0.15, 0.3, 0.6, 1.2 } do
+			local _, _, guard = observe(function(time) return Vector3.new(6 * period * math.floor(time / period), ROOT, 0) end, 20, 60, 0, Random.new(1))
+			expect.truthy(guard.position.X <= 5.4 * 20, `jerking every {period} s got {guard.position.X}`)
+		end
 		local hovering = glide(6, 0.5, 20)
 		expect.truthy(hovering <= MovementGuard.CRAWL * 20 + MovementGuard.CRAWL_MARGIN + 6.5 * 1.5, `gliding just above the ground got {hovering}`)
 		local bobbing = select(3, observe(function(time) return Vector3.new(20 * time, ROOT + (time % 0.5), 0) end, 10, 60, 0, Random.new(1)))

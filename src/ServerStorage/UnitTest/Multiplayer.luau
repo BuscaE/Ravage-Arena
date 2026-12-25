@@ -7,7 +7,8 @@
 -- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
 -- remotes as a player; this side only tells them when, and watches. The one thing it does to the game itself is
 -- behead the cheating client's fighter (to test attacking while dead) and hold the dummies' attacks during the quiet
--- phases. args.opponents = true brings the game's own opponents instead of the dummies. args.sabotage = "desync" makes one client misreport a voxel: the run must then FAIL.
+-- phases. args.opponents = true brings the game's own opponents instead of the dummies. args.sabotage = "desync" makes
+-- one client misreport a voxel: the run must then FAIL.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
