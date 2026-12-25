@@ -16,11 +16,11 @@ Branch `presentation-overhaul`, started 2026-12-25 from `a966dcf`. Contract: `do
 ## Backlog
 | # | work | owner | state |
 |---|---|---|---|
-| 1 | Dismemberment: no fake cubes, wounds, finer voxels, acceptance tests, comparison of representations | lead | |
-| 2 | Kit loader, paint, state and protocol additions | lead | |
-| 3 | Player, Raider, Brute | characters | |
-| 4 | Animation runtime and clips | animation | |
-| 5 | Longsword, Katana, Hammer; blunt impact | weapons | |
-| 6 | Hop controller, consequences of lost limbs, death | movement | |
-| 7 | Opponent behaviour | ai | |
-| 8 | Integration, Studio validation, performance, documents | lead | |
+| 1 | Dismemberment: no fake cubes, wounds, finer voxels, acceptance tests, comparison of representations | lead | done |
+| 2 | Kit loader, paint, state and protocol additions | lead | done |
+| 3 | Player, Raider, Brute | characters | done |
+| 4 | Animation runtime and clips | animation | in the game; smoothing of reactions open |
+| 5 | Longsword, Katana, Hammer; blunt impact | weapons | done; guards being fitted to the final strikes |
+| 6 | Hop controller, consequences of lost limbs, death | movement | done |
+| 7 | Opponent behaviour | ai | fights; tuning open |
+| 8 | Integration, Studio validation, performance, documents | lead | running |

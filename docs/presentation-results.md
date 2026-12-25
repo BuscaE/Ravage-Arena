@@ -69,3 +69,25 @@ ms, p50 / p95 / max.
 | 16 | 7.21 / 18.74 / 70.41 | 5.03 / 16.19 / 42.36 |
 
 Single runs of random fights: the worst frames vary from run to run.
+
+## Hammer (Lune, 29be5ab)
+
+A blow's energy goes to crushing at most the volume of the head (0.88 cubic studs, 110 voxels of 0.2); the rest cracks.
+Blow through the middle of a standing Player kit at the given distance between the bodies: voxels lost, and what the
+blow did (m a limb lost, k dead). Close up only the haft meets the body, at 25 to 35 studs/s instead of 50 to 85.
+
+| studs | 2.2 | 2.8 | 3.4 | 3.7 | 4.0 | 4.3 | 4.7 | 5.2 |
+|---|---|---|---|---|---|---|---|---|
+| Player, Swing | 39 m | 38 m | 81 m | 93 m | 107 m | 110 m | 110 m | 136 k |
+| Player, Smash | 35 | 36 | 98 k | 113 k | 123 k | 125 k | 181 k | 187 k |
+| Brute, Swing | 41 m | 36 m | 99 m | 110 m | 139 k | 146 k | 146 k | 198 k |
+| Brute, Smash | 70 | 90 k | 108 k | 120 k | 122 k | 166 k | 173 k | 177 k |
+
+## In the running game (Studio)
+
+| what | measured | commit |
+|---|---|---|
+| a player walking into a standing opponent | stops 2.20 studs from it, 0 changes of direction in 9 s | 0fcfeef |
+| hit-stop on a slash that lands | the blade turns at 1070 to 1120 degrees/s, falls to 80 for about 0.1 s, then cuts on at 700 to 1120 | 0fcfeef |
+| client frame during a fight with three opponents | mean 26.3 ms, 11 of 1067 frames over 50 ms (deaths and new bodies), worst 98 ms | 0fcfeef |
+| three hours of play without anybody at the controls | Lua heap 1.7 MB, server memory 444 MB, 27 moving parts, no error of the game (one of the old lab, fixed in 0fcfeef) | 4406e79 |
