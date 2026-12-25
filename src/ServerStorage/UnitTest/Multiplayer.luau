@@ -1001,9 +1001,18 @@ local function control(args: any)
 	remote.Name = "Probe"
 	remote.Parent = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
 	local connected: { [Player]: boolean } = {}
+	local leaving: any, heard: number? = nil, nil
+	local failure: any = nil
 	remote.OnServerEvent:Connect(function(player: Player, message: any)
-		if type(message) == "table" and message.kind == "connected" then
+		if type(message) ~= "table" then
+			return
+		end
+		if message.kind == "connected" then
 			connected[player] = true
+		elseif message.kind == "leaving" then
+			leaving, heard = message, os.clock()
+		elseif message.kind == "leaveError" then
+			failure = message.why
 		end
 	end)
 	local till = os.clock() + JOIN_LIMIT
@@ -1020,6 +1029,41 @@ local function control(args: any)
 		end
 	until ready >= clients or os.clock() > till
 	task.wait(5)
+	-- The same leave command as in the leave phase, with nothing of the game running: how long the engine itself takes.
+	if args.phases and table.find(args.phases, "leave") then
+		local leaver = Players:GetPlayers()[1]
+		if not leaver or ready < clients then
+			StudioTestService:EndTest(`FAIL: CONTROL leave, only {ready}/{clients} clients connected; nobody was told to leave`)
+			return
+		end
+		local name = leaver.Name
+		local removedAt: number? = nil
+		Players.PlayerRemoving:Connect(function(player)
+			if player == leaver then
+				removedAt = os.clock()
+			end
+		end)
+		local ping = leaver:GetNetworkPing()
+		local asked = os.clock()
+		remote:FireClient(leaver, { cmd = "leave" })
+		-- The client looks for a swing for 6 s before it gives up and leaves; the 90 s start at its "leaving" message.
+		while not removedAt and os.clock() - (heard or asked + 15) < 90 do
+			if leaver.Parent then
+				ping = leaver:GetNetworkPing()
+			end
+			task.wait(0.1)
+		end
+		local outcome = if removedAt
+			then string.format("PlayerRemoving %.1f s after %s", removedAt - (heard or asked), if heard then "the client's message" else "the order")
+			else "still there after 90 s"
+		local branch = if not leaving then "no 'leaving' message from the client"
+			elseif failure then `LeaveTest raised: {failure}`
+			elseif leaving.canLeave then "CanLeaveTest true, LeaveTest called 0.5 s after the message"
+			else "CanLeaveTest FALSE, LeaveTest not called"
+		StudioTestService:EndTest(`{if removedAt and leaving and leaving.canLeave then "PASS" else "FAIL"}: CONTROL leave, no game running, {ready}/{clients} clients\n`
+			.. `{name}: {outcome}; {branch}; last ping {string.format("%.0f", ping * 1000)} ms`)
+		return
+	end
 	local measured: string = (require :: any)(ServerStorage.VoxelLab.Net.Probe).run(nil, 5)
 	local ok = ready >= clients and not string.find(measured, "NO REPLY", 1, true)
 	StudioTestService:EndTest(`{if ok then "PASS" else "FAIL"}: CONTROL, no game running, {ready}/{clients} clients\n{measured}`)
