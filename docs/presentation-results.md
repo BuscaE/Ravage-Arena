@@ -106,6 +106,14 @@ blow did (m a limb lost, k dead). Close up only the haft meets the body, at 25 t
 
 In a session with two clients and five bodies the client's combat code fell from 8.7 to between 2.4 and 3.2 ms per frame.
 
+A new body on the client (11cde6a): its parts are made outside the world and put in place at once.
+
+| | before: parts, worst frame | now |
+|---|---|---|
+| Player | 21.2 ms, 55 ms | 9.0 ms, 32 ms |
+| Raider | 21.9 ms, 74 ms | 8.8 ms, 33 ms |
+| Brute | 27.6 ms, 62 ms | 9.8 ms, 39 ms |
+
 ## Real clients (Studio, 8bd6a1c)
 
 Two clients, a third joining in mid fight, one leaving in mid swing, then cheating: every phase, 204 s, 0 failed.
@@ -117,3 +125,14 @@ Two clients, a third joining in mid fight, one leaving in mid swing, then cheati
 | honest players put back by the server | never |
 | teleport of 100 studs, running at 63 studs/s, attacks while dead, replay, flood, garbage | nothing gained |
 | traffic of the combat system | motion 2.2 to 4.4 KB/s per client, voxel changes 0.84 KB/s in the fight |
+
+The same against the game's own opponents (e014c0a and before, 30 s of fight):
+
+| | 1 ms ping | simulated 4G: 119 to 130 ms ping, jitter, 0.4 to 0.5 % loss |
+|---|---|---|
+| swings accepted / that cut | 52 / 35 | 93 / 57 |
+| bodies on the clients | identical, pose at most 0.087 studs off | identical, pose at most 0.053 studs off |
+| put back by the server | nobody | one walking player once, after a freeze of 1.1 s |
+
+Found in these sessions and fixed: hops that a stalled connection had hidden were taken for gliding, and an honest one-legged player was put
+back (7e3f871, test "hops that arrive whole").
