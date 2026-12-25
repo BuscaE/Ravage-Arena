@@ -41,3 +41,46 @@ CLAUDE.local.md
 /Assets/Blender/Characters/*/Exports/
 /Assets/Blender/Characters/*/Documentation/Images/
 /Assets/Blender/Characters/*/References/*_Turnaround.png
+
+# ==========================================
+# AI DEVELOPMENT TOOLS
+# ==========================================
+
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+# ==========================================
+# PYTHON ENVIRONMENTS AND CACHES
+# ==========================================
+
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ==========================================
+# NODE.JS
+# ==========================================
+
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ==========================================
+# ADDITIONAL BLENDER BACKUPS
+# ==========================================
+
+*.blend1
+*.blend2
+*.blend@
+
+# ==========================================
+# ADDITIONAL TEMPORARY FILES
+# ==========================================
+
+*.old
+*.orig
