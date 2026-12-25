@@ -46,6 +46,7 @@ export type Kit = {
 	body: any?, -- Integrity.Plan
 	STRIDE: number, -- studs per gait cycle
 	CORE_REGION: number,
+	shift: number?, -- studs by which `animate` moves bones besides turning them, in all
 }
 
 local Pose = {}

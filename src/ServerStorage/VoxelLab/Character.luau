@@ -72,6 +72,13 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		local at = self:poseAt(alpha, rewind)
 		return at.corner, at.poses
 	end
+	structure.place = function(alpha: number, rewind: number?): Vector3
+		if alpha >= 0 and (rewind or 0) == 0 then
+			return self.prev.frame.Position:Lerp(self.now.frame.Position, alpha)
+		end
+		return self:stateAt(alpha, rewind).frame.Position
+	end
+	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
 	if weapon then
 		self:equip(weapon)
 	end

@@ -278,6 +278,10 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			end,
 			-- Nobody braces against a blow from behind, even where the raised weapon sticks out into its path.
 			against = function(attacker: number): boolean
+				local swing = byId[attacker].character.attack
+				if swing and swing.profile.unblockable then
+					return false
+				end
 				local frame = c.now.frame
 				return ((byId[attacker].character.now.frame.Position - frame.Position) * FLAT):Dot(frame.LookVector) > 0
 			end,

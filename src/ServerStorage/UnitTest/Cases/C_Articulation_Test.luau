@@ -615,4 +615,60 @@ return function(t)
 		expect.equal(c.structure.standing, false, "falls without legs"); check(w, n, 0.02)
 		return `{n} voxels, 8 bones, 7 regions`
 	end)
+
+	-- World.sweep skips a body without solving its pose when the weapon is out of this reach, so it must never be too short.
+	case("sweep: no posture takes a voxel beyond the body's reach, and the place is where the pose stands", function(w)
+		local Weapons = require(Core.Weapons)
+		local rng, most, reach, tried = Random.new(3), 0, 0, 0
+		local c = spawn(w, Humanoid, CFrame.new(5, 2, -7) * CFrame.Angles(0, 0.7, 0), true)
+		local s, flat = c.structure, Vector3.new(1, 0, 1)
+		reach = s.reach
+		local cells = s.grid:occupied()
+		local function try(change)
+			local state = table.clone(c.now)
+			state.phase, state.walk, state.time = rng:NextNumber(0, 6.3), rng:NextInteger(0, 1), rng:NextNumber(0, 9)
+			change(state)
+			local corner, poses = c:solve(state)
+			local base = state.frame.Position
+			for _, idx in cells do
+				local at = corner * poses[buffer.readu8(s.grid.bone, idx)] * s.grid:center(idx)
+				most = math.max(most, ((at - base) * flat).Magnitude)
+			end
+			tried += 1
+		end
+		for _, missing in { {}, { LeftLeg = true }, { RightLeg = true }, { LeftArm = true } } do
+			for _ = 1, 6 do try(function(state) state.missing = missing end) end
+			for _, weapon in { "Sword", "Greatsword", "Kick" } do
+				for _, move in Weapons.all[weapon].moves do
+					for _, pitch in { move.arc.pitchMin, 0, move.arc.pitchMax } do
+						for k = 0, 6 do
+							local total = move.startup + move.active + move.recovery
+							try(function(state)
+								state.missing, state.actionT = missing, total * k / 6
+								state.action = { id = 1, kind = "Attack", weapon = weapon, move = move.id, limb = if weapon == "Kick" then "RightLeg" else "RightArm", pitch = pitch, startup = move.startup, duration = total }
+							end)
+						end
+					end
+				end
+			end
+			for _, line in { "Left", "Right", "High" } do for _, pitch in { -0.6, 0, 0.6 } do
+				try(function(state)
+					state.missing, state.actionT = missing, 1
+					state.action = { id = 1, kind = "Guard", weapon = "Sword", move = line, limb = "RightArm", pitch = pitch, startup = 0.12, duration = math.huge }
+				end)
+			end end
+		end
+		local half = s.grid.voxelSize * math.sqrt(3) / 2
+		expect.truthy(most + half <= reach, `a voxel at {most} + {half}, reach {reach}`)
+		expect.truthy(most > reach * 0.5, `the bound is of the right size: {most} of {reach}`)
+		-- The cheap position is the pose's own, at any instant and rewound.
+		c.speed, c.turn = 9, 2
+		advance(w, { c }, 20)
+		for _, at in { { 0 }, { 0.3 }, { 1 }, { 0.5, 0.05 }, { 1, 0.12 }, { 0.2, 0.15 } } do
+			local corner = s.sample(at[1], at[2])
+			local off = (corner * c.center:Inverse()).Position - s.place(at[1], at[2])
+			expect.near((off * flat).Magnitude, 0, 1e-4, `place at {at[1]} rewound {at[2]}`)
+		end
+		return string.format("%d postures, farthest voxel centre %.2f of %.2f studs", tried, most, reach)
+	end)
 end

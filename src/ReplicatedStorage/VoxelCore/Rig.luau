@@ -37,7 +37,26 @@ function Rig.bind(rig: Rig, grid: VoxelGrid.VoxelGrid, boneAt: (x: number, y: nu
 	end
 end
 
--- locals: rotation (and optional offset) of each bone about its own pivot, relative to its parent; missing = rest.
+-- How far any voxel can get from the vertical line through `middle`, whatever the joints do: bone lengths added up along
+-- each chain. Holds as long as the joints only turn.
+function Rig.reach(rig: Rig, bounds: { VoxelGrid.BoneBounds }, voxelSize: number, middle: Vector3): number
+	local flat = Vector3.new(1, 0, 1)
+	local chain: { number } = {} -- from the middle to each bone's pivot
+	for i, b in rig.bones do
+		chain[i] = if b.parent > 0 then chain[b.parent] + (b.pivot - rig.bones[b.parent].pivot).Magnitude
+			else ((b.pivot - middle) * flat).Magnitude
+	end
+	local most = 0
+	for _, box in bounds do
+		local lo, hi = Vector3.new(box.x0, box.y0, box.z0) * voxelSize, Vector3.new(box.x1 + 1, box.y1 + 1, box.z1 + 1) * voxelSize
+		local pivot = rig.bones[box.bone].pivot
+		most = math.max(most, chain[box.bone] + (lo - pivot):Abs():Max((hi - pivot):Abs()).Magnitude)
+	end
+	return most
+end
+
+-- locals: rotation of each bone about its own pivot, relative to its parent; missing = rest. A kit that also shifts bones
+-- must say by how much in `shift`, or sweeps will miss what sticks out.
 -- Result maps rest space to structure space per bone, so a voxel's posed centre is poses[bone] * grid:center(idx).
 function Rig.solve(rig: Rig, locals: Poses): Poses
 	local poses: Poses = table.create(#rig.bones, CFrame.identity)

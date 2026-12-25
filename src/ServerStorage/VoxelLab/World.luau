@@ -34,6 +34,9 @@ export type Structure = {
 	-- (0 = step start, 1 = now). Cleared when the body loses its support; the pose then freezes.
 	-- With rewind the pose is taken that many seconds earlier.
 	sample: ((alpha: number, rewind: number?) -> (CFrame, VoxelView.Poses))?,
+	-- With sample: where it stands, much cheaper than its pose, and how far any voxel can be from there sideways.
+	place: ((alpha: number, rewind: number?) -> Vector3)?,
+	reach: number,
 	stepDt: number, -- duration of the current step, for pose velocities
 }
 export type Report = {
@@ -53,6 +56,9 @@ export type Options = {
 }
 type Batch = { hits: BladeSweep.Hits, profile: Weapons.DamageProfile, attack: number }
 export type Drop = { model: Model, weapon: string, at: number }
+
+local FLAT = Vector3.new(1, 0, 1)
+local MARGIN = 0.25 -- studs, for the bend of a path between two samples
 
 local World = {}
 World.__index = World
@@ -124,7 +130,7 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
 		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true,
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
-		sample = nil, stepDt = 1 / 60,
+		sample = nil, place = nil, reach = 0, stepDt = 1 / 60,
 	}
 	if not isFragment then
 		view:cover(grid, grid:occupied())
@@ -169,8 +175,10 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		self.contacts[attack] = contacts
 	end
 	local weaponReach, travel = 0, 0
+	local heart, radius = attack.boxes[1].offset.Position, 0 -- a ball around the weapon, in grip space
 	for _, box in attack.boxes do
 		weaponReach = math.max(weaponReach, box.offset.Position.Magnitude + box.size.Magnitude / 2)
+		radius = math.max(radius, (box.offset.Position - heart).Magnitude + box.size.Magnitude / 2)
 	end
 	for _, seg in segments do
 		travel += (seg.to.Position - seg.from.Position).Magnitude
@@ -186,12 +194,26 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		-- A posed limb can leave the rest-pose bounds, but never by more than the grid's full diagonal.
 		local extent = Vector3.new(grid.sx, grid.sy, grid.sz) * grid.voxelSize
 		local reach = extent.Magnitude * 1.5 + weaponReach
-		local start, finish = sampleAt(s, first.alpha0, rewind) * (extent / 2), sampleAt(s, last.alpha1, rewind) * (extent / 2)
-		if (last.to.Position - finish).Magnitude > reach + travel + (finish - start).Magnitude then
-			continue
+		local place = if s.sample then s.place else nil
+		local stood = if place then place(first.alpha0, rewind) else Vector3.zero
+		if not place then
+			local start, finish = sampleAt(s, first.alpha0, rewind) * (extent / 2), sampleAt(s, last.alpha1, rewind) * (extent / 2)
+			if (last.to.Position - finish).Magnitude > reach + travel + (finish - start).Magnitude then
+				continue
+			end
 		end
 		local corner0, poses0, sampled = CFrame.identity, {} :: VoxelView.Poses, nil :: number?
 		for _, seg in segments do
+			if place then
+				-- Poses are solved only for a body that the weapon can touch in this segment.
+				local stands = place(seg.alpha1, rewind)
+				local blade = seg.to * heart
+				local moved = ((stands - stood) * FLAT).Magnitude + (blade - seg.from * heart).Magnitude
+				stood = stands
+				if ((blade - stands) * FLAT).Magnitude > s.reach + radius + moved + MARGIN then
+					continue
+				end
+			end
 			if sampled ~= seg.alpha0 then
 				corner0, poses0 = sampleAt(s, seg.alpha0, rewind)
 			end

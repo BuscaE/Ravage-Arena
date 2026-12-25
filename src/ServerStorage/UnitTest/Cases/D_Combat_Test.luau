@@ -730,6 +730,66 @@ return function(t)
 		end
 	end)
 
+	t.test("guard: a kick goes past every raised line and ends the guard, which still stops a sword", function()
+		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
+		local function against(move, distance, line: string?, guardPitch: number?, kickPitch: number?, offset: number?): (number, string)
+			local folder = Instance.new("Folder")
+			folder.Parent = workspace
+			local arena = Arena.new(folder, { looseCubes = false, resolution = 1 })
+			local a = arena:spawn({ frame = CFrame.new(), weapon = "Sword" })
+			local v = arena:spawn({ frame = CFrame.new(offset or 0, 0, -distance) * CFrame.Angles(0, math.pi, 0), weapon = "Sword" })
+			local lost, after = 0, "none"
+			arena.listener = {
+				damaged = function(f, cells)
+					if f == v then
+						lost += #cells
+					end
+				end,
+			}
+			if line then
+				assert(arena:request(v, { kind = "GuardUp", pitch = guardPitch or 0, move = line }))
+				for _ = 1, 20 do
+					arena:step(1 / 60)
+				end
+			end
+			assert(arena:request(a, { kind = "Attack", move = move, pitch = kickPitch or 0 }))
+			for _ = 1, 45 do
+				arena:step(1 / 60)
+				local action = v.character.now.action
+				if action and action.kind == "Stagger" then
+					after = "Stagger"
+				end
+			end
+			arena:clear()
+			folder:Destroy()
+			return lost, after
+		end
+		for _, distance in { 1.5, 2, 2.4 } do
+			local open = against("Kick", distance, nil)
+			expect.truthy(open > 0, `the kick connects at {distance}`)
+			for _, line in { "Left", "Right", "High" } do
+				local lost, after = against("Kick", distance, line)
+				expect.equal(lost, open, `kick into {line} at {distance}`)
+				expect.equal(after, "Stagger", `the {line} guard ends at {distance}`)
+			end
+			task.wait()
+		end
+		-- where the boot does run into the held blade: a low guard, a little to its side
+		for _, c in { { 1.5, "Left", -0.6, -0.6, -0.3 }, { 2, "Right", -0.6, 0.6, 0.3 }, { 2.4, "Right", -0.6, 0, 0.3 } } do
+			local distance, line, guardPitch, kickPitch, offset = c[1] :: number, c[2] :: string, c[3] :: number, c[4] :: number, c[5] :: number
+			local open = against("Kick", distance, nil, nil, kickPitch, offset)
+			local lost, after = against("Kick", distance, line, guardPitch, kickPitch, offset)
+			expect.truthy(open > 0, `the kick connects at {distance}, offset {offset}`)
+			expect.equal(lost, open, `kick into a low {line} guard at {distance}`)
+			expect.equal(after, "Stagger", `the low {line} guard ends at {distance}`)
+		end
+		for move, line in { Slash = "Left", Backslash = "Right", Chop = "High" } do
+			local open = against(move, 3.5, nil)
+			local lost = against(move, 3.5, line)
+			expect.truthy(open > 0 and lost <= 0.2 * open, `{line} still stops {move}: {lost} of {open}`)
+		end
+	end)
+
 	-- OBSTACLES (need the engine) -----------------------------------------------
 	t.test("studio: obstacles - walls block, floors do not, both directions", function()
 		local folder = Instance.new("Folder")

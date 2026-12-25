@@ -531,7 +531,7 @@ return function(t)
 	-- One swing at an armed defender. guard: false = none, true = GuardUp without a line (the server picks and follows),
 	-- or a line name. behind: the defender has its back to the attacker. off: degrees the attacker stands away from the
 	-- front (or back) of the defender, facing it. Returns the defender's lost voxels.
-	local function guarded(move: string, dist: number, behind: boolean, guard: boolean | string, feint: string?, off: number?)
+	local function guarded(move: string, dist: number, behind: boolean, guard: boolean | string, feint: string?, off: number?, pitch: number?)
 		local sc = scene()
 		local v = spawn(sc, ORIGIN * CFrame.Angles(0, if behind then 0 else math.pi, 0), "Sword")
 		local a = spawn(sc, ORIGIN * CFrame.Angles(0, math.rad(off or 0), 0) * CFrame.new(0, 0, dist), "Sword")
@@ -541,7 +541,7 @@ return function(t)
 			expect.truthy(ok, `guard {tostring(guard)} accepted: {why}`)
 		end
 		for _ = 1, 12 do step(sc) end
-		expect.truthy(attack(sc, a, move, 0), "attack")
+		expect.truthy(attack(sc, a, move, pitch), "attack")
 		local followed = true
 		if feint then
 			for _ = 1, 3 do step(sc) end
@@ -584,10 +584,32 @@ return function(t)
 		return table.concat(out, ", "), failed, measured
 	end
 	for _, move in { "Slash", "Backslash", "Chop" } do
-		t.test(`guard: from the front, a held guard saves at least 80% against a {move} at 2.5, 3.5 and 4.5 studs`, function()
-			local report, failed, measured = judge(move, false, function(share) return share >= 0.8 end)
-			expect.truthy(measured >= 2, `the unguarded swing cuts ({report})`)
-			expect.equal(#failed, 0, `below 80% ({report}) failures`)
+		t.test(`guard: from the front, a one-key guard saves at least 80% against a {move} at pitch -0.5, 0 and 0.3`, function()
+			local out, failed = {}, {}
+			local total, through = 0, 0
+			for _, pitch in { -0.5, 0, 0.3 } do
+				local measured = 0
+				for _, dist in DISTANCES do
+					local open = guarded(move, dist, false, false, nil, nil, pitch)
+					local count = Support.count(open)
+					if count == 0 then
+						table.insert(out, `pitch {pitch} {dist}: swing cuts nothing`)
+						continue
+					end
+					measured += 1
+					local share = saved(open, (guarded(move, dist, false, true, nil, nil, pitch)))
+					local passed = math.floor((1 - share) * count + 0.5)
+					total += count
+					through += passed
+					local line = `pitch {pitch} {dist}: {percent(share)} of {count}`
+					table.insert(out, line)
+					if not (share >= 0.8) then table.insert(failed, line) end
+					task.wait()
+				end
+				expect.truthy(measured >= 2, `the unguarded swing cuts at pitch {pitch} ({table.concat(out, ", ")})`)
+			end
+			local report = `let through {through} of {total}; {table.concat(out, ", ")}`
+			expect.equal(#failed, 0, `below 80%: {table.concat(failed, "; ")} ({report}) failures`)
 			return report
 		end)
 		t.test(`guard: from behind, it saves less than 10% against a {move}`, function()

@@ -11,6 +11,7 @@ export type DamageProfile = {
 	stagger: number, -- seconds the struck fighter is staggered; 0 = only the damage matters
 	maxCells: number?, -- blunt: break at most this many, first contacted first
 	shove: number, -- studs/s pushed into a standing victim
+	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
 }
 export type Arc = {
 	roll: number, -- swing plane: 0 = level (constant elevation), pi/2 = vertical
@@ -60,8 +61,8 @@ local GUARD_PITCHES = { -0.6, -0.3, 0, 0.25, 0.5 }
 -- Fitted by searching for the pose whose blade is met before the body over distance, aim and facing error.
 local SWORD_LINES = {
 	Left = {
-		{ -1.23, -0.14, -1.14, -1.45, 0.10 },
-		{ -1.24, 0.06, -1.28, -0.70, 0.10 },
+		{ -1.32, -0.09, -1.21, -1.34, 0.10 },
+		{ -1.33, 0.11, -1.35, -0.59, 0.10 },
 		{ -1.14, -0.09, -1.96, 0.12, 1.35 },
 		{ -0.87, 0.76, -1.68, -0.19, 0.10 },
 		{ -0.76, 0.91, -1.64, -0.10, 0.10 },
@@ -86,7 +87,7 @@ local SWORD_BLOCKS = { Slash = "Left", Backslash = "Right", Chop = "High" }
 
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = 1, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
 local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = 2, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
-local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 1, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12 }
+local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 1, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
 
 local Weapons = {}
 
