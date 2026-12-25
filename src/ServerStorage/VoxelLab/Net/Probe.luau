@@ -9,10 +9,51 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Census = require(ReplicatedStorage.VoxelNet.Census)
 
 local Probe = {}
 
 local TIMEOUT = 8 -- seconds beyond the measurement
+local CAUGHT_UP = 1 -- seconds: a client further behind is still loading, and would measure its backlog
+local CATCH_UP_LIMIT = 60
+
+-- Waits until every client receives motion less than a second old. Returns a line for each that never did.
+local function catchUp(probe: RemoteEvent, players: { Player }): { string }
+	local ages: { [Player]: number } = {}
+	local listening = probe.OnServerEvent:Connect(function(player: Player, report: any)
+		if type(report) == "table" and report.kind == "age" and type(report.age) == "number" then
+			ages[player] = report.age
+		end
+	end)
+	local behind: { [Player]: boolean } = {}
+	for _, player in players do
+		behind[player] = true
+	end
+	local till = os.clock() + CATCH_UP_LIMIT
+	while next(behind) and os.clock() < till do
+		for player in behind do
+			if not player.Parent then
+				behind[player] = nil
+				continue
+			end
+			local age = ages[player]
+			if age and age >= 0 and age < CAUGHT_UP then
+				behind[player] = nil
+			else
+				probe:FireClient(player, { cmd = "age" })
+			end
+		end
+		task.wait(1)
+	end
+	listening:Disconnect()
+	local lines = {}
+	for player in behind do
+		local age = ages[player]
+		table.insert(lines, `FAIL probe: {player.Name} NOT CAUGHT UP after {CATCH_UP_LIMIT} s, `
+			.. (if age and age >= 0 then string.format("%.0f ms behind", age * 1000) else "no motion received"))
+	end
+	return lines
+end
 
 function Probe.run(arena: any, seconds: number?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
@@ -48,6 +89,14 @@ function Probe.run(arena: any, seconds: number?): string
 	end)
 	local players = Players:GetPlayers()
 	local send, physics, samples = 0, 0, 0
+	local received, physicsIn = 0, 0
+	local hitch, hitchAt, sampled = 0, 0, os.clock()
+	local beats = RunService.Heartbeat:Connect(function(dt: number)
+		if dt > hitch then
+			hitch, hitchAt = dt, os.clock() - sampled
+		end
+	end)
+	local late = catchUp(probe, players)
 	for _, player in players do
 		probe:FireClient(player, duration)
 	end
@@ -65,11 +114,14 @@ function Probe.run(arena: any, seconds: number?): string
 		if os.clock() - started <= duration then
 			send += Stats.DataSendKbps
 			physics += Stats.PhysicsSendKbps
+			received += Stats.DataReceiveKbps
+			physicsIn += Stats.PhysicsReceiveKbps
 			samples += 1
 		end
 	end
 	sampling:Disconnect()
 	listening:Disconnect()
+	beats:Disconnect()
 
 	local standing = 0
 	for _, f in arena.fighters do
@@ -78,6 +130,8 @@ function Probe.run(arena: any, seconds: number?): string
 	local lines = {
 		string.format("probe %.0f s: %d clients, %d standing fighters; server send %.1f, physics %.1f (Stats KB/s)",
 			duration, #players, standing, send / math.max(1, samples), physics / math.max(1, samples)),
+		string.format("server receive %.1f, physics in %.1f KB/s | longest server frame %.0f ms at +%.1f s | %s",
+			received / math.max(1, samples), physicsIn / math.max(1, samples), hitch * 1000, hitchAt, Census()),
 	}
 	for _, player in players do
 		local r = replies[player]
@@ -94,12 +148,15 @@ function Probe.run(arena: any, seconds: number?): string
 				table.insert(differ, id)
 			end
 		end
+		table.insert(lines, `{player.Name}: physics receive {string.format("%.1f", r.physics)} KB/s | motion age p50 {string.format("%.0f", r.age50 * 1000)}, p95 {string.format("%.0f", r.age95 * 1000)} ms, oldest at +{string.format("%.1f", r.oldestAt)} s, longest gap {string.format("%.0f", r.gap * 1000)} ms | {r.census}`)
 		table.insert(lines, string.format(
-			"%s: receive %.1f KB/s | world %d msgs %.2f KB/s | motion %d pkts %.2f KB/s, lost %d, age %.0f ms (max %.0f) | bodies %d shown, %d match%s",
+			"%s: receive %.1f KB/s | world %d msgs %.2f KB/s | motion %d pkts %.2f KB/s, lost %d, age %.0f ms (max %.0f) | bodies %d shown, %d match%s | %d frames, ms p50/p95/max: frame %.1f/%.1f/%.1f, ClientWorld %.2f/%.2f/%.2f",
 			player.Name, r.kbps, r.reliable, r.reliableBytes / duration / 1024, r.packets, r.motionBytes / duration / 1024,
 			r.lost, r.age * 1000, r.oldest * 1000, shown, matched,
-			if #differ > 0 then " | MISMATCH ids " .. table.concat(differ, ",") else ""))
+			if #differ > 0 then " | MISMATCH ids " .. table.concat(differ, ",") else "",
+			r.frames, r.frameMs[1], r.frameMs[2], r.frameMs[3], r.worldMs[1], r.worldMs[2], r.worldMs[3]))
 	end
+	table.move(late, 1, #late, #lines + 1, lines)
 	return table.concat(lines, "\n")
 end
 

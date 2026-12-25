@@ -28,15 +28,57 @@ export type Machine = {
 	readyAt: { [string]: number },
 }
 
+-- An attacker as the defender could see them: pass their frame and action from that moment, not the newest.
+export type Threat = {
+	frame: CFrame,
+	action: Pose.Action?, t: number, -- action time
+	side: number, -- 1 when the weapon is in the right arm, -1 in the left
+}
+
 local BUFFER = 0.25
 local FEINT_TIME = 0.15
 local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
+local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to tell whether a swing can arrive
 
 local CombatState = {}
 
 function CombatState.new(): Machine
 	return { action = nil, since = 0, nextId = 1, dead = false, advance = 0, buffered = nil, readyAt = {} }
+end
+
+-- The guard line for a player who did not name one: the one that meets the swing coming from the nearest attacker in
+-- front. nil when nothing is coming, so that the caller leaves the guard where it is (or takes the default).
+function CombatState.guardLine(weapon: string, defender: CFrame, threats: { Threat }): string?
+	local own = Weapons.all[weapon]
+	if not own or not own.guard then
+		return nil
+	end
+	local best: string?, nearest = nil :: string?, math.huge
+	local flat = Vector3.new(1, 0, 1)
+	for _, threat in threats do
+		local a = threat.action
+		if not a or a.kind ~= "Attack" or (a.stopAt and threat.t >= a.stopAt) then
+			continue
+		end
+		local w = Weapons.all[a.weapon]
+		local move = w and w.moves[a.move :: string]
+		if not move or threat.t >= a.startup + move.active then
+			continue
+		end
+		local towards = (threat.frame.Position - defender.Position) * flat
+		local distance = towards.Magnitude
+		local _, far = Weapons.reach(w, THREAT_LIMB)
+		if distance >= nearest or distance > far + THREAT_BODY
+			or towards:Dot(defender.LookVector) <= 0 or towards:Dot(threat.frame.LookVector) >= 0 then
+			continue
+		end
+		local line = Weapons.guardAgainst(own, move.id, threat.side)
+		if line then
+			best, nearest = line, distance
+		end
+	end
+	return best
 end
 
 local function working(w: Weapons.Weapon, caps: Caps): number
@@ -192,11 +234,11 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 		return false, "dead"
 	end
 	local pitch = intent.pitch or 0
-	if pitch ~= pitch or math.abs(pitch) == math.huge then
+	if type(pitch) ~= "number" or pitch ~= pitch or math.abs(pitch) == math.huge then
 		return false, "bad pitch"
 	end
 	local advance = intent.advance or 0
-	if not (advance >= 0 and advance < math.huge) then
+	if type(advance) ~= "number" or not (advance >= 0 and advance < math.huge) then
 		return false, "bad advance"
 	end
 	local kind = intent.kind :: string -- the value comes from outside, whatever its type says
@@ -266,9 +308,10 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	end
 	local aimed = math.clamp(pitch, -0.6, 0.6)
 	local up = a ~= nil and a.kind == "Guard" and not a.releasedAt
-	-- A raised guard may be moved to another line or aim. That is not a new guard: startup 0 marks it, so that it
-	-- cannot parry.
-	local moved = up and a ~= nil and ((line ~= nil and line ~= a.move) or math.abs(aimed - a.pitch) > 0.05)
+	-- A raised guard may be moved to another line or aim; the blade travels there in the raise time. Not before it has
+	-- arrived, which also bounds the chain of actions a pose is blended from. Such a guard has a guard as its `from`.
+	local moved = up and a ~= nil and now - m.since >= a.startup
+		and ((line ~= nil and line ~= a.move) or math.abs(aimed - a.pitch) > 0.05)
 	if a and not feintable and not moved and not (a.kind == "Guard" and a.releasedAt) then
 		return false, "busy"
 	end
@@ -279,7 +322,7 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	m.buffered = nil
 	set(m, {
 		id = m.nextId, kind = "Guard", weapon = w.id, move = line or (if moved and a then a.move else guard.default), limb = hand,
-		pitch = aimed, startup = if moved then 0 else guard.raise, duration = math.huge, from = from, fromT = fromT,
+		pitch = aimed, startup = guard.raise, duration = math.huge, from = from, fromT = fromT,
 	}, now)
 	return true, nil
 end

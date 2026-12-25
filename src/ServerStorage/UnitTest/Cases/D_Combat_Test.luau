@@ -403,6 +403,13 @@ return function(t)
 			expect.equal(ok, false, tostring(kind)); expect.equal(why, "unknown intent")
 		end
 		expect.equal(m.action, nil); expect.equal(m.nextId, 1)
+		for _, value in { "up", true, {} } do
+			local ok, why = CombatState.request(m, { kind = "Attack", move = "Slash", pitch = value :: any }, 0, caps())
+			expect.equal(ok, false); expect.equal(why, "bad pitch")
+			ok, why = CombatState.request(m, { kind = "Attack", move = "Slash", advance = value :: any }, 0, caps())
+			expect.equal(ok, false); expect.equal(why, "bad advance")
+		end
+		expect.equal(m.action, nil)
 	end)
 	t.test("state: guard raises, holds, lowers", function()
 		local m, c = CombatState.new(), caps()
@@ -517,6 +524,19 @@ return function(t)
 		events = ClashSweep.resolve({ swing, own })
 		expect.equal(#events, 0, "own weapon")
 	end)
+	t.test("clash: a guard that finishes rising mid-step does not sweep in from where it was not", function()
+		-- a blade resting high above the guard, on the way from the "not there" pose far overhead
+		local far = CFrame.new(0, 1e6, 0)
+		local swing = bar(1, "Swing", 0, 0, 0)
+		swing.pose = function() return CFrame.new(0, 500, 1.9) end
+		local guard = bar(2, "Guard", 0, 0, 0, { knots = { 0.5 }, from = -1 })
+		guard.pose = function(alpha) return if alpha < 0.5 then far else CFrame.new(0, 0, 1.9) end
+		local events = ClashSweep.resolve({ swing, guard })
+		expect.equal(#events, 0, "nothing there to hit")
+		swing.pose = function() return CFrame.new(0, 0, 1.9) end
+		local _, stops = ClashSweep.resolve({ swing, guard })
+		expect.truthy(stops[1] and stops[1].alpha >= 0.5 - 1e-6, "blocks once it is there")
+	end)
 	t.test("clash: two fighters slashing each other stop both swings before either is cut", function()
 		local function fighter(id, frame)
 			local state = armed({ frame = frame, action = attack("Slash", 0) })
@@ -604,13 +624,14 @@ return function(t)
 		end
 		return "contacts prevented: " .. table.concat(out, ", ")
 	end)
-	t.test("guard: a move name or a line name picks the line; moving a raised guard cannot parry", function()
+	t.test("guard: a move name or a line name picks the line; a raised guard moves once it has arrived", function()
 		local m, c = CombatState.new(), caps()
 		expect.truthy(ask(m, 0, c, "GuardUp"))
 		expect.equal(m.action.move, "Left", "default"); expect.equal(m.action.startup, 0.12)
 		expect.equal(ask(m, 0.5, c, "GuardUp", "Slash"), false, "already on that line")
 		expect.truthy(ask(m, 0.5, c, "GuardUp", "Backslash"))
-		expect.equal(m.action.move, "Right"); expect.equal(m.action.startup, 0); expect.equal(m.action.from.move, "Left")
+		expect.equal(m.action.move, "Right"); expect.equal(m.action.from.move, "Left"); expect.equal(m.action.from.kind, "Guard")
+		expect.equal(ask(m, 0.55, c, "GuardUp", "Chop"), false, "still travelling")
 		expect.truthy(ask(m, 1, c, "GuardUp", "High"))
 		expect.equal(m.action.move, "High")
 		expect.truthy(ask(m, 1.5, c, "GuardUp", nil, { pitch = -0.4 }), "re-aim")
@@ -622,6 +643,34 @@ return function(t)
 		-- a left-handed guard is the mirror image of a right-handed one on the opposite line
 		local a, b = { Weapons.guardPose(SWORD, "Left", 0.1, -1) }, { Weapons.guardPose(SWORD, "Right", 0.1, 1) }
 		expect.near(a[1], -b[1], 1e-9); expect.near(a[2], b[2], 1e-9); expect.near(a[3], -b[3], 1e-9)
+	end)
+
+	t.test("guard line: chosen from the swing coming from the nearest attacker in front", function()
+		local defender = CFrame.identity
+		local function threat(move: string, x: number, z: number, over: any?): CombatState.Threat
+			local o: any = over or {}
+			local frame = CFrame.lookAt(Vector3.new(x, 0, z), if o.away then Vector3.new(x, 0, 2 * z) else Vector3.zero)
+			local a = attack(move, 0, if move == "Kick" then "Kick" else "Sword")
+			a.stopAt = o.stopAt
+			return { frame = frame, action = a, t = o.t or 0.1, side = o.side or 1 }
+		end
+		local function choose(...): string?
+			return CombatState.guardLine("Sword", defender, { ... })
+		end
+		expect.equal(choose(), nil)
+		expect.equal(choose(threat("Slash", 0, -4)), "Left")
+		expect.equal(choose(threat("Backslash", 0, -4)), "Right")
+		expect.equal(choose(threat("Chop", 1, -4)), "High")
+		expect.equal(choose(threat("Slash", 0, -4, { side = -1 })), "Right", "left-handed attacker")
+		expect.equal(choose(threat("Slash", 0, -5), threat("Backslash", 1, -3)), "Right", "nearest")
+		expect.equal(choose(threat("Slash", 0, -5), threat("Backslash", 0, 3)), "Left", "not the one behind")
+		expect.equal(choose(threat("Slash", 0, 4)), nil, "from behind")
+		expect.equal(choose(threat("Slash", 0, -30)), nil, "out of reach")
+		expect.equal(choose(threat("Slash", 0, -4, { away = true })), nil, "swinging the other way")
+		expect.equal(choose(threat("Slash", 0, -4, { t = 0.45 })), nil, "already recovering")
+		expect.equal(choose(threat("Slash", 0, -4, { stopAt = 0.3, t = 0.35 })), nil, "already stopped")
+		expect.equal(choose(threat("Kick", 0, -2)), nil, "a blade guard has no line for a kick")
+		expect.equal(CombatState.guardLine("Kick", defender, { threat("Slash", 0, -4) }), nil, "no guard at all")
 	end)
 
 	-- OBSTACLES (need the engine) -----------------------------------------------

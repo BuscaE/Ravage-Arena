@@ -80,6 +80,7 @@ local SWORD_LINES = {
 		{ -0.09, 0.02, -1.75, 0.83, 0.43 },
 	},
 }
+-- The greatsword borrows these poses; they were fitted with the sword only and are UNFITTED for a longer blade.
 local SWORD_BLOCKS = { Slash = "Left", Backslash = "Right", Chop = "High" }
 
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = 1, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }

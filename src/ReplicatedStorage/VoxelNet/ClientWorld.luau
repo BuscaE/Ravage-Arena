@@ -33,16 +33,17 @@ type Fighter = {
 	predicted: { action: any, startTime: number, expires: number }?,
 	ownClock: boolean, -- the current action runs on this client's own start time
 	weaponId: string?, blades: { Part },
-	corner: CFrame, poses: any,
+	corner: CFrame, poses: any, grips: { [string]: CFrame }?, -- all three from the last solve
 }
 type Fields = {
 	options: Options, fighters: { [number]: Fighter }, yourId: number,
 	offset: number?, motionSeq: number?,
+	renders: number, -- calls of render, for diagnosis
 }
 export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
 
 function ClientWorld.new(options: Options): ClientWorld
-	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil } :: Fields, ClientWorld)
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, renders = 0 } :: Fields, ClientWorld)
 end
 
 local function set(list: { string }): { [string]: boolean }
@@ -92,7 +93,7 @@ function ClientWorld.clear(self: ClientWorld)
 end
 
 local function solve(self: ClientWorld, f: Fighter)
-	f.corner, f.poses = self.options.pose.solve(f.kit, f.rig, f.center, f.state)
+	f.corner, f.poses, f.grips = self.options.pose.solve(f.kit, f.rig, f.center, f.state)
 end
 
 local function spawn(self: ClientWorld, m: any)
@@ -303,7 +304,8 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 	-- A kick has no object; its boxes are the foot itself.
 	local weapon = if weapons and s.weapon then weapons.all[s.weapon] else nil
 	local limb = weapon and s.hand and f.kit.limbs and f.kit.limbs[s.hand]
-	if not weapon or not limb or not f.kit.grip or weapon.hands == 0 then
+	local hold = f.grips and s.hand and f.grips[s.hand]
+	if not weapon or not limb or not hold or weapon.hands == 0 then
 		destroyBlades(f)
 		f.weaponId = nil
 		return
@@ -321,14 +323,15 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 			table.insert(f.blades, p)
 		end
 	end
-	local kit: any = f.kit
-	local grip = f.corner * (f.poses[limb.lower] or CFrame.identity) * kit.grip(s, s.hand, self.options.baseVoxelSize)
+	local tip = CFrame.new(limb.tip * self.options.baseVoxelSize)
+	local grip = f.corner * (f.poses[limb.lower] or CFrame.identity) * tip * (hold :: CFrame)
 	for i, box in weapon.boxes do
 		f.blades[i].CFrame = grip * box.offset
 	end
 end
 
 function ClientWorld.render(self: ClientWorld, now: number)
+	self.renders += 1
 	local shown = now + (self.offset or 0) - ClientWorld.DELAY
 	for id, f in self.fighters do
 		if not f.view then

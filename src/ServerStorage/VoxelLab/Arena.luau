@@ -9,6 +9,7 @@
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
 local Config = require(Core.Config)
+local Pose = require(Core.Pose)
 local Weapons = require(Core.Weapons)
 local Attack = require(Core.Attack)
 local ClashSweep = require(Core.ClashSweep)
@@ -177,6 +178,15 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 	return ok, why
 end
 
+-- Action time from which a guard stops blades. One that moves from line to line stays up on the way (0).
+local function guardReady(action: Pose.Action): number
+	local from = action.from
+	if from and from.kind == "Guard" and not from.releasedAt then
+		return 0
+	end
+	return (Weapons.get(action.weapon).guard :: Weapons.Guard).raise
+end
+
 local function participants(self: Arena, swings: { Swing }, dt: number): { ClashSweep.Participant }
 	local list: { ClashSweep.Participant } = {}
 	local byId: { [number]: Fighter } = {}
@@ -207,6 +217,7 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 		local guard = weapon.guard :: Weapons.Guard
 		local limb = action.limb
 		local started = c.now.actionT - dt -- action time at the start of this step
+		local ready = guardReady(action)
 		-- The guard as each attacker saw it: it also blocks when it was up in their view.
 		local function seen(attacker: number, alpha: number): CFrame
 			local rewind = byId[attacker].character.attack
@@ -214,14 +225,14 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			if not back then
 				return FAR
 			end
-			local then_ = c:stateAt(alpha, back).action
-			local t = c:stateAt(alpha, back).actionT
-			if not then_ or then_.id ~= action.id or t < guard.raise or (action.releasedAt and t > action.releasedAt) then
+			local past = c:stateAt(alpha, back)
+			local then_, t = past.action, past.actionT
+			if not then_ or then_.kind ~= "Guard" or t < guardReady(then_) or (then_.releasedAt and t > then_.releasedAt) then
 				return FAR
 			end
 			return c:gripAt(alpha, limb, back)
 		end
-		local up = math.clamp((guard.raise - started) / dt, 0, 1)
+		local up = math.clamp((ready - started) / dt, 0, 1)
 		local lowered = action.releasedAt ~= nil
 		table.insert(list, {
 			id = f.id, kind = "Guard" :: "Guard", owner = f, boxes = weapon.boxes,
@@ -231,7 +242,7 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			from = -1, to = 1, knots = { up },
 			seen = seen,
 			parry = function(alpha: number): boolean
-				return started + alpha * dt <= guard.parryWindow
+				return ready > 0 and started + alpha * dt <= guard.parryWindow
 			end,
 		})
 	end

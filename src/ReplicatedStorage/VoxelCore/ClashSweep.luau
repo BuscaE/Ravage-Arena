@@ -31,6 +31,9 @@ local ClashSweep = {}
 local TOLERANCE = 0.01 -- studs: bound of the rotation error, added to the first box so it errs towards contact
 local MAX_SUBSTEPS = 64
 local TIE = 1e-6
+-- A participant that is not there is posed far away. A jump this long between two samples is an appearance, not a
+-- motion, and nothing is swept along it.
+local APPEARS = 50
 
 -- First moment in [0, 1] at which box b touches box a while their grips move a0 -> a1 and b0 -> b1.
 function ClashSweep.time(a: Box, a0: CFrame, a1: CFrame, b: Box, b0: CFrame, b1: CFrame): number?
@@ -110,7 +113,8 @@ local function meet(a: Participant, b: Participant, lo: number, hi: number, bPos
 		if y - x > 1e-9 then
 			local a1, b1 = a.pose(y), bPose(y)
 			local best: number? = nil
-			for _, boxA in a.boxes do
+			local appears = (b1.Position - b0.Position).Magnitude > APPEARS
+			for _, boxA in if appears then {} else a.boxes do
 				for _, boxB in b.boxes do
 					local f = ClashSweep.time(boxA, a0, a1, boxB, b0, b1)
 					if f and (not best or f < best) then

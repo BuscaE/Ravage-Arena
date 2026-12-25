@@ -9,10 +9,14 @@ local RunService = game:GetService("RunService")
 local LogService = game:GetService("LogService")
 local Stats = game:GetService("Stats")
 local Protocol = require(script.Parent.Protocol)
+local Census = require(script.Parent.Census)
 
 local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, seconds: number)
 	local reliable, reliableBytes, packets, motionBytes = 0, 0, 0, 0
-	local age, oldest = 0, 0
+	local age, oldest, oldestAt, longestGap = 0, 0, 0, 0
+	local ages: { number } = {}
+	local begun = os.clock()
+	local arrived: number? = nil
 	local first: number?, latest: number? = nil, nil
 	local a = worldRemote.OnClientEvent:Connect(function(payload: buffer)
 		reliable += 1
@@ -27,21 +31,57 @@ local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent,
 		motionBytes += buffer.len(payload)
 		local late = workspace:GetServerTimeNow() - packet.time
 		age += late
-		oldest = math.max(oldest, late)
+		table.insert(ages, late)
+		if late > oldest then
+			oldest, oldestAt = late, os.clock() - begun
+		end
+		if arrived then
+			longestGap = math.max(longestGap, os.clock() - arrived)
+		end
+		arrived = os.clock()
 		first = first or packet.seq
 		if not latest or Protocol.newer(packet.seq, latest) then
 			latest = packet.seq
 		end
 	end)
-	local kbps, samples = 0, 0
+	-- Frame time, and the part of each frame spent inside ClientWorld (messages, own movement, posing and drawing).
+	local frames: { number }, work: { number } = {}, {}
+	local spent = 0
+	local timed = { "receive", "motion", "moveOwn", "render" }
+	for _, name in timed do
+		local method = world[name]
+		rawset(world, name, function(...)
+			local began = os.clock()
+			method(...)
+			spent += os.clock() - began
+		end)
+	end
+	local c = RunService.RenderStepped:Connect(function(dt: number)
+		table.insert(frames, dt)
+		table.insert(work, spent)
+		spent = 0
+	end)
+	local function summary(list: { number }): { number }
+		table.sort(list)
+		local function at(q: number): number
+			return 1000 * (list[math.max(1, math.ceil(#list * q))] or 0)
+		end
+		return { at(0.5), at(0.95), at(1) }
+	end
+	local kbps, physics, samples = 0, 0, 0
 	local until_ = os.clock() + seconds
 	while os.clock() < until_ do
 		task.wait(0.5)
 		kbps += Stats.DataReceiveKbps
+		physics += Stats.PhysicsReceiveKbps
 		samples += 1
 	end
 	a:Disconnect()
 	b:Disconnect()
+	c:Disconnect()
+	for _, name in timed do
+		rawset(world, name, nil) -- back to the class's methods
+	end
 	local bodies = {}
 	for id, fighter in world.fighters do
 		-- A fighter with no body on screen (dead) has nothing to compare.
@@ -49,11 +89,13 @@ local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent,
 			bodies[tostring(id)] = buffer.tostring(Protocol.packOccupancy(fighter.grid))
 		end
 	end
+	table.sort(ages)
 	local expected = if first and latest then (latest - first) % 65536 + 1 else 0
 	probe:FireServer({
 		kbps = kbps / math.max(1, samples), reliable = reliable, reliableBytes = reliableBytes, packets = packets,
 		motionBytes = motionBytes, lost = math.max(0, expected - packets), age = age / math.max(1, packets),
-		oldest = oldest, bodies = bodies,
+		oldest = oldest, bodies = bodies, physics = physics / math.max(1, samples), census = Census(),
+		age50 = ages[math.ceil(#ages * 0.5)] or 0, age95 = ages[math.ceil(#ages * 0.95)] or 0, oldestAt = oldestAt, gap = longestGap, frames = #frames, frameMs = summary(frames), worldMs = summary(work),
 	})
 end
 
@@ -98,8 +140,17 @@ return function(probe: RemoteEvent, client: Client)
 	local mode = "idle"
 	local aim, nextAttack, lowerGuard = 0, 0, math.huge
 	local walkSpeed: number? = nil
+	-- A client that has its scripts and its fighter may still be starting and stalling for seconds. It is ready once
+	-- Heartbeat has been coming steadily. Whether it draws is a separate question, counted and reported: a hidden window
+	-- may not render at all, and then the bot is driven from Heartbeat so that the network path is still exercised.
+	local steady = 0
+	local renderStepped, heartbeats, renders, lastRender = 0, 0, world.renders, -math.huge
 
-	RunService:BindToRenderStep("CombatBot", Enum.RenderPriority.Camera.Value, function()
+	local function rendering(): boolean
+		return os.clock() - lastRender < 0.5
+	end
+
+	local function drive()
 		local root, humanoid = capsule()
 		if not root or not humanoid then
 			return
@@ -118,10 +169,12 @@ return function(probe: RemoteEvent, client: Client)
 		local target: Vector3? = nil
 		local nearest = math.huge
 		for id, other in world.fighters do
-			if id ~= world.yourId and other.alive then
-				local distance = (other.state.frame.Position - root.Position).Magnitude
+			-- The newest position received: the drawn one only moves when this client renders.
+			local sample = other.samples[#other.samples]
+			if id ~= world.yourId and other.alive and sample then
+				local distance = (sample.pos - root.Position).Magnitude
 				if distance < nearest then
-					target, nearest = other.state.frame.Position, distance
+					target, nearest = sample.pos, distance
 				end
 			end
 		end
@@ -131,6 +184,9 @@ return function(probe: RemoteEvent, client: Client)
 		end
 		local way = (target - root.Position) * Vector3.new(1, 0, 1)
 		look(way, aim)
+		if not rendering() and way.Magnitude > 1e-3 then
+			root.CFrame = CFrame.lookAlong(root.Position, way.Unit) -- CombatClient's render loop would do this
+		end
 		humanoid:Move(if way.Magnitude > KEEP_DISTANCE then way.Unit else Vector3.zero, false)
 		local now = os.clock()
 		if now > lowerGuard then
@@ -155,6 +211,21 @@ return function(probe: RemoteEvent, client: Client)
 					task.delay(0.08, client.actions.feint)
 				end
 			end
+		end
+	end
+
+	RunService.RenderStepped:Connect(function()
+		renderStepped += 1
+		lastRender = os.clock()
+	end)
+	RunService:BindToRenderStep("CombatBot", Enum.RenderPriority.Camera.Value, function()
+		drive()
+	end)
+	RunService.Heartbeat:Connect(function(dt: number)
+		heartbeats += 1
+		steady = if dt < 0.5 then steady + 1 else 0
+		if not rendering() then
+			drive()
 		end
 	end)
 
@@ -270,16 +341,34 @@ return function(probe: RemoteEvent, client: Client)
 				blades += 1
 			end
 		end
-		probe:FireServer({ kind = "snapshot", fighters = fighters, models = models, blades = blades, errors = errors })
+		probe:FireServer({
+			kind = "snapshot", fighters = fighters, models = models, blades = blades, errors = errors,
+			-- Since the last snapshot.
+			renderStepped = renderStepped, heartbeats = heartbeats, renders = world.renders - renders,
+			frameAge = math.min(os.clock() - lastRender, 1e6),
+		})
+		renderStepped, heartbeats, renders = 0, 0, world.renders
 	end
 
 	probe.OnClientEvent:Connect(function(command: any)
 		if type(command) == "number" then
 			measure(probe, world, client.worldRemote, client.motionRemote, command)
 		elseif command.cmd == "ready" then
-			if capsule() and world.fighters[world.yourId] then
+			if capsule() and world.fighters[world.yourId] and steady >= 60 then
 				probe:FireServer({ kind = "ready" })
 			end
+		elseif command.cmd == "age" then
+			-- How far behind the server this client is: the oldest motion packet of the next half second.
+			local oldest = -1
+			local connection = client.motionRemote.OnClientEvent:Connect(function(payload: buffer)
+				local packet = Protocol.decodeMotion(payload)
+				if packet then
+					oldest = math.max(oldest, workspace:GetServerTimeNow() - packet.time, 0)
+				end
+			end)
+			task.wait(0.5)
+			connection:Disconnect()
+			probe:FireServer({ kind = "age", age = oldest })
 		elseif command.cmd == "fight" then
 			mode = "fight"
 		elseif command.cmd == "stop" then
@@ -295,18 +384,31 @@ return function(probe: RemoteEvent, client: Client)
 		elseif command.cmd == "leave" then
 			mode = "idle"
 			local test: any = game:GetService("StudioTestService")
-			-- Leave in the middle of a swing: ask for one until it shows, then go.
-			for _ = 1, 20 do
-				client.actions.attack("Slash")
-				local own = world.fighters[world.yourId]
-				if own and own.state.action and own.state.action.kind == "Attack" then
-					break
+			-- Leave in the middle of a swing. Swings are asked for without pause, so that one chains into the next and the
+			-- fighter is still swinging however long the disconnect takes; go once the server has confirmed one (a
+			-- predicted swing has id 0).
+			local swinging = true
+			task.spawn(function()
+				local n = 0
+				while swinging do
+					n += 1
+					client.actions.attack(if n % 2 == 0 then "Slash" else "Backslash")
+					task.wait(0.15)
 				end
-				task.wait(0.2)
-			end
-			task.wait(0.25)
+			end)
+			local confirmed = false
+			local till = os.clock() + 6
+			repeat
+				RunService.Heartbeat:Wait()
+				local own = world.fighters[world.yourId]
+				local action = own and own.state.action
+				confirmed = action ~= nil and action.kind == "Attack" and action.id ~= 0
+			until confirmed or os.clock() > till
+			probe:FireServer({ kind = "leaving", confirmed = confirmed })
 			if test:CanLeaveTest() then
 				test:LeaveTest()
+			else
+				swinging = false
 			end
 		end
 	end)

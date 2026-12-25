@@ -71,11 +71,15 @@ export type Limb = {
 	side: number,                                        -- +1 right, -1 left (arcs are mirrored)
 }
 Pose.mix(a, b, t): State
-Pose.solve(kit, rig, center, state): (CFrame, Poses)      -- body corner, bone poses
-kit.animate(state): (Rig.Poses, number?)                  -- second value: height above the ground, studs (hop)
-kit.grip(state, limb, baseVoxelSize): CFrame              -- grip in the rest space of limb.lower
+Pose.solve(kit, rig, center, state): (CFrame, Poses, Grips?)   -- body corner, bone poses, how each limb holds something
+kit.animate(state): (Rig.Poses, number?, Grips?)          -- second value: height above the ground, studs (hop)
+kit.grip(state, limb, baseVoxelSize): CFrame              -- grip in the rest space of limb.lower, for a single question
 ```
 Actions start and end only between steps. `mix` never interpolates between two different actions.
+
+A step asks for the same poses many times (every attacker, every target, every 240 Hz tick). `Character.poseAt(alpha,
+rewind)` solves each instant once and shares the result until the character's pair of states (`prev`, `now`) is replaced.
+States are never mutated, so that pair identifies the step and no other invalidation is needed.
 
 ### Weapons and attacks
 Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `DamageProfile` adds `maxCells: number?`
@@ -100,7 +104,9 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
 its fraction of the intact strength breaks at that weakest place, wherever the damage put it, and connectivity then sees a
-real separation. `Integrity.evaluate` returns one `Status` per mutation batch:
+real separation. A search that finds a link strong enough also finds separate voxel paths that prove it. Each structure
+remembers those cells per link; while all of them exist the proof holds and the search is skipped. This is exact, not an
+approximation, and tested against the full search. `Integrity.evaluate` returns one `Status` per mutation batch:
 ```lua
 export type Status = {
 	revision: number, alive: boolean, cause: string?,
@@ -121,6 +127,11 @@ Measured reason: engine replication of posed bodies costs about 28 KB/s per body
 `A = clamp(rtt/2, 0, 0.06)`: an attack starts A seconds in. `Rw = clamp(rtt - A + 0.07, 0, 0.15)`: the attacker's swing is
 tested against targets as they were Rw ago, using current voxels. Swing against swing is never rewound. A guard blocks if
 it was up in the attacker's view **or** is up now: losing a limb is permanent, so doubt favours the defender.
+
+### Guard
+A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High), each a set of arm and blade poses
+over aim in `Weapons`. Blocking is still blade against blade; nothing is reduced by a number. A raised guard that moves to
+another line stays up on the way and cannot parry again. An attacker with latency meets the guard they saw.
 
 ## Decisions
 | question | decision |

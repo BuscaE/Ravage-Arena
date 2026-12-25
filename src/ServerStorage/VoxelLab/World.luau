@@ -24,6 +24,7 @@ export type Structure = {
 	view: VoxelView.VoxelView,
 	standing: boolean, -- held upright (anchored) while it is alive, or without a body plan while it reaches the ground
 	body: Integrity.Body?, status: Integrity.Status?, -- what its parts are for, and the verdict of the last batch
+	proofs: Integrity.Proofs?,
 	lastCorner: CFrame, -- corner pose at the previous step, for relative motion
 	isFragment: boolean,
 	bones: { VoxelGrid.BoneBounds },
@@ -118,9 +119,10 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 	self.nextId += 1
 	local parent = if standing and self.hidden then self.hidden else self.folder
 	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, self.mode, standing, parent, poses, self.options.collisionGroup)
+	local proofs = if body then table.clone(body.proofs) else nil
 	local s: Structure = {
-		id = id, source = id, grid = grid, view = view, standing = standing, body = body,
-		status = if body then Integrity.evaluate(body, grid) else nil, lastCorner = corner, isFragment = isFragment == true,
+		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
+		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true,
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
 		sample = nil, stepDt = 1 / 60,
 	}
@@ -409,7 +411,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	-- 2. Connectivity, after breaking overstretched links and overloaded one-voxel bridges.
 	if s.body then
 		for _ = 1, #s.body.bound do
-			local weak = Integrity.weakCells(s.body, grid)
+			local weak = Integrity.weakCells(s.body, grid, s.proofs)
 			if #weak == 0 then
 				break
 			end
@@ -552,7 +554,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	-- 6. One verdict per batch. A body with a plan stands while it is alive, anything else while it reaches the ground.
 	local stands = body.grounded
 	if s.standing and s.body then
-		local status = Integrity.evaluate(s.body, grid)
+		local status = Integrity.evaluate(s.body, grid, s.proofs)
 		s.status = status
 		stands = status.alive
 	end

@@ -20,7 +20,8 @@ local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
 local Checks = require(script.Parent.MultiplayerChecks)
 local Support: any = require(script.Parent.Support)
 
-local TIME_LIMIT = 170 -- seconds; the session is ended with whatever has been found
+local JOIN_LIMIT = 90 -- seconds a joining Studio client is given to start
+local TIME_LIMIT = 420 -- seconds; the session is ended with whatever has been found
 local POSE_LIMIT = 0.25 -- studs, a voxel is 0.3
 local FASTEST_ATTACK = 0.4 -- seconds; a chained sword swing is 0.41 from start to the next start
 
@@ -37,6 +38,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			failed[1] += 1
 		end
 		note(`{if ok then "PASS" else "FAIL"} {name}{if detail then ": " .. detail else ""}`)
+	end
+
+	local function untested(name: string, why: string)
+		failed[2] += 1
+		note(`NOT TESTED {name}: {why}`)
 	end
 
 	-- Observation --------------------------------------------------------------------------------------------------
@@ -111,6 +117,30 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local lastAction: { [number]: any } = {}
 	local track: { [number]: { Checks.Sample } } = {}
 	local travelled: { [Player]: number } = {}
+	-- Movement rejections, per player and per phase of the run. A respawn brings a new guard.
+	local phase = "start"
+	type Moves = { rejected: number, corrected: number, why: string? }
+	local moves: { [string]: { [string]: Moves } } = {}
+	local guards: { [any]: { rejected: number, corrected: number } } = setmetatable({}, { __mode = "k" }) :: any
+	RunService.Heartbeat:Connect(function()
+		for player, b in binding.bound do
+			local guard = b.guard
+			if not guard then
+				continue
+			end
+			local seen = guards[guard] or { rejected = 0, corrected = 0 }
+			guards[guard] = seen
+			if guard.rejected > seen.rejected then
+				moves[player.Name] = moves[player.Name] or {}
+				local m: Moves = moves[player.Name][phase] or ({ rejected = 0, corrected = 0 } :: Moves)
+				moves[player.Name][phase] = m
+				m.rejected += guard.rejected - seen.rejected
+				m.corrected += guard.corrected - seen.corrected
+				m.why = guard.why
+				seen.rejected, seen.corrected = guard.rejected, guard.corrected
+			end
+		end
+	end)
 	RunService.Heartbeat:Connect(function()
 		local now = os.clock()
 		for _, f in arena.fighters do
@@ -175,12 +205,13 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return true
 	end
 	local function join(player: Player): boolean
-		if not waitFor(40, function()
+		local began = os.clock()
+		if not waitFor(JOIN_LIMIT, function()
 			return binding:fighterOf(player) ~= nil
 		end) then
 			return false
 		end
-		local till = os.clock() + 20
+		local till = began + JOIN_LIMIT
 		repeat
 			tell(player, { cmd = "ready" })
 			if await(player, "ready", 0.5) then
@@ -224,7 +255,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	-- Stops everyone, waits until nothing changes, and compares every client with the server.
 	local sabotaged = false
-	local function settle(label: string, present: { Player })
+	local function settle(label: string, present: { Player }): { [Player]: boolean }
+		local checked: { [Player]: boolean } = {}
 		quiet = true
 		for _, player in present do
 			tell(player, { cmd = "stop" })
@@ -261,7 +293,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end
 		if not before then
 			check(`{label}: server came to rest`, false, "bodies still changing after 25 s; nothing compared")
-			return
+			quiet = false
+			return checked
 		end
 		local server = before :: { [string]: Checks.Body }
 		local count = 0
@@ -274,12 +307,20 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 				check(`{label}: {player.Name} matches the server exactly`, false, "no snapshot")
 				continue
 			end
+			checked[player] = true
 			local differences = Checks.compare(server, reply.fighters)
 			local armed = 0
 			for _, body in reply.fighters do
 				armed += if body.alive and body.weapon then 1 else 0
 			end
-			if reply.blades ~= armed then
+			-- Blades and poses exist only on a client that draws. One that does not is never a pass.
+			local drawing = reply.renderStepped > 0 and reply.frameAge < 1
+			local evidence = string.format("since the last snapshot RenderStepped %d, Heartbeat %d, ClientWorld.render %d, last frame %.1f s ago",
+				reply.renderStepped, reply.heartbeats, reply.renders, reply.frameAge)
+			if drawing and reply.renders == 0 then
+				table.insert(differences, "frames are rendered but CombatClient's loop never ran")
+			end
+			if drawing and reply.blades ~= armed then
 				table.insert(differences, `{reply.blades} blade parts for {armed} armed bodies`)
 			end
 			for _, id in reply.models do
@@ -288,7 +329,14 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 				end
 			end
 			check(`{label}: {player.Name} matches the server exactly ({count} fighters)`, #differences == 0,
-				if #differences > 0 then table.concat(differences, ", ") else nil)
+				if #differences > 0 then table.concat(differences, ", ") .. "; " .. evidence else nil)
+			if not drawing then
+				untested(`{label}: {player.Name} blades and pose`, `client not rendering ({evidence})`)
+				for _, message in reply.errors do
+					check(`{label}: no error on {player.Name}`, false, message)
+				end
+				continue
+			end
 
 			local worst, compared = 0, 0
 			for _, f in arena.fighters do
@@ -318,6 +366,36 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			end
 		end
 		quiet = false
+		return checked
+	end
+
+	-- What the engine sends when nothing happens: no swings, nobody walking.
+	local function measureQuiet(label: string, present: { Player })
+		local before = phase
+		phase, quiet = "quiet", true
+		for _, player in present do
+			tell(player, { cmd = "stop" })
+		end
+		local drives: { [any]: any } = {}
+		for _, f in arena.fighters do
+			if not playerOf(f) and f.character.drive then
+				drives[f] = f.character.drive
+				local frame = f.character.now.frame
+				f.character.drive = function()
+					return frame
+				end
+			end
+		end
+		task.wait(2)
+		local measured: string = (require :: any)(ServerStorage.VoxelLab.Net.Probe).run(arena, 5)
+		note(`quiet, {label}: {measured}`)
+		if string.find(measured, "NOT CAUGHT UP", 1, true) then
+			check(`quiet, {label}: every client caught up before the probe`, false)
+		end
+		for f, drive in drives do
+			f.character.drive = drive
+		end
+		phase, quiet = before, false
 	end
 
 	-- 1. Everyone in --------------------------------------------------------------------------------------------
@@ -347,6 +425,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	end
 	local leaver, cheater = ready[1], ready[2]
 
+	measureQuiet("before the fight", ready)
 	local probe: string? = nil
 	local probeWindow = math.max(5, seconds - 5)
 	task.spawn(function()
@@ -354,6 +433,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	end)
 	task.wait(0.5)
 	local fightStart = os.clock()
+	phase = "fight"
 	for _, player in ready do
 		tell(player, { cmd = "fight" })
 	end
@@ -367,22 +447,62 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		for _, player in Players:GetPlayers() do
 			known[player] = true
 		end
+		local began = os.clock()
+		local reached: { string } = {}
+		local function stamp(what: string)
+			table.insert(reached, string.format("%s after %.1f s", what, os.clock() - began))
+		end
+		note(string.format("AddPlayers at +%.1f s of the fight", began - fightStart))
 		local added, why = pcall(function()
 			StudioTestService:AddPlayers(1)
 		end)
-		if added then
-			waitFor(30, function()
-				for _, player in Players:GetPlayers() do
-					if not known[player] then
-						late = player
-					end
-				end
-				return late ~= nil
-			end)
+		if not added then
+			check("late joiner has a fighter and a bot", false, `AddPlayers: {why}`)
+			return
 		end
-		local joined = late ~= nil and join(late :: Player)
-		check("late joiner has a fighter and a bot", joined, if added then nil else `AddPlayers: {why}`)
-		if joined then
+		local function within(): number
+			return math.max(0, began + JOIN_LIMIT - os.clock())
+		end
+		local ok = waitFor(within(), function()
+			for _, player in Players:GetPlayers() do
+				if not known[player] then
+					late = player
+				end
+			end
+			return late ~= nil
+		end)
+		if ok then
+			local player = late :: Player
+			stamp(`player {player.Name}`)
+			ok = waitFor(within(), function()
+				return binding:fighterOf(player) ~= nil
+			end)
+			if ok then
+				stamp("fighter")
+				ok = waitFor(within(), function()
+					local character = player.Character
+					return character ~= nil and character:FindFirstChild("HumanoidRootPart") ~= nil
+				end)
+			end
+			if ok then
+				stamp("capsule")
+				ok = false
+				repeat
+					tell(player, { cmd = "ready" })
+					ok = await(player, "ready", 0.5) ~= nil
+				until ok or within() == 0 or not player.Parent
+				if ok then
+					stamp("client drawing steadily")
+				end
+			end
+		end
+		local missing = if not late then "no new player"
+			elseif not binding:fighterOf(late) then "no fighter"
+			elseif not ok then "client never drew steadily with a capsule"
+			else nil
+		check("late joiner has a fighter and a bot", ok,
+			table.concat(reached, ", ") .. (if missing then string.format("; %s after %.1f s", missing, os.clock() - began) else ""))
+		if ok then
 			tell(late :: Player, { cmd = "fight" })
 		end
 	end
@@ -394,7 +514,10 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			return f ~= nil and f.status.alive
 		end)
 		local fighter = binding:fighterOf(leaver)
+		local asked = os.clock()
 		tell(leaver, { cmd = "leave" })
+		local leaving = await(leaver, "leaving", 10)
+		local confirmedAfter = os.clock() - asked
 		local gone = waitFor(12, function()
 			return leaver.Parent == nil
 		end)
@@ -402,9 +525,14 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		if not gone or not fighter then
 			return
 		end
+		local goneAfter = os.clock() - asked
 		task.wait(0.5)
 		local action = fighter.character.now.action
-		check("leaver was in mid swing", action ~= nil and action.kind == "Attack")
+		local swings: { number } = started[fighter.id] or {}
+		check("leaver was in mid swing", action ~= nil and action.kind == "Attack", string.format(
+			"%s at removal; client saw its swing confirmed: %s (%.2f s after the order), gone %.2f s after it, last swing began %.2f s before that",
+			if action then action.kind else "no action", tostring(leaving ~= nil and leaving.confirmed), confirmedAfter, goneAfter,
+			if #swings > 0 then asked + goneAfter - (swings[#swings] :: number) else -1))
 		local left: { string } = {}
 		if table.find(arena.fighters, fighter) then
 			table.insert(left, "fighter still in the arena")
@@ -428,20 +556,23 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		task.wait(math.max(0, fightStart + at - os.clock()))
 	end
 	until_(seconds * 0.35)
-	-- A session holds eight clients at most: with eight, one has to leave before another can join.
+	-- A session holds eight clients at most: with eight, one has to leave before another can join. The fight goes on
+	-- until the joiner is in it, however long its client takes to start.
 	if clients >= 8 then
 		leave()
 		lateJoin()
+		task.wait(3)
 		until_(seconds)
 	else
 		lateJoin()
+		task.wait(3)
 		until_(seconds - 3)
-		waitFor(12, function()
+		waitFor(80, function()
 			return probe ~= nil
 		end)
 		leave()
 	end
-	waitFor(12, function()
+	waitFor(80, function()
 		return probe ~= nil
 	end)
 	task.wait(1)
@@ -452,7 +583,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			table.insert(present, player)
 		end
 	end
-	settle("after the fight", present) -- clients no longer showing the leaver is part of "exact": a ghost fails it
+	-- clients no longer showing the leaver is part of "exact": a ghost fails it
+	local compared = settle("after the fight", present)
+	check("late joiner was compared with the server", late ~= nil and compared[late :: Player] == true,
+		if late then late.Name else "there is none")
+	measureQuiet("after the fight", present)
 
 	for _, player in present do
 		check(`{player.Name}'s bot walked`, (travelled[player] or 0) > 2, string.format("%.0f studs", travelled[player] or 0))
@@ -471,7 +606,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	note(`attacks: {attackIntents} intents received, {total} passed the guard, {accepted} accepted, {hitCount} destroyed voxels`)
 
 	-- 2. Cheating client ----------------------------------------------------------------------------------------
-	quiet = true
+	phase, quiet = "cheat", true
 	waitFor(10, function()
 		local f = binding:fighterOf(cheater)
 		return f ~= nil and f.status.alive and not f.character.now.action
@@ -585,7 +720,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 				`{whileDead} reached the simulation while dead, {wrong} accepted`)
 		end
 	end
-	quiet = false
+	quiet, phase = false, "after"
 
 	for i = #present, 1, -1 do
 		if not present[i].Parent then
@@ -596,9 +731,18 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	-- 5. Numbers
 	for _, player in present do
-		local guard = binding.bound[player] and binding.bound[player].guard
-		note(string.format("%s: ping %.0f ms, movement rejections %d", player.Name, binding:latency(player) * 1000,
-			if guard then guard.rejected else -1))
+		note(string.format("%s: ping %.0f ms", player.Name, binding:latency(player) * 1000))
+	end
+	for name, phases in moves do
+		for at, m in phases do
+			note(`{name} movement in phase {at}: {m.rejected} rejected, {m.corrected} put back; last: {m.why}`)
+		end
+	end
+	for _, player in present do
+		-- Nobody cheats while fighting: being put back then is the server wronging an honest player.
+		local m = moves[player.Name] and moves[player.Name].fight
+		check(`{player.Name} was never put back while fighting honestly`, not m or m.corrected == 0,
+			if m then `{m.rejected} rejected, {m.corrected} put back` else nil)
 	end
 	note(probe or "probe: NO RESULT")
 	local silent = probe == nil
@@ -607,12 +751,13 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		silent = silent or (string.find(line, "NO REPLY", 1, true) ~= nil and string.find(line, leaverName .. ":", 1, true) ~= 1)
 	end
 	check("every client answered the probe", not silent)
+	check("every client had caught up before the probe", probe ~= nil and not string.find(probe, "NOT CAUGHT UP", 1, true))
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
 end
 
 return function(arena: any, binding: any, args: any)
 	local lines: { string } = {}
-	local failed = { 0 }
+	local failed = { 0, 0 } -- failed, not tested
 	local began = os.clock()
 	local done = false
 	local function finish(extra: string?)
@@ -624,8 +769,8 @@ return function(arena: any, binding: any, args: any)
 			failed[1] += 1
 			table.insert(lines, extra)
 		end
-		table.insert(lines, 1, string.format("%s: %d failed, %d clients, %.0f s", if failed[1] == 0 then "PASS" else "FAIL",
-			failed[1], args.clients or 2, os.clock() - began))
+		table.insert(lines, 1, string.format("%s: %d failed, %d not tested, %d clients, %.0f s", if failed[1] == 0 then "PASS" else "FAIL",
+			failed[1], failed[2], args.clients or 2, os.clock() - began))
 		StudioTestService:EndTest(table.concat(lines, "\n"))
 	end
 	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)

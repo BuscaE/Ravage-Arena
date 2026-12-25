@@ -56,6 +56,34 @@ return function(t)
 			end
 		end
 	end)
+	t.test("strength: remembered proofs never change a verdict while a body is worn down", function()
+		local rng, reused, lost = Random.new(8), 0, 0
+		for round = 1, 6 do
+			local g, b = body(1)
+			local proofs = table.clone(b.proofs)
+			while true do
+				local x, y, z = rng:NextInteger(0, g.sx - 1), rng:NextInteger(0, g.sy - 1), rng:NextInteger(0, g.sz - 1)
+				if round % 2 == 0 then
+					remove(g, 1, x, y, z, math.min(x + 2, g.sx - 1), y, math.min(z + 1, g.sz - 1)) -- a kerf
+				else
+					g:damage(g:index(x, y, z), 255)
+				end
+				local kept = table.clone(proofs)
+				local a, c = Integrity.weakCells(b, g, proofs), Integrity.weakCells(b, g)
+				expect.equal(table.concat(a, ","), table.concat(c, ","), "weak cells")
+				local s, f = Integrity.evaluate(b, g, proofs), Integrity.evaluate(b, g)
+				expect.equal(summary(s), summary(f), "verdict")
+				for name, works in f.limbs do expect.equal(s.limbs[name], works, name) end
+				for bound, proof in kept do
+					if proofs[bound] == proof then reused += 1 else lost += 1 end
+				end
+				if not f.alive and f.arms == 0 then break end
+			end
+			if round % 5 == 0 then task.wait() end
+		end
+		expect.truthy(reused > 100 and lost > 100, "both ways were exercised")
+		return `{reused} proofs reused, {lost} renewed or lost`
+	end)
 	t.test("strength: equals the smallest separating set found by brute force on 40 random structures", function()
 		local rng, nonzero = Random.new(21), 0
 		for case_ = 1, 40 do

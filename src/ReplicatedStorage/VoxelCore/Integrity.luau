@@ -26,8 +26,10 @@ export type Plan = {
 	legsToLive: number,
 }
 type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number }
--- A plan applied to one grid.
-export type Body = { plan: Plan, bound: { Bound } }
+-- Cells of separate paths that show a link to be strong enough. While all of them are there, it still is.
+export type Proofs = { [Bound]: { number } }
+-- A plan applied to one grid. proofs are those of the undamaged grid; each structure keeps its own copy.
+export type Body = { plan: Plan, bound: { Bound }, proofs: Proofs }
 export type Status = {
 	revision: number,
 	alive: boolean, cause: string?,
@@ -59,7 +61,8 @@ end
 -- Minimum number of occupied cells that separate two sets, counted up to limit. The sets themselves are anchors: only
 -- cells between them count. Below limit the second result is one such set of cells, the one nearest to `from`.
 -- Every cell may carry one path. States of the search: 2*cell = entering it, 2*cell+1 = leaving it.
-function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number): (number, { number }?)
+-- Third result, when the limit is reached: every cell of the paths, ends included.
+function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number): (number, { number }?, { number }?)
 	local state, offsets, cells = grid.state, grid.offsets, grid.cells
 	local target = buffer.create(cells)
 	for _, idx in to do
@@ -69,6 +72,7 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 	local parent = buffer.create(cells * 8) -- state + 1 that reached a state; 2^32-1 = start
 	local START = 4294967295
 	local queue = table.create(256, 0)
+	local ends: { number } = {}
 	local flow = 0
 	while flow < limit do
 		buffer.fill(parent, 0, 0)
@@ -128,9 +132,10 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 					table.insert(cut, s // 2)
 				end
 			end
-			return flow, cut
+			return flow, cut, nil
 		end
-		-- Apply the path from its end to its start.
+		-- Apply the path from its end to its start. Later paths may take over the last cells before an end, never free them.
+		table.insert(ends, reached // 2)
 		local s = reached
 		while true do
 			local p = buffer.readu32(parent, s * 4)
@@ -150,7 +155,17 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 		end
 		flow += 1
 	end
-	return flow, nil
+	local proof = ends
+	for idx = 0, cells - 1 do
+		if buffer.readu8(used, idx) == 1 then
+			table.insert(proof, idx)
+			local p = buffer.readu32(before, idx * 4)
+			if p > 0 then
+				table.insert(proof, p - 1)
+			end
+		end
+	end
+	return flow, nil, proof
 end
 
 local function neighbours(grid: VoxelGrid.VoxelGrid, cells: { number }): number
@@ -170,7 +185,7 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 		local r = buffer.readu8(grid.region, idx)
 		totals[r] = (totals[r] or 0) + 1
 	end
-	local bound: { Bound } = {}
+	local bound: { Bound }, proofs: Proofs = {}, {}
 	for _, part in plan.parts do
 		local link = part.link
 		local from = if link then cellsIn(grid, link.from, resolution) else {}
@@ -183,8 +198,10 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 			from = from, to = to, need = if link then math.max(1, math.ceil(link.keep * intact - 1e-6)) else 0,
 		}
 		table.insert(bound, entry)
+		local _, _, proof = Integrity.strength(grid, from, to, entry.need)
+		proofs[entry] = proof :: { number }
 	end
-	return { plan = plan, bound = bound }
+	return { plan = plan, bound = bound, proofs = proofs }
 end
 
 local function remaining(grid: VoxelGrid.VoxelGrid, list: { number }): number
@@ -195,6 +212,19 @@ local function remaining(grid: VoxelGrid.VoxelGrid, list: { number }): number
 	return n
 end
 
+-- Strength of a link up to what it needs, from its proof while that holds.
+local function linkStrength(grid: VoxelGrid.VoxelGrid, b: Bound, proofs: Proofs?): (number, { number }?)
+	local known = proofs and proofs[b]
+	if known and remaining(grid, known) == #known then
+		return b.need, nil
+	end
+	local flow, cut, proof = Integrity.strength(grid, b.from, b.to, b.need)
+	if proofs then
+		proofs[b] = proof :: any
+	end
+	return flow, cut
+end
+
 local function endWorks(grid: VoxelGrid.VoxelGrid, b: Bound): boolean
 	return remaining(grid, b.tip) >= #b.tip * (b.part.tipKeep or 0)
 end
@@ -202,11 +232,12 @@ end
 -- Voxels at which overstretched links give way. Several places can be equally thin (the voxels above and below a kerf);
 -- the break goes to the one with the least material around it, on a tie to the later one, because the first cut found
 -- tends to reach back into the solid side. A limb whose hand or foot is gone has nothing left to lose and is left alone.
-function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid): { number }
+-- proofs: this structure's own, updated here; leave it out to work everything out again.
+function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proofs?): { number }
 	local cells, seen = {}, {}
 	for _, b in body.bound do
 		if b.need > 1 and endWorks(grid, b) then
-			local flow, cut = Integrity.strength(grid, b.from, b.to, b.need)
+			local flow, cut = linkStrength(grid, b, proofs)
 			if flow > 0 and cut then
 				local best, least, at = cut, neighbours(grid, cut), cut
 				while true do
@@ -233,7 +264,7 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid): { number }
 end
 
 -- One verdict for the grid as it is now. Voxels only ever disappear, so nothing that stopped working works again.
-function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid): Status
+function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proofs?): Status
 	local counts: { [number]: number } = {}
 	for _, idx in grid:occupied() do
 		local r = buffer.readu8(grid.region, idx)
@@ -247,7 +278,7 @@ function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid): Status
 		local share = if b.total > 0 then (counts[part.region] or 0) / b.total else 0
 		local works = share >= part.keep
 			and endWorks(grid, b)
-			and (Integrity.strength(grid, b.from, b.to, b.need)) >= b.need
+			and (linkStrength(grid, b, proofs)) >= b.need
 		limbs[part.name], integrity[part.name] = works, share
 		if works then
 			arms += if part.kind == "Arm" then 1 else 0

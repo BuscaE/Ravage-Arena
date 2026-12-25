@@ -442,6 +442,16 @@ return function(t)
 			expect.equal(buffer.tostring(Protocol.packOccupancy(shown.grid)), buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)), `{label}: {f.id} occupancy`)
 			expect.equal(shown.state.weapon, now.weapon, `{label}: {f.id} weapon`)
 			expect.equal(shown.state.hand, now.hand, `{label}: {f.id} hand`)
+			if shown.view and now.weapon and now.hand then
+				-- The client draws the weapon from the grips of its one solve: the same frame kit.grip would give.
+				local limb = shown.kit.limbs[now.hand]
+				local blade = shown.blades[1]
+				if blade then
+					local box = require(ReplicatedStorage.VoxelCore.Weapons).get(now.weapon).boxes[1]
+					local direct = shown.corner * shown.poses[limb.lower] * shown.kit.grip(shown.state, now.hand, 0.3) * box.offset
+					expect.near((blade.CFrame.Position - direct.Position).Magnitude, 0, 1e-3, `{label}: {f.id} blade`)
+				end
+			end
 			for _, name in LIMBS do
 				expect.equal(shown.state.missing[name] == true, now.missing[name] == true, `{label}: {f.id} missing {name}`)
 			end

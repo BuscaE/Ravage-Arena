@@ -23,13 +23,14 @@ export type Verdict = { position: Vector3, accepted: boolean, correct: boolean }
 type Fields = {
 	position: Vector3, at: number, bank: number, shoveStuds: number, shoveUntil: number, strikes: number,
 	rejected: number, yaw: number,
+	corrected: number, why: string?, -- diagnostics: times the capsule was put back, and the last rejection
 }
 export type MovementGuard = typeof(setmetatable({} :: Fields, MovementGuard))
 
 function MovementGuard.new(position: Vector3, now: number): MovementGuard
 	return setmetatable({
 		position = position, at = now, bank = MovementGuard.MARGIN, shoveStuds = 0, shoveUntil = 0, strikes = 0,
-		rejected = 0, yaw = 0,
+		rejected = 0, yaw = 0, corrected = 0, why = nil,
 	} :: Fields, MovementGuard)
 end
 
@@ -72,6 +73,9 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 	if not ok then
 		self.strikes += 1
 		self.rejected += 1
+		self.why = string.format("moved %.1f, allowed %.1f, rose %.1f, cap %.0f, after %.0f ms", distance,
+			self.bank + self.shoveStuds, if ok == false and finite(observed.Y) then observed.Y - self.position.Y else 0, speedCap, dt * 1000)
+		self.corrected += if self.strikes >= MovementGuard.STRIKES then 1 else 0
 		return { position = self.position, accepted = false, correct = self.strikes >= MovementGuard.STRIKES }
 	end
 	local fromShove = math.min(self.shoveStuds, distance)

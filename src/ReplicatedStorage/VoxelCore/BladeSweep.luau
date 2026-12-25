@@ -91,15 +91,33 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 	local base = table.create(15, 0)
 	local vel = table.create(15, 0)
 	local rad = table.create(15, 0)
+	local n = 0
+	-- The current substep: blade axes, centre at its start, travel.
+	local ux, uy, uz, c0, d = Vector3.xAxis, Vector3.yAxis, Vector3.zAxis, Vector3.zero, Vector3.zero
+	local function addAxis(a: Vector3)
+		local m = a.Magnitude
+		if m < 1e-4 then
+			return -- parallel edges: already covered by a face axis
+		end
+		a /= m
+		n += 1
+		axes[n] = a
+		base[n] = c0:Dot(a)
+		vel[n] = d:Dot(a)
+		rad[n] = 0.5 * (math.abs(a.X) + math.abs(a.Y) + math.abs(a.Z))
+			+ hx * math.abs(ux:Dot(a)) + hy * math.abs(uy:Dot(a)) + hz * math.abs(uz:Dot(a)) - eps
+	end
+	local candidates, tests = 0, 0
 
 	local prev = from * blade.offset
 	for step = 1, steps do
 		local nextPose = from:Lerp(to, step / steps) * blade.offset
 		local mid = prev:Lerp(nextPose, 0.5)
-		local c0, c1 = prev.Position * inv, nextPose.Position * inv
-		local d = c1 - c0
-		local ux, uy, uz = mid.XVector, mid.YVector, mid.ZVector
-		stats.substeps += 1
+		local c1 = nextPose.Position * inv
+		c0 = prev.Position * inv
+		d = c1 - c0
+		ux, uy, uz = mid.XVector, mid.YVector, mid.ZVector
+		n = 0
 
 		-- Broad phase: cells inside the bounds of the translating box.
 		local ex = math.abs(ux.X) * hx + math.abs(uy.X) * hy + math.abs(uz.X) * hz
@@ -113,27 +131,6 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 		local z1 = math.min(gz1, math.floor(math.max(c0.Z, c1.Z) + ez))
 
 		if x0 <= x1 and y0 <= y1 and z0 <= z1 then
-			local n = 0
-			local function addAxis(a: Vector3)
-				local m = a.Magnitude
-				if m < 1e-4 then
-					return -- parallel edges: already covered by a face axis
-				end
-				a /= m
-				n += 1
-				axes[n] = a
-				base[n] = c0:Dot(a)
-				vel[n] = d:Dot(a)
-				rad[n] = 0.5 * (math.abs(a.X) + math.abs(a.Y) + math.abs(a.Z))
-					+ hx * math.abs(ux:Dot(a)) + hy * math.abs(uy:Dot(a)) + hz * math.abs(uz:Dot(a)) - eps
-			end
-			-- Blade face axes first: they reject most candidates.
-			addAxis(uy); addAxis(ux); addAxis(uz)
-			addAxis(Vector3.xAxis); addAxis(Vector3.yAxis); addAxis(Vector3.zAxis)
-			for _, u in { ux, uy, uz } do
-				addAxis(Vector3.xAxis:Cross(u)); addAxis(Vector3.yAxis:Cross(u)); addAxis(Vector3.zAxis:Cross(u))
-			end
-
 			for z = z0, z1 do
 				for y = y0, y1 do
 					local row = 1 + px * (y + 1) + pxy * (z + 1)
@@ -146,14 +143,22 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 						if seen and not countDuplicates then
 							continue
 						end
-						stats.candidates += 1
+						candidates += 1
+						if n == 0 then
+							-- Blade face axes first: they reject most candidates.
+							addAxis(uy); addAxis(ux); addAxis(uz)
+							addAxis(Vector3.xAxis); addAxis(Vector3.yAxis); addAxis(Vector3.zAxis)
+							addAxis(Vector3.xAxis:Cross(ux)); addAxis(Vector3.yAxis:Cross(ux)); addAxis(Vector3.zAxis:Cross(ux))
+							addAxis(Vector3.xAxis:Cross(uy)); addAxis(Vector3.yAxis:Cross(uy)); addAxis(Vector3.zAxis:Cross(uy))
+							addAxis(Vector3.xAxis:Cross(uz)); addAxis(Vector3.yAxis:Cross(uz)); addAxis(Vector3.zAxis:Cross(uz))
+						end
 
 						-- Narrow phase: intersect the overlap interval of every axis.
 						local p = Vector3.new(x + 0.5, y + 0.5, z + 0.5)
 						local t0, t1 = 0, 1
 						local hit = true
 						for i = 1, n do
-							stats.tests += 1
+							tests += 1
 							local s = p:Dot(axes[i]) - base[i]
 							local r, v = rad[i], vel[i]
 							if math.abs(v) < 1e-7 then
@@ -196,6 +201,9 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 		end
 		prev = nextPose
 	end
+	stats.substeps += steps
+	stats.candidates += candidates
+	stats.tests += tests
 end
 
 return BladeSweep
