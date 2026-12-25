@@ -1,0 +1,253 @@
+--!strict
+-- Turns fighter state into wire messages. It reads fighters and never changes them.
+--
+-- Changes are found by comparing each fighter with what was last sent, after the simulation step, so no combat code
+-- has to remember to announce them. A client is sent nothing until it says it is listening; then it gets one
+-- snapshot per fighter, and from that moment the same reliable stream of changes as everyone else.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+
+local Replicator = {}
+Replicator.__index = Replicator
+
+Replicator.MOTION_INTERVAL = 1 / 30
+
+export type Transport = {
+	send: (client: any, payload: buffer) -> (),
+	sendMotion: (client: any, payload: buffer) -> (),
+}
+
+type Sent = {
+	fighter: any, rev: number, gridRevision: number, count: number, occupancy: buffer,
+	action: any, supports: any, weapon: string?, hand: string?, statusRevision: number,
+}
+type Fields = {
+	transport: Transport, clock: () -> number,
+	fighters: { Sent }, clients: { any }, owner: { [number]: any }, ownId: { [any]: number },
+	destroyed: { [number]: { number } }, velocity: { [number]: Vector3 },
+	seq: number, since: number,
+}
+export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
+
+function Replicator.new(transport: Transport, clock: () -> number): Replicator
+	return setmetatable({
+		transport = transport, clock = clock, fighters = {}, clients = {}, owner = {}, ownId = {},
+		destroyed = {}, velocity = {}, seq = 0, since = 0,
+	} :: Fields, Replicator)
+end
+
+local function missingLimbs(f: any): { string }
+	local list: { string } = {}
+	for name, gone in f.character.now.missing or {} do
+		if gone then
+			table.insert(list, name)
+		end
+	end
+	table.sort(list)
+	return list
+end
+
+local function alive(f: any): boolean
+	return f.status == nil or f.status.alive
+end
+
+local function motion(f: any): Protocol.Motion
+	local s = f.character.now
+	local look = s.frame.LookVector
+	return { id = f.id, pos = s.frame.Position, yaw = math.atan2(-look.X, -look.Z), phase = s.phase, walk = s.walk, time = s.time }
+end
+
+local function broadcast(self: Replicator, message: Protocol.Message)
+	if #self.clients == 0 then
+		return
+	end
+	local payload = Protocol.encode(message)
+	for _, client in self.clients do
+		self.transport.send(client, payload)
+	end
+end
+
+local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
+	local f = sent.fighter
+	local s = f.character.now
+	local now = self.clock()
+	return {
+		type = "spawn", id = f.id, rev = sent.rev, kit = f.kitName or "Humanoid", resolution = f.character.resolution or 1,
+		occupancy = sent.occupancy, supports = s.supports or {}, missing = missingLimbs(f), alive = alive(f),
+		weapon = s.weapon, hand = s.hand, motion = motion(f),
+		time = now, startTime = now - (s.actionT or 0), action = s.action,
+	}
+end
+
+local function find(self: Replicator, id: number): (Sent?, number?)
+	for i, sent in self.fighters do
+		if sent.fighter.id == id then
+			return sent, i
+		end
+	end
+	return nil, nil
+end
+
+function Replicator.spawned(self: Replicator, f: any)
+	if find(self, f.id) then
+		return
+	end
+	local s = f.character.now
+	local grid = f.character.structure.grid
+	local sent: Sent = {
+		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
+		occupancy = Protocol.packOccupancy(grid), action = s.action, supports = s.supports,
+		weapon = s.weapon, hand = s.hand, statusRevision = if f.status then f.status.revision else 0,
+	}
+	table.insert(self.fighters, sent)
+	broadcast(self, snapshot(self, sent))
+end
+
+function Replicator.removed(self: Replicator, f: any)
+	local _, i = find(self, f.id)
+	if not i then
+		return
+	end
+	table.remove(self.fighters, i)
+	local client = self.owner[f.id]
+	if client ~= nil then
+		self.ownId[client] = nil
+		self.owner[f.id] = nil
+	end
+	self.destroyed[f.id], self.velocity[f.id] = nil :: any, nil :: any
+	broadcast(self, { type = "removed", id = f.id })
+end
+
+-- Optional hint from the simulation: which cells were destroyed (not merely detached), for effects.
+function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocity: Vector3?)
+	local list = self.destroyed[f.id] or {}
+	for _, idx in cells do
+		if #list >= Protocol.MAX_DESTROYED then
+			break
+		end
+		table.insert(list, idx)
+	end
+	self.destroyed[f.id] = list
+	self.velocity[f.id] = velocity or self.velocity[f.id] or Vector3.zero
+end
+
+-- The capsule is client-owned, so a push has to be carried out by its owner.
+function Replicator.shove(self: Replicator, f: any, velocity: Vector3)
+	local client = self.owner[f.id]
+	if client ~= nil and table.find(self.clients, client) then
+		self.transport.send(client, Protocol.encode({ type = "shove", velocity = velocity }))
+	end
+end
+
+-- Which fighter this client controls.
+function Replicator.assign(self: Replicator, client: any, id: number)
+	local previous = self.ownId[client]
+	if previous then
+		self.owner[previous] = nil
+	end
+	self.ownId[client] = id
+	self.owner[id] = client
+	if table.find(self.clients, client) then
+		self.transport.send(client, Protocol.encode({ type = "welcome", version = Protocol.VERSION, yourId = id }))
+	end
+end
+
+-- The client is listening. Changes not yet sent are flushed to the earlier clients first, so that the snapshots and
+-- the stream that follows them agree.
+function Replicator.ready(self: Replicator, client: any)
+	if table.find(self.clients, client) then
+		return
+	end
+	self:flush()
+	table.insert(self.clients, client)
+	local own = self.ownId[client]
+	self.transport.send(client, Protocol.encode({ type = "welcome", version = Protocol.VERSION, yourId = own or 0 }))
+	for _, sent in self.fighters do
+		self.transport.send(client, Protocol.encode(snapshot(self, sent)))
+	end
+end
+
+function Replicator.leave(self: Replicator, client: any)
+	local i = table.find(self.clients, client)
+	if i then
+		table.remove(self.clients, i)
+	end
+	local own = self.ownId[client]
+	if own then
+		self.owner[own] = nil
+		self.ownId[client] = nil
+	end
+end
+
+-- Sends every change since the last call.
+function Replicator.flush(self: Replicator)
+	local now = self.clock()
+	for _, sent in self.fighters do
+		local f = sent.fighter
+		local s = f.character.now
+		local grid = f.character.structure.grid
+		local bodyChanged = sent.supports ~= s.supports
+		if grid.revision ~= sent.gridRevision or grid.count ~= sent.count then
+			sent.gridRevision = grid.revision
+			if grid.count ~= sent.count then
+				sent.count = grid.count
+				sent.occupancy = Protocol.packOccupancy(grid)
+				bodyChanged = true
+			end
+		end
+		if bodyChanged then
+			sent.supports = s.supports
+			sent.rev = (sent.rev + 1) % 65536
+			broadcast(self, {
+				type = "body", id = f.id, rev = sent.rev, occupancy = sent.occupancy, supports = s.supports or {},
+				destroyed = self.destroyed[f.id] or {}, velocity = self.velocity[f.id] or Vector3.zero,
+			})
+			self.destroyed[f.id], self.velocity[f.id] = nil :: any, nil :: any
+		end
+		local statusRevision = if f.status then f.status.revision else 0
+		if statusRevision ~= sent.statusRevision then
+			sent.statusRevision = statusRevision
+			broadcast(self, { type = "status", id = f.id, alive = alive(f), missing = missingLimbs(f) })
+		end
+		if s.weapon ~= sent.weapon or s.hand ~= sent.hand then
+			sent.weapon, sent.hand = s.weapon, s.hand
+			broadcast(self, { type = "equipped", id = f.id, weapon = s.weapon, hand = s.hand })
+		end
+		-- Actions are never mutated (a change is a clone), so identity is enough.
+		if s.action ~= sent.action then
+			sent.action = s.action
+			broadcast(self, { type = "action", id = f.id, time = now, startTime = now - (s.actionT or 0), action = s.action })
+		end
+	end
+end
+
+-- Call after every simulation step.
+function Replicator.step(self: Replicator, dt: number)
+	self:flush()
+	self.since += dt
+	if self.since < Replicator.MOTION_INTERVAL - 1e-6 then
+		return
+	end
+	self.since = math.min(self.since - Replicator.MOTION_INTERVAL, Replicator.MOTION_INTERVAL)
+	if #self.clients == 0 or #self.fighters == 0 then
+		return
+	end
+	local records: { Protocol.Motion } = {}
+	for _, sent in self.fighters do
+		if alive(sent.fighter) then
+			table.insert(records, motion(sent.fighter))
+		end
+	end
+	local now = self.clock()
+	for first = 1, #records, Protocol.MAX_MOTION do
+		local part = table.move(records, first, math.min(first + Protocol.MAX_MOTION - 1, #records), 1, {})
+		self.seq = (self.seq + 1) % 65536
+		local payload = Protocol.encodeMotion(self.seq, now, part)
+		for _, client in self.clients do
+			self.transport.sendMotion(client, payload)
+		end
+	end
+end
+
+return Replicator

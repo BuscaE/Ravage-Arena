@@ -3,13 +3,14 @@
 local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local AssetService = game:GetService("AssetService")
-local Lab = script.Parent
 local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Lab = script.Parent
 local Mannequin = require(Core.Mannequin)
 local VoxelView = require(Core.VoxelView)
 local Attack = require(Core.Attack)
-local World = require(Lab.World)
 local Humanoid = require(Core.Humanoid)
+local World = require(Lab.World)
+local Arena = require(Lab.Arena)
 local Character = require(Lab.Character)
 
 local Bench = {}
@@ -83,7 +84,7 @@ local function sample(label, seconds)
 		t += RunService.Heartbeat:Wait()
 		local now = os.clock()
 		table.insert(dt, (now - prev) * 1000); prev = now
-		table.insert(phys, Stats.PhysicsStepTimeMs); table.insert(hb, Stats.HeartbeatTimeMs)
+		table.insert(phys, Stats.PhysicsStepTime * 1000); table.insert(hb, Stats.HeartbeatTime * 1000)
 		moving = math.max(moving, Stats.MovingPrimitivesCount); contacts = math.max(contacts, Stats.ContactsCount)
 	end
 	return string.format("%s: frame ms p50 %.1f p95 %.1f max %.1f | physics ms p50 %.2f p95 %.2f max %.2f | heartbeat ms p50 %.2f max %.2f | peak moving %d contacts %d",
@@ -137,29 +138,6 @@ function Bench.physics(resolution, copies, seconds)
 		task.wait(1)
 	end
 	return table.concat(out, "\n")
-end
-
--- 3. Several characters cut on the same frame, through the real pipeline.
-function Bench.crowd(resolution, count)
-	local worlds = {}
-	for i = 1, count do
-		local f = newFolder()
-		local at = ORIGIN * CFrame.new(((i - 1) % 4 - 1.5) * 9, 0, -((i - 1) // 4) * 9)
-		local w = World.new(f)
-		w:spawn(Mannequin.build(resolution, 0.3, 1), corner(at), true)
-		worlds[i] = { w, at, f }
-	end
-	task.wait(1)
-	workspace:SetAttribute("BenchPhase", `crowd r{resolution}x{count}`)
-	RunService.Heartbeat:Wait()
-	local t0 = os.clock()
-	for _, e in worlds do swing(e[1], "Diagonal", e[2]) end
-	local ms = (os.clock() - t0) * 1000
-	local line = string.format("crowd res %d x%d: all sweeps+cuts in one frame %.1f ms | ", resolution, count, ms) .. sample("after", 3)
-	workspace:SetAttribute("BenchPhase", "")
-	for _, e in worlds do e[3]:Destroy() end
-	task.wait(1)
-	return line
 end
 
 -- 4. Repeated attacks and resets: growth of instances and memory.
@@ -301,56 +279,152 @@ function Bench.articulation(n)
 	return table.concat(out, "\n")
 end
 
--- 7. Whole frames with `pairs_` attackers and targets. fight = false: everyone walks. fight = true: every attacker
--- also attacks without pause while its target walks through its reach; targets are replaced every 1.5 s so that every
--- swing has something to hit. Attackers start staggered; stagger = false makes them all cut on the same frame.
-function Bench.moving(resolution, pairs_, seconds, fight, stagger)
-	local f = newFolder()
-	local w = World.new(f)
-	local list = {}
-	local function target(at) local c = Character.new(w, Humanoid, at * CFrame.new(-3, 0, -3) * CFrame.Angles(0, -math.pi / 2, 0), resolution, false); c.speed, c.turn = 5, 1.8; return c end
-	for i = 1, pairs_ do
-		local at = ORIGIN * CFrame.new(((i - 1) % 4 - 1.5) * 14, 0, -((i - 1) // 4) * 14)
-		local a = Character.new(w, Humanoid, at, resolution, true)
-		if not fight then a.speed, a.turn = 4, 1.2 end
-		list[i] = { at = at, a = a, t = target(at) }
+-- 7. A real fight: 2, 4, 8 or 16 fighters in ONE arena, so every swing is tested against every body.
+-- One call is one row of the matrix and takes about 3 + seconds. layout "melee": a ring, everyone in reach of a
+-- neighbour; "duel": separate pairs. A row is INVALID when the driver errored, nothing was attacked or nothing was cut.
+-- Server numbers only. In a solo Play session the client shares the process: use a server + client test for totals.
+local function summary(list)
+	if #list == 0 then return "-" end
+	return string.format("%.2f/%.2f/%.2f", pct(list, 0.5), pct(list, 0.95), pct(list, 1))
+end
+
+function Bench.arena(fighters, seconds, layout, resolution)
+	seconds, layout, resolution = seconds or 20, layout or "melee", resolution or 1
+	local folder = newFolder()
+	local series = {}
+	local function add(k, v)
+		local list = series[k]
+		if not list then list = {}; series[k] = list end
+		table.insert(list, v)
 	end
-	task.wait(1)
-	local label = `r{resolution}x{pairs_ * 2}{if fight then " fight" else " walk"}`
-	workspace:SetAttribute("BenchPhase", label)
-	local script_, cuts, bodies, parts, running = {}, 0, 0, 0, true
-	local clock, memory, instances = 0, gcinfo(), Stats.InstanceCount
-	task.spawn(function()
-		while running do
-			local dt = RunService.Heartbeat:Wait()
-			local t0 = os.clock()
-			debug.profilebegin("VoxelCharacters")
-			local all = {}
-			clock += dt
-			for i, e in list do
-				local offset = if stagger == false then 0 else (i - 1) / pairs_ * 0.75
-				if fight and clock > (e.due or 0) + offset then
-					e.due = (e.due or 0) + 1.5
-					w:remove(e.t.structure); e.t = target(e.at)
-				end
-				if fight and clock > offset then e.a:startAttack(if cuts % 2 == 0 then "Slash" else "Chop") end
-				table.insert(all, e.a); table.insert(all, e.t)
+	local attacks, cuts, destroyed, detached, respawns, clashes = 0, 0, 0, 0, 0, 0
+	local arena
+	local ok, err = pcall(function()
+		arena = Arena.new(folder, { resolution = resolution })
+		arena.listener = { clash = function() clashes += 1 end }
+		local world = arena.world
+		local sweepTime, commitTime = 0, 0
+		local sweep, commit, commitAll = world.sweep, world.commit, world.commitAll
+		local function timed(fn, into)
+			return function(...)
+				local t0 = os.clock()
+				local result = fn(...)
+				into(os.clock() - t0)
+				return result
 			end
-			cuts += #Character.updateAll(w, all, dt)
-			w:endStep()
-			debug.profileend()
-			table.insert(script_, (os.clock() - t0) * 1000)
-			local b, p = #w.looseCubes:GetChildren(), 0
-			for _, s in w.structures do b += if s.view.root.Anchored then 0 else 1; p += s.view.boxCount end
-			bodies, parts = math.max(bodies, b), math.max(parts, p)
+		end
+		world.sweep = timed(sweep, function(d) sweepTime += d end)
+		-- commit may call commitAll: only the outermost call is counted
+		local inCommit = false
+		local function committing(fn)
+			return function(...)
+				if inCommit then return fn(...) end
+				inCommit = true
+				local t0 = os.clock()
+				local result = fn(...)
+				commitTime += os.clock() - t0
+				inCommit = false
+				return result
+			end
+		end
+		world.commit, world.commitAll = committing(commit), committing(commitAll)
+
+		local slots, list = {}, {}
+		for i = 1, fighters do
+			local at
+			if layout == "melee" then
+				local angle = (i - 1) / fighters * 2 * math.pi
+				at = ORIGIN * CFrame.Angles(0, angle, 0) * CFrame.new(0, 0, math.max(1.7, fighters * 2.6 / (2 * math.pi)))
+			else
+				local pair, side = (i - 1) // 2, (i - 1) % 2
+				local base = ORIGIN * CFrame.new((pair % 4 - 1.5) * 14, 0, -(pair // 4) * 14)
+				at = if side == 0 then base else base * CFrame.new(0, 0, -3.4) * CFrame.Angles(0, math.pi, 0)
+			end
+			slots[i] = { at = at, next = (i - 1) / fighters * 0.75 }
+		end
+		local function place(i)
+			list[i] = arena:spawn({ kit = Humanoid, frame = slots[i].at, weapon = "Sword" })
+		end
+		for i = 1, fighters do place(i) end
+
+		local rng = Random.new(1)
+		local clock, poll = 0, 0
+		local function frame(dt, measure)
+			clock += dt
+			for i, f in list do
+				local action = f.character.now.action
+				if not f.status.alive or (f.status.arms == 0 and not action) then
+					arena:remove(f); place(i)
+					respawns += 1
+				elseif clock >= slots[i].next then
+					slots[i].next = clock + 0.9
+					f.character.turn = rng:NextNumber(-1, 1)
+					local move = if f.character.now.weapon then ({ "Slash", "Backslash", "Chop" })[rng:NextInteger(1, 3)] else "Kick"
+					if arena:request(f, { kind = "Attack", move = move, pitch = rng:NextNumber(-0.8, 0.4) }) and measure then
+						attacks += 1
+					end
+				end
+			end
+			sweepTime, commitTime = 0, 0
+			local t0 = os.clock()
+			local reports = arena:step(dt)
+			local took = (os.clock() - t0) * 1000
+			if not measure then return end
+			add("step", took); add("sweep", sweepTime * 1000); add("commit", commitTime * 1000)
+			for _, r in reports do
+				if r.destroyed > 0 then cuts += 1 end
+				destroyed += r.destroyed; detached += r.detached
+				add("connectivity", r.ms.connect + r.ms.bridge); add("cut", r.ms.total)
+			end
+		end
+		local function census()
+			local parts = #world.looseCubes:GetChildren()
+			for _, s in world.structures do parts += s.view.boxCount end
+			local seen, assemblies = {}, 0
+			for _, p in folder:GetDescendants() do
+				if p:IsA("BasePart") then
+					local root = p.AssemblyRootPart
+					if root and not root.Anchored and not seen[root] then seen[root] = true; assemblies += 1 end
+				end
+			end
+			add("parts", parts); add("assemblies", assemblies); add("structures", #world.structures); add("drops", #world.drops)
+			add("moving", Stats.MovingPrimitivesCount); add("contacts", Stats.ContactsCount)
+			add("sendKbps", Stats.DataSendKbps); add("recvKbps", Stats.DataReceiveKbps); add("physicsSendKbps", Stats.PhysicsSendKbps)
+			add("memoryMb", Stats:GetTotalMemoryUsageMb()); add("heapMb", gcinfo() / 1024); add("instances", Stats.InstanceCount)
+		end
+		local t = 0
+		while t < 3 + seconds do
+			local dt = RunService.Heartbeat:Wait()
+			t += dt
+			local measure = t > 3
+			if measure then
+				workspace:SetAttribute("BenchPhase", `{layout} n{fighters} r{resolution}`)
+				add("frame", dt * 1000)
+				add("heartbeat", Stats.HeartbeatTime * 1000); add("physics", Stats.PhysicsStepTime * 1000)
+				poll += dt
+				if poll >= 0.5 then poll = 0; census() end
+			end
+			frame(dt, measure)
 		end
 	end)
-	local line = sample(label, seconds)
-	running = false
 	workspace:SetAttribute("BenchPhase", "")
-	f:Destroy()
-	task.wait(1)
-	return line .. string.format(" | character script ms p50 %.2f p95 %.2f max %.2f | cuts %d, peak bodies %d, peak parts %d, heap %.1f->%.1f MB, instances %d->%d", pct(script_, 0.5), pct(script_, 0.95), pct(script_, 1), cuts, bodies, parts, memory / 1024, gcinfo() / 1024, instances, Stats.InstanceCount)
+	if arena then pcall(arena.clear, arena) end
+	folder:Destroy()
+
+	local head = `arena {layout} n{fighters} r{resolution} {seconds}s`
+	if not ok then return `INVALID {head}: driver error: {err}` end
+	if attacks == 0 or cuts == 0 then return `INVALID {head}: {attacks} attacks, {cuts} cuts` end
+	local lines = { `{head}: {attacks} attacks, {cuts} cuts, {destroyed} voxels destroyed, {detached} pieces, {clashes} clashes, {respawns} respawns` }
+	for _, group in {
+		{ "server ms p50/p95/max", { "frame", "heartbeat", "physics", "step", "sweep", "commit", "cut", "connectivity" } },
+		{ "scene p50/p95/max", { "parts", "assemblies", "structures", "drops", "moving", "contacts" } },
+		{ "memory and network p50/p95/max", { "memoryMb", "heapMb", "instances", "sendKbps", "recvKbps", "physicsSendKbps" } },
+	} do
+		local out = {}
+		for _, k in group[2] do table.insert(out, `{k} {summary(series[k] or {})}`) end
+		table.insert(lines, `{group[1]}: {table.concat(out, " | ")}`)
+	end
+	return table.concat(lines, "\n")
 end
 
 return Bench

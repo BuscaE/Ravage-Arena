@@ -1,0 +1,317 @@
+--!strict
+-- What one fighter is doing, and what they may do next. Pure: times are seconds on any clock the caller likes.
+-- It produces Pose.Action values, which are never mutated. The action time of m.action is now - m.since.
+
+local Weapons = require(script.Parent.Weapons)
+local Pose = require(script.Parent.Pose)
+
+export type Caps = {
+	alive: boolean,
+	limbs: { [string]: boolean }, -- limb name -> still works
+	weapon: string?, hand: string?, -- held weapon and the limb holding it
+}
+export type Intent = {
+	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown",
+	move: string?, pitch: number?,
+	advance: number?, -- latency compensation: the action starts this far in
+}
+export type Event = {
+	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost",
+	at: number?, -- action time of the stop (Attack.stoppedAt)
+	duration: number?, -- recoil or stagger length
+}
+export type Phase = "Idle" | "Windup" | "Active" | "Recovery" | "Recoil" | "Guard" | "Stagger" | "Dead"
+export type Machine = {
+	action: Pose.Action?, since: number, nextId: number, dead: boolean,
+	advance: number,
+	buffered: { intent: Intent, expires: number }?,
+	readyAt: { [string]: number },
+}
+
+local BUFFER = 0.25
+local FEINT_TIME = 0.15
+local LOST_TIME = 0.3
+local PARRIED_TIME = 0.7
+
+local CombatState = {}
+
+function CombatState.new(): Machine
+	return { action = nil, since = 0, nextId = 1, dead = false, advance = 0, buffered = nil, readyAt = {} }
+end
+
+local function working(w: Weapons.Weapon, caps: Caps): number
+	local n = 0
+	for _, limb in w.limbs do
+		if caps.limbs[limb] then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Which weapon, move and limb a request means, or why it cannot be done.
+local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
+	local held = if caps.weapon then Weapons.all[caps.weapon] else nil
+	local kick = Weapons.all.Kick
+	if kick.moves[id] and not (held and held.moves[id]) then
+		for _, limb in kick.limbs do
+			if caps.limbs[limb] then
+				return kick, kick.moves[id], limb
+			end
+		end
+		return nil, nil, "no leg to kick with"
+	end
+	local hand = caps.hand
+	if not held or not hand then
+		return nil, nil, "unarmed"
+	elseif not held.moves[id] then
+		return nil, nil, "unknown move"
+	elseif not caps.limbs[hand] or working(held, caps) < held.hands then
+		return nil, nil, "not enough arms"
+	end
+	return held, held.moves[id], hand
+end
+
+-- A copy of an action as it was at time t, keeping only as much history as its pose at t still depends on.
+local function frozen(a: Pose.Action, t: number): Pose.Action
+	local copy = table.clone(a)
+	local settled = a.kind == "Attack" and math.min(t, a.stopAt or math.huge) >= a.startup
+	if settled or not a.from then
+		copy.from, copy.fromT = nil, nil
+	else
+		copy.from = frozen(a.from, a.fromT or 0)
+	end
+	return copy
+end
+
+local function set(m: Machine, action: Pose.Action, since: number)
+	m.action, m.since = action, since
+	m.nextId += 1
+end
+
+local function attack(m: Machine, now: number, w: Weapons.Weapon, move: Weapons.Move, limb: string, pitch: number, startup: number, advance: number, from: Pose.Action?, fromT: number?)
+	local duration = startup + move.active + move.recovery
+	m.advance = advance
+	m.readyAt[`{w.id}/{move.id}`] = now - advance + duration + move.cooldown
+	m.buffered = nil
+	set(m, {
+		id = m.nextId, kind = "Attack", weapon = w.id, move = move.id, limb = limb,
+		pitch = math.clamp(pitch, move.arc.pitchMin, move.arc.pitchMax),
+		startup = startup, duration = duration, from = from, fromT = fromT,
+	}, now - advance)
+end
+
+-- Starts a move from a standing start (or out of a guard or a feint). Returns why not.
+local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance: number): string?
+	local w, move, limb = choose(intent.move or "", caps)
+	if not w or not move then
+		return limb
+	elseif not table.find(w.openers, move.id) then
+		return "not an opener"
+	elseif (m.readyAt[`{w.id}/{move.id}`] or 0) > now + 1e-9 then
+		return "cooldown"
+	end
+	local from, fromT = nil :: Pose.Action?, nil :: number?
+	if m.action then
+		fromT = now - m.since
+		from = frozen(m.action, fromT :: number)
+	end
+	attack(m, now, w, move, limb, intent.pitch or 0, move.startup, math.clamp(advance, 0, move.startup * 0.5), from, fromT)
+	return nil
+end
+
+local function stagger(m: Machine, now: number, duration: number, label: string?, from: Pose.Action?, fromT: number?)
+	local a = m.action
+	if not from and a then
+		fromT = now - m.since
+		from = frozen(a, fromT :: number)
+	end
+	m.buffered = nil
+	set(m, {
+		id = m.nextId, kind = "Stagger", weapon = if from then from.weapon else "", move = label,
+		limb = if from then from.limb else "", pitch = if from then from.pitch else 0,
+		startup = 0, duration = duration, from = from, fromT = fromT,
+	}, now)
+end
+
+-- Can the limbs still carry on with the running attack or guard?
+local function supported(a: Pose.Action, caps: Caps): boolean
+	local w = Weapons.all[a.weapon]
+	if not caps.limbs[a.limb] then
+		return false
+	end
+	return w.hands == 0 or (caps.weapon == a.weapon and caps.hand == a.limb and working(w, caps) >= w.hands)
+end
+
+-- Time-driven transitions: loss of a limb or of life, chaining, the end of an action, buffered moves.
+function CombatState.update(m: Machine, now: number, caps: Caps)
+	if m.dead or not caps.alive then
+		m.dead, m.action, m.buffered = true, nil, nil
+		return
+	end
+	local a = m.action
+	if a and a.kind ~= "Stagger" and not supported(a, caps) then
+		stagger(m, now, LOST_TIME, nil)
+		return
+	end
+	local buffered = m.buffered
+	if buffered and now > buffered.expires then
+		buffered, m.buffered = nil, nil
+	end
+	if not a then
+		if buffered and open(m, buffered.intent, now, caps, 0) == nil then
+			m.buffered = nil
+		end
+		return
+	end
+	local t = now - m.since
+	if a.kind == "Attack" and buffered and not a.stopAt then
+		local move = Weapons.all[a.weapon].moves[a.move :: string]
+		local w, follow, limb = choose(buffered.intent.move or "", caps)
+		if w and follow and w.id == a.weapon and table.find(move.next, follow.id)
+			and t + 1e-9 >= a.startup + move.active + move.chainAt then
+			attack(m, now, w, follow, limb, buffered.intent.pitch or 0, follow.chainStartup, 0, frozen(a, t), t)
+			return
+		end
+	end
+	if t + 1e-9 >= a.duration then
+		m.action = nil
+		if buffered then
+			if open(m, buffered.intent, now, caps, 0) == nil then
+				m.buffered = nil
+			end
+		end
+	end
+end
+
+function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps): (boolean, string?)
+	CombatState.update(m, now, caps)
+	if m.dead then
+		return false, "dead"
+	end
+	local pitch = intent.pitch or 0
+	if pitch ~= pitch or math.abs(pitch) == math.huge then
+		return false, "bad pitch"
+	end
+	local advance = intent.advance or 0
+	if not (advance >= 0 and advance < math.huge) then
+		return false, "bad advance"
+	end
+	local kind = intent.kind :: string -- the value comes from outside, whatever its type says
+	if kind ~= "Attack" and kind ~= "Feint" and kind ~= "GuardUp" and kind ~= "GuardDown" then
+		return false, "unknown intent"
+	end
+	local a = m.action
+	local t = if a then now - m.since else 0
+
+	if intent.kind == "Attack" then
+		if a and a.kind == "Attack" then
+			if not a.stopAt and t < a.startup then
+				return false, "busy"
+			end
+			local _, move, why = choose(intent.move or "", caps)
+			if not move then
+				return false, why
+			end
+			m.buffered = { intent = intent, expires = now + BUFFER }
+			return true, nil
+		elseif a and a.kind == "Stagger" then
+			if a.move ~= "Feint" then
+				return false, "staggered"
+			end
+			m.buffered = { intent = intent, expires = now + BUFFER }
+			return true, nil
+		end
+		local why = open(m, intent, now, caps, advance)
+		return why == nil, why
+	elseif intent.kind == "GuardDown" then
+		if not a or a.kind ~= "Guard" or a.releasedAt then
+			return false, "not guarding"
+		end
+		local lowered = table.clone(a)
+		lowered.releasedAt = t
+		lowered.duration = t + (Weapons.all[a.weapon].guard :: Weapons.Guard).lower
+		m.action = lowered
+		return true, nil
+	end
+
+	-- Feint and GuardUp may both abandon a windup, but only early in it. The player's view of time is `advance`
+	-- behind, so that much is given back; never once the blade is live.
+	local feintable = false
+	if a and a.kind == "Attack" and not a.stopAt and t < a.startup then
+		local move = Weapons.all[a.weapon].moves[a.move :: string]
+		feintable = t - m.advance < math.min(move.cancelUntil, a.startup * 0.6)
+	end
+	if intent.kind == "Feint" then
+		if not a or not feintable then
+			return false, "too late"
+		end
+		m.readyAt[`{a.weapon}/{a.move}`] = now + FEINT_TIME
+		stagger(m, now, FEINT_TIME, "Feint")
+		return true, nil
+	end
+	local w = if caps.weapon then Weapons.all[caps.weapon] else nil
+	local hand = caps.hand
+	if not w or not w.guard or not hand or not caps.limbs[hand] or working(w, caps) < w.hands then
+		return false, "cannot guard"
+	elseif a and not feintable and not (a.kind == "Guard" and a.releasedAt) then
+		return false, "busy"
+	end
+	local from, fromT = nil :: Pose.Action?, nil :: number?
+	if a then
+		from, fromT = frozen(a, t), t
+	end
+	m.buffered = nil
+	set(m, {
+		id = m.nextId, kind = "Guard", weapon = w.id, limb = hand, pitch = math.clamp(pitch, -0.6, 0.6),
+		startup = w.guard.raise, duration = math.huge, from = from, fromT = fromT,
+	}, now)
+	return true, nil
+end
+
+-- Something done to the fighter. Call between steps.
+function CombatState.interrupt(m: Machine, event: Event, now: number)
+	local a = m.action
+	if m.dead then
+		return
+	end
+	local kind = event.kind
+	if kind == "Hit" or kind == "WeaponLost" then
+		local duration = event.duration or (if kind == "WeaponLost" then LOST_TIME else 0)
+		if duration > 0 then
+			stagger(m, now, duration, nil)
+		end
+	elseif a and a.kind == "Attack" and not a.stopAt then
+		local stopped = table.clone(a)
+		local at: number = event.at or (now - m.since)
+		stopped.stopAt = at
+		if kind == "Parried" then
+			stagger(m, now, event.duration or PARRIED_TIME, nil, frozen(stopped, now - m.since), now - m.since)
+		else
+			stopped.duration = at + (event.duration or Weapons.all[a.weapon].clashRecoil)
+			m.action = stopped
+		end
+	end
+end
+
+function CombatState.phase(m: Machine, now: number): Phase
+	local a = m.action
+	if m.dead then
+		return "Dead"
+	elseif not a then
+		return "Idle"
+	elseif a.kind ~= "Attack" then
+		return a.kind :: any
+	end
+	local t = now - m.since
+	if a.stopAt then
+		return "Recoil"
+	elseif t < a.startup then
+		return "Windup"
+	elseif t < a.startup + Weapons.all[a.weapon].moves[a.move :: string].active then
+		return "Active"
+	end
+	return "Recovery"
+end
+
+return CombatState

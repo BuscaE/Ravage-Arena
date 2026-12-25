@@ -20,14 +20,15 @@ export type Blade = {
 	size: Vector3, -- studs: X = edge direction, Y = thickness, Z = length
 	offset: CFrame, -- blade centre relative to the grip
 }
--- hits maps cell index -> blade velocity at first contact (studs/s, grid-local axes).
-export type Hits = { map: { [number]: Vector3 }, order: { number }, duplicates: number }
+-- hits maps cell index -> blade velocity at first contact (studs/s, grid-local axes). at holds the attack time of that
+-- contact when the caller passes `time`, so "first contacted" can be decided across bones and boxes.
+export type Hits = { map: { [number]: Vector3 }, at: { [number]: number }, order: { number }, duplicates: number }
 export type Stats = { substeps: number, candidates: number, tests: number, capped: boolean }
 
 local BladeSweep = {}
 
 function BladeSweep.newHits(): Hits
-	return { map = {}, order = {}, duplicates = 0 }
+	return { map = {}, at = {}, order = {}, duplicates = 0 }
 end
 
 function BladeSweep.newStats(): Stats
@@ -36,7 +37,9 @@ end
 
 -- Adds every occupied cell touched while the grip moves from -> to (both relative to the grid corner, in studs).
 -- Cells already in hits are never added twice. countDuplicates re-tests them, for diagnostics only.
-function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame, to: CFrame, dt: number, hits: Hits, stats: Stats, countDuplicates: boolean?, only: VoxelGrid.BoneBounds?)
+-- A contact slower than minSpeed (studs/s of blade relative to the cell) is not a hit; a later, faster one still is.
+-- time is the attack time at `from`.
+function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame, to: CFrame, dt: number, hits: Hits, stats: Stats, countDuplicates: boolean?, only: VoxelGrid.BoneBounds?, minSpeed: number?, time: number?)
 	local inv = 1 / grid.voxelSize
 	local half = blade.size * (0.5 * inv)
 	local hx, hy, hz = half.X, half.Y, half.Z
@@ -164,8 +167,14 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 								hits.duplicates += 1
 							else
 								local studs = p / inv
-								map[idx] = (nextPose * prev:PointToObjectSpace(studs) - studs) * (steps / dt)
-								table.insert(order, idx)
+								local velocity = (nextPose * prev:PointToObjectSpace(studs) - studs) * (steps / dt)
+								if not minSpeed or velocity.Magnitude >= minSpeed then
+									map[idx] = velocity
+									if time then
+										hits.at[idx] = time + (step - 1 + t0) / steps * dt
+									end
+									table.insert(order, idx)
+								end
 							end
 						end
 					end

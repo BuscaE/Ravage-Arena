@@ -33,7 +33,7 @@ function VoxelView.color(region: number): Color3
 	return COLORS[(region - 1) % #COLORS + 1]
 end
 
-type Fields = { model: Model, root: Part, mode: Mode, owner: { [number]: Box }, boxCount: number, poses: Poses, carriers: { [number]: Part }, carrierWelds: { [number]: Weld } }
+type Fields = { model: Model, root: Part, mode: Mode, owner: { [number]: Box }, boxCount: number, poses: Poses, carriers: { [number]: Part }, carrierWelds: { [number]: Weld }, group: string }
 export type VoxelView = typeof(setmetatable({} :: Fields, VoxelView))
 
 local function frame(name: string): Part
@@ -48,7 +48,7 @@ local function frame(name: string): Part
 	return p
 end
 
-function VoxelView.new(name: string, corner: CFrame, mode: Mode, anchored: boolean, parent: Instance, poses: Poses?): VoxelView
+function VoxelView.new(name: string, corner: CFrame, mode: Mode, anchored: boolean, parent: Instance, poses: Poses?, collisionGroup: string?): VoxelView
 	local model = Instance.new("Model")
 	model.Name = name
 	local root = frame("GridRoot")
@@ -57,7 +57,7 @@ function VoxelView.new(name: string, corner: CFrame, mode: Mode, anchored: boole
 	root.Parent = model
 	model.PrimaryPart = root
 	model.Parent = parent
-	return setmetatable({ model = model, root = root, mode = mode, owner = {}, boxCount = 0, poses = poses or {}, carriers = {}, carrierWelds = {} } :: Fields, VoxelView)
+	return setmetatable({ model = model, root = root, mode = mode, owner = {}, boxCount = 0, poses = poses or {}, carriers = {}, carrierWelds = {}, group = collisionGroup or "Default" } :: Fields, VoxelView)
 end
 
 function VoxelView.pose(self: VoxelView, bone: number): CFrame
@@ -151,6 +151,7 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 		part.TopSurface = Enum.SurfaceType.Smooth
 		part.BottomSurface = Enum.SurfaceType.Smooth
 		part.CanTouch = false
+		part.CollisionGroup = self.group
 		part.CFrame = corner * self:pose(bone) * offset
 		weld.Part0 = self:carrier(bone)
 		weld.Part1 = part

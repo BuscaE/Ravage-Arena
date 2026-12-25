@@ -112,7 +112,7 @@ function VoxelGrid.center(self: VoxelGrid, idx: number): Vector3
 end
 
 function VoxelGrid.occupied(self: VoxelGrid): { number }
-	local list = table.create(self.count)
+	local list: { number } = {}
 	local state = self.state
 	for idx = 0, self.cells - 1 do
 		if buffer.readu8(state, idx) == 1 then

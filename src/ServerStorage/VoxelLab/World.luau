@@ -1,8 +1,9 @@
 --!strict
 -- Server-side owner of voxel structures. Runs the cut transaction:
 --   collect contacts -> damage -> snap weak bridges -> relabel -> update boxes -> split off components -> impulses.
--- Contacts are gathered over the whole active window and committed once, when it ends. That gives one mutation
--- batch and one connectivity pass per attack, and a result that does not depend on frame rate.
+-- Contacts are gathered over the whole active window and committed once, when it ends. Attacks that end in the same step
+-- are committed together, so every struck structure gets one mutation batch, one connectivity pass and one verdict, and
+-- the result depends neither on frame rate nor on the order in which attackers are listed.
 
 local Debris = game:GetService("Debris")
 
@@ -13,13 +14,16 @@ local VoxelView = require(Core.VoxelView)
 local BladeSweep = require(Core.BladeSweep)
 local Connectivity = require(Core.Connectivity)
 local Attack = require(Core.Attack)
+local Integrity = require(Core.Integrity)
+local Weapons = require(Core.Weapons)
 
 export type Structure = {
 	id: number,
 	source: number, -- id of the original model; (source, voxelId) identifies a voxel for its whole life
 	grid: VoxelGrid.VoxelGrid,
 	view: VoxelView.VoxelView,
-	standing: boolean, -- held upright (anchored) while its body component still reaches its feet
+	standing: boolean, -- held upright (anchored) while it is alive, or without a body plan while it reaches the ground
+	body: Integrity.Body?, status: Integrity.Status?, -- what its parts are for, and the verdict of the last batch
 	lastCorner: CFrame, -- corner pose at the previous step, for relative motion
 	isFragment: boolean,
 	bones: { VoxelGrid.BoneBounds },
@@ -27,35 +31,47 @@ export type Structure = {
 	regionTotals: { [number]: number }, -- voxels per region when spawned
 	-- Set while something animates this structure: corner and bone poses at a fraction of the current step
 	-- (0 = step start, 1 = now). Cleared when the body loses its support; the pose then freezes.
-	sample: ((alpha: number) -> (CFrame, VoxelView.Poses))?,
+	-- With rewind the pose is taken that many seconds earlier.
+	sample: ((alpha: number, rewind: number?) -> (CFrame, VoxelView.Poses))?,
 	stepDt: number, -- duration of the current step, for pose velocities
 }
 export type Report = {
-	structure: number, revision: number,
+	structure: number, revision: number, attacks: { number },
 	contacts: number, destroyed: number, snapped: number, stale: number,
 	components: number, detached: number, largestBridgeLoad: number,
+	unresolved: boolean, -- overloaded bridges remain because the snap budget ran out
 	ids: { number },
+	cells: { number }, velocity: Vector3, -- destroyed cells and the mean blade velocity through them, for effects
 	ms: { mutate: number, connect: number, bridge: number, view: number, split: number, total: number },
 }
 type Contacts = { [Structure]: BladeSweep.Hits }
+export type Options = {
+	hidden: Instance?, -- container for standing bodies; clients draw those themselves
+	collisionGroup: string?,
+	looseCubes: boolean?, -- false: destroyed voxels are shown by the clients
+}
+type Batch = { hits: BladeSweep.Hits, profile: Weapons.DamageProfile, attack: number }
+export type Drop = { model: Model, weapon: string, at: number }
 
 local World = {}
 World.__index = World
 
 type Fields = {
-	folder: Folder, mode: VoxelView.Mode, nextId: number,
+	folder: Folder, hidden: Instance?, mode: VoxelView.Mode, options: Options, nextId: number,
 	structures: { Structure }, contacts: { [Attack.Attack]: Contacts },
-	sweepStats: BladeSweep.Stats, looseCubes: Folder, destroyedTotal: number, looseOmitted: number, culled: number,
+	sweepStats: BladeSweep.Stats, looseCubes: Folder, destroyedTotal: number, looseOmitted: number,
+	culled: number, culledVoxels: number, drops: { Drop },
 }
 export type World = typeof(setmetatable({} :: Fields, World))
 
-function World.new(folder: Folder, mode: VoxelView.Mode?): World
+function World.new(folder: Folder, mode: VoxelView.Mode?, options: Options?): World
 	local loose = Instance.new("Folder")
 	loose.Name = "LooseCubes"
 	loose.Parent = folder
 	return setmetatable({
-		folder = folder, mode = mode or "Greedy", nextId = 1, structures = {}, contacts = {},
-		sweepStats = BladeSweep.newStats(), looseCubes = loose, destroyedTotal = 0, looseOmitted = 0, culled = 0,
+		folder = folder, hidden = if options then options.hidden else nil, mode = mode or "Greedy", options = options or {}, nextId = 1, structures = {}, contacts = {},
+		sweepStats = BladeSweep.newStats(), looseCubes = loose, destroyedTotal = 0, looseOmitted = 0,
+		culled = 0, culledVoxels = 0, drops = {},
 	} :: Fields, World)
 end
 
@@ -69,7 +85,7 @@ function World.regionCounts(grid: VoxelGrid.VoxelGrid): { [number]: number }
 end
 
 -- Fraction of each region still structurally part of this body. Severed voxels live in other grids, so a limb that is
--- visibly nearby but cut off counts as lost. This is the input a survival evaluator needs; it decides nothing itself.
+-- visibly nearby but cut off counts as lost.
 function World.integrity(s: Structure): { [number]: number }
 	local now = World.regionCounts(s.grid)
 	local out: { [number]: number } = {}
@@ -80,9 +96,9 @@ function World.integrity(s: Structure): { [number]: number }
 end
 
 -- Corner and bone poses at a fraction of the current step.
-local function sampleAt(s: Structure, alpha: number): (CFrame, VoxelView.Poses)
+local function sampleAt(s: Structure, alpha: number, rewind: number?): (CFrame, VoxelView.Poses)
 	if s.sample then
-		return s.sample(alpha)
+		return s.sample(alpha, rewind)
 	end
 	return s.lastCorner:Lerp(s.view.root.CFrame, alpha), s.view.poses
 end
@@ -97,12 +113,14 @@ function World.cellPosition(s: Structure, idx: number): Vector3
 	return posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)) * s.grid:center(idx)
 end
 
-function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, standing: boolean, isFragment: boolean?, poses: VoxelView.Poses?, coreRegion: number?): Structure
+function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, standing: boolean, isFragment: boolean?, poses: VoxelView.Poses?, coreRegion: number?, body: Integrity.Body?): Structure
 	local id = self.nextId
 	self.nextId += 1
-	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, self.mode, standing, self.folder, poses)
+	local parent = if standing and self.hidden then self.hidden else self.folder
+	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, self.mode, standing, parent, poses, self.options.collisionGroup)
 	local s: Structure = {
-		id = id, source = id, grid = grid, view = view, standing = standing, lastCorner = corner, isFragment = isFragment == true,
+		id = id, source = id, grid = grid, view = view, standing = standing, body = body,
+		status = if body then Integrity.evaluate(body, grid) else nil, lastCorner = corner, isFragment = isFragment == true,
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
 		sample = nil, stepDt = 1 / 60,
 	}
@@ -128,10 +146,14 @@ function World.clear(self: World)
 	for i = #self.structures, 1, -1 do
 		self:remove(self.structures[i])
 	end
+	for _, d in self.drops do
+		d.model:Destroy()
+	end
+	table.clear(self.drops)
 	self.looseCubes:ClearAllChildren()
 	table.clear(self.contacts)
 	self.sweepStats = BladeSweep.newStats()
-	self.destroyedTotal, self.looseOmitted, self.culled = 0, 0, 0
+	self.destroyedTotal, self.looseOmitted, self.culled, self.culledVoxels = 0, 0, 0, 0
 end
 
 -- Tests this step's weapon path against every structure, in each structure's own moving frame.
@@ -144,7 +166,15 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		contacts = {}
 		self.contacts[attack] = contacts
 	end
-	local bladeReach = Attack.BLADE.offset.Position.Magnitude + Attack.BLADE.size.Magnitude / 2
+	local weaponReach, travel = 0, 0
+	for _, box in attack.boxes do
+		weaponReach = math.max(weaponReach, box.offset.Position.Magnitude + box.size.Magnitude / 2)
+	end
+	for _, seg in segments do
+		travel += (seg.to.Position - seg.from.Position).Magnitude
+	end
+	local first, last = segments[1], segments[#segments]
+	local rewind, visible = attack.rewind, attack.visible
 	for _, s in self.structures do
 		if s == attack.owner then
 			continue
@@ -153,19 +183,35 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		local grid = s.grid
 		-- A posed limb can leave the rest-pose bounds, but never by more than the grid's full diagonal.
 		local extent = Vector3.new(grid.sx, grid.sy, grid.sz) * grid.voxelSize
-		local reach = extent.Magnitude * 1.5 + bladeReach
+		local reach = extent.Magnitude * 1.5 + weaponReach
+		local start, finish = sampleAt(s, first.alpha0, rewind) * (extent / 2), sampleAt(s, last.alpha1, rewind) * (extent / 2)
+		if (last.to.Position - finish).Magnitude > reach + travel + (finish - start).Magnitude then
+			continue
+		end
 		local corner0, poses0, sampled = CFrame.identity, {} :: VoxelView.Poses, nil :: number?
 		for _, seg in segments do
 			if sampled ~= seg.alpha0 then
-				corner0, poses0 = sampleAt(s, seg.alpha0)
+				corner0, poses0 = sampleAt(s, seg.alpha0, rewind)
 			end
-			local corner1, poses1 = sampleAt(s, seg.alpha1)
+			local corner1, poses1 = sampleAt(s, seg.alpha1, rewind)
 			if (seg.to.Position - corner1 * (extent / 2)).Magnitude < reach + (seg.to.Position - seg.from.Position).Magnitude then
+				local known = #hits.order
 				for _, part in s.bones do
-					BladeSweep.sweep(grid, Attack.BLADE,
-						posed(corner0, poses0, part.bone):Inverse() * seg.from,
-						posed(corner1, poses1, part.bone):Inverse() * seg.to,
-						seg.dt, hits, self.sweepStats, false, part)
+					local from = posed(corner0, poses0, part.bone):Inverse() * seg.from
+					local to = posed(corner1, poses1, part.bone):Inverse() * seg.to
+					for _, box in attack.boxes do
+						BladeSweep.sweep(grid, box, from, to, seg.dt, hits, self.sweepStats, false, part, attack.profile.minSpeed, seg.time)
+					end
+				end
+				if visible then
+					for i = #hits.order, known + 1, -1 do
+						local idx = hits.order[i]
+						if not visible(posed(corner1, poses1, buffer.readu8(grid.bone, idx)) * grid:center(idx)) then
+							table.remove(hits.order, i) -- behind something solid; a later contact may still count
+							hits.map[idx] = nil :: any
+							hits.at[idx] = nil :: any
+						end
+					end
 				end
 			end
 			corner0, poses0, sampled = corner1, poses1, seg.alpha1
@@ -173,6 +219,14 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		if #hits.order > 0 then
 			contacts[s] = hits
 		end
+	end
+end
+
+-- Takes over a weapon that nobody holds any more. Oldest first beyond the budget.
+function World.drop(self: World, model: Model, weapon: string)
+	table.insert(self.drops, { model = model, weapon = weapon, at = os.clock() })
+	if #self.drops > Config.MaxDrops then
+		(table.remove(self.drops, 1) :: Drop).model:Destroy()
 	end
 end
 
@@ -184,6 +238,13 @@ function World.endStep(self: World)
 			self:remove(s) -- fell out of the world
 		else
 			s.lastCorner = s.view.root.CFrame
+		end
+	end
+	for i = #self.drops, 1, -1 do
+		local d = self.drops[i]
+		if d.model.Parent == nil or os.clock() - d.at > Config.DropLifetime then
+			d.model:Destroy()
+			table.remove(self.drops, i)
 		end
 	end
 end
@@ -204,7 +265,7 @@ local function rigidMotion(s: Structure, cells: { number }): (Vector3, Vector3)
 		return Vector3.zero, Vector3.zero -- nothing is moving it
 	end
 	local com, vel = Vector3.zero, Vector3.zero
-	local points, speeds = table.create(#cells), table.create(#cells)
+	local points: { Vector3 }, speeds: { Vector3 } = {}, {}
 	for i, idx in cells do
 		local bone, center = buffer.readu8(grid.bone, idx), grid:center(idx)
 		local p = posed(c1, p1, bone) * center
@@ -231,21 +292,10 @@ local function rigidMotion(s: Structure, cells: { number }): (Vector3, Vector3)
 	return vel, Vector3.new(bc:Dot(L), ca:Dot(L), ab:Dot(L)) / a:Dot(bc)
 end
 
--- Which component stays "the body". For a standing model: most core-region (torso) voxels, then size, then lowest index.
--- Fragments: size only. This picks who keeps the anchor; it does not decide what separates.
-local function pickBody(components: { Connectivity.Component }, standing: boolean, core: number): Connectivity.Component
-	local best = components[1]
-	for _, c in components do
-		local a = if standing then c.regions[core] or 0 else 0
-		local b = if standing then best.regions[core] or 0 else 0
-		if a > b or (a == b and c.count > best.count) then
-			best = c
-		end
+function World.spawnLoose(self: World, s: Structure, destroyed: { number }, velocities: { [number]: Vector3 })
+	if self.options.looseCubes == false then
+		return
 	end
-	return best
-end
-
-function World.spawnLoose(self: World, s: Structure, destroyed: { number }, hits: BladeSweep.Hits)
 	local room = math.min(Config.MaxLooseCubesPerCut, Config.MaxLooseCubes - #self.looseCubes:GetChildren())
 	local n = math.clamp(#destroyed, 0, math.max(0, room))
 	self.looseOmitted += #destroyed - n
@@ -261,37 +311,91 @@ function World.spawnLoose(self: World, s: Structure, destroyed: { number }, hits
 		local at = posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx))
 		cube.Color = VoxelView.color(buffer.readu8(s.grid.region, idx))
 		cube.CanTouch = false
+		cube.CollisionGroup = self.options.collisionGroup or "Default"
 		cube.CFrame = at * CFrame.new(s.grid:center(idx))
 		cube.Parent = self.looseCubes
 		cube:SetNetworkOwner(nil)
-		cube.AssemblyLinearVelocity = own + at:VectorToWorldSpace(clampSpeed(hits.map[idx] or Vector3.zero)) * Config.ImpulseTransfer
+		cube.AssemblyLinearVelocity = own + at:VectorToWorldSpace(clampSpeed(velocities[idx] or Vector3.zero)) * Config.ImpulseTransfer
 		Debris:AddItem(cube, Config.LooseCubeLifetime)
 	end
 end
 
-function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: number): Report
+-- Contacts of attacks that are still running follow their voxels into the fragments of a split.
+local function followContacts(self: World, s: Structure, labels: buffer, pieces: { [number]: { s: Structure, dx: number, dy: number, dz: number } })
+	for _, contacts in self.contacts do
+		local hits = contacts[s]
+		if not hits then
+			continue
+		end
+		local stay = {}
+		for _, idx in hits.order do
+			local piece = pieces[buffer.readu16(labels, idx * 2)]
+			if piece then
+				local x, y, z = s.grid:coords(idx)
+				local to = piece.s.grid:index(x - piece.dx, y - piece.dy, z - piece.dz)
+				local other = contacts[piece.s]
+				if not other then
+					other = BladeSweep.newHits()
+					contacts[piece.s] = other
+				end
+				table.insert(other.order, to)
+				other.map[to], other.at[to] = hits.map[idx], hits.at[idx]
+				hits.map[idx], hits.at[idx] = nil :: any, nil :: any
+			else
+				table.insert(stay, idx)
+			end
+		end
+		hits.order = stay
+	end
+end
+
+-- Resolves one mutation batch on one structure: everything that all attacks ending now did to it.
+function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local grid, view = s.grid, s.view
 	local report: Report = {
-		structure = s.id, revision = grid.revision, contacts = #hits.order, destroyed = 0, snapped = 0, stale = 0,
-		components = 1, detached = 0, largestBridgeLoad = 0, ids = {},
+		structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, snapped = 0, stale = 0,
+		components = 1, detached = 0, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = Vector3.zero,
 		ms = { mutate = 0, connect = 0, bridge = 0, view = 0, split = 0, total = 0 },
 	}
 	local t0 = os.clock()
 	debug.profilebegin("VoxelCut")
 
 	-- 1. Canonical mutation. Cells destroyed since the contact was recorded are skipped, not re-hit.
-	local order = table.clone(hits.order)
-	table.sort(order)
-	local destroyed: { number } = {}
-	for _, idx in order do
-		table.insert(report.ids, grid:voxelId(idx))
-		if not grid:isOccupied(idx) then
-			report.stale += 1
-		elseif grid:damage(idx, damage) then
-			table.insert(destroyed, idx)
+	local destroyed: { number } = report.cells
+	local velocities: { [number]: Vector3 } = {} -- bone rest space, of the blade that destroyed the cell
+	local profiles: { [number]: Weapons.DamageProfile } = {}
+	local changed = false
+	for _, batch in batches do
+		local hits, profile = batch.hits, batch.profile
+		local order = table.clone(hits.order)
+		local left = profile.maxCells or math.huge
+		if left < #order then
+			table.sort(order, function(a, b)
+				local ta, tb = hits.at[a] or 0, hits.at[b] or 0
+				return ta < tb or (ta == tb and a < b)
+			end)
+		else
+			table.sort(order)
+		end
+		table.insert(report.attacks, batch.attack)
+		report.contacts += #order
+		for _, idx in order do
+			table.insert(report.ids, grid:voxelId(idx))
+			if not grid:isOccupied(idx) then
+				report.stale += 1
+			elseif left > 0 then
+				left -= 1
+				changed = true
+				if grid:damage(idx, profile.damage) then
+					table.insert(destroyed, idx)
+					velocities[idx], profiles[idx] = hits.map[idx], profile
+				end
+			end
 		end
 	end
-	grid.revision += 1
+	if changed then
+		grid.revision += 1
+	end
 	report.revision = grid.revision
 	report.destroyed = #destroyed
 	local t1 = os.clock()
@@ -302,7 +406,20 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 		return report
 	end
 
-	-- 2. Connectivity, including overloaded one-voxel bridges.
+	-- 2. Connectivity, after breaking overstretched links and overloaded one-voxel bridges.
+	if s.body then
+		for _ = 1, #s.body.bound do
+			local weak = Integrity.weakCells(s.body, grid)
+			if #weak == 0 then
+				break
+			end
+			for _, idx in weak do
+				grid:damage(idx, 255)
+				table.insert(destroyed, idx)
+				report.snapped += 1
+			end
+		end
+	end
 	local result = Connectivity.label(grid)
 	local t2 = os.clock()
 	report.ms.connect = (t2 - t1) * 1000
@@ -319,6 +436,7 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 			report.largestBridgeLoad = worstLoad
 		end
 		if not worst or pass > Config.MaxBridgeSnapsPerCut then
+			report.unresolved = worst ~= nil
 			break
 		end
 		grid:damage(worst, 255)
@@ -333,7 +451,7 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 
 	-- 3. Rebuild only the boxes that lost cells.
 	view:refresh(grid, destroyed)
-	self:spawnLoose(s, destroyed, hits)
+	self:spawnLoose(s, destroyed, velocities)
 	local t4 = os.clock()
 	report.ms.view = (t4 - t3) * 1000
 
@@ -343,24 +461,32 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 	local contactN = table.create(#components, 0)
 	local contactP = table.create(#components, Vector3.zero)
 	local contactV = table.create(#components, Vector3.zero)
-	local contactTotal = 0
+	local contactM = table.create(#components, 0) -- striking mass
+	local contactI = table.create(#components, 0) -- share of momentum passed on
+	local contactTotal, struck = 0, 0
 	for _, idx in destroyed do
-		local velocity = hits.map[idx]
+		local velocity = velocities[idx]
 		if velocity then
 			local at = posed(view.root.CFrame, view.poses, buffer.readu8(grid.bone, idx))
 			local center = at * grid:center(idx)
 			velocity = at:VectorToWorldSpace(velocity)
+			report.velocity += velocity
+			struck += 1
+			local profile = profiles[idx]
 			for _, off in grid.offsets do
 				local label = buffer.readu16(result.labels, (idx + off) * 2)
 				if label > 0 then
 					contactN[label] += 1
 					contactP[label] += center
 					contactV[label] += velocity
+					contactM[label] += profile.mass
+					contactI[label] += profile.impulse
 					contactTotal += 1
 				end
 			end
 		end
 	end
+	report.velocity /= math.max(1, struck)
 
 	if #components == 0 then
 		self:remove(s)
@@ -370,22 +496,23 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 	end
 
 	-- 5. Every component except the body becomes its own structure and rigid body.
-	local body = pickBody(components, s.standing, s.coreRegion)
+	local body = Connectivity.body(components, if s.standing then s.coreRegion else nil) :: Connectivity.Component
 	local corner = view.root.CFrame
 	local function push(root: Part, label: number)
 		if contactN[label] == 0 then
 			return
 		end
 		-- Partly inelastic hit between the blade and this body; the blade's momentum is shared by contact area.
-		local m = root.AssemblyMass
-		local reduced = Config.BladeMass * m / (Config.BladeMass + m)
-		local v = clampSpeed(contactV[label] / contactN[label])
-		local share = contactN[label] / contactTotal
-		root:ApplyImpulseAtPosition(v * (reduced * Config.ImpulseTransfer * share), contactP[label] / contactN[label])
+		local n = contactN[label]
+		local m, striking = root.AssemblyMass, contactM[label] / n
+		local reduced = striking * m / (striking + m)
+		root:ApplyImpulseAtPosition(clampSpeed(contactV[label] / n) * (reduced * contactI[label] / contactTotal), contactP[label] / n)
 	end
 	local vel, ang = view.root.AssemblyLinearVelocity, view.root.AssemblyAngularVelocity
 	local com = view.root.AssemblyCenterOfMass
 	local wasAnchored = view.root.Anchored
+	local pieces = {}
+	local fresh: { [Structure]: boolean } = {}
 	for _, c in components do
 		if c ~= body then
 			local linear, angular = Vector3.zero, Vector3.zero
@@ -416,15 +543,25 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 			end
 			push(root, c.label)
 			report.detached += 1
+			pieces[c.label] = { s = frag, dx = dx, dy = dy, dz = dz }
+			fresh[frag] = true
 		end
 	end
+	followContacts(self, s, result.labels, pieces)
 
-	-- 6. The body keeps standing only while it still reaches its own feet.
-	if s.standing and not body.grounded then
+	-- 6. One verdict per batch. A body with a plan stands while it is alive, anything else while it reaches the ground.
+	local stands = body.grounded
+	if s.standing and s.body then
+		local status = Integrity.evaluate(s.body, grid)
+		s.status = status
+		stands = status.alive
+	end
+	if s.standing and not stands then
 		local linear, angular = rigidMotion(s, body.cells)
 		s.standing = false
 		s.sample = nil
 		s.lastCorner = corner
+		view.model.Parent = self.folder
 		view.root.Anchored = false
 		view.root:SetNetworkOwner(nil)
 		view.root.AssemblyLinearVelocity = linear
@@ -436,15 +573,17 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 
 	s.bones = grid:boneBounds() -- shrink the sweep bounds to what is left
 
-	-- 7. Fragment budget: oldest first, and counted.
+	-- 7. Fragment budget: oldest first, counted, and never a piece that was just cut off.
 	local fragments = 0
 	for _, other in self.structures do
 		if other.isFragment then fragments += 1 end
 	end
 	local i = 1
 	while fragments > Config.MaxFragments and i <= #self.structures do
-		if self.structures[i].isFragment then
-			self:remove(self.structures[i])
+		local other = self.structures[i]
+		if other.isFragment and other ~= s and not fresh[other] then
+			self.culledVoxels += other.grid.count
+			self:remove(other)
 			self.culled += 1
 			fragments -= 1
 		else
@@ -459,19 +598,51 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 	return report
 end
 
--- Commits everything an attack touched. Safe to call for a miss.
-function World.commit(self: World, attack: Attack.Attack, damage: number?): { Report }
-	local contacts = self.contacts[attack]
+-- Applies one set of contacts to one structure.
+function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: number): Report
+	local profile = table.clone(Weapons.SCRIPTED)
+	profile.damage = damage
+	return self:resolve(s, { { hits = hits, profile = profile, attack = 0 } })
+end
+
+-- Forgets everything an attack touched.
+function World.cancel(self: World, attack: Attack.Attack)
 	self.contacts[attack] = nil :: any
-	local reports: { Report } = {}
-	if contacts then
-		for _, s in table.clone(self.structures) do
-			if contacts[s] and table.find(self.structures, s) then
-				table.insert(reports, self:cut(s, contacts[s], damage or 1))
+end
+
+-- Commits everything these attacks touched, merged per structure. Attacks that hit nothing cost nothing.
+function World.commitAll(self: World, attacks: { Attack.Attack }): { Report }
+	local place: { [Attack.Attack]: number } = {}
+	for i, attack in attacks do
+		place[attack] = i
+	end
+	local ordered = table.clone(attacks)
+	table.sort(ordered, function(a: Attack.Attack, b: Attack.Attack): boolean
+		return a.id < b.id or (a.id == b.id and place[a] < place[b])
+	end)
+	local perStructure: { [Structure]: { Batch } } = {}
+	for _, attack in ordered do
+		for s, hits in self.contacts[attack] or {} do
+			if #hits.order > 0 then
+				local list = perStructure[s] or {}
+				perStructure[s] = list
+				table.insert(list, { hits = hits, profile = attack.profile, attack = attack.id })
 			end
+		end
+		self.contacts[attack] = nil :: any
+	end
+	local reports: { Report } = {}
+	for _, s in table.clone(self.structures) do
+		local batches = perStructure[s]
+		if batches and table.find(self.structures, s) then
+			table.insert(reports, self:resolve(s, batches))
 		end
 	end
 	return reports
+end
+
+function World.commit(self: World, attack: Attack.Attack): { Report }
+	return self:commitAll({ attack })
 end
 
 return World

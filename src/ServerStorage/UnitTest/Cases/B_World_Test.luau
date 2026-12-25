@@ -14,6 +14,7 @@ return function(t)
 	local CORNER = ORIGIN * CFrame.new(-1.65, 0, -0.45)
 	local FRAME = ORIGIN * CFrame.new(0, 0, 2.6)
 	local R = VoxelGrid.Region
+	local Support = require(game:GetService("ServerStorage").UnitTest.Support)
 
 	local function lab(res, mode)
 		local folder = Instance.new("Folder"); folder.Name = "WorldTest"; folder.Parent = workspace
@@ -34,61 +35,28 @@ return function(t)
 	end
 	-- Structural tests choose exact cells, through the same cut transaction the sword uses.
 	local function cutCells(w, s, cells)
-		local hits = { map = {}, order = {}, duplicates = 0 }
-		for _, c in cells do
-			local idx = s.grid:index(c[1], c[2], c[3])
-			if s.grid:isOccupied(idx) then hits.map[idx] = Vector3.new(20, 0, 0); table.insert(hits.order, idx) end
-		end
-		return w:cut(s, hits, 1)
+		return Support.cutCells(w, s, cells, Vector3.new(20, 0, 0))
 	end
-	local function slab(x0, y0, z0, x1, y1, z1)
-		local list = {}
-		for z = z0, z1 do for y = y0, y1 do for x = x0, x1 do table.insert(list, { x, y, z }) end end end
-		return list
+	local slab, check, lowest = Support.slab, Support.check, Support.lowest
+	local function torsoVoxels(s)
+		return World.regionCounts(s.grid)[R.Torso] or 0
 	end
-
-	-- Canonical state, Parts and assemblies must describe the same thing.
-	local function check(w, initial)
-		local ids, total = {}, 0
-		local rootOf = {}
-		for _, s in w.structures do
-			local g, v = s.grid, s.view
-			total += g.count
-			expect.equal(#g:occupied(), g.count, "count matches state")
-			expect.equal(#Connectivity.label(g).components, 1, "each structure is one component")
-			for _, idx in g:occupied() do
-				local id = g:voxelId(idx)
-				expect.truthy(not ids[id], "voxel exists once"); ids[id] = true
-				local box = v.owner[idx]
-				expect.truthy(box and box.part.Parent == v.model, "voxel is covered by a box in its own model")
-				local p = box.part.CFrame:PointToObjectSpace(v.root.CFrame * g:center(idx))
-				local h = box.part.Size / 2
-				expect.truthy(math.abs(p.X) < h.X and math.abs(p.Y) < h.Y and math.abs(p.Z) < h.Z, "box is where the voxel is")
-			end
-			for idx in v.owner do expect.truthy(g:isOccupied(idx), "no box covers a destroyed voxel") end
-			local volume, boxes = 0, 0
-			for _, part in v.model:GetChildren() do
-				if part ~= v.root then
-					boxes += 1
-					volume += part.Size.X * part.Size.Y * part.Size.Z
-					expect.truthy(part.CanCollide, "collidable")
-					expect.equal(part.AssemblyRootPart, v.root.AssemblyRootPart, "box belongs to its structure's assembly")
+	-- Something other than the structure itself is directly under one of its boxes.
+	local function supported(s)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { s.view.model }
+		for _, box in s.view.owner do
+			local c, h = box.part.CFrame, box.part.Size / 2
+			local half = math.abs(c.XVector.Y) * h.X + math.abs(c.YVector.Y) * h.Y + math.abs(c.ZVector.Y) * h.Z
+			for _, dx in { -0.9, 0, 0.9 } do
+				for _, dz in { -0.9, 0, 0.9 } do
+					local from = c * Vector3.new(dx * h.X, 0, dz * h.Z)
+					if workspace:Raycast(from, Vector3.new(0, -(half + 0.25), 0), params) then return true end
 				end
 			end
-			expect.equal(boxes, v.boxCount, "box count")
-			expect.near(volume / g.voxelSize ^ 3, g.count, 0.01 * g.count + 0.01, "part volume equals voxel volume")
-			expect.truthy(not rootOf[v.root.AssemblyRootPart], "no assembly spans two structures")
-			rootOf[v.root.AssemblyRootPart] = s
 		end
-		expect.equal(total + w.destroyedTotal, initial, "voxels conserved")
-	end
-	local function regionsIntact(s, region, full)
-		return Connectivity.label(s.grid).components[1].regions[region] == full
-	end
-	local function lowest(s)
-		local y = math.huge
-		for _, idx in s.grid:occupied() do y = math.min(y, (s.view.root.CFrame * s.grid:center(idx)).Y) end
-		return y - s.grid.voxelSize / 2
+		return false
 	end
 	local function case(name, fn, res, mode)
 		t.test(name, function()
@@ -119,16 +87,25 @@ return function(t)
 		expect.equal(r.components, 2); expect.equal(#w.structures, 2)
 		expect.equal(w.structures[2].grid.count, 18, "three forearm rows"); expect.truthy(s.standing); check(w, n)
 	end)
-	case("destruction 4: irregular (staircase) cut, not on any region boundary", function(w, s, n)
+	case("destruction 4: irregular (staircase) cut through the torso splits the torso itself", function(w, s, n)
 		local cells = {}
 		for x = 3, 7 do for z = 0, 2 do table.insert(cells, { x, 7 + (x + z) % 3, z }); table.insert(cells, { x, 8 + (x + z) % 3, z }) end end
+		local before = Support.gridIds(s.grid)
 		local r = cutCells(w, s, cells)
 		check(w, n)
-		expect.truthy(r.components >= 2, "separated")
+		Support.sameIds(Support.liveIds(w), Support.minus(before, Support.set(cells)), "exactly the chosen cells are gone")
+		local holders, sum = 0, 0
 		for _, st in w.structures do
-			if not regionsIntact(st, R.Torso, 105) and Connectivity.label(st.grid).components[1].regions[R.Torso] > 5 then return `torso split inside its own region into {r.components} parts` end
+			local torso = torsoVoxels(st)
+			if torso > 0 then
+				holders += 1
+				sum += torso
+				expect.truthy(torso > 20, `a real half of the torso ({torso})`)
+			end
 		end
-		error("no structure holds part of the torso")
+		expect.equal(holders, 2, "structures holding torso voxels")
+		expect.equal(sum, 105 - 30, "torso voxels")
+		return `torso split inside its own region, {r.components} parts`
 	end)
 	case("destruction 5: one cut producing several groups", function(w, s, n)
 		local cells = slab(0, 9, 0, 1, 9, 2)
@@ -171,12 +148,17 @@ return function(t)
 		case(`sword {name}: consistent state, fragments fall, land and settle`, function(w, s, n)
 			local reports = swing(w, name)
 			if name == "Miss" then
-				expect.equal(#reports, 0); expect.equal(s.grid.revision, 0); check(w, n); return "untouched"
+				expect.equal(#reports, 0); expect.equal(s.grid.revision, 0); check(w, n, 0.03)
+				-- positive control: the same scene and the same machinery do cut
+				expect.truthy(swing(w, "Waist")[1].destroyed > 0, "control swing cuts")
+				return "untouched"
 			end
-			check(w, n)
+			check(w, n, 0.03)
 			local r = reports[1]
 			expect.truthy(r.detached >= 1 or not s.standing, "something separated")
 			local startY, minY, maxStep, last = {}, {}, 0, {}
+			local startLow = {}
+			for _, st in w.structures do startLow[st] = lowest(st) end
 			for _, st in w.structures do startY[st] = st.view.root.AssemblyCenterOfMass.Y; minY[st] = math.huge; last[st] = st.view.root.AssemblyCenterOfMass end
 			for _ = 1, 180 do
 				local dt = RunService.Heartbeat:Wait()
@@ -199,11 +181,15 @@ return function(t)
 					expect.truthy(lowest(st) > -0.1, `rests on the floor ({lowest(st)})`)
 					expect.truthy(minY[st] > -1, `never passed through the floor ({minY[st]})`)
 					deepest = math.max(deepest, -minY[st])
-					table.insert(out, string.format("%dvox drop %.2f end speed %.2f", st.grid.count, drop, st.view.root.AssemblyLinearVelocity.Magnitude))
+					local speed = st.view.root.AssemblyLinearVelocity.Magnitude
+					expect.truthy(startLow[st] < 0.1 or startLow[st] - lowest(st) > 0.2, `a raised piece came down ({startLow[st]} -> {lowest(st)})`)
+					expect.truthy(lowest(st) < 0.15 or supported(st), `not left hanging in the air (lowest {lowest(st)})`)
+					expect.truthy(speed < 0.5, `settled (speed {speed})`)
+					table.insert(out, string.format("%dvox drop %.2f end speed %.2f", st.grid.count, drop, speed))
 				end
 			end
 			expect.truthy(maxStep < 150, `no teleport or explosion (peak {maxStep})`)
-			check(w, n)
+			check(w, n, 0.03)
 			return `contacts {r.contacts} comps {r.components} snapped {r.snapped} standing {s.standing} peak speed {math.round(maxStep)} impact sink {math.round(deepest * 100) / 100}: ` .. table.concat(out, "; ")
 		end)
 	end
@@ -214,9 +200,10 @@ return function(t)
 		local fragmentCuts = 0
 		for _ = 1, 12 do
 			for _, r in swing(w, names[rng:NextInteger(1, #names)]) do if r.structure ~= s.id and r.destroyed > 0 then fragmentCuts += 1 end end
-			if w.culled > 0 then break end
-			check(w, n)
+			check(w, n, 0.03)
 		end
+		expect.truthy(w.destroyedTotal > 0, "the swings cut something")
+		expect.truthy(#w.structures > 1, "something separated")
 		return `{#w.structures} structures, {fragmentCuts} fragment cuts, {w.destroyedTotal} voxels destroyed, {w.culled} culled`
 	end)
 end

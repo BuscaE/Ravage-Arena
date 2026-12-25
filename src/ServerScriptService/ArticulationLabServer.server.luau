@@ -58,14 +58,12 @@ local lastSwing, stepMs = "none", 0
 local function reset(newResolution: number?)
 	resolution = newResolution or resolution
 	world:clear()
-	for _, name in { "Blade", "Handle" } do
-		for _, p in structures:GetChildren() do
-			if p.Name == name then p:Destroy() end
-		end
+	if attacker then
+		attacker:destroy()
 	end
 	last, lastSwing = nil, "none"
-	attacker = Character.new(world, Humanoid :: any, CENTER, resolution, true)
-	target = Character.new(world, Humanoid :: any, TARGET_LINE * CFrame.new(-HALF_PATH, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0), resolution, false)
+	attacker = Character.new(world, Humanoid :: any, CENTER, resolution, "Sword")
+	target = Character.new(world, Humanoid :: any, TARGET_LINE * CFrame.new(-HALF_PATH, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0), resolution)
 end
 reset()
 

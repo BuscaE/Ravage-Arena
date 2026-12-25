@@ -13,6 +13,7 @@ return function(t)
 	local expect = t.expect
 	local ORIGIN = CFrame.new(400, 0, -400)
 	local R, B = VoxelGrid.Region, Humanoid.Bone
+	local Support = require(game:GetService("ServerStorage").UnitTest.Support)
 	local DT = 1 / 60
 
 	local function kitWith(animate)
@@ -29,7 +30,7 @@ return function(t)
 			return r
 		end)
 	end
-	local function spawn(w, kit, frame, armed, res) return Character.new(w, kit or Humanoid, frame or ORIGIN, res or 1, armed == true) end
+	local function spawn(w, kit, frame, armed, res) return Character.new(w, kit or Humanoid, frame or ORIGIN, res or 1, if armed then "Sword" else nil) end
 	local function advance(w, chars, n, dt)
 		for _ = 1, n do Character.updateAll(w, chars, dt or DT); w:endStep() end
 	end
@@ -43,68 +44,7 @@ return function(t)
 			w:endStep()
 		end
 	end
-	local function slab(x0, y0, z0, x1, y1, z1)
-		local list = {}
-		for z = z0, z1 do for y = y0, y1 do for x = x0, x1 do table.insert(list, { x, y, z }) end end end
-		return list
-	end
-	local function cutCells(w, s, cells, velocity)
-		local hits = { map = {}, order = {}, duplicates = 0 }
-		for _, c in cells do
-			local idx = s.grid:index(c[1], c[2], c[3])
-			if s.grid:isOccupied(idx) then hits.map[idx] = velocity or Vector3.zero; table.insert(hits.order, idx) end
-		end
-		return w:cut(s, hits, 1)
-	end
-
-	-- Canonical voxel + pose, Parts and assemblies must describe the same thing.
-	local function check(w, initial, tolerance)
-		local ids, total, rootOf = {}, 0, {}
-		for _, s in w.structures do
-			local g, v = s.grid, s.view
-			total += g.count
-			expect.equal(#Connectivity.label(g).components, 1, "each structure is one component")
-			local carriers = {}
-			for _, c in v.carriers do carriers[c] = true end
-			for _, idx in g:occupied() do
-				local id = `{s.source}:{g:voxelId(idx)}`
-				expect.truthy(not ids[id], "voxel exists once"); ids[id] = true
-				local box = v.owner[idx]
-				expect.truthy(box and box.part.Parent == v.model, "voxel covered by its own model")
-				local x, y, z = g:coords(idx)
-				local inBox = Vector3.new(x - box.x + 0.5, y - box.y + 0.5, z - box.z + 0.5) * g.voxelSize - box.part.Size / 2
-				local gap = (box.part.CFrame * inBox - World.cellPosition(s, idx)).Magnitude
-				expect.truthy(gap < (tolerance or 0.01), `rendered voxel is at its posed position (off by {gap})`)
-			end
-			for idx in v.owner do expect.truthy(g:isOccupied(idx), "no box covers a destroyed voxel") end
-			local volume = 0
-			for _, p in v.model:GetChildren() do
-				if p ~= v.root and not carriers[p] then
-					volume += p.Size.X * p.Size.Y * p.Size.Z
-					expect.truthy(p.CanCollide, "collidable")
-				end
-				expect.equal(p.AssemblyRootPart, v.root.AssemblyRootPart, "one assembly per structure")
-			end
-			expect.near(volume / g.voxelSize ^ 3, g.count, 0.01 * g.count + 0.01, "part volume equals voxel volume")
-			expect.truthy(not rootOf[v.root.AssemblyRootPart], "no assembly spans two structures")
-			rootOf[v.root.AssemblyRootPart] = true
-			for _, d in v.model:GetDescendants() do
-				expect.truthy(not d:IsA("Constraint") and not d:IsA("WeldConstraint"), "no constraints")
-				if d:IsA("JointInstance") then
-					expect.truthy(d.Part0:IsDescendantOf(v.model) and d.Part1:IsDescendantOf(v.model), "no weld to another structure")
-				end
-			end
-		end
-		expect.equal(total + w.destroyedTotal, initial, "voxels conserved")
-	end
-	local function lowest(s)
-		local y = math.huge
-		for _, box in s.view.owner do
-			local c, h = box.part.CFrame, box.part.Size / 2
-			y = math.min(y, c.Y - math.abs(c.XVector.Y) * h.X - math.abs(c.YVector.Y) * h.Y - math.abs(c.ZVector.Y) * h.Z)
-		end
-		return y
-	end
+	local slab, check, lowest, cutCells = Support.slab, Support.check, Support.lowest, Support.cutCells
 	local function meanPosition(s, cells)
 		local p = Vector3.zero
 		for _, c in cells do p += World.cellPosition(s, s.grid:index(c[1], c[2], c[3])) end
@@ -308,6 +248,11 @@ return function(t)
 		local a = hold(ACROSS)
 		a.gripAt = function(alpha) return c:stateAt(alpha).frame * CFrame.new(-1.9, 2.55, -1.2) * CFrame.Angles(0, -math.pi / 2, 0) end
 		expect.equal(next(strike(w, { c }, a, DT)), nil, "contacts")
+		-- positive control: the same moving pair, blade held inside the body
+		local d = spawn(w, REST, ORIGIN * CFrame.new(20, 0, 0)); d.speed = 100
+		local b = hold(ACROSS)
+		b.gripAt = function(alpha) return d:stateAt(alpha).frame * CFrame.new(-1.9, 2.55, 0) * CFrame.Angles(0, -math.pi / 2, 0) end
+		rowEight(d.structure, strike(w, { d }, b, DT)[d.structure])
 	end)
 	case("collision: tests the current pose, not the rest pose", function(w)
 		local raised = kitWith(function() return { [B.RightUpperArm] = CFrame.Angles(math.pi / 2, 0, 0) } end)
@@ -335,6 +280,11 @@ return function(t)
 		local a = hold(ORIGIN * CFrame.new(0, 9, 0))
 		strike(w, { c }, a, DT)
 		expect.equal(#w:commit(a), 0, "reports"); expect.equal(c.structure.grid.revision, 0, "revision"); check(w, 342)
+		-- positive control: the same body is hit by a blade that reaches it
+		c.speed = 0
+		local b = hold(c.now.frame * CFrame.new(-1.9, 2.55, 0) * CFrame.Angles(0, -math.pi / 2, 0))
+		strike(w, { c }, b, DT)
+		expect.truthy(w:commit(b)[1].destroyed > 0, "control cuts")
 	end)
 	case("collision: a voxel is processed once per attack, however many samples touch it", function(w)
 		local c = spawn(w, REST)
@@ -465,25 +415,45 @@ return function(t)
 		local c = spawn(w); c.speed = 8
 		advance(w, { c }, 25)
 		local cells = slab(0, 9, 0, 1, 9, 2)
-		for _, list in { slab(9, 8, 0, 10, 8, 2), slab(3, 3, 0, 4, 3, 2), slab(4, 13, 0, 6, 13, 2) } do for _, x in list do table.insert(cells, x) end end
+		for _, list in { slab(9, 8, 0, 10, 8, 2), slab(3, 3, 0, 4, 3, 2) } do for _, x in list do table.insert(cells, x) end end
 		local r = cutCells(w, c.structure, cells)
-		expect.equal(r.components, 5); expect.equal(#w.structures, 5); expect.truthy(c.structure.standing, "one leg remains"); check(w, 342)
+		expect.equal(r.components, 4); expect.equal(#w.structures, 4); expect.truthy(c.structure.standing, "one leg remains"); check(w, 342)
 		local i = World.integrity(c.structure)
-		expect.equal(i[R.Head], 0, "severed head does not count, though its voxels still exist")
 		expect.truthy(i[R.LeftLeg] > 0 and i[R.LeftLeg] < 0.5, "stump only"); expect.equal(i[R.RightLeg], 1); expect.equal(i[R.Torso], 1)
-		advance(w, { c }, 30); expect.near(lowest(c.structure), 0, 0.02, "remaining foot carries the body")
+		-- one leg left: the body hops. Its lowest point follows the hop, lands, and never goes under the ground.
+		local least, most = math.huge, -math.huge
+		for _ = 1, 40 do
+			advance(w, { c }, 1)
+			local y = lowest(c.structure)
+			local _, lift = Humanoid.animate(c.now)
+			expect.near(y, lift or 0, 0.02, "remaining foot carries the body")
+			least, most = math.min(least, y), math.max(most, y)
+		end
+		expect.truthy(least > -0.02 and least < 0.05, `lands on the ground ({least})`)
+		expect.truthy(most > 0.1, `leaves the ground: it hops ({most})`)
+		cutCells(w, c.structure, slab(4, 13, 0, 6, 13, 2))
+		expect.equal(World.integrity(c.structure)[R.Head], 0, "severed head does not count, though its voxels still exist")
+		expect.equal(c.structure.standing, false, "no head, no life"); check(w, 342)
 	end)
-	case("structure: losing the sword hand in mid swing ends the attack", function(w)
+	case("structure: losing the sword hand mid swing ends the attack and keeps the cuts already made", function(w)
 		local attacker = spawn(w, nil, ORIGIN, true)
 		local c = spawn(w, REST, ORIGIN * CFrame.new(0, 0, -3.2))
 		attacker:startAttack("Slash")
 		local attack = attacker.attack
-		while attack:phase() ~= "Active" do advance(w, { attacker, c }, 1) end
-		advance(w, { attacker, c }, 2)
+		-- interrupt at the first step in which the blade has touched the target
+		local touched
+		while not touched do
+			expect.truthy(attacker.attack, "the swing reaches the target before it ends")
+			advance(w, { attacker, c }, 1)
+			touched = w.contacts[attack] and w.contacts[attack][c.structure]
+		end
+		local made = {}
+		for _, idx in touched.order do made[c.structure.grid:voxelId(idx)] = true end
+		local before = Support.gridIds(c.structure.grid)
 		cutCells(w, attacker.structure, slab(9, 9, 0, 10, 9, 2))
 		advance(w, { attacker, c }, 60)
 		expect.equal(attacker.attack, nil); expect.equal(attacker:startAttack("Chop"), false, "no hand, no sword")
-		expect.equal(c.structure.grid.revision, 0, "interrupted attack applied nothing")
+		Support.sameIds(Support.minus(before, Support.liveIds(w, c.structure.source)), made, "what was cut before the hand was lost, and nothing after")
 		expect.truthy(attacker.active, "arm loss is not death"); check(w, 684)
 	end)
 	case("structure: a bent fragment keeps its pose and can be cut again", function(w)
@@ -555,6 +525,21 @@ return function(t)
 		expect.truthy(peak < 90, `no explosion (peak {peak})`); check(w, 342, 0.02)
 		return string.format("forward speed %.1f, peak %.0f; forward travel: %s", v0, peak, table.concat(out, ", "))
 	end)
+	case("end to end - character attacks on a walking target separate voxels from it", function(w)
+		for _, swing in { "Slash", "Chop" } do
+			w:clear()
+			local attacker = spawn(w, nil, ORIGIN, true)
+			local c = spawn(w, nil, ORIGIN * CFrame.new(-2.6, 0, -3) * CFrame.Angles(0, -math.pi / 2, 0)); c.speed = 8
+			attacker:startAttack(swing)
+			local detached = 0
+			for _ = 1, 60 do
+				for _, r in Character.updateAll(w, { attacker, c }, DT) do detached += r.detached end
+				w:endStep()
+			end
+			expect.truthy(detached >= 1, `{swing} separates something ({detached})`)
+			check(w, 684)
+		end
+	end)
 	case("physics: end to end - walking target, character attack, real cut, real separation", function(w)
 		local out = {}
 		for _, swing in { "Slash", "Chop" } do
@@ -568,6 +553,7 @@ return function(t)
 				for _, s in w.structures do if not s.view.root.Anchored then peak = math.max(peak, s.view.root.AssemblyLinearVelocity.Magnitude) end end
 			end)
 			expect.truthy(report and report.destroyed > 0, swing .. " hit"); expect.truthy(peak < 150, `no explosion (peak {peak})`)
+			expect.truthy(report.detached >= 1, swing .. " separates something")
 			check(w, 684, 0.02)
 			for _, s in w.structures do if s.isFragment then expect.truthy(lowest(s) > -0.1, "rests on or above the floor") end end
 			table.insert(out, `{swing}: {report.destroyed} destroyed, {report.components} components, peak {math.round(peak)}`)
@@ -590,7 +576,7 @@ return function(t)
 				check(w, 684, 0.03)
 			end
 		end
-		expect.truthy(cuts >= 10, `enough cuts ({cuts})`); expect.truthy(peak < 150, `no explosion (peak {peak})`)
+		expect.truthy(cuts >= 10, `enough cuts ({cuts})`); expect.truthy(detached >= 1, "something separated"); expect.truthy(peak < 150, `no explosion (peak {peak})`)
 		return string.format("%d cuts, %d pieces detached, peak speed %.0f", cuts, detached, peak)
 	end)
 

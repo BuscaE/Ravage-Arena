@@ -1,0 +1,365 @@
+--!strict
+-- The client's picture of the fight, built from wire messages. Bodies are rebuilt from the kit and the occupancy
+-- bitmap and posed with the same Pose.solve the server hit-tests with. Nothing here decides anything.
+--
+-- Your own fighter is posed from your own capsule, immediately, and your own swing starts when you press. Everyone
+-- else is shown slightly in the past (DELAY behind the newest data), interpolated between motion packets.
+
+local Protocol = require(script.Parent.Protocol)
+local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
+
+local ClientWorld = {}
+ClientWorld.__index = ClientWorld
+
+ClientWorld.DELAY = 0.07 -- the server assumes this when it rewinds targets
+ClientWorld.SAMPLES = 20
+ClientWorld.PREDICTION_TIMEOUT = 0.4 -- an unconfirmed swing is abandoned after this
+
+export type Options = {
+	parent: Instance,
+	pose: any, -- VoxelCore.Pose
+	kit: (name: string) -> any,
+	weapons: any?, -- VoxelCore.Weapons, for drawing held weapons and predicting your own swing
+	baseVoxelSize: number,
+	durability: number,
+	effects: ((positions: { Vector3 }, colors: { Color3 }, velocity: Vector3) -> ())?,
+}
+
+type Sample = { time: number, pos: Vector3, yaw: number, phase: number, walk: number, clock: number }
+type Fighter = {
+	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
+	view: VoxelView.VoxelView?, alive: boolean, state: any,
+	samples: { Sample }, actions: { any }, startTime: number,
+	predicted: { action: any, startTime: number, expires: number }?,
+	ownClock: boolean, -- the current action runs on this client's own start time
+	weaponId: string?, blades: { Part },
+	corner: CFrame, poses: any,
+}
+type Fields = {
+	options: Options, fighters: { [number]: Fighter }, yourId: number,
+	offset: number?, motionSeq: number?,
+}
+export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
+
+function ClientWorld.new(options: Options): ClientWorld
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil } :: Fields, ClientWorld)
+end
+
+local function set(list: { string }): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	for _, name in list do
+		out[name] = true
+	end
+	return out
+end
+
+local function inert(view: VoxelView.VoxelView)
+	for _, d in view.model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanQuery = false
+		end
+	end
+end
+
+local function destroyBlades(f: Fighter)
+	for _, p in f.blades do
+		p:Destroy()
+	end
+	table.clear(f.blades)
+end
+
+local function destroyBody(f: Fighter)
+	if f.view then
+		f.view.model:Destroy()
+		f.view = nil
+	end
+	destroyBlades(f)
+end
+
+function ClientWorld.remove(self: ClientWorld, id: number)
+	local f = self.fighters[id]
+	if f then
+		destroyBody(f)
+		self.fighters[id] = nil
+	end
+end
+
+function ClientWorld.clear(self: ClientWorld)
+	for id in table.clone(self.fighters) do
+		self:remove(id)
+	end
+end
+
+local function solve(self: ClientWorld, f: Fighter)
+	f.corner, f.poses = self.options.pose.solve(f.kit, f.rig, f.center, f.state)
+end
+
+local function spawn(self: ClientWorld, m: any)
+	self:remove(m.id)
+	local options = self.options
+	local kit = options.kit(m.kit)
+	local grid, rig = kit.build(m.resolution, options.baseVoxelSize, options.durability)
+	if not Protocol.applyOccupancy(grid, m.occupancy) then
+		warn(`fighter {m.id}: occupancy does not fit kit {m.kit}; is the client out of date?`)
+		return
+	end
+	local mo = m.motion
+	local f: Fighter = {
+		id = m.id, rev = m.rev, kit = kit, grid = grid, rig = rig,
+		center = options.pose.center(grid.sx, grid.sz, grid.voxelSize),
+		view = nil, alive = m.alive,
+		state = {
+			frame = CFrame.new(mo.pos) * CFrame.Angles(0, mo.yaw, 0), time = mo.time, phase = mo.phase, walk = mo.walk,
+			action = m.action, actionT = math.max(0, m.time - m.startTime),
+			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports,
+		},
+		samples = { { time = m.time, pos = mo.pos, yaw = mo.yaw, phase = mo.phase, walk = mo.walk, clock = mo.time } },
+		actions = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, blades = {},
+		corner = CFrame.identity, poses = {},
+	}
+	self.fighters[m.id] = f
+	if not f.alive then
+		return -- its corpse is ordinary replicated physics
+	end
+	solve(self, f)
+	local view = VoxelView.new(`Fighter_{m.id}`, f.corner, "Greedy", true, options.parent, f.poses)
+	view:cover(grid, grid:occupied())
+	inert(view)
+	f.view = view
+end
+
+local function body(self: ClientWorld, m: any)
+	local f = self.fighters[m.id]
+	if not f or not Protocol.newer(m.rev, f.rev) then
+		return
+	end
+	f.rev = m.rev
+	f.state.supports = m.supports
+	-- World positions of destroyed cells, in the pose on screen.
+	local positions: { Vector3 }, colors: { Color3 } = {}, {}
+	for _, idx in m.destroyed do
+		if idx < f.grid.cells and f.grid:isOccupied(idx) then
+			local pose = f.poses[buffer.readu8(f.grid.bone, idx)] or CFrame.identity
+			table.insert(positions, f.corner * pose * f.grid:center(idx))
+			table.insert(colors, VoxelView.color(buffer.readu8(f.grid.region, idx)))
+		end
+	end
+	local removed = Protocol.applyOccupancy(f.grid, m.occupancy)
+	if removed and #removed > 0 and f.view then
+		f.view:refresh(f.grid, removed)
+		inert(f.view)
+	end
+	if #positions > 0 and self.options.effects then
+		self.options.effects(positions, colors, m.velocity)
+	end
+end
+
+local function applyAction(f: Fighter, action: any, startTime: number)
+	f.state.action = action
+	f.startTime = startTime
+end
+
+local function actionChange(self: ClientWorld, m: any)
+	local f = self.fighters[m.id]
+	if not f then
+		return
+	end
+	if m.id ~= self.yourId then
+		table.insert(f.actions, m) -- applied when the displayed time reaches it
+		return
+	end
+	local p = f.predicted
+	local a = m.action
+	if p and not a then
+		return -- the previous action ending; the swing just started on screen stays
+	end
+	if p and a and a.kind == p.action.kind and a.move == p.action.move then
+		-- The swing already on screen keeps its own start, so confirmation does not make it jump.
+		applyAction(f, a, p.startTime)
+		f.ownClock = true
+	elseif f.ownClock and a and f.state.action and a.id == f.state.action.id then
+		local state: any = f.state
+		state.action = a -- the same swing, stopped or released
+	else
+		applyAction(f, a, m.startTime)
+		f.ownClock = false
+	end
+	f.predicted = nil
+end
+
+function ClientWorld.receive(self: ClientWorld, message: any)
+	local kind = message.type
+	if kind == "welcome" then
+		self.yourId = message.yourId
+	elseif kind == "spawn" then
+		spawn(self, message)
+	elseif kind == "body" then
+		body(self, message)
+	elseif kind == "action" then
+		actionChange(self, message)
+	elseif kind == "removed" then
+		self:remove(message.id)
+	elseif kind == "status" then
+		local f = self.fighters[message.id]
+		if f then
+			f.state.missing = set(message.missing)
+			f.alive = message.alive
+			if not f.alive then
+				destroyBody(f)
+			end
+		end
+	elseif kind == "equipped" then
+		local f = self.fighters[message.id]
+		if f then
+			f.state.weapon, f.state.hand = message.weapon, message.hand
+		end
+	end
+end
+
+-- now: this client's estimate of server time.
+function ClientWorld.motion(self: ClientWorld, packet: any, now: number)
+	if self.motionSeq and not Protocol.newer(packet.seq, self.motionSeq) then
+		return
+	end
+	self.motionSeq = packet.seq
+	-- How far this client's clock runs ahead of the data it receives. Follows the fastest recent packet, so jitter
+	-- delays nothing and a clock error cancels out.
+	local sample = packet.time - now
+	self.offset = if self.offset then math.max(sample, self.offset - 0.001) else sample
+	for _, record in packet.records do
+		local f = self.fighters[record.id]
+		if f then
+			table.insert(f.samples, {
+				time = packet.time, pos = record.pos, yaw = record.yaw, phase = record.phase, walk = record.walk,
+				clock = record.time,
+			})
+			while #f.samples > ClientWorld.SAMPLES do
+				table.remove(f.samples, 1)
+			end
+		end
+	end
+end
+
+local function angle(a: number, b: number, t: number): number
+	return a + ((b - a + math.pi) % (2 * math.pi) - math.pi) * t
+end
+
+local function interpolate(f: Fighter, at: number)
+	local samples = f.samples
+	local newest = samples[#samples]
+	local a, b = newest, newest
+	for i = #samples - 1, 1, -1 do
+		if samples[i].time <= at then
+			a, b = samples[i], samples[i + 1]
+			break
+		end
+		a, b = samples[i], samples[i]
+	end
+	-- Past the newest packet the body holds still rather than guessing.
+	local t = if b.time > a.time then math.clamp((at - a.time) / (b.time - a.time), 0, 1) else 0
+	local s = f.state
+	s.frame = CFrame.new(a.pos:Lerp(b.pos, t)) * CFrame.Angles(0, angle(a.yaw, b.yaw, t), 0)
+	s.phase = angle(a.phase, b.phase, t)
+	s.walk = a.walk + (b.walk - a.walk) * t
+	s.time = a.clock + (b.clock - a.clock) * t
+end
+
+-- Starts your own swing on screen before the server has answered. Returns false if one is already showing.
+function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number, now: number): boolean
+	local f = self.fighters[self.yourId]
+	local weapons = self.options.weapons
+	if not f or not f.alive or f.state.action or not weapons then
+		return false
+	end
+	local weaponId, hand = f.state.weapon, f.state.hand
+	local weapon = weaponId and weapons.all[weaponId]
+	local move = weapon and weapon.moves[moveName]
+	if not move or not hand then
+		return false
+	end
+	local action = {
+		id = 0, kind = "Attack", weapon = weaponId, move = moveName, limb = hand,
+		pitch = math.clamp(pitch, move.arc.pitchMin, move.arc.pitchMax),
+		startup = move.startup, duration = move.startup + move.active + move.recovery,
+	}
+	f.predicted = { action = action, startTime = now, expires = now + ClientWorld.PREDICTION_TIMEOUT }
+	applyAction(f, action, now)
+	f.ownClock = true
+	return true
+end
+
+-- frame: ground frame under your own capsule.
+function ClientWorld.moveOwn(self: ClientWorld, frame: CFrame, dt: number)
+	local f = self.fighters[self.yourId]
+	if f and dt > 0 then
+		f.state = self.options.pose.advance(f.state, f.kit, frame, dt)
+	end
+end
+
+local function placeWeapon(self: ClientWorld, f: Fighter)
+	local weapons = self.options.weapons
+	local s = f.state
+	-- A kick has no object; its boxes are the foot itself.
+	local weapon = if weapons and s.weapon then weapons.all[s.weapon] else nil
+	local limb = weapon and s.hand and f.kit.limbs and f.kit.limbs[s.hand]
+	if not weapon or not limb or not f.kit.grip or weapon.hands == 0 then
+		destroyBlades(f)
+		f.weaponId = nil
+		return
+	end
+	if f.weaponId ~= s.weapon then
+		destroyBlades(f)
+		f.weaponId = s.weapon
+		for _, box in weapon.boxes do
+			local p = Instance.new("Part")
+			p.Name = "Blade"
+			p.Size = box.size
+			p.Color = Color3.fromRGB(230, 240, 255)
+			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
+			p.Parent = self.options.parent
+			table.insert(f.blades, p)
+		end
+	end
+	local kit: any = f.kit
+	local grip = f.corner * (f.poses[limb.lower] or CFrame.identity) * kit.grip(s, s.hand, self.options.baseVoxelSize)
+	for i, box in weapon.boxes do
+		f.blades[i].CFrame = grip * box.offset
+	end
+end
+
+function ClientWorld.render(self: ClientWorld, now: number)
+	local shown = now + (self.offset or 0) - ClientWorld.DELAY
+	for id, f in self.fighters do
+		if not f.view then
+			continue
+		end
+		local s = f.state
+		if id == self.yourId then
+			local p = f.predicted
+			if p and now > p.expires then
+				f.predicted = nil
+				applyAction(f, nil, now)
+				f.ownClock = false
+			end
+			s.actionT = math.max(0, now - f.startTime)
+			local a = s.action
+			if a and f.ownClock and s.actionT > a.duration then
+				applyAction(f, nil, now)
+				f.ownClock = false
+			end
+		else
+			while f.actions[1] and f.actions[1].time <= shown do
+				local m = table.remove(f.actions, 1) :: any
+				applyAction(f, m.action, m.startTime)
+			end
+			interpolate(f, shown)
+			s.actionT = math.max(0, shown - f.startTime)
+		end
+		solve(self, f)
+		f.view:setPoses(f.corner, f.poses)
+		placeWeapon(self, f)
+	end
+end
+
+return ClientWorld

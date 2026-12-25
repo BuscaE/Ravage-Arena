@@ -113,6 +113,7 @@ return function(t)
 	t.test("combat 5: a miss touches nothing", function()
 		local g = Mannequin.build(1, 0.3, 1)
 		expect.equal(#swing(g, CORNER, "Miss", 60).order, 0)
+		expect.truthy(#swing(g, CORNER, "Waist", 60).order > 0, "control: the same grid and machinery do hit")
 	end)
 	t.test("combat 6: overlapping samples are counted but damage a voxel once", function()
 		local g = VoxelGrid.new(1, 1, 1, 1); g:fill(0, 0, 0, 1, 2)
@@ -130,6 +131,21 @@ return function(t)
 			local g = Mannequin.build(1, 0.3, 1)
 			local h = swing(g, CORNER, name, 60)
 			expect.truthy(#h.order > 0, name)
+			-- where each swing's plane lies follows from its height and lateral offset in 0.3 stud cells
+			local rows, columns = { Waist = 8, Neck = 13, Legs = 3 }, { Vertical = 6, Arm = 8 }
+			local seenX, seenY = {}, {}
+			for _, idx in h.order do
+				local x, y = g:coords(idx)
+				seenX[x], seenY[y] = true, true
+				if rows[name] then expect.equal(y, rows[name], name .. " row") end
+				if columns[name] then expect.equal(x, columns[name], name .. " column") end
+			end
+			if name == "Diagonal" then
+				local nx, ny = 0, 0
+				for _ in seenX do nx += 1 end
+				for _ in seenY do ny += 1 end
+				expect.truthy(nx > 2 and ny > 2, `diagonal spans columns and rows ({nx}, {ny})`)
+			end
 			table.insert(out, `{name}={#h.order}`)
 		end
 		return table.concat(out, " ")
@@ -164,6 +180,7 @@ return function(t)
 		for _, fps in { 10, 30, 60, 144 } do
 			local g = Mannequin.build(2, 0.3, 1)
 			local k = keys(g, swing(g, CORNER, "Diagonal", fps).order)
+			expect.truthy(k ~= "", `{fps} fps hits something`)
 			ref = ref or k
 			expect.truthy(k == ref, `{fps} fps matches`)
 		end
@@ -171,6 +188,7 @@ return function(t)
 	t.test("sweep: same result for a rotated and translated mannequin", function()
 		local g = Mannequin.build(1, 0.3, 1)
 		local a = keys(g, swing(g, CORNER, "Diagonal", 60).order)
+		expect.truthy(a ~= "", "the swing hits something")
 		local move = CFrame.new(31, 4, -17) * CFrame.Angles(0.3, 1.1, -0.4)
 		expect.truthy(a == keys(g, swing(g, move * CORNER, "Diagonal", 60, move * CFrame.new(0, 0, 2.6)).order))
 	end)

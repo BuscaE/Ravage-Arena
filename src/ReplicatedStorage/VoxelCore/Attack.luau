@@ -3,6 +3,7 @@
 -- The path is sampled on a fixed clock, so the swept poses are identical at any frame rate.
 
 local Config = require(script.Parent.Config)
+local Weapons = require(script.Parent.Weapons)
 
 export type Phase = "Startup" | "Active" | "Recovery" | "Idle"
 export type Swing = {
@@ -12,21 +13,18 @@ export type Swing = {
 	startAngle: number,
 	endAngle: number,
 }
-export type Segment = { from: CFrame, to: CFrame, dt: number, alpha0: number, alpha1: number }
+-- time is the attack time at `from`.
+export type Segment = { from: CFrame, to: CFrame, dt: number, alpha0: number, alpha1: number, time: number }
 
 local Attack = {}
 Attack.__index = Attack
 
+-- Timing, reach and blade of the scripted lab swings. Held weapons take theirs from Weapons.
 Attack.STARTUP = 0.25
 Attack.ACTIVE = 0.15
 Attack.RECOVERY = 0.35
 Attack.ARM = 0.5 -- pivot to grip, studs
-
--- Collision geometry of the blade; the visible sword is built from this, never the reverse.
-Attack.BLADE = {
-	size = Vector3.new(0.4, 0.1, 3.2), -- edge direction, thickness, length
-	offset = CFrame.new(0, 0, -1.9),
-}
+Attack.BLADE = Weapons.all.Sword.boxes[1]
 
 local A = math.rad(75)
 Attack.SWINGS = {
@@ -41,14 +39,49 @@ Attack.SWINGS = {
 
 type Fields = {
 	id: number, swing: Swing, frame: CFrame, elapsed: number, tick: number,
+	startup: number, active: number, recovery: number,
+	boxes: { Weapons.Box }, profile: Weapons.DamageProfile,
 	-- Set for a sword held by an articulated character: grip pose at a fraction of the current step.
 	gripAt: ((alpha: number) -> CFrame)?,
 	owner: any, -- the attacker's structure, which its own sword never hits
+	rewind: number?, -- seconds into the past at which targets are posed (latency compensation)
+	visible: ((point: Vector3) -> boolean)?, -- false: something solid is between the attacker and that contact
+	stoppedAt: number?, -- attack time at which a clash, block or wall ended the swing
+	stepStart: number, stepDt: number, -- attack time at the start of the last advance, and its length
 }
 export type Attack = typeof(setmetatable({} :: Fields, Attack))
 
 function Attack.new(id: number, swing: Swing, frame: CFrame): Attack
-	return setmetatable({ id = id, swing = swing, frame = frame, elapsed = 0, tick = 0 } :: Fields, Attack)
+	return setmetatable({
+		id = id, swing = swing, frame = frame, elapsed = 0, tick = 0,
+		startup = Attack.STARTUP, active = Attack.ACTIVE, recovery = Attack.RECOVERY,
+		boxes = { Attack.BLADE }, profile = Weapons.SCRIPTED, stepStart = 0, stepDt = 0,
+	} :: Fields, Attack)
+end
+
+export type Held = {
+	id: number,
+	move: Weapons.Move,
+	boxes: { Weapons.Box },
+	gripAt: (alpha: number) -> CFrame,
+	owner: any,
+	startup: number?, -- shorter when chained
+	elapsed: number?, -- latency advance
+	rewind: number?,
+	visible: ((point: Vector3) -> boolean)?,
+}
+
+-- A swing of a held weapon (or a kick): the path comes from the posed body, the timing from the move.
+function Attack.held(spec: Held): Attack
+	local startup = spec.startup or spec.move.startup
+	local elapsed = spec.elapsed or 0
+	assert(elapsed < startup, "a swing cannot start inside its active window")
+	local self = Attack.new(spec.id, Attack.SWINGS.Waist, CFrame.identity)
+	self.startup, self.active, self.recovery = startup, spec.move.active, spec.move.recovery
+	self.boxes, self.profile = spec.boxes, spec.move.profile
+	self.gripAt, self.owner, self.rewind, self.visible = spec.gripAt, spec.owner, spec.rewind, spec.visible
+	self.elapsed = elapsed
+	return self
 end
 
 -- Grip pose at progress u (0..1) through the active window.
@@ -63,18 +96,20 @@ end
 
 function Attack.phase(self: Attack): Phase
 	local t = self.elapsed
-	if t < Attack.STARTUP then
+	if self.stoppedAt then
+		return if t < self.stoppedAt + self.recovery then "Recovery" else "Idle"
+	elseif t < self.startup then
 		return "Startup"
-	elseif t < Attack.STARTUP + Attack.ACTIVE then
+	elseif t < self.startup + self.active then
 		return "Active"
-	elseif t < Attack.STARTUP + Attack.ACTIVE + Attack.RECOVERY then
+	elseif t < self.startup + self.active + self.recovery then
 		return "Recovery"
 	end
 	return "Idle"
 end
 
 function Attack.progress(self: Attack): number
-	return math.clamp((self.elapsed - Attack.STARTUP) / Attack.ACTIVE, 0, 1)
+	return math.clamp(((self.stoppedAt or self.elapsed) - self.startup) / self.active, 0, 1)
 end
 
 -- Advances time. Returns the weapon path segments whose collision must be evaluated this step (none outside
@@ -84,35 +119,62 @@ end
 function Attack.advance(self: Attack, dt: number): ({ Segment }, boolean)
 	local before = self.elapsed
 	self.elapsed += dt
+	self.stepStart, self.stepDt = before, dt
 	local h = 1 / Config.SweepTickRate
-	local ticks = math.ceil(Attack.ACTIVE / h - 1e-6)
-	if self.tick >= ticks then
+	local active, startup = self.active, self.startup
+	local ticks = math.ceil(active / h - 1e-6)
+	if self.tick >= ticks or self.stoppedAt then
 		return {}, false
 	end
-	local activeTime = self.elapsed - Attack.STARTUP
+	local activeTime = self.elapsed - startup
 	local target = math.clamp(math.floor(activeTime / h + 1e-6), 0, ticks)
-	if activeTime >= Attack.ACTIVE then
+	if activeTime >= active then
 		target = ticks
 	end
 	-- Derived from ticks, not time: rounding can consume the last tick while activeTime is still just short of
-	-- ACTIVE, and the window must still report that it finished.
+	-- the window, and the window must still report that it finished.
 	local done = target == ticks
-	local segments = {}
+	local segments: { Segment } = {}
+	local gripAt = self.gripAt
 	while self.tick < target do
 		local t0 = self.tick * h
-		local t1 = math.min(t0 + h, Attack.ACTIVE)
-		local alpha0 = (t0 + Attack.STARTUP - before) / dt
-		local alpha1 = (t1 + Attack.STARTUP - before) / dt
+		local t1 = math.min(t0 + h, active)
+		local alpha0 = (t0 + startup - before) / dt
+		local alpha1 = (t1 + startup - before) / dt
 		table.insert(segments, {
-			from = if self.gripAt then self.gripAt(alpha0) else self:pose(t0 / Attack.ACTIVE),
-			to = if self.gripAt then self.gripAt(alpha1) else self:pose(t1 / Attack.ACTIVE),
+			from = if gripAt then gripAt(alpha0) else self:pose(t0 / active),
+			to = if gripAt then gripAt(alpha1) else self:pose(t1 / active),
 			dt = t1 - t0,
 			alpha0 = alpha0,
 			alpha1 = alpha1,
+			time = t0 + startup,
 		})
 		self.tick += 1
 	end
 	return segments, done
+end
+
+-- Ends the swing at fraction `alpha` of the step just advanced and returns that step's path up to there. Nothing
+-- after it is ever swept. Contacts already recorded stand.
+function Attack.stop(self: Attack, alpha: number, segments: { Segment }): { Segment }
+	local at = self.stepStart + alpha * self.stepDt
+	self.stoppedAt = at
+	local out: { Segment } = {}
+	for _, s in segments do
+		if s.time + 1e-9 >= at then
+			break
+		elseif s.time + s.dt <= at then
+			table.insert(out, s)
+		else
+			local dt = at - s.time
+			local gripAt = self.gripAt
+			table.insert(out, {
+				from = s.from, dt = dt, alpha0 = s.alpha0, alpha1 = alpha, time = s.time,
+				to = if gripAt then gripAt(alpha) else self:pose((at - self.startup) / self.active),
+			})
+		end
+	end
+	return out
 end
 
 return Attack

@@ -1,0 +1,224 @@
+--!strict
+-- Ties a player to a fighter. The player's Character is an invisible capsule (root part + Humanoid) that gives input
+-- on every device, collision, camera and prediction; the voxel body follows its validated position. Humanoid.Health is
+-- not used.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config: any = require(ReplicatedStorage.VoxelCore.Config)
+local MovementGuard = require(script.Parent.MovementGuard)
+local Replicator = require(script.Parent.Replicator)
+
+local PlayerBinding = {}
+PlayerBinding.__index = PlayerBinding
+
+PlayerBinding.WALK_SPEED = Config.WalkSpeed or 12
+PlayerBinding.HOP_SPEED = Config.HopSpeed or 6
+PlayerBinding.RESPAWN = 5
+PlayerBinding.ROOT_SIZE = Vector3.new(2, 2, 1)
+PlayerBinding.CAPSULE_GROUP = "Capsule"
+PlayerBinding.VOXEL_GROUP = "Voxel" -- World puts every voxel part, fragment and dropped weapon in it
+local PING_SAMPLES = 9
+
+export type Options = {
+	arena: any,
+	replicator: Replicator.Replicator,
+	kit: any,
+	weapon: string,
+	spawnFrame: () -> CFrame, -- ground frame
+	groundAt: (Vector3) -> number?,
+}
+type Bound = {
+	player: Player, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
+	pings: { number }, rtt: number, respawnAt: number?,
+}
+type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
+export type PlayerBinding = typeof(setmetatable({} :: Fields, PlayerBinding))
+
+function PlayerBinding.speedFor(status: any): number
+	if status == nil then
+		return PlayerBinding.WALK_SPEED
+	elseif not status.alive then
+		return 0
+	end
+	return if status.locomotion == "Hop" then PlayerBinding.HOP_SPEED else PlayerBinding.WALK_SPEED
+end
+
+-- Median of recent samples: one stalled packet must not stretch the rewind.
+function PlayerBinding.median(samples: { number }): number
+	if #samples == 0 then
+		return 0
+	end
+	local sorted = table.clone(samples)
+	table.sort(sorted)
+	return sorted[(#sorted + 1) // 2]
+end
+
+function PlayerBinding.new(options: Options): PlayerBinding
+	return setmetatable({ options = options, bound = {}, byId = {} } :: Fields, PlayerBinding)
+end
+
+function PlayerBinding.setupCollisions()
+	local physics = game:GetService("PhysicsService")
+	physics:RegisterCollisionGroup(PlayerBinding.CAPSULE_GROUP)
+	physics:RegisterCollisionGroup(PlayerBinding.VOXEL_GROUP)
+	-- A severed piece appears inside its owner's capsule; colliding would throw both.
+	physics:CollisionGroupSetCollidable(PlayerBinding.CAPSULE_GROUP, PlayerBinding.VOXEL_GROUP, false)
+end
+
+function PlayerBinding.capsule(name: string, frame: CFrame): (Model, BasePart, Humanoid)
+	local model = Instance.new("Model")
+	model.Name = name
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = PlayerBinding.ROOT_SIZE
+	root.Transparency = 1
+	root.CollisionGroup = PlayerBinding.CAPSULE_GROUP
+	root.CFrame = frame * CFrame.new(0, MovementGuard.ROOT_HEIGHT, 0)
+	root.Parent = model
+	model.PrimaryPart = root
+	local humanoid = Instance.new("Humanoid")
+	humanoid.RigType = Enum.HumanoidRigType.R15 -- HipHeight applies to R15 only
+	humanoid.RequiresNeck = false
+	humanoid.BreakJointsOnDeath = false
+	humanoid.HipHeight = MovementGuard.ROOT_HEIGHT - PlayerBinding.ROOT_SIZE.Y / 2
+	humanoid.WalkSpeed = PlayerBinding.WALK_SPEED
+	humanoid.UseJumpPower = true
+	humanoid.JumpPower = 0
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.Parent = model
+	return model, root, humanoid
+end
+
+local function spawnFighter(self: PlayerBinding, b: Bound)
+	local options = self.options
+	local frame = options.spawnFrame()
+	local model, root, humanoid = PlayerBinding.capsule(b.player.Name, frame)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+	b.player.Character = model
+	model.Parent = workspace
+	root:SetNetworkOwner(b.player)
+
+	local guard = MovementGuard.new(root.Position, os.clock())
+	local fighter = options.arena:spawn({ kit = options.kit, frame = frame, weapon = options.weapon })
+	local last = frame
+	fighter.character.drive = function(_dt: number): CFrame
+		-- A client can delete or move anything in its own character; only the root position is read.
+		if root.Parent then
+			last = guard:step(root, os.clock(), PlayerBinding.speedFor(fighter.status), options.groundAt)
+		end
+		return last
+	end
+	b.model, b.humanoid, b.guard, b.fighter, b.respawnAt = model, humanoid, guard, fighter, nil
+	self.byId[fighter.id] = b
+	options.replicator:assign(b.player, fighter.id)
+end
+
+local function despawn(self: PlayerBinding, b: Bound)
+	if b.fighter then
+		self.byId[b.fighter.id] = nil
+		self.options.arena:remove(b.fighter)
+		b.fighter = nil
+	end
+	if b.model then
+		b.model:Destroy()
+		b.model = nil
+	end
+	b.humanoid, b.guard = nil, nil
+end
+
+function PlayerBinding.add(self: PlayerBinding, player: Player)
+	if self.bound[player] then
+		return
+	end
+	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, respawnAt = nil }
+	self.bound[player] = b
+	local function connected()
+		if self.bound[player] == b and not b.fighter then
+			spawnFighter(self, b)
+		end
+	end
+	if player.Presence == Enum.PlayerPresence.Connected then
+		connected()
+		return
+	end
+	local connection: RBXScriptConnection
+	connection = player:GetPropertyChangedSignal("Presence"):Connect(function()
+		if player.Presence == Enum.PlayerPresence.Connected then
+			connection:Disconnect()
+			connected()
+		end
+	end)
+end
+
+function PlayerBinding.remove(self: PlayerBinding, player: Player)
+	local b = self.bound[player]
+	if b then
+		self.bound[player] = nil
+		despawn(self, b)
+		self.options.replicator:leave(player)
+	end
+end
+
+function PlayerBinding.start(self: PlayerBinding)
+	Players.PlayerAdded:Connect(function(player)
+		self:add(player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		self:remove(player)
+	end)
+	for _, player in Players:GetPlayers() do
+		task.spawn(function()
+			self:add(player)
+		end)
+	end
+end
+
+-- Seconds of round trip to assume for this player.
+function PlayerBinding.latency(self: PlayerBinding, player: Player): number
+	local b = self.bound[player]
+	return if b then b.rtt else 0
+end
+
+function PlayerBinding.fighterOf(self: PlayerBinding, player: Player): any
+	local b = self.bound[player]
+	return b and b.fighter
+end
+
+function PlayerBinding.shove(self: PlayerBinding, fighter: any, velocity: Vector3)
+	local b = self.byId[fighter.id]
+	if b and b.guard then
+		b.guard:shove(velocity.Magnitude, os.clock())
+		self.options.replicator:shove(fighter, velocity)
+	end
+end
+
+-- Call every frame, after the arena has stepped.
+function PlayerBinding.step(self: PlayerBinding, now: number)
+	for player, b in self.bound do
+		if not b.fighter then
+			continue
+		end
+		if not b.respawnAt then
+			table.insert(b.pings, player:GetNetworkPing())
+			if #b.pings > PING_SAMPLES then
+				table.remove(b.pings, 1)
+			end
+			b.rtt = PlayerBinding.median(b.pings)
+		end
+		local speed = PlayerBinding.speedFor(b.fighter.status)
+		if b.humanoid and b.humanoid.WalkSpeed ~= speed then
+			b.humanoid.WalkSpeed = speed
+		end
+		local lost = not b.model or not b.model:FindFirstChild("HumanoidRootPart")
+		local dead = b.fighter.status ~= nil and not b.fighter.status.alive
+		if not b.respawnAt and (dead or lost) then
+			b.respawnAt = now + PlayerBinding.RESPAWN
+		elseif b.respawnAt and now >= b.respawnAt then
+			despawn(self, b)
+			spawnFighter(self, b)
+		end
+	end
+end
+
+return PlayerBinding

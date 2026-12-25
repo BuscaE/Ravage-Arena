@@ -58,6 +58,19 @@ function Connectivity.label(grid: VoxelGrid.VoxelGrid): Labels
 	return { labels = labels, components = components }
 end
 
+-- Which component stays "the body": most voxels of the core region, then size, then lowest index. Without a core region:
+-- size only. This picks who keeps the body's identity; it does not decide what separates.
+function Connectivity.body(components: { Component }, core: number?): Component?
+	local best = components[1]
+	for _, c in components do
+		local a, b = if core then c.regions[core] or 0 else 0, if core then best.regions[core] or 0 else 0
+		if a > b or (a == b and c.count > best.count) then
+			best = c
+		end
+	end
+	return best
+end
+
 -- Finds single voxels whose loss would split a component (articulation points, Tarjan, iterative).
 -- load = voxels on every side except the largest, i.e. what that voxel is holding.
 -- Returns the voxel that should break (nil if none holds more than limit) and the highest load found.

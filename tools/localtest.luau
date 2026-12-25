@@ -74,6 +74,13 @@ local function solids(part)
 	end
 	return list
 end
+roblox.implementMethod("PVInstance", "PivotTo", function(m, target)
+	if m:IsA("BasePart") then m.CFrame = target; return end
+	local back = m.PrimaryPart.CFrame:Inverse()
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") then p.CFrame = target * (back * p.CFrame) end
+	end
+end)
 roblox.implementMethod("BasePart", "ReadAssemblyRootPart", function(p) return p.Parent and p.Parent.ClassName == "Model" and p.Parent.PrimaryPart or p end)
 roblox.implementMethod("BasePart", "ReadAssemblyMass", function(p)
 	local m = 0
@@ -138,6 +145,7 @@ roblox.implementMethod("Workspace", "GetPartBoundsInBox", function(_, cf, size)
 	end
 	return found
 end)
+roblox.implementMethod("Workspace", "Raycast", function() return nil end) -- no walls here; "studio:" tests cover them
 roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
 
 local game_ = setmetatable({ GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })

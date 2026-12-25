@@ -50,6 +50,10 @@ return function(filter, timeout)
 			end
 		end
 	end
+	if totals.run == 0 then
+		totals.run, totals.failed = 1, 1
+		table.insert(totals.lines, `[FAIL] no test matched filter {tostring(filter)}`)
+	end
 	table.insert(totals.lines, string.format("[SUMMARY] %d run, %d passed, %d failed", totals.run, totals.passed, totals.failed))
 	return table.concat(totals.lines, "\n")
 end

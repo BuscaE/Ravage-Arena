@@ -1,0 +1,417 @@
+--!strict
+-- Fighters, and the order in which one simulation step happens. Server only; owns no voxels and no geometry of its own.
+--
+--   time-driven transitions -> all bodies move -> all swings yield their paths -> clashes, blocks and walls cut paths
+--   short, in time order -> paths are swept -> finished and stopped swings are committed together -> consequences
+--
+-- Nothing is damaged until every path has been swept, so the result does not depend on the order of the fighters.
+-- A step is an atom of time: requests, starts and ends of actions fall between steps.
+
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Config = require(Core.Config)
+local Weapons = require(Core.Weapons)
+local Attack = require(Core.Attack)
+local ClashSweep = require(Core.ClashSweep)
+local CombatState = require(Core.CombatState)
+local Integrity = require(Core.Integrity)
+local Humanoid = require(Core.Humanoid)
+local World = require(script.Parent.World)
+local Character = require(script.Parent.Character)
+local Obstacles = require(script.Parent.Obstacles)
+
+export type Fighter = {
+	id: number, kitName: string,
+	character: Character.Character, machine: CombatState.Machine,
+	status: Integrity.Status, -- verdict of the last batch that changed the body
+	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
+	reported: boolean, -- death has been announced
+}
+export type Intent = {
+	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup",
+	move: string?, pitch: number?,
+}
+export type Listener = {
+	spawned: ((Fighter) -> ())?, removed: ((Fighter) -> ())?,
+	damaged: ((Fighter, cells: { number }, velocity: Vector3) -> ())?, -- once per batch
+	shove: ((Fighter, velocity: Vector3) -> ())?,
+	clash: ((point: Vector3, a: Fighter, b: Fighter?) -> ())?, -- b is nil for a wall
+	dropped: ((Fighter, model: Model) -> ())?,
+	died: ((Fighter, cause: string) -> ())?,
+}
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, resolution: number? }
+type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean }
+
+local Arena = {}
+Arena.__index = Arena
+
+type Fields = {
+	world: World.World, fighters: { Fighter }, listener: Listener, clock: number, nextId: number, resolution: number,
+	group: string?, walls: { Instance }, -- never treated as walls
+}
+export type Arena = typeof(setmetatable({} :: Fields, Arena))
+
+local FAR = CFrame.new(0, 1e6, 0)
+
+function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
+	local o: World.Options & { resolution: number? } = options or {}
+	local ignore: { Instance } = { folder }
+	if o.hidden then
+		table.insert(ignore, o.hidden)
+	end
+	return setmetatable({
+		world = World.new(folder, "Greedy", o), fighters = {}, listener = {}, clock = 0, nextId = 1,
+		resolution = o.resolution or Config.Resolution, group = o.collisionGroup, walls = ignore,
+	} :: Fields, Arena)
+end
+
+local function capsOf(f: Fighter): CombatState.Caps
+	local now = f.character.now
+	return { alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand }
+end
+
+-- Makes the body do what the state machine says. Returns a swing that this ended before it was committed.
+local function sync(self: Arena, f: Fighter): Attack.Attack?
+	local c, action = f.character, f.machine.action
+	if c.now.action == action or not c.active then
+		return nil
+	end
+	local running = c.attack
+	local elapsed = self.clock - f.machine.since
+	local rewind: number? = nil
+	if f.rtt > 0 then
+		rewind = math.clamp(f.rtt - elapsed + Config.ViewDelay, 0, Config.MaxRewind)
+	end
+	local shoulder = Vector3.yAxis * (c.structure.grid.sy * c.structure.grid.voxelSize * 0.65)
+	c:act(action, {
+		elapsed = elapsed, rewind = rewind,
+		visible = function(point: Vector3): boolean
+			return Obstacles.visible(c.now.frame.Position + shoulder, point, self.walls, self.group)
+		end,
+	})
+	local attack = c.attack
+	if attack == running then
+		return nil
+	elseif attack then
+		attack.id = f.id * 1048576 + attack.id -- unique in the arena, so batches have one order
+	end
+	return if running and self.world.contacts[running] then running else nil
+end
+
+function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
+	local character = Character.new(self.world, options.kit or Humanoid :: any, options.frame, options.resolution or self.resolution, options.weapon)
+	local f: Fighter = {
+		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
+		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false,
+	}
+	self.nextId += 1
+	character.onDrop = function(model: Model)
+		if self.listener.dropped then
+			self.listener.dropped(f, model)
+		end
+	end
+	table.insert(self.fighters, f)
+	if self.listener.spawned then
+		self.listener.spawned(f)
+	end
+	return f
+end
+
+function Arena.remove(self: Arena, f: Fighter)
+	local i = table.find(self.fighters, f)
+	if not i then
+		return
+	end
+	table.remove(self.fighters, i)
+	f.character:destroy()
+	if self.listener.removed then
+		self.listener.removed(f)
+	end
+end
+
+function Arena.clear(self: Arena)
+	for i = #self.fighters, 1, -1 do
+		self:remove(self.fighters[i])
+	end
+	self.world:clear()
+end
+
+local function pickup(self: Arena, f: Fighter): (boolean, string?)
+	local c, world = f.character, self.world
+	if not f.status.alive or not c.active then
+		return false, "dead"
+	elseif c.now.weapon or f.machine.action then
+		return false, "busy"
+	end
+	local best, nearest = nil :: number?, Config.PickupReach
+	for i, d in world.drops do
+		local handle = d.model.PrimaryPart
+		local distance = if handle then (handle.Position - c.now.frame.Position).Magnitude else math.huge
+		if distance <= nearest and c:handFor(d.weapon) then
+			best, nearest = i, distance
+		end
+	end
+	if not best then
+		return false, "nothing in reach"
+	end
+	local d = table.remove(world.drops, best) :: World.Drop
+	d.model:Destroy()
+	return c:equip(d.weapon), nil
+end
+
+-- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.
+function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (boolean, string?)
+	if intent.kind == "Pickup" then
+		return pickup(self, f)
+	end
+	f.rtt = math.clamp(rtt or 0, 0, 1)
+	local ok, why = CombatState.request(f.machine, {
+		kind = intent.kind, move = intent.move, pitch = intent.pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+	}, self.clock, capsOf(f))
+	local ended = sync(self, f)
+	if ended then
+		self.world:commitAll({ ended }) -- only a swing whose window had closed can be replaced by a request
+	end
+	return ok, why
+end
+
+local function participants(self: Arena, swings: { Swing }, dt: number): { ClashSweep.Participant }
+	local list: { ClashSweep.Participant } = {}
+	local byId: { [number]: Fighter } = {}
+	for _, s in swings do
+		local segments = s.segments
+		if #segments > 0 then
+			local knots = {}
+			for _, seg in segments do
+				table.insert(knots, seg.alpha1)
+			end
+			byId[s.fighter.id] = s.fighter
+			table.insert(list, {
+				id = s.fighter.id, kind = "Swing" :: "Swing", owner = s.fighter, boxes = s.attack.boxes,
+				pose = s.attack.gripAt :: (number) -> CFrame, from = segments[1].alpha0, to = segments[#segments].alpha1, knots = knots,
+			})
+		end
+	end
+	if #list == 0 then
+		return list
+	end
+	for _, f in self.fighters do
+		local c = f.character
+		local action = c.now.action
+		if not c.active or not action or action.kind ~= "Guard" then
+			continue
+		end
+		local weapon = Weapons.get(action.weapon)
+		local guard = weapon.guard :: Weapons.Guard
+		local limb = action.limb
+		local started = c.now.actionT - dt -- action time at the start of this step
+		-- The guard as each attacker saw it: it also blocks when it was up in their view.
+		local function seen(attacker: number, alpha: number): CFrame
+			local rewind = byId[attacker].character.attack
+			local back = rewind and rewind.rewind
+			if not back then
+				return FAR
+			end
+			local then_ = c:stateAt(alpha, back).action
+			local t = c:stateAt(alpha, back).actionT
+			if not then_ or then_.id ~= action.id or t < guard.raise or (action.releasedAt and t > action.releasedAt) then
+				return FAR
+			end
+			return c:gripAt(alpha, limb, back)
+		end
+		local up = math.clamp((guard.raise - started) / dt, 0, 1)
+		local lowered = action.releasedAt ~= nil
+		table.insert(list, {
+			id = f.id, kind = "Guard" :: "Guard", owner = f, boxes = weapon.boxes,
+			pose = function(alpha: number): CFrame
+				return if lowered or alpha < up then FAR else c:gripAt(alpha, limb)
+			end,
+			from = -1, to = 1, knots = { up },
+			seen = seen,
+			parry = function(alpha: number): boolean
+				return started + alpha * dt <= guard.parryWindow
+			end,
+		})
+	end
+	return list
+end
+
+local function wallHits(self: Arena, swings: { Swing }): { ClashSweep.Wall }
+	local walls: { ClashSweep.Wall } = {}
+	for _, s in swings do
+		local longest = s.attack.boxes[1]
+		for _, box in s.attack.boxes do
+			longest = if box.size.Z > longest.size.Z then box else longest
+		end
+		for _, seg in s.segments do
+			if Obstacles.wallAt(seg.to, longest, self.walls, self.group) then
+				table.insert(walls, { id = s.fighter.id, alpha = seg.alpha1 })
+				break
+			end
+		end
+	end
+	return walls
+end
+
+local function push(self: Arena, f: Fighter, velocity: Vector3)
+	f.character.push += velocity
+	if self.listener.shove then
+		self.listener.shove(f, velocity)
+	end
+end
+
+function Arena.step(self: Arena, delta: number): { World.Report }
+	local dt = math.min(delta, Config.MaxStep)
+	local world, listener = self.world, self.listener
+	local reports: { World.Report } = {}
+	if dt <= 0 then
+		return reports
+	end
+	local owners: { [number]: Fighter } = {} -- attack id -> attacker
+	local attacks: { [number]: Attack.Attack } = {}
+
+	-- Commits swings and everything that follows from it: bodies are read again, struck fighters stagger, and swings cut
+	-- short by either are committed too. Every swing is committed once, so this ends.
+	local function commit(finished: { Attack.Attack })
+		repeat
+			local batch = world:commitAll(finished)
+			finished = {}
+			local victims: { [number]: Fighter } = {}
+			for _, f in self.fighters do
+				victims[f.character.structure.id] = f
+				local ended = f.character:refresh()
+				if ended then
+					table.insert(finished, ended)
+				end
+				f.status = f.character.structure.status or f.status
+			end
+			for _, r in batch do
+				table.insert(reports, r)
+				local victim = victims[r.structure]
+				if not victim then
+					continue
+				end
+				local damaged = listener.damaged
+				if damaged and r.destroyed > 0 then
+					damaged(victim, r.cells, r.velocity)
+				end
+				for _, id in r.attacks do
+					local attacker, attack = owners[id], attacks[id]
+					if not attacker or not victim.character.active then
+						continue
+					end
+					local profile = attack.profile
+					if profile.shove > 0 then
+						push(self, victim, attacker.character.now.frame.LookVector * profile.shove)
+					end
+					if profile.stagger > 0 then
+						CombatState.interrupt(victim.machine, { kind = "Hit", duration = profile.stagger }, self.clock)
+						local ended = sync(self, victim)
+						if ended then
+							table.insert(finished, ended)
+						end
+					end
+				end
+			end
+		until #finished == 0
+	end
+
+	-- 1. Time-driven transitions.
+	local early = {}
+	for _, f in self.fighters do
+		local ended = f.character:refresh() -- something outside the arena may have cut the body
+		f.status = f.character.structure.status or f.status
+		if ended then
+			table.insert(early, ended)
+		end
+		CombatState.update(f.machine, self.clock, capsOf(f))
+		ended = sync(self, f)
+		if ended then
+			table.insert(early, ended)
+		end
+	end
+	if #early > 0 then
+		commit(early)
+	end
+
+	-- 2. Every body moves.
+	debug.profilebegin("VoxelPose")
+	for _, f in self.fighters do
+		f.character:step(dt)
+	end
+	debug.profileend()
+	self.clock += dt
+
+	-- 3. Paths of all swings, cut short where they meet a weapon or a wall.
+	debug.profilebegin("VoxelClash")
+	local swings: { Swing } = {}
+	for _, f in self.fighters do
+		local attack = f.character.attack
+		if attack and f.character.active then
+			local segments, done = attack:advance(dt)
+			owners[attack.id], attacks[attack.id] = f, attack
+			if #segments > 0 or done then
+				table.insert(swings, { fighter = f, attack = attack, segments = segments, done = done })
+			end
+		end
+	end
+	local events, stops = ClashSweep.resolve(participants(self, swings, dt), wallHits(self, swings))
+	debug.profileend()
+
+	-- 4. Sweep, then commit everything that ended.
+	debug.profilebegin("VoxelSweep")
+	local finished = {}
+	local byId: { [number]: Fighter } = {}
+	for _, f in self.fighters do
+		byId[f.id] = f
+	end
+	for _, s in swings do
+		local stop = stops[s.fighter.id]
+		local segments = if stop then s.attack:stop(stop.alpha, s.segments) else s.segments
+		world:sweep(s.attack, segments)
+		if stop or s.done then
+			table.insert(finished, s.attack)
+		end
+	end
+	debug.profileend()
+	if #finished > 0 then
+		commit(finished)
+	end
+
+	-- 5. Stopped swings recoil; a parried one leaves its owner open.
+	for _, s in swings do
+		local f, stop = s.fighter, stops[s.fighter.id]
+		if stop and f.character.active then
+			local duration: number? = nil
+			if stop.reason == "Parried" and stop.other then
+				local guard = byId[stop.other].character.now.action
+				local weapon = guard and Weapons.all[guard.weapon]
+				duration = if weapon and weapon.guard then weapon.guard.parryStagger else nil
+			end
+			CombatState.interrupt(f.machine, { kind = stop.reason, at = s.attack.stoppedAt, duration = duration }, self.clock)
+		end
+	end
+	if listener.clash then
+		for _, e in events do
+			local a = byId[e.a]
+			local attack = a.character.attack
+			local at = if attack and attack.gripAt then (attack.gripAt(e.alpha) * attack.boxes[1].offset).Position else a.character.now.frame.Position
+			listener.clash(at, a, if e.b then byId[e.b] else nil)
+		end
+	end
+
+	-- 6. Bodies agree with their machines before anyone looks.
+	for _, f in self.fighters do
+		CombatState.update(f.machine, self.clock, capsOf(f))
+		sync(self, f)
+		if not f.status.alive and not f.reported then
+			f.reported = true
+			if listener.died then
+				listener.died(f, f.status.cause or "Unknown")
+			end
+		end
+	end
+	world:endStep()
+	return reports
+end
+
+return Arena

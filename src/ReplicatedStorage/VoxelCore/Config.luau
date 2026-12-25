@@ -15,16 +15,23 @@ return {
 	-- Structure
 	-- A one-voxel bridge snaps when the lighter side holds more than BridgeStrength / voxelSize voxels.
 	BridgeStrength = 3.6, -- 12 voxels at 0.3 studs
-	MaxBridgeSnapsPerCut = 4,
+	MaxBridgeSnapsPerCut = 12, -- a report says so when overloaded bridges were left standing
 
 	-- Articulated characters
-	GripIntegrity = 0.5, -- fraction of the hand's voxels needed to keep holding the sword
+	WalkSpeed = 12, HopSpeed = 6, -- studs/s with two legs and with one
+	PickupReach = 5, -- studs
+	MaxStep = 0.1, -- seconds; a longer server hitch slows the fight instead of skipping through it
+
+	-- Latency compensation, seconds
+	MaxAdvance = 0.06, -- an attack starts up to this far into its windup
+	MaxRewind = 0.15, -- targets are never tested further in the past than this
+	ViewDelay = 0.07, -- how far behind clients draw other fighters
 
 	-- Physics
-	BladeMass = 2, -- effective striking mass, Roblox mass units
-	ImpulseTransfer = 0.8, -- 0..1; 1 = fully inelastic hit. At 0.35 a severed head just settled back on the neck
+	ImpulseTransfer = 0.8, -- share of the blade's velocity given to loose cubes
 	MaxBladeSpeed = 90, -- studs/s used for impulses
-	MaxFragments = 24, -- oldest fragment is removed beyond this
+	MaxFragments = 24, -- oldest fragments are removed beyond this, never one made by the cut just resolved
+	MaxDrops = 8, DropLifetime = 60, -- weapons lying around
 	MaxLooseCubesPerCut = 12, -- destroyed voxels shown as loose cubes; the remainder is counted, not shown
 	MaxLooseCubes = 48,
 	LooseCubeLifetime = 4,

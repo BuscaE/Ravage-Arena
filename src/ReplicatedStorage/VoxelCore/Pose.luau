@@ -1,0 +1,125 @@
+--!strict
+--!optimize 2
+-- What a body looks like at one instant, as a pure function of a small State. The server's hit tests, the rewinding of
+-- targets for lag compensation and the client's rendering all go through solve(), so they cannot disagree.
+
+local VoxelGrid = require(script.Parent.VoxelGrid)
+local Rig = require(script.Parent.Rig)
+
+-- One thing a fighter is doing. Never mutated: a change (stopped, released) is a clone with the same id.
+export type Action = {
+	id: number,
+	kind: "Attack" | "Guard" | "Stagger",
+	weapon: string, move: string?, limb: string,
+	pitch: number, -- aim, radians, positive = up
+	startup: number, -- effective windup; shorter when chained
+	duration: number, -- seconds until the action is over; math.huge for a guard that is still up
+	stopAt: number?, -- action time at which a clash, wall or parry stopped it
+	releasedAt: number?, -- Guard: action time at which it was lowered
+	from: Action?, fromT: number?, -- the action whose pose this one blends out of, and its frozen time
+}
+-- Every numeric field interpolates linearly, so a pose exists for every instant of a step.
+export type State = {
+	frame: CFrame, -- ground position and facing (-Z)
+	time: number, phase: number, -- idle clock, gait phase (radians)
+	walk: number, -- 0 idle .. 1 full stride
+	action: Action?, actionT: number, -- seconds since the action started
+	weapon: string?, hand: string?, -- held weapon and the limb that holds it
+	missing: { [string]: boolean }, -- limbs that no longer work; replaced, never mutated
+	supports: { Rig.Support }, -- what may touch the ground; replaced, never mutated
+}
+-- A two-bone limb. Points are rest space, in cells at resolution 1.
+export type Limb = {
+	kind: "Arm" | "Leg",
+	upper: number, lower: number, -- bones
+	root: Vector3, mid: Vector3, tip: Vector3, -- shoulder or hip, elbow or knee, grip point
+	side: number, -- +1 right, -1 left: arcs are mirrored
+}
+export type Kit = {
+	name: string,
+	build: (resolution: number, baseVoxelSize: number, durability: number) -> (VoxelGrid.VoxelGrid, Rig.Rig),
+	-- Second result: height of the body above the ground, studs (a hop).
+	animate: (State) -> (Rig.Poses, number?),
+	grip: ((State, limb: string, baseVoxelSize: number) -> CFrame)?, -- in the rest space of limb.lower
+	limbs: { [string]: Limb }?,
+	body: any?, -- Integrity.Plan
+	STRIDE: number, -- studs per gait cycle
+	CORE_REGION: number,
+}
+
+local Pose = {}
+
+function Pose.rest(frame: CFrame, supports: { Rig.Support }): State
+	return { frame = frame, time = 0, phase = 0, walk = 0, action = nil, actionT = 0, weapon = nil, hand = nil, missing = {}, supports = supports }
+end
+
+-- From the ground point between the feet to the grid's minimum corner.
+function Pose.center(sx: number, sz: number, voxelSize: number): CFrame
+	return CFrame.new(-sx * voxelSize / 2, 0, -sz * voxelSize / 2)
+end
+
+-- State at fraction t between two consecutive states. Actions change only between steps, so when the two differ the
+-- earlier one is still running: it is continued, never blended with an unrelated clock.
+function Pose.mix(a: State, b: State, t: number): State
+	if t >= 1 or a == b then
+		return b
+	end
+	local function n(x: number, y: number) return x + (y - x) * t end
+	local same = a.action == b.action or (a.action ~= nil and b.action ~= nil and a.action.id == b.action.id)
+	local from = if same then b else a
+	return {
+		frame = a.frame:Lerp(b.frame, t), time = n(a.time, b.time), phase = n(a.phase, b.phase), walk = n(a.walk, b.walk),
+		action = from.action, actionT = if same then n(a.actionT, b.actionT) else a.actionT + (b.time - a.time) * t,
+		weapon = from.weapon, hand = from.hand, missing = from.missing, supports = from.supports,
+	}
+end
+
+-- State after dt seconds of moving to a new ground frame. The gait follows the distance really covered, so feet do not
+-- skate whoever moves the body.
+function Pose.advance(state: State, kit: Kit, frame: CFrame, dt: number): State
+	local move = state.frame:PointToObjectSpace(frame.Position) * Vector3.new(1, 0, 1)
+	local look = state.frame:VectorToObjectSpace(frame.LookVector)
+	local turn = math.abs(math.atan2(-look.X, -look.Z))
+	local distance = move.Magnitude
+	local travel = if move.Z > 0.5 * distance then -distance else distance -- backwards when mostly backwards
+	local goal = math.clamp(math.max(distance / dt / 6, turn / dt / 5), 0, 1)
+	local new = table.clone(state)
+	new.frame = frame
+	new.time += dt
+	new.phase += 2 * math.pi * (travel + 0.6 * turn) / kit.STRIDE
+	new.walk += math.clamp(goal - state.walk, -6 * dt, 6 * dt)
+	new.actionT += dt
+	return new
+end
+
+-- Ground contacts of a damaged body: each supporting bone stands on its lowest remaining voxels.
+function Pose.supports(rig: Rig.Rig, bones: { VoxelGrid.BoneBounds }, voxelSize: number, usable: (bone: number) -> boolean): { Rig.Support }
+	local bottom: { [number]: number } = {}
+	for _, b in bones do
+		bottom[b.bone] = b.y0 * voxelSize
+	end
+	local list = {}
+	for _, p in rig.supports do
+		local y = bottom[p.bone]
+		if y and usable(p.bone) then
+			table.insert(list, { bone = p.bone, point = Vector3.new(p.point.X, math.max(p.point.Y, y), p.point.Z) })
+		end
+	end
+	return list
+end
+
+-- Structure corner and bone poses. The body is raised or lowered until its lowest support is on the ground.
+function Pose.solve(kit: Kit, rig: Rig.Rig, center: CFrame, state: State): (CFrame, Rig.Poses)
+	local locals, lift = kit.animate(state)
+	local poses = Rig.solve(rig, locals)
+	local low = math.huge
+	for _, p in state.supports do
+		low = math.min(low, (poses[p.bone] * p.point).Y)
+	end
+	if low == math.huge then
+		low = 0
+	end
+	return state.frame * center * CFrame.new(0, (lift or 0) - low, 0), poses
+end
+
+return Pose

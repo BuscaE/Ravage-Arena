@@ -1,0 +1,270 @@
+--!strict
+--!native
+--!optimize 2
+-- What a damaged body can still do, derived from its voxels alone. Pure: no Instances, no anatomy of its own.
+--
+-- A link joins two places of a body (hand and chest, chest and pelvis). Its strength is the smallest number of voxels
+-- that would have to be removed to separate them (minimum vertex cut, by augmenting paths). That is the thinnest
+-- cross-section of whatever material is left, at any height and in any shape. A link weaker than its share of the
+-- undamaged strength breaks right there: weakCells() returns those voxels and connectivity then sees a real separation.
+
+local VoxelGrid = require(script.Parent.VoxelGrid)
+
+export type CellBox = { min: Vector3, max: Vector3 } -- cells at resolution 1, max exclusive
+export type Kind = "Vital" | "Arm" | "Leg" | "Other"
+export type Link = { from: CellBox, to: CellBox, keep: number } -- keep: fraction of the intact strength
+export type Part = {
+	name: string, kind: Kind,
+	region: number, keep: number, -- fraction of the region's voxels that must remain
+	tip: CellBox?, tipKeep: number?, -- working end (hand, foot)
+	link: Link?,
+	cause: string?, -- Vital: reported when its loss kills
+}
+export type Plan = {
+	parts: { Part },
+	legsToWalk: number, -- working legs needed for normal movement; fewer = hop
+	legsToLive: number,
+}
+type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number }
+-- A plan applied to one grid.
+export type Body = { plan: Plan, bound: { Bound } }
+export type Status = {
+	revision: number,
+	alive: boolean, cause: string?,
+	limbs: { [string]: boolean }, -- every part by name: does it still work
+	arms: number, legs: number,
+	locomotion: "Normal" | "Hop" | "Dead",
+	canKick: boolean,
+	integrity: { [string]: number }, -- fraction of each region that remains
+}
+
+local Integrity = {}
+
+local function cellsIn(grid: VoxelGrid.VoxelGrid, box: CellBox, scale: number): { number }
+	local a, b = box.min * scale, box.max * scale
+	local list: { number } = {}
+	for z = a.Z, b.Z - 1 do
+		for y = a.Y, b.Y - 1 do
+			for x = a.X, b.X - 1 do
+				local idx = grid:index(x, y, z)
+				if grid:isOccupied(idx) then
+					table.insert(list, idx)
+				end
+			end
+		end
+	end
+	return list
+end
+
+-- Minimum number of occupied cells that separate two sets, counted up to limit. The sets themselves are anchors: only
+-- cells between them count. Below limit the second result is one such set of cells, the one nearest to `from`.
+-- Every cell may carry one path. States of the search: 2*cell = entering it, 2*cell+1 = leaving it.
+function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number): (number, { number }?)
+	local state, offsets, cells = grid.state, grid.offsets, grid.cells
+	local target = buffer.create(cells)
+	for _, idx in to do
+		buffer.writeu8(target, idx, buffer.readu8(state, idx) == 1 and 1 or 0)
+	end
+	local used, before = buffer.create(cells), buffer.create(cells * 4) -- before: previous cell on the path + 1, 0 = start
+	local parent = buffer.create(cells * 8) -- state + 1 that reached a state; 2^32-1 = start
+	local START = 4294967295
+	local queue = table.create(256, 0)
+	local flow = 0
+	while flow < limit do
+		buffer.fill(parent, 0, 0)
+		local head, tail = 1, 0
+		for _, idx in from do
+			if buffer.readu8(state, idx) == 1 then
+				tail += 1
+				queue[tail] = idx * 2 + 1
+				buffer.writeu32(parent, (idx * 2 + 1) * 4, START)
+			end
+		end
+		local reached = -1
+		while head <= tail and reached < 0 do
+			local s = queue[head]
+			head += 1
+			local idx = s // 2
+			if s % 2 == 0 then
+				local nextState = -1
+				if buffer.readu8(used, idx) == 0 then
+					nextState = s + 1
+				else
+					local p = buffer.readu32(before, idx * 4)
+					if p > 0 then
+						nextState = (p - 1) * 2 + 1 -- push the path already here back to where it came from
+					end
+				end
+				if nextState >= 0 and buffer.readu32(parent, nextState * 4) == 0 then
+					buffer.writeu32(parent, nextState * 4, s + 1)
+					tail += 1
+					queue[tail] = nextState
+				end
+			else
+				if buffer.readu8(used, idx) == 1 and buffer.readu32(parent, (s - 1) * 4) == 0 then
+					buffer.writeu32(parent, (s - 1) * 4, s + 1)
+					tail += 1
+					queue[tail] = s - 1
+				end
+				for i = 1, 6 do
+					local n = (idx + offsets[i]) * 2
+					if buffer.readu8(state, n // 2) == 1 and buffer.readu32(parent, n * 4) == 0 then
+						buffer.writeu32(parent, n * 4, s + 1)
+						if buffer.readu8(target, n // 2) == 1 then
+							reached = n
+							break
+						end
+						tail += 1
+						queue[tail] = n
+					end
+				end
+			end
+		end
+		if reached < 0 then
+			local cut = {}
+			for i = 1, tail do
+				local s = queue[i]
+				if s % 2 == 0 and buffer.readu32(parent, (s + 1) * 4) == 0 then
+					table.insert(cut, s // 2)
+				end
+			end
+			return flow, cut
+		end
+		-- Apply the path from its end to its start.
+		local s = reached
+		while true do
+			local p = buffer.readu32(parent, s * 4)
+			if p == START then
+				break
+			end
+			local idx = s // 2
+			local q = p - 1
+			if s % 2 == 1 and q == s - 1 then
+				buffer.writeu8(used, idx, 1)
+			elseif s % 2 == 0 and q == s + 1 then
+				buffer.writeu8(used, idx, 0)
+			elseif s % 2 == 0 then
+				buffer.writeu32(before, idx * 4, q // 2 + 1)
+			end
+			s = q
+		end
+		flow += 1
+	end
+	return flow, nil
+end
+
+local function neighbours(grid: VoxelGrid.VoxelGrid, cells: { number }): number
+	local n = 0
+	for _, idx in cells do
+		for _, off in grid.offsets do
+			n += if grid:isOccupied(idx + off) then 1 else 0
+		end
+	end
+	return n
+end
+
+-- Prepares a plan for an undamaged grid.
+function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: number): Body
+	local totals: { [number]: number } = {}
+	for _, idx in grid:occupied() do
+		local r = buffer.readu8(grid.region, idx)
+		totals[r] = (totals[r] or 0) + 1
+	end
+	local bound: { Bound } = {}
+	for _, part in plan.parts do
+		local link = part.link
+		local from = if link then cellsIn(grid, link.from, resolution) else {}
+		local to = if link then cellsIn(grid, link.to, resolution) else {}
+		local intact = if link then (Integrity.strength(grid, from, to, #from + #to + 1)) else 0
+		assert(not link or (intact > 0 and intact <= #from + #to), `{part.name}: link ends must be connected and must not touch`)
+		local entry: Bound = {
+			part = part, total = totals[part.region] or 0,
+			tip = if part.tip then cellsIn(grid, part.tip, resolution) else {},
+			from = from, to = to, need = if link then math.max(1, math.ceil(link.keep * intact - 1e-6)) else 0,
+		}
+		table.insert(bound, entry)
+	end
+	return { plan = plan, bound = bound }
+end
+
+local function remaining(grid: VoxelGrid.VoxelGrid, list: { number }): number
+	local n = 0
+	for _, idx in list do
+		n += if buffer.readu8(grid.state, idx) == 1 then 1 else 0
+	end
+	return n
+end
+
+local function endWorks(grid: VoxelGrid.VoxelGrid, b: Bound): boolean
+	return remaining(grid, b.tip) >= #b.tip * (b.part.tipKeep or 0)
+end
+
+-- Voxels at which overstretched links give way. Several places can be equally thin (the voxels above and below a kerf);
+-- the break goes to the one with the least material around it, on a tie to the later one, because the first cut found
+-- tends to reach back into the solid side. A limb whose hand or foot is gone has nothing left to lose and is left alone.
+function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid): { number }
+	local cells, seen = {}, {}
+	for _, b in body.bound do
+		if b.need > 1 and endWorks(grid, b) then
+			local flow, cut = Integrity.strength(grid, b.from, b.to, b.need)
+			if flow > 0 and cut then
+				local best, least, at = cut, neighbours(grid, cut), cut
+				while true do
+					local f, further = Integrity.strength(grid, at, b.to, flow + 1)
+					if f > flow or not further then
+						break
+					end
+					at = further
+					local n = neighbours(grid, further)
+					if n <= least then
+						best, least = further, n
+					end
+				end
+				for _, idx in best do
+					if not seen[idx] then
+						seen[idx] = true
+						table.insert(cells, idx)
+					end
+				end
+			end
+		end
+	end
+	return cells
+end
+
+-- One verdict for the grid as it is now. Voxels only ever disappear, so nothing that stopped working works again.
+function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid): Status
+	local counts: { [number]: number } = {}
+	for _, idx in grid:occupied() do
+		local r = buffer.readu8(grid.region, idx)
+		counts[r] = (counts[r] or 0) + 1
+	end
+	local limbs, integrity = {}, {}
+	local arms, legs = 0, 0
+	local cause: string? = nil
+	for _, b in body.bound do
+		local part = b.part
+		local share = if b.total > 0 then (counts[part.region] or 0) / b.total else 0
+		local works = share >= part.keep
+			and endWorks(grid, b)
+			and (Integrity.strength(grid, b.from, b.to, b.need)) >= b.need
+		limbs[part.name], integrity[part.name] = works, share
+		if works then
+			arms += if part.kind == "Arm" then 1 else 0
+			legs += if part.kind == "Leg" then 1 else 0
+		elseif part.kind == "Vital" and not cause then
+			cause = part.cause or part.name
+		end
+	end
+	if not cause and legs < body.plan.legsToLive then
+		cause = "LegsLost"
+	end
+	local alive = cause == nil
+	return {
+		revision = grid.revision, alive = alive, cause = cause, limbs = limbs, arms = arms, legs = legs,
+		locomotion = if not alive then "Dead" elseif legs >= body.plan.legsToWalk then "Normal" else "Hop",
+		canKick = alive, integrity = integrity,
+	}
+end
+
+return Integrity
