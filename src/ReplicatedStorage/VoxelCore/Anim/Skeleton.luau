@@ -41,6 +41,7 @@ export type Trunk = { pelvisAt: Vector3, pelvis: CFrame, torsoAt: Vector3, torso
 
 local ZERO = Vector3.zero
 local REACH = 0.985 -- of a limb's length: never quite straight, so that joints do not snap
+local GENTLE = 0.82 -- of an arm's length: where a hand that is led by the other one begins to fall short
 local BACK = Vector3.new(0, 0, 1)
 local SINK = 0.16 -- leg lengths the pelvis is let down at most for a foot to reach the ground
 local FLOOR = 0.1 -- studs above the ground a weapon stays
@@ -159,13 +160,20 @@ local function carry(pole: Vector3, rest: Vector3, dir: Vector3): Vector3
 end
 
 -- Shoulder, hand, and the axes of upper arm and forearm (X is the hinge, shared).
-local function armOf(arm: Arm, p: Posture.Posture, trunk: Trunk, hand: Vector3?): (Vector3, Vector3, Vector3, Vector3, Vector3, Vector3, Vector3)
+-- hand: where it is to be instead of where the posture puts it; soft: 0..1, how gently the arm then runs into its stretch.
+local function armOf(arm: Arm, p: Posture.Posture, trunk: Trunk, hand: Vector3?, soft: number?): (Vector3, Vector3, Vector3, Vector3, Vector3, Vector3, Vector3)
 	local c, side = arm.first, arm.side
 	local shoulder = trunk.torsoAt + trunk.torso * arm.shoulder
 	local to = if hand then trunk.torso:VectorToObjectSpace(hand - shoulder) else Vector3.new(p[c] * side, p[c + 1], p[c + 2]) * arm.length
 	local d = to.Magnitude
 	local dir = if d > 1e-4 then to / d else Vector3.new(0, -1, 0)
+	local far = d
 	d = math.clamp(d, 0.25 * arm.length, REACH * arm.length)
+	if soft and far > GENTLE * arm.length then
+		-- an elbow that comes out of a full stretch would snap
+		local room = (REACH - GENTLE) * arm.length
+		d += (REACH * arm.length - room * math.exp((GENTLE * arm.length - far) / room) - d) * soft
+	end
 	local flip = Vector3.new(side, 1, 1)
 	local pole = carry(ARM_POLE * flip, ARM_REST * flip, dir).Unit
 	local swivel = p[c + 3] * side
@@ -238,7 +246,8 @@ function Skeleton.letGo(k: Skeleton, p: Posture.Posture, main: string, behind: n
 	local at = CFrame.fromMatrix(ZERO, side, hinge, -lower) * fist(p[c + 4] * arm.side, p[c + 5] * arm.side, p[c + 6])
 	local o = other.first
 	local own = trunk.torsoAt + trunk.torso * (other.shoulder + Vector3.new(p[o] * other.side, p[o + 1], p[o + 2]) * other.length)
-	Skeleton.place(other, p, trunk, own:Lerp(hand + at.ZVector * behind, p[38]))
+	local _, reached = armOf(other, p, trunk, own:Lerp(hand + at.ZVector * behind, p[38]), p[38])
+	Skeleton.place(other, p, trunk, reached)
 	p[38] = 0
 end
 
@@ -314,7 +323,7 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: H
 			local own = trunk.torsoAt + trunk.torso * (arm.shoulder + Vector3.new(p[c] * arm.side, p[c + 1], p[c + 2]) * arm.length)
 			target = own:Lerp(held, p[38])
 		end
-		local _, hand, hinge, upper, upperSide, lower, lowerSide = armOf(arm, p, trunk, target)
+		local _, hand, hinge, upper, upperSide, lower, lowerSide = armOf(arm, p, trunk, target, target and p[38])
 		local bone = CFrame.fromMatrix(ZERO, hinge, -upper, upperSide) * arm.restUpper
 		local forearm = CFrame.fromMatrix(ZERO, hinge, -lower, lowerSide) * arm.restLower
 		local twist = CFrame.fromEulerAnglesYXZ(0, 0, p[c + 4] * arm.side)

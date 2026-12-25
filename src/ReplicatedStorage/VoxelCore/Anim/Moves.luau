@@ -76,7 +76,9 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 	-- blow, else they would stand between the shoulder and the hand. The arm stretches as the blade leaves the front.
 	local out = k.pelvis.Z - hand.Z
 	if out > 0 then
-		local most = k.arm * (NEAR + 0.6 * smooth((math.abs(th) - 0.95) / 0.6))
+		-- on the way in it closes gently: a long arm would have to come back at once
+		local entering = th * (move.arc.to - move.arc.from) < 0
+		local most = k.arm * (NEAR + 0.6 * smooth((math.abs(th) - 0.95) / (if entering then 0.7 else 0.6)))
 		hand += Vector3.new(0, 0, (out - out / (1 + (out / most) ^ 6) ^ (1 / 6)) * weight)
 	end
 	-- nor may the turning chest bring the shoulder up to the hand: the elbow would flip over
@@ -100,12 +102,12 @@ local function thrust(scene: Scene, p: Posture.Posture, action: Action, move: We
 	Skeleton.step(k, p, leg, ankle:Lerp(hip + dir * (ankle - hip).Magnitude, weight))
 end
 
--- out = a -> b as k runs from 0 to 1 (arms: the same for them, if they take longer). A foot that has to go somewhere else
+-- out = a -> b as k runs from 0 to 1 (limbs: the same for them, if they take longer). A foot that has to go somewhere else
 -- is lifted there, one after the other; a hand that has to go to the other side goes around in front of the body.
-local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: number, out: Posture.Posture, arms: number?)
+local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: number, out: Posture.Posture, limbs: number?)
 	k = math.min(k, 1)
-	local w = smooth(k)
-	local v = smooth(arms or k)
+	local late = math.min(limbs or k, 1)
+	local w, v = smooth(k), smooth(late)
 	for _, arm in scene.k.arms do
 		local c = arm.first
 		local ax, ay, az, bx, by, bz = a[c], a[c + 1], a[c + 2], b[c], b[c + 1], b[c + 2]
@@ -118,7 +120,7 @@ local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: num
 	end
 	for _, leg in scene.k.legs do
 		local c = leg.first
-		local own = math.clamp((k - (if leg.side > 0 then 0.35 else 0)) / 0.65, 0, 1)
+		local own = math.clamp((late - (if leg.side > 0 then 0.35 else 0)) / 0.65, 0, 1)
 		local x, z = b[c] - a[c], b[c + 2] - a[c + 2]
 		local lift = math.min(0.07, 0.3 * math.sqrt(x * x + z * z)) * (4 * own * (1 - own)) ^ 2
 		Posture.blend(a, b, smooth(own), out, c, c + 4)
@@ -362,7 +364,7 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		Posture.blend(out, scene.base, 1, out, c + 4, c + 6)
 		out[38] = scene.base[38]
 	end
-	-- the blow moves the trunk at once, the arms are pulled along
+	-- the blow moves the trunk at once, arms and feet are pulled along
 	local into = math.min(if why == "LegLost" then 0.13 elseif name then 0.09 else 0.065, 0.3 * action.duration)
 	local from = action.from
 	if not name and from and from.kind == "Attack" then
@@ -372,8 +374,8 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 			into *= 1.5
 		end
 	end
-	if t < 2 * into then
-		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (2 * into))
+	if t < 3 * into then
+		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (3 * into))
 	end
 	if s > 0.6 then
 		pass(scene, out, scene.base, (s - 0.6) / 0.4, out)
