@@ -32,7 +32,7 @@ local function heightOf(f: any): number
 	return grid.sy * grid.voxelSize
 end
 
-local function look(f: any, now: number): Seen
+function Perception.look(f: any, now: number): Seen
 	local c = f.character
 	local state = c.now
 	local action = state.action
@@ -81,7 +81,7 @@ function Perception.observe(tracks: { [any]: Track }, self: any, candidates: { a
 		end
 		local t = track :: Track
 		t.sensed, t.visible = now, clear and inSight
-		table.insert(t.history, look(other, now))
+		table.insert(t.history, Perception.look(other, now))
 		while #t.history > 1 and t.history[2].at < now - HISTORY do
 			table.remove(t.history, 1)
 		end

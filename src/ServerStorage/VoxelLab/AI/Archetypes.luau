@@ -11,6 +11,7 @@ export type Archetype = {
 	weapon: string, -- the one it fights with, and in hand at the start
 	loadout: { string }, -- all it carries, `weapon` first
 	reaction: Range, -- everything seen is this old
+	reflex: Range, -- age at which a drawn-back weapon is read for the guard: anticipation is quicker than judgement
 	sight: number, fov: number, -- fov is the half angle
 	hearing: number, memory: number,
 	turnRate: number, -- rad/s
@@ -32,6 +33,7 @@ export type Archetype = {
 	kick: number, -- chance to kick when crowded or facing a guard
 	flinch: number, -- chance to give ground when hit
 	whiff: Range, -- stands still this long after a swing that hit nothing
+	recover: Range, -- and this long after one that landed
 	combos: { Combo }, -- of its own weapon; another weapon is used by its openers and follow-ups
 	chain: number, -- chance to go on with a combo at each link
 	feint: number, -- share of attacks broken off early to draw an answer
@@ -42,11 +44,11 @@ export type Archetype = {
 local Archetypes: { [string]: Archetype } = {
 	Raider = {
 		kit = "Raider", tempo = 1.6, weapon = "Longsword", loadout = { "Longsword", "Katana" },
-		reaction = { 0.2, 0.34 }, sight = 60, fov = 1.75, hearing = 10, memory = 5,
+		reaction = { 0.2, 0.34 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.75, hearing = 10, memory = 5,
 		turnRate = 4.5, walk = 0.8, circle = 0.45,
 		preferred = 1.2, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, mistake = 0.15,
-		meet = 0.6, ward = 0.55, guard = 0.75, guardError = 0.2, guardDelay = { 0, 0.09 }, backstep = 0.15,
-		punish = 0.6, crowd = 2.4, kick = 0.35, flinch = 0.6, whiff = { 0, 0.2 },
+		meet = 0.6, ward = 0.55, guard = 0.75, guardError = 0.2, guardDelay = { 0, 0.02 }, backstep = 0.15,
+		punish = 0.6, crowd = 2.4, kick = 0.35, flinch = 0.6, whiff = { 0, 0.2 }, recover = { 0, 0 },
 		combos = {
 			{ weight = 3, moves = { "Slash", "Backslash" } },
 			{ weight = 2, moves = { "Backslash", "Slash" } },
@@ -59,11 +61,11 @@ local Archetypes: { [string]: Archetype } = {
 	},
 	Brute = {
 		kit = "Brute", tempo = 1.25, weapon = "Hammer", loadout = { "Hammer", "Longsword" },
-		reaction = { 0.28, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7,
+		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7,
 		turnRate = 2.6, walk = 0.55, circle = 0.3,
-		preferred = -0.8, aggression = 0.45, cooldown = { 1.8, 3.2 }, patience = 2.5, greet = { 0.4, 1 }, mistake = 0.2,
+		preferred = -0.8, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, mistake = 0.2,
 		meet = 0.7, ward = 0.05, guard = 0.08, guardError = 0.35, guardDelay = { 0.05, 0.15 }, backstep = 0,
-		punish = 0.3, crowd = 2.6, kick = 0.6, flinch = 0.05, whiff = { 0.4, 0.8 },
+		punish = 0.3, crowd = 2.6, kick = 0.6, flinch = 0.05, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 },
 		combos = {
 			{ weight = 3, moves = { "Swing" } },
 			{ weight = 2, moves = { "Smash" } },

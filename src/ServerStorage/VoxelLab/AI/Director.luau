@@ -31,11 +31,14 @@ local Director = {}
 Director.__index = Director
 
 local THINK = 1 / 20
+local GAP = 0.8 -- seconds between one opponent leaving a fighter alone and the next going for them
 local LINGER = 8 -- a dead body stays this long when nothing respawns
 
 type Fields = {
 	arena: any, options: Options, seed: number, clock: number, opponents: { Opponent }, spawned: number,
 	turns: { [any]: { [any]: boolean } }, -- target -> who is going for it
+	freed: { [any]: number }, -- target -> when somebody last gave up its turn
+	sweepAt: number,
 	stats: Stats,
 }
 export type Director = typeof(setmetatable({} :: Fields, Director))
@@ -43,7 +46,7 @@ export type Director = typeof(setmetatable({} :: Fields, Director))
 function Director.new(arena: any, options: Options?): Director
 	local o: Options = options or {}
 	return setmetatable({
-		arena = arena, options = o, seed = o.seed or 1, clock = 0, opponents = {}, spawned = 0, turns = {},
+		arena = arena, options = o, seed = o.seed or 1, clock = 0, opponents = {}, spawned = 0, turns = {}, freed = {}, sweepAt = 0,
 		stats = { thinks = 0, thinkTime = 0, steps = 0, stepTime = 0, worstStep = 0 },
 	} :: Fields, Director)
 end
@@ -58,14 +61,41 @@ function Director.owns(self: Director, fighter: any): boolean
 end
 
 local function release(self: Director, fighter: any)
-	for _, holders in self.turns do
-		holders[fighter] = nil
+	for target, holders in self.turns do
+		if holders[fighter] then
+			holders[fighter] = nil :: any
+			self.freed[target] = self.clock
+		end
 	end
+end
+
+-- Is another opponent on this target too?
+local function crowded(self: Director, fighter: any, target: any): boolean
+	for _, o in self.opponents do
+		if o.fighter and o.fighter ~= fighter and o.fighter.status.alive and o.brain and o.brain.target == target then
+			return true
+		end
+	end
+	return false
+end
+
+-- A fighter with several on them is only struck by somebody in front of them.
+local function behind(fighter: any, target: any): boolean
+	local frame = target.character.now.frame
+	local to = (fighter.character.now.frame.Position - frame.Position) * Vector3.new(1, 0, 1)
+	return to.Magnitude > 1e-3 and frame.LookVector:Dot(to.Unit) < 0
 end
 
 local function claim(self: Director, fighter: any, target: any): boolean
 	local holders = self.turns[target] or {}
 	self.turns[target] = holders
+	if crowded(self, fighter, target) then
+		if behind(fighter, target) then
+			return false
+		elseif not holders[fighter] and self.clock - (self.freed[target] or -GAP) < GAP then
+			return false
+		end
+	end
 	if holders[fighter] then
 		return true
 	end
@@ -134,6 +164,9 @@ local function enter(self: Director, o: Opponent)
 		release = function()
 			release(self, fighter)
 		end,
+		crowded = function(target: any): boolean
+			return crowded(self, fighter, target)
+		end,
 		targets = function(): { any }
 			local list = {}
 			for _, f in arena.fighters do
@@ -191,12 +224,47 @@ function Director.clear(self: Director)
 		self:remove(self.opponents[i])
 	end
 	table.clear(self.turns)
+	table.clear(self.freed)
+end
+
+-- Everything keyed by a fighter is let go once that fighter is dead or out of the arena.
+local function forget(self: Director)
+	local living: { [any]: boolean } = {}
+	for _, f in self.arena.fighters do
+		if f.status.alive and f.character.active then
+			living[f] = true
+		end
+	end
+	for target, holders in self.turns do
+		for holder in holders do
+			if not living[holder] then
+				holders[holder] = nil
+			end
+		end
+		if not living[target] then
+			self.turns[target] = nil
+		end
+	end
+	for target in self.freed do
+		if not living[target] then
+			self.freed[target] = nil
+		end
+	end
+	for _, o in self.opponents do
+		if o.brain then
+			o.brain:forget(living)
+		end
+	end
 end
 
 function Director.step(self: Director, dt: number)
 	local started = os.clock()
 	self.clock += math.min(dt, 0.1)
 	local now = self.clock
+	if now >= self.sweepAt then
+		self.sweepAt = now + 1
+		forget(self)
+	end
 	for i = #self.opponents, 1, -1 do
 		local o = self.opponents[i]
 		local fighter, brain, legs = o.fighter, o.brain, o.legs
@@ -228,6 +296,7 @@ function Director.step(self: Director, dt: number)
 			self.stats.thinks += 1
 			self.stats.thinkTime += os.clock() - before
 		end
+		brain:react(now)
 		local move, facing = brain:steer(dt)
 		legs:steer(move, math.atan2(-facing.X, -facing.Z))
 	end

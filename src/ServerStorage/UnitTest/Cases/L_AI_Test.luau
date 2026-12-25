@@ -46,7 +46,7 @@ return function(t)
 
 	-- A player stand-in: walks by its own drive, acts through request.
 	local function player(arena, frame: CFrame, weapon: string?)
-		local f = arena:spawn({ kit = HUMANOID, frame = frame, weapon = weapon })
+		local f = arena:spawn({ kit = bodyFor("Player"), frame = frame, weapon = weapon })
 		local p = { f = f, move = Vector3.zero, face = nil :: Vector3? }
 		f.character.drive = function(dt)
 			local at = f.character.now.frame.Position + p.move * 10 * dt
@@ -312,9 +312,13 @@ return function(t)
 	t.test("turns: two opponents do not swing at one fighter at the same moment", function()
 		local s = setup("Raider", 6)
 		local a, b = s.add("Raider", CFrame.new(-3, 0, 0)), s.add("Raider", CFrame.new(3, 0, 0))
-		player(s.arena, CFrame.new(0, 0, -10), nil)
+		local p = player(s.arena, CFrame.new(0, 0, -10), nil)
 		local both, total = 0, 0
 		run(s, 30, function()
+			if not p.f.status.alive then -- one blow can end a bout: the next one stands in, so turns are still watched
+				s.arena:remove(p.f)
+				p = player(s.arena, CFrame.new(0, 0, -10), nil)
+			end
 			local one, two = a.fighter and a.fighter.machine.action, b.fighter and b.fighter.machine.action
 			if one and two and one.kind == "Attack" and two.kind == "Attack" then both += 1 end
 			total += 1
@@ -324,6 +328,91 @@ return function(t)
 		local share = string.format("%d attacks, both swinging %.1f%% of the time", s.attacks, 100 * both / total)
 		s.done()
 		return share
+	end)
+
+	t.test("group: of two Raiders and a Brute only one goes for a fighter at a time, and none from behind", function()
+		local most, fromBehind, attacks, time, seeds = 0, 0, 0, 0, 4
+		for seed = 1, seeds do
+			local s = setup("Raider", seed)
+			local foes = { s.add("Raider", CFrame.new(-9, 0, 0)), s.add("Raider", CFrame.new(11, 0, 2)), s.add("Brute", CFrame.new(1, 0, 8)) }
+			local p = player(s.arena, CFrame.new(0, 0, -12) * CFrame.Angles(0, math.pi, 0), nil)
+			local before = {}
+			while p.f.status.alive and s.clock < 40 do
+				s.step()
+				local now = 0
+				for _, foe in foes do
+					local f = foe.fighter
+					local action = f and f.status.alive and f.machine.action
+					local attacking = action and action.kind == "Attack"
+					if attacking then
+						now += 1
+						if not before[foe] then
+							attacks += 1
+							local frame = p.f.character.now.frame
+							local to = (f.character.now.frame.Position - frame.Position) * Vector3.new(1, 0, 1)
+							if frame.LookVector:Dot(to.Unit) < -0.2 then fromBehind += 1 end
+						end
+					end
+					before[foe] = attacking
+				end
+				most = math.max(most, now)
+			end
+			time += s.clock
+			s.done()
+		end
+		expect.truthy(attacks > 0, "they attacked")
+		expect.truthy(most <= 2, `{most} at once`)
+		expect.equal(fromBehind, 0, "blows started behind its back")
+		return string.format("%d attacks, at most %d at once, %d from behind, the passive fighter lasts %.1f s", attacks, most, fromBehind, time / seeds)
+	end)
+
+	t.test("memory: after fifty targets have come and gone only the living are remembered", function()
+		local s = setup("Raider", 13)
+		local foes = {}
+		for _, x in { 0, 5 } do -- they are struck too, so they come back
+			table.insert(foes, s.director:add({ kind = "Raider", frame = CFrame.new(x, 0, 0), respawn = 1, kit = bodyFor("Raider") }))
+		end
+		local used = 0
+		for i = 1, 50 do
+			local p = player(s.arena, CFrame.new(0, 0, -6), "Longsword")
+			run(s, 0.8, function()
+				if i % 3 == 0 and p.f.status.alive then
+					s.arena:request(p.f, { kind = "Attack", move = "Slash", pitch = -0.15 })
+				end
+			end)
+			for _, foe in foes do
+				used += if foe.brain and foe.brain.met[p.f] then 1 else 0
+			end
+			s.arena:remove(p.f)
+		end
+		run(s, 2.5) -- longer than a body is kept in mind; nobody is left to die meanwhile
+		local living = {}
+		for _, f in s.arena.fighters do
+			living[f] = f.status.alive and f.character.active
+		end
+		local held = 0
+		local function check(map, what: string)
+			for fighter in map do
+				expect.truthy(living[fighter], `{what} still holds a fighter that is gone`)
+				held += 1
+			end
+		end
+		check(s.director.turns, "turns")
+		check(s.director.freed, "freed")
+		for _, holders in s.director.turns do check(holders, "turn holders") end
+		for _, foe in foes do
+			local brain = foe.brain
+			if brain then
+				check(brain.tracks, "tracks"); check(brain.met, "met"); check(brain.judged, "judged"); check(brain.opened, "opened")
+				for _, one in { brain.target, brain.attacker } do
+					expect.truthy(living[one], "a brain still points at a fighter that is gone")
+				end
+				expect.truthy(#brain.noticed <= 1, "noticed swings pile up")
+			end
+		end
+		expect.truthy(used > 25, `the targets were hardly noticed: {used}`)
+		s.done()
+		return `{used} acquaintances made, {held} entries left`
 	end)
 
 	-- Takes a limb by changing the verdict the body is read with: the AI may only react to what the game reports.

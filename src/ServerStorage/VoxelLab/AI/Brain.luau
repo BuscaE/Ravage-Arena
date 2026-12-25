@@ -17,6 +17,7 @@ export type Io = {
 	ready: (weapon: string, move: string) -> boolean, -- is its own move off cooldown
 	claim: (target: any) -> boolean, -- may it go for this one now, or do others have the turn
 	release: () -> (),
+	crowded: (target: any) -> boolean, -- others are on the same target: nobody strikes from behind it then
 	targets: () -> { any },
 	allies: () -> { any },
 	drops: () -> { any },
@@ -40,7 +41,9 @@ type Fields = {
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, retreatUntil: number, punishUntil: number,
 	side: number, sideAt: number,
 	met: { [any]: boolean }, sloppy: number, -- extra studs the next attack is started from
-	judged: { [string]: boolean }, guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number, meetAt: number, probeAt: number, probeUntil: number, drawAt: number, breathUntil: number,
+	judged: { [any]: string }, opened: { [any]: string }, -- fighter -> the last swing and opening weighed
+	 guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number, meetAt: number, probeAt: number, probeUntil: number, drawAt: number, breathUntil: number,
+	noticed: { { seen: Perception.Seen, due: number } },
 	flinchAt: number, attacker: any?, attackerUntil: number, pickupAt: number,
 }
 export type Brain = typeof(setmetatable({} :: Fields, Brain))
@@ -58,7 +61,7 @@ function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, i
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, retreatUntil = 0, punishUntil = 0,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0,
-		met = {}, sloppy = 0, judged = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0, probeAt = 0, probeUntil = 0, drawAt = 0, breathUntil = 0,
+		noticed = {}, met = {}, sloppy = 0, judged = {}, opened = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0, probeAt = 0, probeUntil = 0, drawAt = 0, breathUntil = 0,
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0, pickupAt = 0,
 	} :: Fields, Brain)
 end
@@ -142,12 +145,7 @@ local function defend(self: Brain, seen: Perception.Seen, weapon: string?, now: 
 	if not remaining then
 		return
 	end
-	self.threatAt = now
-	local key = `{seen.actionId}:{seen.move}`
-	if self.judged[key] then
-		return
-	end
-	self.judged[key] = true
+	self.threatAt = now + math.max(remaining, 0) -- the guard stays up past the moment the blow is due
 	self.nextAttack = math.min(self.nextAttack, now + 0.15) -- it has been attacked: no more sizing up
 	local a, roll = self.archetype, self.rng:NextNumber()
 	local action = self.fighter.machine.action
@@ -217,9 +215,7 @@ local function endSwing(self: Brain, now: number)
 	if swing.stopped and self.rng:NextNumber() < self.archetype.flinch then
 		self.retreatUntil = now + self.rng:NextNumber(0.3, 0.7) -- a weapon knocked back: give ground
 	end
-	if not landed then
-		self.stillUntil = now + draw(self.rng, self.archetype.whiff)
-	end
+	self.stillUntil = now + draw(self.rng, if landed then self.archetype.recover else self.archetype.whiff)
 end
 
 local function begin(self: Brain, target: any, plan: { string }, pitch: number, now: number): boolean
@@ -285,7 +281,8 @@ local function inTheWay(self: Brain, direction: Vector3, distance: number, reach
 	for _, ally in self.io.allies() do
 		if ally ~= self.fighter and ally.status.alive then
 			local to = (ally.character.now.frame.Position - here) * FLAT
-			if to.Magnitude < math.min(reach, distance + 0.8) and to.Magnitude > 1e-3 and to.Unit:Dot(direction) > 0.35 then
+			-- a swing sweeps half a circle and does not ask whose body it meets
+			if to.Magnitude < reach + 0.5 and to.Magnitude > 1e-3 and to.Unit:Dot(direction) > -0.1 then
 				return true
 			end
 		end
@@ -366,9 +363,6 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	-- legs keep two bodies 2.2 apart, so a kick is always worth trying from just beyond that
 	local kickReach = math.max(Tactics.reach(body, "Kick") + radius, 2.4)
 
-	defend(self, seen, weapon, now)
-	raiseGuard(self, now)
-
 	local action = fighter.machine.action
 	if action and action.kind == "Guard" then
 		self.state, self.move = "Guard", if distance > reach - 0.5 then direction * a.walk else Vector3.zero
@@ -397,9 +391,9 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 
 	local opening = Tactics.opening(seen)
 	if opening and now >= self.punishUntil and distance < reach + 2.5 then
-		local key = `open:{seen.actionId}:{opening}`
-		if not self.judged[key] then
-			self.judged[key] = true
+		local key = `{seen.actionId}:{opening}`
+		if self.opened[target] ~= key then
+			self.opened[target] = key
 			if rng:NextNumber() < a.punish then
 				self.punishUntil = now + 0.8
 				self.nextAttack = math.min(self.nextAttack, now)
@@ -485,7 +479,11 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		self.state, self.move = "Recover", Vector3.zero
 		return
 	end
-	if now >= self.sideAt then
+	local behind = not turn and self.io.crowded(target) and seen.look:Dot(-direction) < 0.2
+	if behind then
+		-- come round to where it can be seen
+		self.side = if seen.look:Dot(Vector3.new(-direction.Z, 0, direction.X)) >= 0 then 1 else -1
+	elseif now >= self.sideAt then
 		self.sideAt = now + rng:NextNumber(1.2, 3.5)
 		self.side = -self.side
 	end
@@ -499,9 +497,63 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		self.state = if punishing and turn then "Punish" elseif off > 1 then "Approach" else "Circle"
 		self.move = if punishing and turn then direction * math.clamp(off, 0, 1) else radial + strafe
 	end
+	-- stands clear of an ally's swing
+	for _, ally in self.io.allies() do
+		local theirs = ally ~= fighter and ally.status.alive and ally.machine.action
+		if theirs and theirs.kind == "Attack" then
+			local from = (here - ally.character.now.frame.Position) * FLAT
+			if from.Magnitude < reach + 1.5 and from.Magnitude > 1e-3 then
+				self.move = from.Unit
+			end
+		end
+	end
 	if not weapon then
 		self.state = "Disarmed"
 	end
+end
+
+-- Lets go of everything held about fighters who are dead or gone, so that their bodies can be collected.
+function Brain.forget(self: Brain, living: { [any]: boolean })
+	for _, map in { self.tracks, self.met, self.judged, self.opened } :: { { [any]: any } } do
+		for fighter in map do
+			if not living[fighter] then
+				map[fighter] = nil
+			end
+		end
+	end
+	if self.attacker and not living[self.attacker] then
+		self.attacker = nil
+	end
+	if self.target and not living[self.target] then
+		self.target = nil
+	end
+end
+
+-- Every step: the start of a swing by somebody in sight is noticed at once and understood a reflex later. Waiting for
+-- the next decision would add more than a windup has to spare.
+function Brain.react(self: Brain, now: number)
+	local fighter = self.fighter
+	if not fighter.status.alive or not fighter.character.active then
+		return
+	end
+	for other, track in self.tracks do
+		local action = other.character.now.action
+		if track.visible and action and action.kind == "Attack" then
+			local key = `{action.id}:{action.move}`
+			if self.judged[other] ~= key then
+				self.judged[other] = key
+				table.insert(self.noticed, { seen = Perception.look(other, now), due = now + draw(self.rng, self.archetype.reflex) })
+			end
+		end
+	end
+	for i = #self.noticed, 1, -1 do
+		local n = self.noticed[i]
+		if now >= n.due then
+			table.remove(self.noticed, i)
+			defend(self, n.seen, weaponOf(self), now)
+		end
+	end
+	raiseGuard(self, now)
 end
 
 function Brain.think(self: Brain, now: number)
