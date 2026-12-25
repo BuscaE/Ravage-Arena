@@ -33,16 +33,24 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | R.Integrity, R.HumanoidBody [main] | body plan -> links, weakest cross-section, `Status` |
 | R.BladeSweep, R.Attack [combat] | swept box against cells; attack timeline as path segments |
 | R.Weapons [combat] | weapon, move and damage-profile data |
-| R.SwingPose, R.Humanoid [combat] | aim + arc -> limb rotations; humanoid animation and limb table |
+| R.SwingPose, R.Humanoid [combat] | aim + arc -> limb rotations; the block mannequin used by older tests |
+| R.Impact [weapons] | what a blunt head does: crushes a core, cracks around it, stops |
+| R.Kit, R.Kits.* [lead, characters] | generated voxel characters (Player, Raider, Brute) and the loader that makes kits of them |
+| R.WeaponModel, R.WeaponModels.* [lead, weapons] | generated weapon models; looks only, hit boxes stay in R.Weapons |
+| R.Anim.* [animation] | posture channels, clips, gait, moves, strain: `kit.animate` of every biped |
+| R.Locomotion [movement] | pure movement: walk, lunge, hop (load, take-off, flight, landing), falls |
 | R.CombatState [combat] | pure state machine: requests, buffer, chain, cancel, cooldown, guard, stagger |
 | R.ClashSweep [combat] | blade against blade; which swings stop, and when |
 | S.Obstacles [combat] | world geometry against blades and contacts |
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
 | S.Character [main] | one posed body: motion, history, supports, held weapon |
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
+| S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
+| S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
 | N.Protocol [netcode] | byte layouts, encode/decode, ids |
 | S.Net.* [netcode] | replication, request validation, movement validation, player binding |
-| P.* [netcode] | input, local bodies, effects |
+| P.Mover [movement] | the player's capsule: Humanoid on two legs, hops by velocity on one |
+| P.CombatInput, CombatClient, CombatFeel, CombatSound | input, local bodies, hit-stop, trails, camera, sound |
 | UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
 
 ## Contracts
@@ -50,7 +58,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 ### Pose
 ```lua
 export type Action = {              -- never mutated; a change is a clone with the same id
-	id: number, kind: "Attack" | "Guard" | "Stagger",
+	id: number, kind: "Attack" | "Guard" | "Stagger" | "Death",
 	weapon: string, move: string?, limb: string, pitch: number,
 	startup: number,                -- effective windup (shorter when chained)
 	duration: number,               -- total seconds; Guard: math.huge
@@ -60,6 +68,9 @@ export type Action = {              -- never mutated; a change is a clone with t
 }
 export type State = {
 	frame: CFrame, time: number, phase: number, walk: number,
+	vel: Vector3, turn: number,     -- as the body sees them, smoothed
+	air: number, rise: number,      -- height of the feet; below 0 they are on the ground and the body has sunk by that much
+	landed: number, flinch: Flinch?,
 	action: Action?, actionT: number,
 	weapon: string?, hand: string?, -- held weapon and the limb holding it
 	missing: { [string]: boolean }, -- limbs that no longer work
@@ -115,6 +126,33 @@ export type Status = {
 }
 ```
 Weapon rule: `alive and #working hands >= weapon.hands`. Kick: alive (at least one working leg follows from being alive).
+
+### Characters and weapon models
+Made in Blender (`Assets/Blender/Characters`, `Assets/Blender/Weapons`), exported as Luau data (`docs/asset-contract.md`),
+so nothing has to be uploaded and the game reads the same cells the artist sees. A character is cells of 0.2 studs with a
+bone and a paint index each. The loader derives region, body plan, feet and limbs from them. A new biped is data only.
+
+### Animation
+Clips are key poses written in Blender's coordinates (`Assets/Blender/Animation/clips`), exported to `Anim/Clips`. A clip
+moves hips, chest, legs and the hand; the weapon itself follows the arc of the move, so the blade passes where the player
+aims and the server cuts exactly what is seen. No AnimationTrack is involved: a track cannot be evaluated on the server
+at 240 Hz, nor rewound for latency. Layers of a pose: gait or hop, action clip, aim, strain (missing limbs, flinch).
+A clip's time is the phase of its action (windup, active, recovery), never seconds, so tempo and chains stretch it.
+
+### Movement
+Two legs: the Roblox Humanoid walks. One leg: the Humanoid's states are off and `Mover` moves the capsule in hops made by
+`Locomotion`: load, take-off, ballistic flight, landing. There is no travel while the foot is down. The server moves its
+own fighters with the same module, and `MovementGuard` refuses anything a hop cannot do.
+
+### Opponents
+An opponent sends the same intents as a player to the same state machine and gets no information a player would not have: it
+perceives after a delay, forgets, misjudges distance, and may not attack while too many others already do.
+`Caps.tempo` makes its windups longer so that they can be read. Losing limbs changes its plan through the same `Status`.
+
+### Severed pieces
+One connected component = one assembly: parts are greedy boxes of equal colour welded to one root
+(`docs/presentation-results.md` has the comparison). `Config.MaxFragments` pieces at most, for `FragmentLifetime`
+seconds; pieces of up to `CrumbVoxels` cells go first and after `CrumbLifetime`.
 
 ### Replication
 Live bodies exist as parts on the server only (container: a server-created `Camera`; verified not to replicate in this

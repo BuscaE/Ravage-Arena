@@ -14,7 +14,7 @@ Accepted limits
 - A step is an atom of time (at most 0.1 s). Below 10 server frames per second the simulation runs in slow motion rather
   than sweeping longer steps.
 - Rewinding for latency stops at 150 ms. A player with a slower connection must lead their target.
-- Loose voxel cubes are drawn by clients only and have no effect on the simulation.
+- Sparks and dust of a hit are drawn by clients only and have no effect on the simulation.
 - Blade clashes count in the active window only; weapons pass through each other in windup and recovery.
 - Two fighters closer than about 4 studs who swing the same move at the same moment both get hurt: their sword hands are
   already past each other, so the blades never touch. Swings from the same side (Slash against Backslash) always clash.
