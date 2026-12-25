@@ -5,6 +5,10 @@
 export type Range = { number }
 export type Combo = { weight: number, moves: { string } }
 export type Aim = { head: number, legs: number, error: number } -- shares of swings aimed there, and aim scatter
+-- A blow as it is meant: what move, how high (pitch), how far off the other's middle the body is turned (degrees,
+-- negative = to its own right), and the gap at which its outer part arrives. `finish` blows go through the middle.
+-- Measured against the Player kit (test L "maiming"): the rest take an arm or a leg.
+export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean? }
 export type Archetype = {
 	kit: string,
 	tempo: number, -- its windups take this many times as long, so that they can be read
@@ -38,7 +42,24 @@ export type Archetype = {
 	chain: number, -- chance to go on with a combo at each link
 	feint: number, -- share of attacks broken off early to draw an answer
 	probe: number, -- chance, now and then while waiting, to step to the edge of its reach and back
+	strikes: { [string]: { Strike } }, -- by weapon; a weapon not listed is swung by `combos` and `aim`
+	heavy: number, -- chance to bring a finishing blow against somebody still whole
 	aim: Aim,
+}
+
+local function strike(move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?): Strike
+	return { move = move, pitch = pitch, yaw = yaw, near = near, far = far, weight = weight, finish = finish }
+end
+
+local LONGSWORD = {
+	strike("Chop", -0.3, -14, 4, 6.6, 4), -- an arm
+	strike("Slash", -0.6, -35, 4.6, 5.7, 2), -- a leg
+	strike("Backslash", -0.6, -35, 4, 5.2, 2), -- a leg
+	strike("Slash", -0.2, 0, 5.9, 6.6, 2), -- an arm, with the tip
+	strike("Backslash", -0.2, 0, 5.4, 6.2, 2),
+	strike("Slash", -0.3, 0, 4, 5.5, 2, true),
+	strike("Backslash", -0.2, 20, 4, 5.5, 1, true),
+	strike("Chop", 0, 0, 4, 5.2, 2, true),
 }
 
 local Archetypes: { [string]: Archetype } = {
@@ -57,6 +78,7 @@ local Archetypes: { [string]: Archetype } = {
 			{ weight = 3, moves = { "Chop" } }, -- the longest windup, the easiest to read
 		},
 		chain = 0.55, feint = 0.18, probe = 0.5,
+		strikes = { Longsword = LONGSWORD }, heavy = 0.08,
 		aim = { head = 0.1, legs = 0.3, error = 0.08 },
 	},
 	Brute = {
@@ -72,6 +94,19 @@ local Archetypes: { [string]: Archetype } = {
 			{ weight = 1, moves = { "Swing", "Smash" } },
 		},
 		chain = 0.6, feint = 0.05, probe = 0,
+		strikes = {
+			Hammer = { -- gaps at the start of the windup: the step into the blow is in them
+				strike("Swing", -0.2, -20, 2.8, 4.6, 8), -- an arm
+				strike("Swing", -0.6, -20, 3.8, 4.6, 3), -- a leg
+				strike("Swing", -0.4, -20, 7, 8, 2), -- an arm, with the far end
+				strike("Swing", -0.2, 20, 7, 8, 2),
+				strike("Smash", -0.6, 14, 4, 6, 1), -- the rare, slow one: an arm
+				strike("Swing", 0, 0, 4.5, 7, 2, true),
+				strike("Smash", 0, 0, 4.5, 6, 2, true),
+			},
+			Longsword = LONGSWORD,
+		},
+		heavy = 0.08,
 		aim = { head = 0.1, legs = 0.3, error = 0.09 },
 	},
 }

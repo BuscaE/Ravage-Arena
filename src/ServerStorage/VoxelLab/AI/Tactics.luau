@@ -111,6 +111,30 @@ local function weighted(combos: { Archetypes.Combo }, rng: Random): { string }
 	return combos[#combos].moves
 end
 
+-- Is it already hurt or helpless enough that the blow through the middle is the thing to do?
+function Tactics.finishable(seen: Perception.Seen): boolean
+	return seen.arms < 2 or seen.legs < 2 or not seen.weapon or seen.action == "Stagger"
+end
+
+-- One of the strikes that `fits`, by weight; finishing blows only when `finishing`, and then before the others.
+function Tactics.strike(strikes: { Archetypes.Strike }, rng: Random, finishing: boolean, fits: ((Archetypes.Strike) -> boolean)?): Archetypes.Strike?
+	local total, list = 0, {}
+	for _, s in strikes do
+		if (finishing or not s.finish) and (not fits or fits(s)) then
+			local weight = if s.finish then s.weight * 3 else s.weight
+			total += weight
+			table.insert(list, { strike = s, upto = total })
+		end
+	end
+	local roll = rng:NextNumber() * total
+	for _, entry in list do
+		if roll <= entry.upto then
+			return entry.strike
+		end
+	end
+	return nil
+end
+
 -- The moves of one attack, first to last.
 function Tactics.combo(archetype: Archetypes.Archetype, weapon: string, rng: Random): { string }
 	local plan: { string }

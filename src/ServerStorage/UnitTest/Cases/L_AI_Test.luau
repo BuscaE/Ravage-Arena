@@ -457,6 +457,57 @@ return function(t)
 		return `{used} acquaintances made, {held} entries left`
 	end)
 
+	-- Blows that land on a fighter who stands, walks in and out, or circles: they should cost limbs before they cost the life.
+	for _, kind in { "Raider", "Brute" } do
+		t.test(`maiming: the {kind}'s first blow that lands rarely kills, and bouts still end`, function()
+			local landed, atOnce, blows, bouts, maimed = 0, 0, {}, 0, 0
+			for _, motion in { "stand", "walk", "strafe" } do
+				for seed = 1, 5 do
+					local s = setup(kind, seed)
+					local foe = s.add(kind, CFrame.identity)
+					local p = player(s.arena, CFrame.lookAt(Vector3.new(0, 0, -9), Vector3.zero), "Longsword")
+					local f, n, lost = p.f, 0, false
+					f.character.drive = function(dt)
+						local here = f.character.now.frame.Position
+						local to = (foe.fighter.character.now.frame.Position - here) * Vector3.new(1, 0, 1)
+						local dir, move = to.Unit, Vector3.zero
+						if motion == "walk" then
+							move = dir * math.clamp(to.Magnitude - 5.5 - 2 * math.sin(s.clock * 1.6 + seed), -1, 1) * 6
+						elseif motion == "strafe" then
+							local side = Vector3.new(-dir.Z, 0, dir.X) * (if seed % 2 == 0 then 1 else -1)
+							move = side * 5 + dir * math.clamp(to.Magnitude - 5.5, -1, 1) * 4
+						end
+						local at = here + move * dt
+						return CFrame.lookAt(at, at + dir)
+					end
+					s.arena.listener.damaged = function(struck, cells)
+						if struck == f and #cells > 0 then
+							n += 1
+							lost = lost or f.status.arms < 2 or f.status.legs < 2
+						end
+					end
+					while s.clock < 60 and f.status.alive do
+						s.step()
+					end
+					bouts += 1
+					maimed += if lost then 1 else 0
+					landed += if n > 0 then 1 else 0
+					if not f.status.alive then
+						table.insert(blows, n)
+						atOnce += if n == 1 then 1 else 0
+					end
+					s.done()
+				end
+			end
+			table.sort(blows)
+			local median = blows[math.ceil(#blows / 2)]
+			expect.truthy(atOnce <= 0.35 * landed, `the first blow killed in {atOnce} of {landed}`)
+			expect.truthy(median and median >= 2, `median blows per kill: {median}`)
+			expect.truthy(#blows >= 0.8 * bouts, `only {#blows} of {bouts} bouts ended`)
+			return string.format("first landed blow kills %d/%d, median %d blows, limb lost %d/%d, ended %d/%d", atOnce, landed, median, maimed, bouts, #blows, bouts)
+		end)
+	end
+
 	-- Takes a limb by changing the verdict the body is read with: the AI may only react to what the game reports.
 	local function cripple(f, limbs: { string })
 		local status = table.clone(f.character.structure.status)
