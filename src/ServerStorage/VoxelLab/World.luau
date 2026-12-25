@@ -129,7 +129,7 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 	local parent = if standing and self.hidden then self.hidden else self.folder
 	-- Nobody sees or touches the server's hidden standing bodies as parts, so they have none.
 	local mode: VoxelView.Mode = if parent == self.hidden then "Bare" else self.mode
-	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, mode, standing, parent, poses, self.options.collisionGroup)
+	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, mode, standing, if isFragment then parent else nil, poses, self.options.collisionGroup)
 	local proofs = if body then table.clone(body.proofs) else nil
 	local s: Structure = {
 		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
@@ -139,6 +139,7 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 	}
 	if not isFragment then
 		view:cover(grid, grid:occupied())
+		view.model.Parent = parent
 	end
 	table.insert(self.structures, s)
 	return s
@@ -343,8 +344,9 @@ function World.release(self: World, s: Structure)
 	s.standing = false
 	s.sample = nil
 	s.lastCorner = view.root.CFrame
-	view.model.Parent = self.folder
+	view.model.Parent = nil
 	view:materialize(s.grid, self.mode)
+	view.model.Parent = self.folder
 	view.root.Anchored = false
 	view.root:SetNetworkOwner(nil)
 	view.root.AssemblyLinearVelocity = linear
