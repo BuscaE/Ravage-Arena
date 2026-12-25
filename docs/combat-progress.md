@@ -2,6 +2,10 @@
 
 Newest first. Numbers and full test tables: combat-test-results.md. Open problems: combat-known-issues.md.
 
+## Final validation (2026-12-25, `e7905b1`, scenario `5d314d8`)
+- Real engine: 209 tests, 0 failed. Local: 195 run, 0 failed, the other 14 need Studio. Types: 0 findings.
+- One session with real clients through every phase (fight, late join, leave in mid swing, cheats, traffic): 0 failed.
+
 ## Kick against guard, cheaper sweeps (2026-12-25, `e7905b1`)
 - A kick goes past a raised guard and ends it. Low Slash against a guard at 2.5 studs: 94 % saved (was 75).
 - Sweeps skip a body by its ground position and a reach proven from the bone lengths, before any pose is solved. 12 random
@@ -23,7 +27,7 @@ Two or three real clients in Studio; every one matched the server voxel for voxe
 - Simulated 4G (measured ping 120 ms, jitter, 0.4 to 0.5 % loss): fight, late join and cheats passed; 43 of 59 accepted
   swings cut voxels; nobody was put back while playing honestly.
 - Simulated 3G (measured ping 360 to 380 ms): the fight passed (20 of 20 swings accepted, 9 cut voxels, nobody put back, the
-  remaining client exact); the leave phase failed twice, see known issues.
+  remaining client exact). Leaving takes Roblox 60 s there, also without any combat code running.
 - 8 and 16 fighters (2 players, the rest driven by the server): 3.3 and 5.1 KB/s per client; server step median 1.6 and
   2.2 ms, p95 10 and 32 ms.
 - The unexplained 41 KB/s came from the old ArticulationLab, not from the combat system.

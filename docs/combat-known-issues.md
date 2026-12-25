@@ -5,9 +5,6 @@ Open
   step 7 / 19 / 70 ms, Studio, `e7905b1`). The peaks are several cuts landing in one step.
 - **Cut spikes.** One committed cut costs 4 to 5 ms on the server, about half of it creating the pieces and their physics
   bodies. Several cuts in one frame add up.
-- **Leaving on a very bad connection.** With simulated 3G (measured ping 360 to 380 ms, jitter, 0.5 % loss) a client that left was
-  still listed by the server 30 s later, in two of two sessions, and its fighter kept standing, able to be hit. Without latency it is
-  gone in under a second. Whether this is Studio's own disconnect or ours is not established yet.
 - **The greatsword's guard is not fitted.** It borrows the sword's poses and has not been measured. Nobody carries a greatsword in
   the place yet; it exists for the two-handed rule and its tests.
 
@@ -30,3 +27,6 @@ Accepted limits
 - The older ArticulationLab sends about 41 KB/s to every client, all the time: its target walks for ever and its parts are
   replicated. Measured in Play: 45.0 KB/s received with the lab, 4.1 without. The combat system itself needs 3 to 5. The lab
   is left as it was; remove or stop it before real players join.
+- A player who leaves over a slow connection can stay listed for up to 60 seconds, and the fighter keeps standing and can be hit. That
+  is Roblox's timeout: a control session without any combat code took 60.6 s at 330 to 380 ms ping, with and without packet
+  loss. At 1 ms ping the player is gone in under a second. A shorter limit for silent players would be a new rule.

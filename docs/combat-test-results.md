@@ -50,9 +50,10 @@ Later the same day:
   two further runs.
 - Simulated 4G (measured ping 120 ms, jitter, 0.4 to 0.5 % loss): fight, late join and cheats passed, every client
   exact; 59 swings accepted, 43 destroyed voxels.
-- Simulated 3G (in 150 ms, out 180 ms, jitter, 0.5 % loss; ping about 370 ms): **the leave phase failed twice**. The
-  leaver was still there 30 s after the leave was called, so it could not be compared; the client that stayed matched the
-  server. Cause not established.
+- Simulated 3G (in 150 ms, out 180 ms, jitter, 0.5 % loss; ping about 370 ms): the fight passed. The leave phase failed twice
+  because the server still listed the player after 30 s. Control sessions without any combat code took 60.6 s to drop the
+  player, with and without loss: it is Roblox's timeout.
+- Complete session at e7905b1, no latency, every phase in one run: 0 failed, 0 not tested.
 
 ## Guard (Studio, e7905b1)
 Share of the voxels cut by the same swing without a guard that a held guard saves, at 2.5 / 3.5 / 4.5 studs. The guard
@@ -144,7 +145,7 @@ Teammates' local test runs shared the CPU during these, so read them as an upper
 ## Unproven
 - How the physical results look and feel. The Studio tests for falling, settling and walls pass; nobody has judged them
   by these numbers.
-- Multiplayer: at most 3 real clients, all on one computer, with simulated latency and loss only. The 3G leave failure
-  above is open. Client frame time is unmeasured (windows were throttled).
+- Multiplayer: at most 3 real clients, all on one computer, with simulated latency and loss only. The slow leave on 3G is Roblox's
+  60 s timeout (control sessions).
 - Performance on a live server, and any client cost.
 - Bench: the "duel" layout has no Studio row here. No client numbers from the bench.
