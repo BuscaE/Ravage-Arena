@@ -221,8 +221,9 @@ return function(probe: RemoteEvent, client: Client)
 		renderStepped += 1
 		lastRender = os.clock()
 	end)
-	-- The bot walks where the control scripts would: before the Mover, which takes the wish and moves the capsule.
-	RunService:BindToRenderStep("CombatBot", Enum.RenderPriority.Input.Value, drive)
+	-- After the control scripts, who ask for standing still in every frame because nobody is at the keyboard, and before
+	-- the Mover, which takes the wish and moves the capsule.
+	RunService:BindToRenderStep("CombatBot", Enum.RenderPriority.Input.Value + 1, drive)
 	-- The cheat goes past the Mover and has the last word on the capsule.
 	RunService:BindToRenderStep("CombatCheat", Enum.RenderPriority.Camera.Value, race)
 	RunService.Heartbeat:Connect(function(dt: number)
@@ -389,11 +390,6 @@ return function(probe: RemoteEvent, client: Client)
 			end
 		elseif command.cmd == "fight" then
 			mode = "fight"
-			-- nobody is at the keyboard: the control scripts would ask for standing still in every frame
-			local module = player:WaitForChild("PlayerScripts"):FindFirstChild("PlayerModule")
-			if module then
-				(require :: any)(module):GetControls():Disable()
-			end
 		elseif command.cmd == "stop" then
 			mode = "idle"
 			lowerGuard = math.huge

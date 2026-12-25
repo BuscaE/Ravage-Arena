@@ -198,7 +198,7 @@ function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> { V
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
 		footing = 0, fall = 0, falling = false, drift = Vector3.zero,
 	} :: Fields, Mover)
-	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 1, function(dt: number)
+	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)
 	end)
 	RunService.PreSimulation:Connect(function(dt: number)
