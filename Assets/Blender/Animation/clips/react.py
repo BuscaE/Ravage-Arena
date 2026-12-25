@@ -1,6 +1,6 @@
 """What blows, clashes and losses do to a fighter. One stretch each, stretched over the length of the stagger."""
 from . import Clip, merged
-from .stances import BALANCE, READY
+from .stances import BALANCE, ONE_ARM, READY, UNARMED
 
 T = 0.6  # seconds these are written for
 
@@ -60,9 +60,10 @@ ARM = [
     (0.18, dict(chest=(-30, 14, 14), hips=(0.04, -0.17, -0.12), hips_r=(-28, 10, 4), RF=(0.10, -0.48, 42, 0, 0))),
     (0.20, dict(L=(-0.62, -0.16, 0.44), LE=20, head=(-26, 22, 6), R=(0.20, -0.70, 0.10))),
     (0.34, dict(chest=(-22, 30, 12), hips=(0.03, -0.24, -0.10), hips_r=(-26, 16, 4), L=(-0.64, -0.14, 0.42), head=(-22, 28, 6))),
-    (0.46, dict(chest=(-14, 20, 6), hips=(0.01, -0.15, -0.04), L=(-0.40, -0.26, 0.48), head=(0, 8, 0), RF=(0.09, -0.34, 38, 0, 0.03))),
-    (0.52, dict(RF=READY["RF"])),
-    (T, READY),
+    # it does not get up from that again: what follows is as low as a one-armed fighter stands
+    (0.48, dict(chest=(-20, 25, 8), hips=(0.02, -0.21, -0.03), hips_r=(-26, 12, 3), L=(-0.40, 0.04, 0.52), head=(-4, 12, 2), RF=(0.10, -0.38, 44, 6, 0.03))),
+    (0.54, dict(RF=ONE_ARM["RF"])),
+    (T, ONE_ARM),
 ]
 # The left leg is gone: the body drops into the gap, arms windmill, the right leg catches the balance.
 LEG = [
@@ -80,9 +81,9 @@ DISARMED = [
     (0.08, dict(chest=(-22, -8, 4), hips=(0.02, -0.08, -0.08), hips_r=(-22, -2, 0), R=(0.56, 0.10, 0.50), RE=36, L=(0.10, -0.30, 0.50), head=(-22, 6, 0))),
     (0.12, dict(RF=(0.09, -0.36, 36, 0, 0.04))),
     (0.20, dict(chest=(-24, 4, 4), hips=(0.03, -0.16, -0.15), hips_r=(-24, 4, 0), R=(0.36, -0.16, 0.52), head=(-24, 14, 0), RF=(0.10, -0.46, 38, 0, 0))),
-    (0.40, dict(chest=(-10, 14, 0), hips=(0.01, -0.16, -0.08), head=(0, 4, 0), R=(0.0, -0.30, 0.54), L=(0.0, -0.24, 0.60), RF=(0.09, -0.34, 36, 0, 0.03))),
-    (0.48, dict(RF=READY["RF"])),
-    (T, READY),
+    (0.40, dict(chest=(-10, 14, 0), hips=(0.01, -0.17, -0.06), head=(0, 4, 0), R=(-0.14, 0.0, 0.52), L=(-0.14, 0.06, 0.62), RF=(0.09, -0.34, 36, 0, 0.03))),
+    (0.48, dict(RF=UNARMED["RF"])),
+    (T, UNARMED),
 ]
 # Over the right shoulder and back: the weapons change at 0.45 of the time.
 DRAW = [

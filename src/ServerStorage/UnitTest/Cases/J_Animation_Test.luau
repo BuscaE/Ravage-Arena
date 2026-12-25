@@ -286,6 +286,36 @@ return function(t)
 		table.insert(cases, { name = "kick without arms", length = 1.2, missing = { "LeftArm", "RightArm" }, script = { { 0.1, ask("Attack", "Kick") } } })
 		return cases
 	end)
+	smoothly("without a weapon", function()
+		local cases = {}
+		for name, missing in { ["both arms"] = {}, ["left arm"] = { "RightArm" }, ["right arm"] = { "LeftArm" }, ["no arms"] = { "RightArm", "LeftArm" } } do
+			local function add(what, length, script, kit)
+				table.insert(cases, { name = `{name}, {what}`, missing = missing, length = length, script = script, kit = kit })
+			end
+			add("stands", 2.8, {})
+			add("start, stop", 1.6, { { 0.1, go(0, 1) }, { 0.9, go(0, 0) } })
+			add("walks", 1.6, { { 0.1, go(0, 0.4) }, { 0.9, go(0, 0) } })
+			add("all ways", 2.6, { { 0.1, go(1, 0) }, { 0.6, go(0.7, 0.7) }, { 1.1, go(-1, 0) }, { 1.6, go(0, -1) }, { 2.1, go(0, 0, 4) } })
+			add("kick", 1.2, { { 0.1, ask("Attack", "Kick") } })
+			add("kick while running", 1.6, { { 0, go(0, 1) }, { 0.5, ask("Attack", "Kick") } })
+			add("kick, hit", 1.2, { { 0.1, ask("Attack", "Kick") }, { 0.35, suffer({ kind = "Hit", duration = 0.45, yaw = 1 }) } })
+			add("hit", 1, { { 0.1, suffer({ kind = "Hit", duration = 0.45, yaw = 0 }) } })
+			add("Brute runs and kicks", 1.8, { { 0.1, go(0, 1) }, { 0.8, go(0, 0) }, { 0.9, ask("Attack", "Kick") } }, "Brute")
+			if #missing < 2 then
+				for _, limb in { "RightArm", "LeftArm" } do
+					if missing[1] ~= limb then
+						add(`loses the {limb}`, 1, { { 0.1, function(f) f:lose(limb) end } })
+						add(`loses the {limb} running`, 1.4, { { 0, go(0, 1) }, { 0.6, function(f) f:lose(limb) end } })
+					end
+				end
+				add("draws", 1, { { 0.1, function(f) f:draw("Katana") end } })
+			end
+			add("loses a leg", 1.1, { { 0.1, function(f) f:lose("LeftLeg") end } })
+		end
+		table.insert(cases, { name = "hops", missing = { "LeftLeg" }, length = 2.2, script = { { 0.1, go(0, 1) }, { 1.4, go(0, 0) } } })
+		table.insert(cases, { name = "hop kick", missing = { "RightLeg" }, length = 1.3, script = { { 0.1, ask("Attack", "Kick") } } })
+		return cases
+	end)
 	smoothly("other kits and the left hand", function()
 		local cases = {}
 		for _, kit in { "Raider", "Brute" } do

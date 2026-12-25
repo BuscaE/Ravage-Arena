@@ -79,10 +79,13 @@ local function warp(clip: Clip.Clip, at: number, stance: number): number
 	return if at < stance then at / stance * own else own + (at - stance) / (1 - stance) * (1 - own)
 end
 
--- The clip of a weapon, or the one for empty hands.
-local function clipOf(weapon: string?, name: string, mirror: boolean): Clip.Clip
-	local own = `{weapon}_{name}`
-	return Library.get(if weapon and Library.has(own) then own else `Move_{name}`, mirror)
+-- The clip of the weapon, or the one for empty hands: how one stands then depends on the arms that are left.
+local function clipOf(s: State, name: string, mirror: boolean): Clip.Clip
+	if s.weapon then
+		return Library.get(`{s.weapon}_{name}`, mirror)
+	end
+	local right, left = s.missing.RightArm, s.missing.LeftArm
+	return Library.get((if right and left then "Armless_" elseif right or left then "OneArm_" else "Unarmed_") .. name, mirror)
 end
 
 -- Two legs. Returns how much of the posture is locomotion.
@@ -93,8 +96,8 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	end
 	local at = (s.phase / TAU) % 1
 	local body = if mirror then at + 0.5 else at
-	Clip.sample(clipOf(s.weapon, "Walk", mirror), body, walk)
-	Clip.sample(clipOf(s.weapon, "Run", mirror), body, run)
+	Clip.sample(clipOf(s, "Walk", mirror), body, walk)
+	Clip.sample(clipOf(s, "Run", mirror), body, run)
 	Posture.blend(walk, run, pace.run, walk, 1, 12)
 	-- the weapon is only carried off the fight when running ahead
 	Posture.blend(walk, run, pace.run * smooth(pace.ahead * 1.4 - 0.3), walk, 13, 26)
@@ -135,7 +138,7 @@ end
 -- read off the body's height, so the leg pushes when the body rises and reaches when it falls.
 local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Posture): number
 	-- clips stand on the right leg
-	local idle = Library.get("Hop_Idle", left)
+	local idle = Library.get(if s.weapon then "Hop_Idle" else "Hop_Unarmed", left)
 	Clip.sample(idle, s.time / idle.length, walk)
 	local at, on, trail = 0, 1, 0
 	local hasty, sunk = 0, 0 -- a quick step to find one's balance leaves no time to swing the arms back first
@@ -189,8 +192,9 @@ end
 -- Fills in the posture of a body that only stands or goes; vel: what its legs have to walk. Returns the share of it that the legs need for that and
 -- that an action must leave alone.
 function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture): number
-	local mirror = s.hand == "LeftArm"
-	local idle = clipOf(s.weapon, "Idle", mirror)
+	-- clips have the weapon in the right hand; those for one arm have lost the right one
+	local mirror = if s.weapon then s.hand == "LeftArm" else s.missing.LeftArm == true and not s.missing.RightArm
+	local idle = clipOf(s, "Idle", mirror)
 	Clip.sample(idle, s.time / idle.length, p)
 	if s.missing.LeftLeg or s.missing.RightLeg then
 		return hop(k, s, s.missing.RightLeg == true, p)
