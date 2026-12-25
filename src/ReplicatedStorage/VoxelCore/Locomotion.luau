@@ -34,6 +34,7 @@ export type State = {
 	air: number, -- height of the foot above the ground, studs; negative while loading
 	-- the hop under way
 	load: number, flight: number, land: number, height: number, forced: boolean,
+	launch: Vector3, -- take-off velocity of a forced hop
 	momentum: number, -- 0..1, how much of the full flight speed the next hop takes over
 	heading: Vector3, -- unit direction of the last take-off, zero if none
 	kick: number, -- id of the last kick a hop was started for
@@ -50,9 +51,10 @@ local FIRST_HOP = 0.75 -- momentum of a hop from a standstill
 -- Flight, height and landing of the hops that are not travel.
 local SETTLE = { flight = 0.18, height = 0.35, land = 0.12, speed = 0.3 }
 local BALANCE = { flight = 0.18, height = 0.3, land = 0.14 }
-local STUMBLE = { flight = 0.26, height = 0.35, land = 0.4 }
+local STUMBLE = { load = 0.05, flight = 0.26, height = 0.35, land = 0.4 }
 local STUMBLE_SPEED = 8 -- studs/s of shove from which a flying hopper also lands badly
 local KICK_HEIGHT = 0.45
+local STRAIGHTEN = 1.75 -- studs/s at which the leg straightens out of a load that was given up
 
 local HUMAN: Params = {
 	walk = 12, accel = 60, brake = 75, turn = 14, back = 0.7, side = 0.85,
@@ -85,7 +87,7 @@ end
 function Locomotion.new(yaw: number?): State
 	return {
 		mode = "Normal", stage = "Stand", clock = 0, yaw = yaw or 0, velocity = Vector3.zero, knock = Vector3.zero, air = 0,
-		load = 0, flight = 0, land = 0, height = 0, forced = false, momentum = 0, heading = Vector3.zero, kick = -1,
+		load = 0, flight = 0, land = 0, height = 0, forced = false, launch = Vector3.zero, momentum = 0, heading = Vector3.zero, kick = -1,
 	}
 end
 
@@ -152,17 +154,16 @@ local function enter(s: State, stage: Stage)
 	s.stage, s.clock = stage, 0
 end
 
-local function hop(s: State, p: Params, load: number, flight: number, height: number, land: number)
-	s.load, s.flight, s.height, s.land, s.forced = load, flight, height, land, false
+local function hop(s: State, load: number, flight: number, height: number, land: number)
+	s.load, s.flight, s.height, s.land, s.forced, s.launch = load, flight, height, land, false, Vector3.zero
 	enter(s, "Load")
 end
 
--- Off the ground at once, not by choice.
+-- Off the ground, not by choice: the leg gives for an instant and the body is carried away.
 local function thrown(s: State, velocity: Vector3)
-	s.velocity = velocity
-	s.flight, s.height, s.land, s.forced = STUMBLE.flight, STUMBLE.height, STUMBLE.land, true
+	hop(s, STUMBLE.load, STUMBLE.flight, STUMBLE.height, STUMBLE.land)
+	s.velocity, s.launch, s.forced = Vector3.zero, velocity, true
 	s.momentum = 0
-	enter(s, "Flight")
 end
 
 -- A blow that pushes (studs/s, world). On one leg it throws the body further and can make it stumble.
@@ -244,18 +245,18 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 		if s.stage ~= "Flight" then
 			local move = Weapons.get("Kick").moves[action.move :: string]
 			local load = math.max(0.05, action.startup + move.active / 2 - p.flight / 2 - t)
-			hop(s, p, load, p.flight, KICK_HEIGHT, p.land)
+			hop(s, load, p.flight, KICK_HEIGHT, p.land)
 			s.forced, s.momentum = true, 0
 		end
 	end
 
 	if s.stage == "Stand" then
 		local off = turnTo(s, input.face, p.turnPlanted, h)
-		s.velocity, s.air, s.momentum = Vector3.zero, 0, 0
+		s.velocity, s.air, s.momentum = Vector3.zero, math.min(0, s.air + STRAIGHTEN * h), 0
 		if moving then
-			hop(s, p, p.load, p.flight, p.height, p.land)
+			hop(s, p.load, p.flight, p.height, p.land)
 		elseif off > BALANCE_TURN and not staggered then
-			hop(s, p, p.load / 2, BALANCE.flight, BALANCE.height, BALANCE.land)
+			hop(s, p.load / 2, BALANCE.flight, BALANCE.height, BALANCE.land)
 			s.forced = true
 		end
 		return Vector3.zero, h
@@ -270,19 +271,19 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 
 	if s.stage == "Load" then
 		turnTo(s, input.face, p.turnPlanted, h)
-		s.velocity, s.air = Vector3.zero, -p.crouch * u
+		s.velocity, s.air = Vector3.zero, math.min(s.air, -p.crouch * u) -- never up again before take-off
 		if not s.forced and not moving then
-			s.air, s.momentum = 0, 0
+			s.momentum = 0
 			enter(s, "Stand")
 		elseif over then
-			local speed = 0
+			s.velocity = s.launch
 			if moving and not s.forced then
 				local direction = wish.Unit
 				local carried = if s.heading:Dot(direction) > 0.3 then s.momentum else 0
 				s.momentum = math.min(1, carried + FIRST_HOP)
 				s.heading = direction
 				local factor = Locomotion.combat(action, t)
-				speed = p.speed * s.momentum * wish.Magnitude * directional(p, direction, s.yaw) * factor
+				local speed = p.speed * s.momentum * wish.Magnitude * directional(p, direction, s.yaw) * factor
 				s.velocity = direction * speed
 			end
 			enter(s, "Flight")
@@ -305,7 +306,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 		s.velocity, s.air = Vector3.zero, 0
 		if over then
 			if moving then
-				hop(s, p, p.load, p.flight, p.height, p.land)
+				hop(s, p.load, p.flight, p.height, p.land)
 			elseif s.momentum > 0.9 and not staggered then
 				-- the body does not stop dead out of a fast hop: one short one to settle
 				s.momentum = 0

@@ -149,7 +149,7 @@ return function(t)
 		local s = Locomotion.new(0)
 		s.mode = "Hop"
 		Locomotion.shove(s, RIGHT * 12)
-		expect.equal(s.stage, "Flight")
+		expect.truthy(s.stage == "Load" and s.load <= 0.06, "the leg gives for an instant")
 		local travel = run(s, p, hopInput(Vector3.zero), 1.5, 60)
 		expect.truthy(travel.X > 1 and math.abs(travel.Z) < 1e-6, `stumbled {travel}`)
 		local function flight(shove)
@@ -171,6 +171,7 @@ return function(t)
 		local p, s = Locomotion.params("Player"), Locomotion.new(0)
 		run(s, p, { wish = FORWARD, mode = "Normal" }, 1, 60)
 		local travel = Locomotion.step(s, p, hopInput(Vector3.zero), 1 / 60)
+		run(s, p, hopInput(Vector3.zero), 0.05, 60, function(_, d) travel += d end)
 		expect.equal(s.stage, "Flight")
 		travel += run(s, p, hopInput(Vector3.zero), 1.5, 60)
 		expect.truthy(-travel.Z > 1.5 and s.stage == "Stand", `stumble {travel}`)
@@ -207,6 +208,32 @@ return function(t)
 			if stage ~= state.stage then wrong += 1 end
 		end)
 		expect.truthy(wrong < frames * 0.1, `{wrong} of {frames} frames misread`)
+	end)
+
+	t.test("hop: the leg straightens gently out of a load that is given up, and only take-off is fast", function()
+		local p, s = Locomotion.params("Player"), Locomotion.new(0)
+		s.mode = "Hop"
+		local previous = 0
+		local function step(wish)
+			Locomotion.step(s, p, hopInput(wish), 1 / 120)
+			local rise = (s.air - previous) * 120
+			previous = s.air
+			return rise
+		end
+		while s.air > -0.15 do step(FORWARD) end
+		for i = 1, 40 do
+			-- giving up, and half way up asking again
+			local rise = step(if i < 8 then Vector3.zero else FORWARD)
+			if s.stage ~= "Flight" then expect.truthy(rise < 3, `up at {rise}`) end
+		end
+		s, previous = Locomotion.new(0), 0
+		s.mode = "Hop"
+		while s.air > -0.15 do step(FORWARD) end
+		for _ = 1, 30 do
+			local rise = step(Vector3.zero)
+			expect.truthy(rise >= 0 and rise <= 2, `straightening at {rise}`)
+		end
+		expect.equal(s.air, 0)
 	end)
 
 	t.test("walk: speeds up, brakes, is slower backwards and sideways, and reverses with momentum", function()
