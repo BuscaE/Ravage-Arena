@@ -16,6 +16,7 @@ local Connectivity = require(Core.Connectivity)
 local Attack = require(Core.Attack)
 local Integrity = require(Core.Integrity)
 local Weapons = require(Core.Weapons)
+local Impact = require(Core.Impact)
 
 export type Structure = {
 	id: number,
@@ -38,10 +39,12 @@ export type Structure = {
 	place: ((alpha: number, rewind: number?) -> Vector3)?,
 	reach: number,
 	stepDt: number, -- duration of the current step, for pose velocities
+	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
+	collapses: ((Integrity.Status) -> boolean)?,
 }
 export type Report = {
 	structure: number, revision: number, attacks: { number },
-	contacts: number, destroyed: number, snapped: number, stale: number,
+	contacts: number, destroyed: number, cracked: number, snapped: number, stale: number,
 	components: number, detached: number, largestBridgeLoad: number,
 	unresolved: boolean, -- overloaded bridges remain because the snap budget ran out
 	ids: { number },
@@ -124,7 +127,9 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 	local id = self.nextId
 	self.nextId += 1
 	local parent = if standing and self.hidden then self.hidden else self.folder
-	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, self.mode, standing, parent, poses, self.options.collisionGroup)
+	-- Nobody sees or touches the server's hidden standing bodies as parts, so they have none.
+	local mode: VoxelView.Mode = if parent == self.hidden then "Bare" else self.mode
+	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, mode, standing, parent, poses, self.options.collisionGroup)
 	local proofs = if body then table.clone(body.proofs) else nil
 	local s: Structure = {
 		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
@@ -316,6 +321,24 @@ local function rigidMotion(s: Structure, cells: { number }): (Vector3, Vector3)
 	return vel, Vector3.new(bc:Dot(L), ca:Dot(L), ab:Dot(L)) / a:Dot(bc)
 end
 
+-- Leaves a standing body to physics, in the pose and with the motion it has.
+function World.release(self: World, s: Structure)
+	if not s.standing then
+		return
+	end
+	local view = s.view
+	local linear, angular = rigidMotion(s, s.grid:occupied())
+	s.standing = false
+	s.sample = nil
+	s.lastCorner = view.root.CFrame
+	view.model.Parent = self.folder
+	view:materialize(s.grid, self.mode)
+	view.root.Anchored = false
+	view.root:SetNetworkOwner(nil)
+	view.root.AssemblyLinearVelocity = linear
+	view.root.AssemblyAngularVelocity = angular
+end
+
 function World.spawnLoose(self: World, s: Structure, destroyed: { number }, velocities: { [number]: Vector3 })
 	if self.options.looseCubes == false then
 		return
@@ -333,7 +356,7 @@ function World.spawnLoose(self: World, s: Structure, destroyed: { number }, velo
 		cube.Name = "Loose"
 		cube.Size = Vector3.one * (s.grid.voxelSize * 0.9) -- slack so it is not wedged in the kerf
 		local at = posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx))
-		cube.Color = VoxelView.color(buffer.readu8(s.grid.region, idx))
+		cube.Color = VoxelView.cellColor(s.grid, idx)
 		cube.CanTouch = false
 		cube.CollisionGroup = self.options.collisionGroup or "Default"
 		cube.CFrame = at * CFrame.new(s.grid:center(idx))
@@ -377,7 +400,7 @@ end
 function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local grid, view = s.grid, s.view
 	local report: Report = {
-		structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, snapped = 0, stale = 0,
+		structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, cracked = 0, snapped = 0, stale = 0,
 		components = 1, detached = 0, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = Vector3.zero,
 		ms = { mutate = 0, connect = 0, bridge = 0, view = 0, split = 0, total = 0 },
 	}
@@ -388,9 +411,25 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local destroyed: { number } = report.cells
 	local velocities: { [number]: Vector3 } = {} -- bone rest space, of the blade that destroyed the cell
 	local profiles: { [number]: Weapons.DamageProfile } = {}
-	local changed = false
+	local cracked: { number } = {}
+	local function harm(idx: number, amount: number, velocity: Vector3, profile: Weapons.DamageProfile)
+		table.insert(if grid:damage(idx, amount) then destroyed else cracked, idx)
+		velocities[idx], profiles[idx] = velocity, profile
+	end
 	for _, batch in batches do
 		local hits, profile = batch.hits, batch.profile
+		if profile.impact then
+			table.insert(report.attacks, batch.attack)
+			report.contacts += #hits.order
+			for _, idx in hits.order do
+				report.stale += if grid:isOccupied(idx) then 0 else 1
+			end
+			for _, blow in Impact.strike(grid, hits, profile) do
+				table.insert(report.ids, grid:voxelId(blow.idx))
+				harm(blow.idx, blow.damage, blow.velocity, profile)
+			end
+			continue
+		end
 		local order = table.clone(hits.order)
 		local left = profile.maxCells or math.huge
 		if left < #order then
@@ -409,22 +448,19 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 				report.stale += 1
 			elseif left > 0 then
 				left -= 1
-				changed = true
-				if grid:damage(idx, profile.damage) then
-					table.insert(destroyed, idx)
-					velocities[idx], profiles[idx] = hits.map[idx], profile
-				end
+				harm(idx, profile.damage, hits.map[idx], profile)
 			end
 		end
 	end
+	local changed = #destroyed + #cracked > 0
 	if changed then
 		grid.revision += 1
 	end
 	report.revision = grid.revision
-	report.destroyed = #destroyed
+	report.destroyed, report.cracked = #destroyed, #cracked
 	local t1 = os.clock()
 	report.ms.mutate = (t1 - t0) * 1000
-	if #destroyed == 0 then
+	if not changed then
 		debug.profileend()
 		report.ms.total = report.ms.mutate
 		return report
@@ -473,8 +509,12 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local t3 = os.clock()
 	report.ms.bridge = (t3 - t2) * 1000
 
-	-- 3. Rebuild only the boxes that lost cells.
-	view:refresh(grid, destroyed)
+	-- 3. Rebuild only the boxes that lost cells or look different: cracked, or a new cut surface.
+	local restyled = grid:markWounds(destroyed)
+	if grid.look then
+		table.move(cracked, 1, #cracked, #restyled + 1, restyled)
+	end
+	view:refresh(grid, if #restyled > 0 then table.move(destroyed, 1, #destroyed, #restyled + 1, restyled) else destroyed)
 	self:spawnLoose(s, destroyed, velocities)
 	local t4 = os.clock()
 	report.ms.view = (t4 - t3) * 1000
@@ -488,7 +528,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local contactM = table.create(#components, 0) -- striking mass
 	local contactI = table.create(#components, 0) -- share of momentum passed on
 	local contactTotal, struck = 0, 0
-	for _, idx in destroyed do
+	for _, idx in if #cracked > 0 then table.move(cracked, 1, #cracked, #destroyed + 1, table.clone(destroyed)) else destroyed do
 		local velocity = velocities[idx]
 		if velocity then
 			local at = posed(view.root.CFrame, view.poses, buffer.readu8(grid.bone, idx))
@@ -497,7 +537,8 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			report.velocity += velocity
 			struck += 1
 			local profile = profiles[idx]
-			for _, off in grid.offsets do
+			local own = buffer.readu16(result.labels, idx * 2) -- cracked: the blow went straight into its own component
+			for _, off in if own > 0 then { 0 } else grid.offsets do
 				local label = buffer.readu16(result.labels, (idx + off) * 2)
 				if label > 0 then
 					contactN[label] += 1
@@ -578,18 +619,10 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	if s.standing and s.body then
 		local status = Integrity.evaluate(s.body, grid, s.proofs)
 		s.status = status
-		stands = status.alive
+		stands = status.alive or (s.collapses ~= nil and s.collapses(status))
 	end
-	if s.standing and not stands then
-		local linear, angular = rigidMotion(s, body.cells)
-		s.standing = false
-		s.sample = nil
-		s.lastCorner = corner
-		view.model.Parent = self.folder
-		view.root.Anchored = false
-		view.root:SetNetworkOwner(nil)
-		view.root.AssemblyLinearVelocity = linear
-		view.root.AssemblyAngularVelocity = angular
+	if not stands then
+		self:release(s)
 	end
 	if not s.standing then
 		push(view.root, body.label)
@@ -627,6 +660,35 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 	local profile = table.clone(Weapons.SCRIPTED)
 	profile.damage = damage
 	return self:resolve(s, { { hits = hits, profile = profile, attack = 0 } })
+end
+
+-- When a blow that does not pass through bodies has spent itself on the first one it met (attack time); nil while it
+-- has not. Contacts after that moment are dropped.
+function World.spent(self: World, attack: Attack.Attack): number?
+	local impact = attack.profile.impact
+	if not impact or not attack.profile.stops then
+		return nil
+	end
+	local first = math.huge
+	for _, hits in self.contacts[attack] or {} do
+		for _, idx in hits.order do
+			first = math.min(first, hits.at[idx])
+		end
+	end
+	local over = first + impact.window
+	if attack.elapsed < over then
+		return nil
+	end
+	for _, hits in self.contacts[attack] do
+		for i = #hits.order, 1, -1 do
+			local idx = hits.order[i]
+			if hits.at[idx] > over then
+				table.remove(hits.order, i)
+				hits.map[idx], hits.at[idx] = nil :: any, nil :: any
+			end
+		end
+	end
+	return over
 end
 
 -- Forgets everything an attack touched.

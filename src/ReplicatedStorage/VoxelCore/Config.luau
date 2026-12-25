@@ -4,7 +4,7 @@ return {
 	-- Mannequin. Height stays 5.4 studs; resolution multiplies voxel density.
 	BaseVoxelSize = 0.3, -- studs, at resolution 1
 	Resolution = 1, -- 1 = 342 voxels, 2 = 2736, 3 = 9234
-	VoxelDurability = 1,
+	VoxelDurability = 100, -- blades destroy whatever they cross, blunt weapons take it away in parts
 
 	-- Sword sweep
 	SweepTickRate = 240, -- Hz; weapon path is sampled on this fixed clock, independent of frame rate

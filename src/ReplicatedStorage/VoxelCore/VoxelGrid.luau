@@ -19,6 +19,11 @@ VoxelGrid.OCCUPIED = 1
 VoxelGrid.REMOVED = 2 -- destroyed
 VoxelGrid.DETACHED = 3 -- moved into a fragment grid
 
+-- How a cell that is still there has suffered. For drawing and for the strength of links; it never decides occupancy.
+VoxelGrid.WOUND = 1 -- a neighbour was removed: this is a cut surface
+VoxelGrid.CRACKED = 2 -- a blunt blow took some of its durability
+VoxelGrid.WEAK = 4 -- half of it or more: it holds on, but bears nothing (always together with CRACKED)
+
 VoxelGrid.Region = { Head = 1, Torso = 2, LeftArm = 3, RightArm = 4, LeftLeg = 5, RightLeg = 6 }
 VoxelGrid.RegionCount = 6
 
@@ -29,10 +34,15 @@ type Fields = {
 	voxelSize: number,
 	ox: number, oy: number, oz: number,
 	state: buffer, region: buffer, durability: buffer, bone: buffer,
+	paint: buffer, mark: buffer, -- palette entry, and WOUND or CRACKED bits
+	full: number, -- durability of a sound voxel
+	look: Look?, -- nil: coloured by region, and wounds are not marked
 	offsets: { number },
 	count: number,
 	revision: number,
 }
+-- Colours of a body: shared by a body and everything cut from it. flesh = the entry that cut surfaces show.
+export type Look = { palette: { { color: Color3, material: Enum.Material } }, flesh: number }
 export type VoxelGrid = typeof(setmetatable({} :: Fields, VoxelGrid))
 -- Rest-pose cell bounds (inclusive) of everything one bone carries.
 export type BoneBounds = { bone: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number }
@@ -48,6 +58,10 @@ function VoxelGrid.new(sx: number, sy: number, sz: number, voxelSize: number, ox
 		region = buffer.create(cells),
 		durability = buffer.create(cells),
 		bone = buffer.create(cells),
+		paint = buffer.create(cells),
+		mark = buffer.create(cells),
+		full = 0,
+		look = nil,
 		offsets = { 1, -1, px, -px, px * py, -px * py },
 		count = 0,
 		revision = 0,
@@ -74,7 +88,7 @@ function VoxelGrid.voxelId(self: VoxelGrid, idx: number): number
 	return (x + self.ox) + 1024 * (y + self.oy) + 1048576 * (z + self.oz)
 end
 
-function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region: number, durability: number, bone: number?)
+function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region: number, durability: number, bone: number?, paint: number?)
 	local idx = self:index(x, y, z)
 	if buffer.readu8(self.state, idx) ~= 1 then
 		self.count += 1
@@ -83,6 +97,8 @@ function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region
 	buffer.writeu8(self.region, idx, region)
 	buffer.writeu8(self.durability, idx, durability)
 	buffer.writeu8(self.bone, idx, bone or 0)
+	buffer.writeu8(self.paint, idx, paint or 0)
+	self.full = math.max(self.full, durability)
 end
 
 function VoxelGrid.isOccupied(self: VoxelGrid, idx: number): boolean
@@ -97,12 +113,45 @@ function VoxelGrid.damage(self: VoxelGrid, idx: number, amount: number): boolean
 	local left = buffer.readu8(self.durability, idx) - amount
 	if left > 0 then
 		buffer.writeu8(self.durability, idx, left)
+		local wound = buffer.readu8(self.mark, idx) % 2
+		buffer.writeu8(self.mark, idx, wound + VoxelGrid.CRACKED + (if left <= self.full / 2 then VoxelGrid.WEAK else 0))
 		return false
 	end
 	buffer.writeu8(self.durability, idx, 0)
 	buffer.writeu8(self.state, idx, 2)
 	self.count -= 1
 	return true
+end
+
+-- Cells that belonged to the model and are no longer there, ascending.
+function VoxelGrid.gone(self: VoxelGrid): { number }
+	local list: { number } = {}
+	for idx = 0, self.cells - 1 do
+		if buffer.readu8(self.state, idx) > 1 then
+			table.insert(list, idx)
+		end
+	end
+	return list
+end
+
+-- Marks the cells next to removed ones as cut surface. Returns those that were not marked before.
+function VoxelGrid.markWounds(self: VoxelGrid, removed: { number }): { number }
+	local fresh: { number } = {}
+	if not self.look then
+		return fresh
+	end
+	local state, mark = self.state, self.mark
+	for _, idx in removed do
+		for _, off in self.offsets do
+			local n = idx + off
+			local m = buffer.readu8(mark, n)
+			if buffer.readu8(state, n) == 1 and m % 2 == 0 then
+				buffer.writeu8(mark, n, m + 1)
+				table.insert(fresh, n)
+			end
+		end
+	end
+	return fresh
 end
 
 -- Centre of a cell in studs, relative to the grid's minimum corner.
@@ -154,10 +203,12 @@ function VoxelGrid.extract(self: VoxelGrid, list: { number }): (VoxelGrid, numbe
 	for _, idx in list do
 		assert(buffer.readu8(self.state, idx) == 1, "extract: cell is not occupied")
 		local x, y, z = self:coords(idx)
-		out:fill(x - x0, y - y0, z - z0, buffer.readu8(self.region, idx), buffer.readu8(self.durability, idx), buffer.readu8(self.bone, idx))
+		out:fill(x - x0, y - y0, z - z0, buffer.readu8(self.region, idx), buffer.readu8(self.durability, idx), buffer.readu8(self.bone, idx), buffer.readu8(self.paint, idx))
+		buffer.writeu8(out.mark, out:index(x - x0, y - y0, z - z0), buffer.readu8(self.mark, idx))
 		buffer.writeu8(self.state, idx, 3)
 	end
 	self.count -= #list
+	out.look, out.full = self.look, self.full
 	return out, x0, y0, z0
 end
 

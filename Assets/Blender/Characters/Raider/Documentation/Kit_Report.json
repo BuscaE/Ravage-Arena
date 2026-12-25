@@ -1,0 +1,118 @@
+{
+ "name": "Raider",
+ "budget": 1600,
+ "result": {
+  "voxel": 0.2,
+  "occupied": 1453,
+  "exposed": 1032,
+  "carved_for_gaps": {},
+  "specks_removed": 0,
+  "components": 1,
+  "cross_sections": {
+   "LeftShoulder": 15,
+   "LeftHip": 14,
+   "RightShoulder": 9,
+   "RightHip": 14,
+   "Neck": 9,
+   "HeadOnNeck": 9
+  },
+  "cells_per_bone": {
+   "Pelvis": 60,
+   "Torso": 261,
+   "Neck": 9,
+   "Head": 294,
+   "LeftUpperArm": 173,
+   "LeftForearm": 89,
+   "LeftHand": 27,
+   "RightUpperArm": 84,
+   "RightForearm": 45,
+   "RightHand": 27,
+   "LeftThigh": 93,
+   "LeftShin": 68,
+   "LeftFoot": 30,
+   "RightThigh": 95,
+   "RightShin": 68,
+   "RightFoot": 30
+  },
+  "broken": [],
+  "grid": [
+   19,
+   32,
+   10
+  ],
+  "palette": 9,
+  "height_studs": 6.4
+ },
+ "other_sizes": [
+  {
+   "voxel": 0.25,
+   "occupied": 709,
+   "exposed": 592,
+   "carved_for_gaps": {},
+   "specks_removed": 0,
+   "components": 1,
+   "cross_sections": {
+    "LeftShoulder": 7,
+    "LeftHip": 8,
+    "RightShoulder": 6,
+    "RightHip": 8,
+    "Neck": 9,
+    "HeadOnNeck": 9
+   },
+   "cells_per_bone": {
+    "Pelvis": 40,
+    "Torso": 102,
+    "Neck": 9,
+    "Head": 131,
+    "LeftUpperArm": 86,
+    "LeftForearm": 42,
+    "LeftHand": 18,
+    "RightUpperArm": 54,
+    "RightForearm": 36,
+    "RightHand": 27,
+    "LeftThigh": 38,
+    "LeftShin": 28,
+    "LeftFoot": 16,
+    "RightThigh": 38,
+    "RightShin": 28,
+    "RightFoot": 16
+   },
+   "broken": []
+  },
+  {
+   "voxel": 0.15,
+   "occupied": 3547,
+   "exposed": 2083,
+   "carved_for_gaps": {},
+   "specks_removed": 0,
+   "components": 1,
+   "cross_sections": {
+    "LeftShoulder": 28,
+    "LeftHip": 27,
+    "RightShoulder": 16,
+    "RightHip": 27,
+    "Neck": 16,
+    "HeadOnNeck": 16
+   },
+   "cells_per_bone": {
+    "Pelvis": 113,
+    "Torso": 656,
+    "Neck": 16,
+    "Head": 672,
+    "LeftUpperArm": 443,
+    "LeftForearm": 226,
+    "LeftHand": 64,
+    "RightUpperArm": 228,
+    "RightForearm": 96,
+    "RightHand": 64,
+    "LeftThigh": 234,
+    "LeftShin": 162,
+    "LeftFoot": 84,
+    "RightThigh": 234,
+    "RightShin": 171,
+    "RightFoot": 84
+   },
+   "broken": []
+  }
+ ]
+}

@@ -7,6 +7,7 @@
 
 local Protocol = require(script.Parent.Protocol)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
+local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
 
 local ClientWorld = {}
 ClientWorld.__index = ClientWorld
@@ -22,17 +23,26 @@ export type Options = {
 	weapons: any?, -- VoxelCore.Weapons, for drawing held weapons and predicting your own swing
 	baseVoxelSize: number,
 	durability: number,
-	effects: ((positions: { Vector3 }, colors: { Color3 }, velocity: Vector3) -> ())?,
+	effects: ((Wound) -> ())?,
+}
+-- A blow that was just shown on a body, in the world.
+export type Wound = {
+	id: number, own: boolean, positions: { Vector3 }, colors: { Color3 }, velocity: Vector3,
+	flesh: Color3?, -- colour of a cut surface
+	power: number,
 }
 
-type Sample = { time: number, pos: Vector3, yaw: number, phase: number, walk: number, clock: number }
+type Sample = {
+	time: number, pos: Vector3, yaw: number, phase: number, walk: number, clock: number,
+	vel: Vector3, turn: number, air: number,
+}
 type Fighter = {
 	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
 	view: VoxelView.VoxelView?, alive: boolean, state: any,
 	samples: { Sample }, actions: { any }, startTime: number,
 	predicted: { action: any, startTime: number, expires: number }?,
 	ownClock: boolean, -- the current action runs on this client's own start time
-	weaponId: string?, blades: { Part },
+	weaponId: string?, weapon: Model?,
 	corner: CFrame, poses: any, grips: { [string]: CFrame }?, -- all three from the last solve
 }
 type Fields = {
@@ -63,11 +73,15 @@ local function inert(view: VoxelView.VoxelView)
 	end
 end
 
-local function destroyBlades(f: Fighter)
-	for _, p in f.blades do
-		p:Destroy()
+local function destroyWeapon(f: Fighter)
+	if f.weapon then
+		f.weapon:Destroy()
+		f.weapon = nil
 	end
-	table.clear(f.blades)
+end
+
+local function sampleOf(time: number, m: any): Sample
+	return { time = time, pos = m.pos, yaw = m.yaw, phase = m.phase, walk = m.walk, clock = m.time, vel = m.vel, turn = m.turn, air = m.air }
 end
 
 local function destroyBody(f: Fighter)
@@ -75,7 +89,7 @@ local function destroyBody(f: Fighter)
 		f.view.model:Destroy()
 		f.view = nil
 	end
-	destroyBlades(f)
+	destroyWeapon(f)
 end
 
 function ClientWorld.remove(self: ClientWorld, id: number)
@@ -105,6 +119,8 @@ local function spawn(self: ClientWorld, m: any)
 		warn(`fighter {m.id}: occupancy does not fit kit {m.kit}; is the client out of date?`)
 		return
 	end
+	Protocol.applyCracks(grid, m.cracks)
+	grid:markWounds(grid:gone())
 	local mo = m.motion
 	local f: Fighter = {
 		id = m.id, rev = m.rev, kit = kit, grid = grid, rig = rig,
@@ -112,11 +128,12 @@ local function spawn(self: ClientWorld, m: any)
 		view = nil, alive = m.alive,
 		state = {
 			frame = CFrame.new(mo.pos) * CFrame.Angles(0, mo.yaw, 0), time = mo.time, phase = mo.phase, walk = mo.walk,
+			vel = mo.vel, turn = mo.turn, air = mo.air, rise = 0, landed = options.pose.SETTLED, flinch = nil,
 			action = m.action, actionT = math.max(0, m.time - m.startTime),
 			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports,
 		},
-		samples = { { time = m.time, pos = mo.pos, yaw = mo.yaw, phase = mo.phase, walk = mo.walk, clock = mo.time } },
-		actions = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, blades = {},
+		samples = { sampleOf(m.time, mo) },
+		actions = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
 		corner = CFrame.identity, poses = {},
 	}
 	self.fighters[m.id] = f
@@ -137,22 +154,34 @@ local function body(self: ClientWorld, m: any)
 	end
 	f.rev = m.rev
 	f.state.supports = m.supports
+	if m.flinch then
+		-- Your own body runs on this client's clock, everyone else's on the one their motion arrives with.
+		local at = if m.id == self.yourId then f.state.time else m.flinch.at
+		f.state.flinch = { at = at, yaw = m.flinch.yaw, power = m.flinch.power }
+	end
 	-- World positions of destroyed cells, in the pose on screen.
 	local positions: { Vector3 }, colors: { Color3 } = {}, {}
 	for _, idx in m.destroyed do
 		if idx < f.grid.cells and f.grid:isOccupied(idx) then
 			local pose = f.poses[buffer.readu8(f.grid.bone, idx)] or CFrame.identity
 			table.insert(positions, f.corner * pose * f.grid:center(idx))
-			table.insert(colors, VoxelView.color(buffer.readu8(f.grid.region, idx)))
+			table.insert(colors, VoxelView.cellColor(f.grid, idx))
 		end
 	end
-	local removed = Protocol.applyOccupancy(f.grid, m.occupancy)
-	if removed and #removed > 0 and f.view then
-		f.view:refresh(f.grid, removed)
+	local changed: { number } = Protocol.applyOccupancy(f.grid, m.occupancy) or {}
+	for _, list in { f.grid:markWounds(changed), Protocol.applyCracks(f.grid, m.cracks) } do
+		table.move(list, 1, #list, #changed + 1, changed)
+	end
+	if #changed > 0 and f.view then
+		f.view:refresh(f.grid, changed)
 		inert(f.view)
 	end
 	if #positions > 0 and self.options.effects then
-		self.options.effects(positions, colors, m.velocity)
+		local look = f.grid.look
+		self.options.effects({
+			id = m.id, own = m.id == self.yourId, positions = positions, colors = colors, velocity = m.velocity,
+			flesh = if look then look.palette[look.flesh].color else nil, power = if m.flinch then m.flinch.power else 0.5,
+		})
 	end
 end
 
@@ -231,10 +260,7 @@ function ClientWorld.motion(self: ClientWorld, packet: any, now: number)
 	for _, record in packet.records do
 		local f = self.fighters[record.id]
 		if f then
-			table.insert(f.samples, {
-				time = packet.time, pos = record.pos, yaw = record.yaw, phase = record.phase, walk = record.walk,
-				clock = record.time,
-			})
+			table.insert(f.samples, sampleOf(packet.time, record))
 			while #f.samples > ClientWorld.SAMPLES do
 				table.remove(f.samples, 1)
 			end
@@ -263,7 +289,13 @@ local function interpolate(f: Fighter, at: number)
 	s.frame = CFrame.new(a.pos:Lerp(b.pos, t)) * CFrame.Angles(0, angle(a.yaw, b.yaw, t), 0)
 	s.phase = angle(a.phase, b.phase, t)
 	s.walk = a.walk + (b.walk - a.walk) * t
-	s.time = a.clock + (b.clock - a.clock) * t
+	s.vel = a.vel:Lerp(b.vel, t)
+	s.turn = a.turn + (b.turn - a.turn) * t
+	s.air = a.air + (b.air - a.air) * t
+	s.rise = if b.time > a.time then (b.air - a.air) / (b.time - a.time) else 0
+	local time = a.clock + (b.clock - a.clock) * t
+	s.landed = if s.air > 0 then 0 else s.landed + math.max(0, time - s.time)
+	s.time = time
 end
 
 -- Starts your own swing on screen before the server has answered. Returns false if one is already showing.
@@ -290,12 +322,19 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 	return true
 end
 
--- frame: ground frame under your own capsule.
-function ClientWorld.moveOwn(self: ClientWorld, frame: CFrame, dt: number)
+-- frame: on the ground under your own capsule; air: how far your feet are above it.
+function ClientWorld.moveOwn(self: ClientWorld, frame: CFrame, dt: number, air: number?)
 	local f = self.fighters[self.yourId]
 	if f and dt > 0 then
-		f.state = self.options.pose.advance(f.state, f.kit, frame, dt)
+		f.state = self.options.pose.advance(f.state, f.kit, frame, dt, air)
 	end
+end
+
+-- Where a limb of a fighter holds what it holds, in the pose on screen; -Z runs along the weapon.
+function ClientWorld.gripOf(self: ClientWorld, f: Fighter, name: string): CFrame
+	local limb = f.kit.limbs[name]
+	local tip = CFrame.new(limb.tip * (f.kit.unit or self.options.baseVoxelSize))
+	return f.corner * (f.poses[limb.tail or limb.lower] or CFrame.identity) * tip * (f.grips :: { [string]: CFrame })[name]
 end
 
 local function placeWeapon(self: ClientWorld, f: Fighter)
@@ -306,27 +345,20 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 	local limb = weapon and s.hand and f.kit.limbs and f.kit.limbs[s.hand]
 	local hold = f.grips and s.hand and f.grips[s.hand]
 	if not weapon or not limb or not hold or weapon.hands == 0 then
-		destroyBlades(f)
+		destroyWeapon(f)
 		f.weaponId = nil
 		return
 	end
 	if f.weaponId ~= s.weapon then
-		destroyBlades(f)
+		destroyWeapon(f)
 		f.weaponId = s.weapon
-		for _, box in weapon.boxes do
-			local p = Instance.new("Part")
-			p.Name = "Blade"
-			p.Size = box.size
-			p.Color = Color3.fromRGB(230, 240, 255)
-			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
-			p.Parent = self.options.parent
-			table.insert(f.blades, p)
-		end
+		local model = WeaponModel.build(s.weapon)
+		model.Parent = self.options.parent
+		f.weapon = model
 	end
-	local tip = CFrame.new(limb.tip * self.options.baseVoxelSize)
-	local grip = f.corner * (f.poses[limb.lower] or CFrame.identity) * tip * (hold :: CFrame)
-	for i, box in weapon.boxes do
-		f.blades[i].CFrame = grip * box.offset
+	local handle = f.weapon and f.weapon.PrimaryPart
+	if handle then
+		handle.CFrame = self:gripOf(f, s.hand)
 	end
 end
 

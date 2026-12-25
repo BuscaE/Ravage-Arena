@@ -5,13 +5,22 @@
 export type Box = { size: Vector3, offset: CFrame }
 export type DamageProfile = {
 	id: string, kind: "Cut" | "Blunt",
-	damage: number, -- durability removed per contacted voxel
+	damage: number, -- durability removed per contacted voxel (a sound one has 100); blades take 255 and so destroy
 	minSpeed: number, -- studs/s of blade relative to the voxel; slower contact does nothing
 	mass: number, impulse: number, -- striking mass and the 0..1 share of momentum passed to loose bodies
 	stagger: number, -- seconds the struck fighter is staggered; 0 = only the damage matters
 	maxCells: number?, -- blunt: break at most this many, first contacted first
 	shove: number, -- studs/s pushed into a standing victim
 	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
+	impact: Impact?, -- a blunt weapon's head: resolved by VoxelCore.Impact instead of per contact
+	stops: boolean?, -- the swing ends at the first body it hits instead of passing through
+}
+-- How a blunt blow is spent. Distances in studs from the first contact, so they do not depend on the voxel size.
+export type Impact = {
+	window: number, -- seconds after the first contact in which contacts still belong to the blow; later ones are ignored
+	core: number, -- crushed (destroyed) within this distance of the contact patch
+	reach: number, -- cracked, less and less, out to this distance
+	cost: number, -- energy (0.5 * mass * speed^2) per cubic stud crushed; it bounds the whole blow
 }
 export type Arc = {
 	roll: number, -- swing plane: 0 = level (constant elevation), pi/2 = vertical
@@ -29,6 +38,9 @@ export type Move = {
 	next: { string },
 	arc: Arc,
 	profile: DamageProfile,
+	ease: number?, -- above 1 the blade starts the active window slower and ends it faster (Weapons.progress)
+	windup: number?, -- radians the blade is drawn back beyond arc.from during the windup; back at arc.from when active starts
+	follow: number?, -- radians it carries on past arc.to in recovery, unless the swing was stopped
 }
 export type Guard = {
 	raise: number, lower: number,
@@ -51,6 +63,10 @@ export type Weapon = {
 	openers: { string },
 	guard: Guard?,
 	clashRecoil: number, -- recovery after the weapon is stopped
+	clashWeight: number?, -- how hard it knocks a weapon back and resists being knocked (default 1)
+	slots: { Primary: string, Secondary: string, Heavy: string }?, -- the move each attack input starts
+	offhand: number?, -- studs behind the main grip where a free second hand holds the handle
+	heft: number?, -- 0 light .. 1 heavy, for effects and body animation
 }
 
 local rad = math.rad
@@ -83,16 +99,30 @@ local SWORD_LINES = {
 	},
 }
 -- The greatsword borrows these poses; they were fitted with the sword only and are UNFITTED for a longer blade.
-local SWORD_BLOCKS = { Slash = "Left", Backslash = "Right", Chop = "High" }
+local SWORD_BLOCKS = {
+	Slash = "Left", Backslash = "Right", Chop = "High",
+	Kesa = "Left", Rise = "Right", Crosscut = "Left", Swing = "Left", Smash = "High",
+}
 
-local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = 1, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
-local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = 2, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
-local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 1, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
+local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
+local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
+local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 255, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
+
+local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
+local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
+local HAMMER_SWING: DamageProfile = {
+	id = "HammerSwing", kind = "Blunt", damage = 100, minSpeed = 10, mass = 9, impulse = 1, stagger = 0.6, shove = 18,
+	impact = { window = 0.03, core = 0.45, reach = 1.15, cost = 19000 }, stops = true,
+}
+local HAMMER_SMASH: DamageProfile = {
+	id = "HammerSmash", kind = "Blunt", damage = 100, minSpeed = 10, mass = 10, impulse = 1, stagger = 0.8, shove = 8,
+	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 16000 }, stops = true,
+}
 
 local Weapons = {}
 
 -- For scripted paths (lab and tests): every contact counts, however slow.
-Weapons.SCRIPTED = { id = "Scripted", kind = "Cut", damage = 1, minSpeed = 0, mass = 2, impulse = 0.8, stagger = 0, shove = 0 } :: DamageProfile
+Weapons.SCRIPTED = { id = "Scripted", kind = "Cut", damage = 255, minSpeed = 0, mass = 2, impulse = 0.8, stagger = 0, shove = 0 } :: DamageProfile
 
 local function arc(roll: number, from: number, to: number, twist: number, pitchMin: number?, pitchMax: number?, inward: number?): Arc
 	return { roll = roll, from = rad(from), to = rad(to), twist = twist, pitchMin = rad(pitchMin or -55), pitchMax = rad(pitchMax or 35), inward = rad(inward or 0) }
@@ -103,6 +133,21 @@ local function move(id: string, startup: number, active: number, recovery: numbe
 		id = id, startup = startup, active = active, recovery = recovery, cooldown = 0,
 		cancelUntil = startup * 0.6, chainAt = chainAt, chainStartup = chainStartup, next = next, arc = a, profile = profile,
 	}
+end
+
+local function styled(m: Move, ease: number, windup: number, follow: number, cancelUntil: number?): Move
+	m.ease, m.windup, m.follow = ease, rad(windup), rad(follow)
+	m.cancelUntil = cancelUntil or m.cancelUntil
+	return m
+end
+
+-- A hit box along the chord from a to b (grip space), for a blade that is not straight.
+local function chord(width: number, thickness: number, a: Vector3, b: Vector3): Box
+	return { size = Vector3.new(width, thickness, (b - a).Magnitude), offset = CFrame.lookAt((a + b) / 2, b) }
+end
+
+local function point(x: number, z: number): Vector3
+	return Vector3.new(x, 0, z)
 end
 
 Weapons.all = {
@@ -137,6 +182,63 @@ Weapons.all = {
 		moves = { Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT) },
 		openers = { "Kick" },
 		clashRecoil = 0.4,
+	},
+	-- Balanced: medium speed, the best all-round guard.
+	Longsword = {
+		id = "Longsword", version = 1, hands = 1, limbs = { "RightArm", "LeftArm" }, bend = 0.15,
+		boxes = {
+			{ size = Vector3.new(0.48, 0.1, 2.6), offset = CFrame.new(0, 0, -2.05) },
+			{ size = Vector3.new(0.18, 0.1, 0.4), offset = CFrame.new(0, 0, -3.55) },
+		},
+		moves = {
+			Slash = styled(move("Slash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Backslash", "Chop" }, arc(0, 80, -75, 1.0), LONGSWORD_CUT), 1.3, 30, 25),
+			Backslash = styled(move("Backslash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Slash", "Chop" }, arc(0, -75, 80, 1.0), LONGSWORD_CUT), 1.3, 30, 25),
+			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0, nil, nil, 15), LONGSWORD_CUT), 1.45, 35, 20),
+		},
+		openers = { "Slash", "Backslash", "Chop" },
+		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.75, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
+		clashRecoil = 0.42, clashWeight = 1,
+		slots = { Primary = "Slash", Secondary = "Backslash", Heavy = "Chop" },
+		heft = 0.5,
+	},
+	-- Fast and precise: diagonal cuts, a three hit chain, the longest parry window and the weakest guard.
+	Katana = {
+		id = "Katana", version = 1, hands = 1, limbs = { "RightArm", "LeftArm" }, bend = 0.15,
+		boxes = {
+			chord(0.26, 0.08, point(0.07, -0.72), point(0.034, -1.59)),
+			chord(0.26, 0.08, point(0.034, -1.59), point(-0.061, -2.46)),
+			chord(0.26, 0.08, point(-0.061, -2.46), point(-0.211, -3.32)),
+			chord(0.1, 0.08, point(-0.321, -3.32), point(-0.392, -3.64)),
+		},
+		moves = {
+			Kesa = styled(move("Kesa", 0.2, 0.12, 0.28, 0.07, 0.12, { "Rise" }, arc(rad(40), 85, -70, 0.85, nil, nil, 15), KATANA_CUT), 1.2, 25, 30),
+			Rise = styled(move("Rise", 0.2, 0.12, 0.3, 0.07, 0.12, { "Crosscut" }, arc(rad(35), -70, 80, 0.85, nil, nil, 15), KATANA_CUT), 1.15, 20, 30),
+			Crosscut = styled(move("Crosscut", 0.18, 0.11, 0.38, 0.1, 0.13, {}, arc(0, 70, -85, 1.0), KATANA_CUT), 1.1, 25, 35),
+		},
+		openers = { "Kesa", "Rise", "Crosscut" },
+		guard = { raise = 0.09, lower = 0.1, parryWindow = 0.28, parryStagger = 0.55, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
+		clashRecoil = 0.4, clashWeight = 0.8,
+		slots = { Primary = "Kesa", Secondary = "Rise", Heavy = "Crosscut" },
+		offhand = 0.75, heft = 0.3,
+	},
+	-- Heavy blunt: both arms, a slow start and a long commitment; it crushes, cracks, staggers and throws back.
+	Hammer = {
+		id = "Hammer", version = 1, hands = 2, limbs = { "RightArm", "LeftArm" }, bend = 0.15,
+		-- The head, and the haft behind it: somebody inside the head's circle is struck with the wood, which moves slower
+		-- there and so carries far less energy.
+		boxes = {
+			{ size = Vector3.new(1.7, 0.72, 0.72), offset = CFrame.new(0.275, 0, -3) },
+			{ size = Vector3.new(0.2, 0.2, 1.95), offset = CFrame.new(0, 0, -1.745) },
+		},
+		moves = {
+			Swing = styled(move("Swing", 0.52, 0.22, 0.62, 0.3, 0.42, { "Smash" }, arc(0, 95, -75, 1.4), HAMMER_SWING), 1.8, 45, 40, 0.2),
+			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0, nil, nil, 15), HAMMER_SMASH), 2, 45, 15, 0.24),
+		},
+		openers = { "Swing", "Smash" },
+		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
+		clashRecoil = 0.5, clashWeight = 2.2,
+		slots = { Primary = "Swing", Secondary = "Swing", Heavy = "Smash" },
+		offhand = 1.2, heft = 1,
 	},
 } :: { [string]: Weapon }
 
@@ -174,6 +276,19 @@ function Weapons.guardPose(w: Weapon, line: string, pitch: number, side: number)
 		return a[j] + (b[j] - a[j]) * k
 	end
 	return side * at(1), at(2), side * at(3), at(4), at(5)
+end
+
+-- Blade progress along the arc at fraction u of the active window: monotone, 0 at 0 and 1 at 1. The linear share keeps
+-- the blade moving at the start, so that an early contact is still faster than minSpeed.
+function Weapons.progress(m: Move, u: number): number
+	u = math.clamp(u, 0, 1)
+	return 0.3 * u + 0.7 * u ^ (m.ease or 1)
+end
+
+-- Recovery of a swing that `other`'s weapon stopped (clash or block): a heavier weapon knocks a lighter one back for
+-- longer and is itself held up less.
+function Weapons.recoil(own: Weapon, other: Weapon): number
+	return own.clashRecoil * math.clamp((other.clashWeight or 1) / (own.clashWeight or 1), 0.6, 1.6)
 end
 
 function Weapons.duration(m: Move): number
@@ -215,10 +330,21 @@ function Weapons.validate(w: Weapon)
 		assert(m.chainAt >= 0 and m.chainAt <= m.recovery, `{name}: chainAt`)
 		assert(m.arc.pitchMin <= m.arc.pitchMax and m.arc.from ~= m.arc.to, `{name}: arc`)
 		positive(m.profile.damage, name)
+		positive(m.ease or 1, name)
+		assert((m.windup or 0) >= 0 and (m.follow or 0) >= 0, `{name}: windup or follow`)
+		local impact = m.profile.impact
+		if impact then
+			positive(impact.window, name); positive(impact.core, name); positive(impact.cost, name)
+			assert(impact.reach >= impact.core, `{name}: the cracked zone must reach beyond the crushed one`)
+		end
 		for _, follow in m.next do
 			assert(w.moves[follow], `{name}: follow-up {follow} is not a move`)
 		end
 	end
+	for _, id in (w.slots or {}) :: { [string]: string } do
+		assert(table.find(w.openers, id), `{w.id}: slot move {id} is not an opener`)
+	end
+	positive(w.clashWeight or 1, w.id); positive(w.offhand or 1, w.id)
 	local g = w.guard
 	if g then
 		positive(g.raise, w.id); positive(g.lower, w.id); positive(g.parryStagger, w.id)

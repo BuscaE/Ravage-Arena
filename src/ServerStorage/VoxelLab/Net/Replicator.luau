@@ -19,8 +19,8 @@ export type Transport = {
 }
 
 type Sent = {
-	fighter: any, rev: number, gridRevision: number, count: number, occupancy: buffer,
-	action: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?,
+	fighter: any, rev: number, gridRevision: number, count: number, occupancy: buffer, cracks: buffer,
+	action: any, flinch: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?,
 }
 type Fields = {
 	transport: Transport, clock: () -> number,
@@ -48,15 +48,18 @@ local function missingLimbs(f: any): { string }
 	return list
 end
 
--- A body the world has let go of is a corpse whatever its status says.
+-- Whether clients still draw it as a posed body. The dead count until the world lets go of them.
 local function alive(f: any): boolean
-	return (f.status == nil or f.status.alive) and f.character.active ~= false
+	return f.character.active ~= false and (f.status == nil or f.status.alive or f.character.structure.standing == true)
 end
 
 local function motion(f: any): Protocol.Motion
 	local s = f.character.now
 	local look = s.frame.LookVector
-	return { id = f.id, pos = s.frame.Position, yaw = math.atan2(-look.X, -look.Z), phase = s.phase, walk = s.walk, time = s.time }
+	return {
+		id = f.id, pos = s.frame.Position, yaw = math.atan2(-look.X, -look.Z), phase = s.phase, walk = s.walk, time = s.time,
+		vel = s.vel or Vector3.zero, turn = s.turn or 0, air = s.air or 0,
+	}
 end
 
 local function broadcast(self: Replicator, message: Protocol.Message)
@@ -75,7 +78,7 @@ local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 	local now = self.clock()
 	return {
 		type = "spawn", id = f.id, rev = sent.rev, kit = f.kitName or "Humanoid", resolution = f.character.resolution or 1,
-		occupancy = sent.occupancy, supports = s.supports or {}, missing = missingLimbs(f), alive = alive(f),
+		occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {}, missing = missingLimbs(f), alive = alive(f),
 		weapon = s.weapon, hand = s.hand, motion = motion(f),
 		time = now, startTime = now - (s.actionT or 0), action = s.action,
 	}
@@ -98,7 +101,7 @@ function Replicator.spawned(self: Replicator, f: any)
 	local grid = f.character.structure.grid
 	local sent: Sent = {
 		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
-		occupancy = Protocol.packOccupancy(grid), action = s.action, supports = s.supports,
+		occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), action = s.action, flinch = s.flinch, supports = s.supports,
 		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand,
 	}
 	table.insert(self.fighters, sent)
@@ -188,7 +191,8 @@ function Replicator.flush(self: Replicator)
 		local f = sent.fighter
 		local s = f.character.now
 		local grid = f.character.structure.grid
-		local bodyChanged = sent.supports ~= s.supports
+		local flinched = s.flinch ~= sent.flinch and s.flinch ~= nil
+		local bodyChanged = flinched or sent.supports ~= s.supports
 		if grid.revision ~= sent.gridRevision or grid.count ~= sent.count then
 			sent.gridRevision = grid.revision
 			if grid.count ~= sent.count then
@@ -196,13 +200,19 @@ function Replicator.flush(self: Replicator)
 				sent.occupancy = Protocol.packOccupancy(grid)
 				bodyChanged = true
 			end
+			local cracks = Protocol.packCracks(grid)
+			if buffer.tostring(cracks) ~= buffer.tostring(sent.cracks) then
+				sent.cracks = cracks
+				bodyChanged = true
+			end
 		end
 		if bodyChanged then
-			sent.supports = s.supports
+			sent.supports, sent.flinch = s.supports, s.flinch
 			sent.rev = (sent.rev + 1) % 65536
 			broadcast(self, {
-				type = "body", id = f.id, rev = sent.rev, occupancy = sent.occupancy, supports = s.supports or {},
+				type = "body", id = f.id, rev = sent.rev, occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {},
 				destroyed = self.destroyed[f.id] or {}, velocity = self.velocity[f.id] or Vector3.zero,
+				flinch = if flinched then s.flinch else nil,
 			})
 			self.destroyed[f.id], self.velocity[f.id] = nil :: any, nil :: any
 		end

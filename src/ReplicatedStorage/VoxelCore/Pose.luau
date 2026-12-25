@@ -9,7 +9,7 @@ local Rig = require(script.Parent.Rig)
 -- One thing a fighter is doing. Never mutated: a change (stopped, released) is a clone with the same id.
 export type Action = {
 	id: number,
-	kind: "Attack" | "Guard" | "Stagger",
+	kind: "Attack" | "Guard" | "Stagger" | "Death",
 	weapon: string, move: string?, limb: string,
 	pitch: number, -- aim, radians, positive = up
 	startup: number, -- effective windup; shorter when chained
@@ -17,12 +17,23 @@ export type Action = {
 	stopAt: number?, -- action time at which a clash, wall or parry stopped it
 	releasedAt: number?, -- Guard: action time at which it was lowered
 	from: Action?, fromT: number?, -- the action whose pose this one blends out of, and its frozen time
+	yaw: number?, -- Stagger, Death: where the blow pushes, seen from the body (0 = backwards, positive = to the left)
+}
+-- The last blow that cut or struck the body. It moves the pose for a moment and changes nothing else.
+export type Flinch = {
+	at: number, -- State.time when it landed
+	yaw: number, -- as in Action
+	power: number, -- 0..1, a light cut to a heavy blow
 }
 -- Every numeric field interpolates linearly, so a pose exists for every instant of a step.
 export type State = {
-	frame: CFrame, -- ground position and facing (-Z)
+	frame: CFrame, -- ground under the body, and its facing (-Z)
 	time: number, phase: number, -- idle clock, gait phase (radians)
 	walk: number, -- 0 idle .. 1 full stride
+	vel: Vector3, turn: number, -- smoothed: studs/s as the body sees it (X right, -Z forward), rad/s (positive = to the left)
+	air: number, rise: number, -- height of the feet above the ground, studs, and its rate
+	landed: number, -- seconds since the feet last came down; large when they never left the ground
+	flinch: Flinch?,
 	action: Action?, actionT: number, -- seconds since the action started
 	weapon: string?, hand: string?, -- held weapon and the limb that holds it
 	missing: { [string]: boolean }, -- limbs that no longer work; replaced, never mutated
@@ -32,12 +43,15 @@ export type State = {
 export type Limb = {
 	kind: "Arm" | "Leg",
 	upper: number, lower: number, -- bones
+	tail: number?, -- hand or foot, when it is a bone of its own; it then carries what the limb holds
 	root: Vector3, mid: Vector3, tip: Vector3, -- shoulder or hip, elbow or knee, grip point
 	side: number, -- +1 right, -1 left: arcs are mirrored
 }
 export type Kit = {
 	name: string,
+	-- A kit made from a Blender asset has its own voxel size and ignores baseVoxelSize.
 	build: (resolution: number, baseVoxelSize: number, durability: number) -> (VoxelGrid.VoxelGrid, Rig.Rig),
+	unit: number?, -- studs per unit of the points in `limbs`; nil = baseVoxelSize
 	-- Also: height of the body above the ground, studs (a hop), and how each limb holds something, as a rotation in the
 	-- rest space of its lower bone.
 	animate: (State) -> (Rig.Poses, number?, { [string]: CFrame }?),
@@ -45,14 +59,22 @@ export type Kit = {
 	limbs: { [string]: Limb }?,
 	body: any?, -- Integrity.Plan
 	STRIDE: number, -- studs per gait cycle
+	fall: number?, -- seconds of the pose of action "Death"; nil: the dead are left to physics at once
+	-- Optional, replaces STRIDE: radians the gait advances while the body moves by `move` (body frame, studs) and turns.
+	gait: ((state: State, move: Vector3, turn: number, dt: number) -> number)?,
 	CORE_REGION: number,
 	shift: number?, -- studs by which `animate` moves bones besides turning them, in all
 }
 
 local Pose = {}
+Pose.SETTLED = 10 -- `landed` stops counting here
+local SMOOTHING = 12 -- 1/s, of vel and turn
 
 function Pose.rest(frame: CFrame, supports: { Rig.Support }): State
-	return { frame = frame, time = 0, phase = 0, walk = 0, action = nil, actionT = 0, weapon = nil, hand = nil, missing = {}, supports = supports }
+	return {
+		frame = frame, time = 0, phase = 0, walk = 0, vel = Vector3.zero, turn = 0, air = 0, rise = 0, landed = Pose.SETTLED, flinch = nil,
+		action = nil, actionT = 0, weapon = nil, hand = nil, missing = {}, supports = supports,
+	}
 end
 
 -- From the ground point between the feet to the grid's minimum corner.
@@ -73,24 +95,33 @@ function Pose.mix(a: State, b: State, t: number): State
 		frame = a.frame:Lerp(b.frame, t), time = n(a.time, b.time), phase = n(a.phase, b.phase), walk = n(a.walk, b.walk),
 		action = from.action, actionT = if same then n(a.actionT, b.actionT) else a.actionT + (b.time - a.time) * t,
 		weapon = from.weapon, hand = from.hand, missing = from.missing, supports = from.supports,
+		vel = a.vel:Lerp(b.vel, t), turn = n(a.turn, b.turn), air = n(a.air, b.air), rise = n(a.rise, b.rise),
+		landed = if b.landed >= a.landed then n(a.landed, b.landed) else b.landed, flinch = if same then b.flinch else a.flinch,
 	}
 end
 
 -- State after dt seconds of moving to a new ground frame. The gait follows the distance really covered, so feet do not
--- skate whoever moves the body.
-function Pose.advance(state: State, kit: Kit, frame: CFrame, dt: number): State
+-- skate whoever moves the body. air: height of the feet above the ground, studs.
+function Pose.advance(state: State, kit: Kit, frame: CFrame, dt: number, air: number?): State
 	local move = state.frame:PointToObjectSpace(frame.Position) * Vector3.new(1, 0, 1)
 	local look = state.frame:VectorToObjectSpace(frame.LookVector)
-	local turn = math.abs(math.atan2(-look.X, -look.Z))
+	local turned = math.atan2(-look.X, -look.Z)
+	local turn = math.abs(turned)
 	local distance = move.Magnitude
 	local travel = if move.Z > 0.5 * distance then -distance else distance -- backwards when mostly backwards
 	local goal = math.clamp(math.max(distance / dt / 6, turn / dt / 5), 0, 1)
 	local new = table.clone(state)
 	new.frame = frame
 	new.time += dt
-	new.phase += 2 * math.pi * (travel + 0.6 * turn) / kit.STRIDE
+	new.phase += if kit.gait then kit.gait(state, move, turned, dt) else 2 * math.pi * (travel + 0.6 * turn) / kit.STRIDE
 	new.walk += math.clamp(goal - state.walk, -6 * dt, 6 * dt)
 	new.actionT += dt
+	local k = 1 - math.exp(-SMOOTHING * dt)
+	new.vel = state.vel:Lerp(move / dt, k)
+	new.turn += (turned / dt - state.turn) * k
+	new.air = air or 0
+	new.rise = (new.air - state.air) / dt
+	new.landed = if new.air > 0 then 0 else math.min(state.landed + dt, Pose.SETTLED)
 	return new
 end
 
@@ -122,7 +153,7 @@ function Pose.solve(kit: Kit, rig: Rig.Rig, center: CFrame, state: State): (CFra
 	if low == math.huge then
 		low = 0
 	end
-	return state.frame * center * CFrame.new(0, (lift or 0) - low, 0), poses, grips
+	return state.frame * center * CFrame.new(0, state.air + (lift or 0) - low, 0), poses, grips
 end
 
 return Pose

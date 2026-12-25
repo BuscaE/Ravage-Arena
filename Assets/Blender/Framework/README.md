@@ -32,6 +32,21 @@ blender --background --factory-startup --python-exit-code 1 --python tests/test_
 
 **A build overwrites the .blend and the exports.** The JSON is the source of truth. If you sculpt by hand, save under another name, or that work is lost on the next build.
 
+## Game characters (voxel kits)
+
+The game does not use meshes. `export_kit.py` turns a skinned source into `src/ReplicatedStorage/VoxelCore/Kits/<Name>.luau` (format: `docs/asset-contract.md`).
+Each character is rebuilt, saved and exported by one script, `../Characters/<Name>/Source/build_<name>.py`.
+
+```
+blender --background --factory-startup --python-exit-code 1 --python ../Characters/Raider/Source/build_raider.py
+blender --background --factory-startup --python-exit-code 1 --python export_kit.py -- --blend ../Characters/Raider/Source/Raider.blend
+blender --background --factory-startup --python-exit-code 1 --python render_kit.py -- --kit <Raider.luau> --out <sheet.jpg> --others <more.luau>
+```
+
+- `charkit/voxparts.py` models closed, rigidly weighted parts in cells of 0.2 studs. Raider and Brute are built only from them; Player is the `player.json` species with parts added.
+- Cells are mapped back through each bone's I-pose transform into the rest mesh, so a source in any pose voxelizes without holes.
+- The exporter removes cells that would join limbs anywhere but at their joints, and fails on a broken contract rule. `Documentation/Kit_Report.json` records what it removed and how the character fares at 0.25 and 0.15 studs.
+
 ## Making a new species
 
 1. Copy `Species/species_template.json` (it explains every field) or `base_humanoid.json`.

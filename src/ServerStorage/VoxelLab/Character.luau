@@ -12,6 +12,7 @@ local Rig = require(Core.Rig)
 local Attack = require(Core.Attack)
 local Weapons = require(Core.Weapons)
 local Integrity = require(Core.Integrity)
+local WeaponModel = require(Core.WeaponModel)
 local World = require(script.Parent.World)
 
 type State = Pose.State
@@ -32,12 +33,13 @@ local KEEP = Config.MaxRewind + 2 * Config.MaxStep -- seconds of past states kep
 type Fields = {
 	world: World.World, kit: Kit, rig: Rig.Rig, structure: World.Structure, resolution: number, center: CFrame,
 	past: { State }, prev: State, now: State, dt: number, -- past: older than prev, oldest first
-	revision: number, active: boolean,
+	revision: number, active: boolean, voxels: number, -- when whole
 	speed: number, turn: number, -- inputs: studs/s along the facing, rad/s
-	drive: ((dt: number) -> CFrame)?, -- ground frame for the next step; replaces speed and turn
+	-- Frame on the ground for the next step, and how high the feet are above it; replaces speed and turn.
+	drive: ((dt: number) -> (CFrame, number?))?,
 	attack: Attack.Attack?, nextAction: number,
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
-	model: Model?, -- the held weapon
+	model: Model?, -- the held weapon, unless the world hides its standing bodies: clients draw it themselves
 	solved: { [number]: Solved }, solvedPrev: State?, solvedNow: State?, -- poses of the current step, by instant
 	onDrop: ((model: Model) -> ())?,
 }
@@ -64,7 +66,7 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 	local structure = world:spawn(grid, corner, true, false, poses, kit.CORE_REGION, bodyOf(kit, grid, resolution))
 	local self: Character = setmetatable({
 		world = world, kit = kit, rig = rig, structure = structure, resolution = resolution, center = center,
-		past = {}, prev = state, now = state, dt = 1 / 60, revision = grid.revision, active = true,
+		past = {}, prev = state, now = state, dt = 1 / 60, revision = grid.revision, active = true, voxels = grid.count,
 		speed = 0, turn = 0, drive = nil, attack = nil, nextAction = 1,
 		push = Vector3.zero, model = nil, solved = {}, solvedPrev = nil, solvedNow = nil, onDrop = nil,
 	} :: Fields, Character)
@@ -79,6 +81,18 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		return self:stateAt(alpha, rewind).frame.Position
 	end
 	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
+	-- Without its head a body on its feet still folds up; one cut in two or without legs simply falls.
+	structure.collapses = function(status: Integrity.Status): boolean
+		if not kit.fall or status.cause ~= "HeadLost" then
+			return false
+		end
+		for name, limb in kit.limbs or {} do
+			if limb.kind == "Leg" and status.limbs[name] then
+				return true
+			end
+		end
+		return false
+	end
 	if weapon then
 		self:equip(weapon)
 	end
@@ -138,7 +152,7 @@ function Character.gripAt(self: Character, alpha: number, limb: string?, rewind:
 	local at = self:poseAt(alpha, rewind)
 	local held = (self.kit.limbs :: { [string]: Pose.Limb })[name :: string]
 	local grip = (at.grips :: { [string]: CFrame })[name :: string]
-	return at.corner * at.poses[held.lower] * (CFrame.new(held.tip * Config.BaseVoxelSize) * grip)
+	return at.corner * at.poses[held.tail or held.lower] * (CFrame.new(held.tip * (self.kit.unit or Config.BaseVoxelSize)) * grip)
 end
 
 local function works(self: Character, limb: string): boolean
@@ -164,26 +178,6 @@ function Character.holding(self: Character): boolean
 	return self.active and weapon ~= nil and hand ~= nil and works(self, hand) and self:handFor(weapon) ~= nil
 end
 
-local function weaponModel(id: string, group: string?): Model
-	local model = Instance.new("Model")
-	model.Name = "Weapon"
-	model:SetAttribute("WeaponId", id)
-	local function part(name: string, size: Vector3, offset: CFrame, color: Color3)
-		local p = Instance.new("Part")
-		p.Name, p.Size, p.Color, p.CFrame = name, size, color, offset
-		p.Anchored = true
-		p.CanCollide, p.CanQuery, p.CanTouch = false, false, false
-		p.CollisionGroup = group or "Default"
-		p.Parent = model
-		return p
-	end
-	model.PrimaryPart = part("Handle", Vector3.new(0.2, 0.2, 0.6), CFrame.identity, Color3.fromRGB(90, 60, 40))
-	for _, box in Weapons.get(id).boxes do
-		part("Blade", box.size, box.offset, Color3.fromRGB(230, 240, 255))
-	end
-	return model
-end
-
 function Character.equip(self: Character, weapon: string): boolean
 	local hand = self:handFor(weapon)
 	if self.now.weapon or not hand then
@@ -191,48 +185,72 @@ function Character.equip(self: Character, weapon: string): boolean
 	end
 	self.now = table.clone(self.now)
 	self.now.weapon, self.now.hand = weapon, hand
-	local world = self.world
-	local model = weaponModel(weapon, world.options.collisionGroup)
-	model.Parent = world.hidden or world.folder
-	self.model = model
-	model:PivotTo(self:gripAt(1, hand))
+	if not self.world.hidden then
+		self.model = self:buildWeapon()
+	end
 	return true
+end
+
+function Character.buildWeapon(self: Character): Model
+	local model = WeaponModel.build(self.now.weapon :: string, self.world.options.collisionGroup);
+	(model.PrimaryPart :: BasePart).CFrame = self:gripAt(1, self.now.hand)
+	model.Parent = self.world.folder
+	return model
+end
+
+-- Puts the weapon away without a trace.
+function Character.unequip(self: Character)
+	self.now = table.clone(self.now)
+	self.now.weapon, self.now.hand = nil, nil
+	if self.model then
+		self.model:Destroy()
+		self.model = nil
+	end
 end
 
 -- Lets go of the weapon. It becomes a loose object in the world, moving as the hand did.
 function Character.dropWeapon(self: Character): Model?
-	local model, weapon, hand = self.model, self.now.weapon, self.now.hand
-	if not model or not weapon or not hand then
+	local weapon, hand = self.now.weapon, self.now.hand
+	if not weapon or not hand then
 		return nil
 	end
+	local model = self.model or self:buildWeapon()
 	local velocity = (self:gripAt(1, hand).Position - self:gripAt(0, hand).Position) / self.dt
 	self.now = table.clone(self.now)
 	self.now.weapon, self.now.hand = nil, nil
 	self.model = nil
 	local handle = model.PrimaryPart :: BasePart
 	model.Name = `Weapon_{weapon}`
-	model.Parent = self.world.folder
-	for _, p in model:GetChildren() do
-		if p:IsA("BasePart") then
-			if p ~= handle then
-				local weld = Instance.new("WeldConstraint")
-				weld.Part0, weld.Part1 = handle, p
-				weld.Parent = p
-			end
-			p.CanCollide, p.CanQuery = true, true
-		end
-	end
-	for _, p in model:GetChildren() do
-		if p:IsA("BasePart") then
-			p.Anchored = false
-		end
-	end
+	WeaponModel.release(model)
 	handle.AssemblyLinearVelocity = velocity
 	self.world:drop(model, weapon)
 	if self.onDrop then
 		self.onDrop(model)
 	end
 	return model
+end
+
+-- The body shakes under a blow. yaw: where it pushes, seen from the body (0 = backwards, positive = to the left).
+function Character.flinch(self: Character, yaw: number, power: number)
+	self.now = table.clone(self.now)
+	self.now.flinch = { at = self.now.time, yaw = yaw, power = power }
+end
+
+-- Whether it is dead and still being posed.
+function Character.dying(self: Character): boolean
+	local status = self.structure.status
+	return self.active and status ~= nil and not status.alive
+end
+
+-- The dead body folds up on its own; nobody steers it any more. yaw as for flinch.
+function Character.die(self: Character, yaw: number)
+	local state = self.now
+	self.push = state.frame:VectorToWorldSpace(state.vel)
+	self.drive, self.speed, self.turn = nil, 0, 0
+	self:act({
+		id = -1, kind = "Death", weapon = "", move = nil, limb = "", pitch = 0, startup = 0, duration = self.kit.fall or 0, yaw = yaw,
+		from = if state.action then state.action else nil, fromT = if state.action then state.actionT else nil,
+	})
 end
 
 -- Makes the body perform an action (nil = none). A new attack gets its swing; a changed clone of the running action only
@@ -298,6 +316,9 @@ function Character.refresh(self: Character): Attack.Attack?
 		if not works(self, name) then
 			missing[name] = true
 			lost[limb.upper], lost[limb.lower] = true, true
+			if limb.tail then
+				lost[limb.tail] = true
+			end
 		end
 	end
 	self.now = table.clone(self.now)
@@ -307,11 +328,16 @@ function Character.refresh(self: Character): Attack.Attack?
 	end)
 	local running = self.attack
 	local action = self.now.action
-	if self.now.weapon and (released or not self:holding()) then
+	local dead = s.status ~= nil and not s.status.alive
+	if self.now.weapon and (released or dead or not self:holding()) then
 		self:dropWeapon()
 	end
 	if released then
 		self.active = false -- World let the body go: it is physics now
+	elseif dead then
+		if action and action.kind == "Death" then
+			return nil
+		end
 	elseif not action or not (missing[action.limb] or (action.weapon ~= "Kick" and self.now.weapon == nil)) then
 		return nil
 	end
@@ -326,9 +352,9 @@ function Character.step(self: Character, dt: number)
 		return
 	end
 	local a = self.now
-	local frame
+	local frame, air
 	if self.drive then
-		frame = self.drive(dt)
+		frame, air = self.drive(dt)
 	else
 		frame = a.frame * CFrame.Angles(0, self.turn * dt, 0) * CFrame.new(0, 0, -self.speed * dt)
 		if self.push ~= Vector3.zero then
@@ -345,13 +371,14 @@ function Character.step(self: Character, dt: number)
 		table.remove(past, 1)
 	end
 	self.prev, self.dt = a, dt
-	self.now = Pose.advance(a, self.kit, frame, dt)
+	self.now = Pose.advance(a, self.kit, frame, dt, air)
 	local s = self.structure
 	s.stepDt = dt
 	local at = self:poseAt(1)
 	s.view:setPoses(at.corner, at.poses)
-	if self.model and self.now.hand then
-		self.model:PivotTo(self:gripAt(1, self.now.hand))
+	local handle = self.model and self.model.PrimaryPart
+	if handle and self.now.hand then
+		handle.CFrame = self:gripAt(1, self.now.hand)
 	end
 end
 

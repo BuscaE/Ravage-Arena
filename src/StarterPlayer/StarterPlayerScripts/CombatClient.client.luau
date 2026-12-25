@@ -4,7 +4,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local Debris = game:GetService("Debris")
 
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Protocol = require(ReplicatedStorage:WaitForChild("VoxelNet").Protocol)
@@ -12,7 +11,9 @@ local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
 local Weapons = require(Core.Weapons)
+local Kit = require(Core.Kit)
 local CombatInput = require(script.Parent.CombatInput)
+local CombatEffects = require(script.Parent.CombatEffects)
 
 local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
 local intentRemote = net:WaitForChild("Intent") :: RemoteEvent
@@ -60,45 +61,18 @@ for _, child in workspace:GetChildren() do
 end
 workspace.ChildAdded:Connect(guardAgainst)
 
-local random = Random.new()
-local function particle(position: Vector3, size: number, color: Color3, velocity: Vector3, life: number, neon: boolean)
-	local p = Instance.new("Part")
-	p.Size = Vector3.one * size
-	p.Color = color
-	p.Material = if neon then Enum.Material.Neon else Enum.Material.Plastic
-	p.CanTouch, p.CanQuery = false, false
-	p.CFrame = CFrame.new(position)
-	p.Parent = particles
-	p.AssemblyLinearVelocity = velocity
-	Debris:AddItem(p, life)
-end
-
-local function jitter(speed: number): Vector3
-	return Vector3.new(random:NextNumber(-speed, speed), random:NextNumber(0, speed), random:NextNumber(-speed, speed))
-end
-
-local function effects(positions: { Vector3 }, colors: { Color3 }, velocity: Vector3)
-	local alive = #particles:GetChildren()
-	local cubes = math.min(#positions, Config.MaxLooseCubesPerCut, Config.MaxLooseCubes - alive)
-	for i = 1, cubes do
-		local at = math.ceil(i * #positions / cubes)
-		particle(positions[at], Config.BaseVoxelSize * 0.9, colors[at], velocity * 0.3 + jitter(6), Config.LooseCubeLifetime, false)
-	end
-	for _ = 1, math.min(6, #positions) do
-		particle(positions[random:NextInteger(1, #positions)], 0.12, Color3.fromRGB(255, 210, 120), jitter(20), 0.25, true)
-	end
-end
+local shown = CombatEffects.new(particles)
 
 local world = ClientWorld.new({
 	parent = bodies,
 	pose = Pose,
-	kit = function(name: string): any
-		return (require :: any)(Core:WaitForChild(name))
-	end,
+	kit = Kit.get,
 	weapons = Weapons,
 	baseVoxelSize = Config.BaseVoxelSize,
 	durability = Config.VoxelDurability,
-	effects = effects,
+	effects = function(wound: ClientWorld.Wound)
+		shown:wound(wound.positions, wound.velocity, wound.flesh or wound.colors[1], wound.power)
+	end,
 })
 
 local function ownRoot(): (BasePart?, Humanoid?)

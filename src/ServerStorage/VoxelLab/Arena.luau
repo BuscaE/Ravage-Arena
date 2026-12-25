@@ -15,7 +15,7 @@ local Attack = require(Core.Attack)
 local ClashSweep = require(Core.ClashSweep)
 local CombatState = require(Core.CombatState)
 local Integrity = require(Core.Integrity)
-local Humanoid = require(Core.Humanoid)
+local Kit = require(Core.Kit)
 local World = require(script.Parent.World)
 local Character = require(script.Parent.Character)
 local Obstacles = require(script.Parent.Obstacles)
@@ -54,6 +54,7 @@ export type Arena = typeof(setmetatable({} :: Fields, Arena))
 
 local FAR = CFrame.new(0, 1e6, 0)
 local FLAT = Vector3.new(1, 0, 1)
+local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
 	local o: World.Options & { resolution: number? } = options or {}
@@ -75,7 +76,7 @@ end
 -- Makes the body do what the state machine says. Returns a swing that this ended before it was committed.
 local function sync(self: Arena, f: Fighter): Attack.Attack?
 	local c, action = f.character, f.machine.action
-	if c.now.action == action or not c.active then
+	if c.now.action == action or not c.active or c:dying() then
 		return nil
 	end
 	local running = c.attack
@@ -101,7 +102,7 @@ local function sync(self: Arena, f: Fighter): Attack.Attack?
 end
 
 function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
-	local character = Character.new(self.world, options.kit or Humanoid :: any, options.frame, options.resolution or self.resolution, options.weapon)
+	local character = Character.new(self.world, options.kit or Kit.get(options.kitName or "Humanoid"), options.frame, options.resolution or self.resolution, options.weapon)
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil,
@@ -324,6 +325,12 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	local owners: { [number]: Fighter } = {} -- attack id -> attacker
 	local attacks: { [number]: Attack.Attack } = {}
 
+	-- Where a blow pushes a body, seen from it: 0 = backwards, positive = to its left.
+	local function yawOf(f: Fighter, velocity: Vector3): number
+		local v = f.character.now.frame:VectorToObjectSpace(velocity)
+		return if (v * FLAT).Magnitude > 1e-3 then math.atan2(-v.X, v.Z) else 0
+	end
+
 	-- Commits swings and everything that follows from it: bodies are read again, struck fighters stagger, and swings cut
 	-- short by either are committed too. Every swing is committed once, so this ends.
 	local function commit(finished: { Attack.Attack })
@@ -349,9 +356,15 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				if damaged and r.destroyed > 0 then
 					damaged(victim, r.cells, r.velocity)
 				end
+				local c = victim.character
+				if c:dying() and (not c.now.action or c.now.action.kind ~= "Death") then
+					c:die(yawOf(victim, r.velocity))
+				elseif c.active and r.destroyed + r.cracked > 0 then
+					c:flinch(yawOf(victim, r.velocity), math.min(1, 0.3 + (r.destroyed + r.cracked / 2) / (HEAVY * c.voxels)))
+				end
 				for _, id in r.attacks do
 					local attacker, attack = owners[id], attacks[id]
-					if not attacker or not victim.character.active then
+					if not attacker or not victim.character.active or not victim.status.alive then
 						continue
 					end
 					local profile = attack.profile
@@ -382,6 +395,15 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		ended = sync(self, f)
 		if ended then
 			table.insert(early, ended)
+		end
+		if f.character:dying() then
+			local action = f.character.now.action
+			if not action or action.kind ~= "Death" then
+				f.character:die(0)
+			elseif f.character.now.actionT >= action.duration then
+				world:release(f.character.structure)
+				f.character:refresh()
+			end
 		end
 	end
 	-- Held guards follow, once every new swing of this step has begun.
@@ -430,14 +452,22 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	debug.profilebegin("VoxelSweep")
 	local finished = {}
 	local byId: { [number]: Fighter } = {}
+	local wielded: { [number]: string? } = {} -- what everyone is acting with as the weapons meet
 	for _, f in self.fighters do
 		byId[f.id] = f
+		local action = f.character.now.action
+		wielded[f.id] = if action then action.weapon else nil
 	end
 	for _, s in swings do
 		local stop = stops[s.fighter.id]
 		local segments = if stop then s.attack:stop(stop.alpha, s.segments) else s.segments
 		world:sweep(s.attack, segments)
-		if stop or s.done then
+		local spent = if stop then nil else world:spent(s.attack)
+		if spent then
+			s.attack.stoppedAt = spent
+			stops[s.fighter.id] = { alpha = 1, reason = "Wall" }
+		end
+		if stop or spent or s.done then
 			table.insert(finished, s.attack)
 		end
 	end
@@ -455,6 +485,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				local guard = byId[stop.other].character.now.action
 				local weapon = guard and Weapons.all[guard.weapon]
 				duration = if weapon and weapon.guard then weapon.guard.parryStagger else nil
+			elseif stop.other then
+				local own, other = wielded[f.id], wielded[stop.other]
+				duration = if own and other then Weapons.recoil(Weapons.get(own), Weapons.get(other)) else nil
 			end
 			CombatState.interrupt(f.machine, { kind = stop.reason, at = s.attack.stoppedAt, duration = duration }, self.clock)
 		end

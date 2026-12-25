@@ -26,7 +26,7 @@ function Support.cutCells(w, s, cells, velocity: Vector3?)
 			table.insert(hits.order, idx)
 		end
 	end
-	return w:cut(s, hits, 1)
+	return w:cut(s, hits, 255)
 end
 
 -- Voxel ids -----------------------------------------------------------------------------------------------------
@@ -99,6 +99,15 @@ end
 -- Height of the lowest point of any box of a structure.
 function Support.lowest(s): number
 	local y = math.huge
+	if s.view.mode == "Bare" then
+		local g, half = s.grid, Vector3.one * (s.grid.voxelSize / 2)
+		for _, idx in g:occupied() do
+			local at = s.view.root.CFrame * (s.view.poses[buffer.readu8(g.bone, idx)] or CFrame.identity)
+			local c = at * g:center(idx)
+			y = math.min(y, c.Y - math.abs(at.XVector.Y) * half.X - math.abs(at.YVector.Y) * half.Y - math.abs(at.ZVector.Y) * half.Z)
+		end
+		return y
+	end
 	for _, box in s.view.owner do
 		local c, h = box.part.CFrame, box.part.Size / 2
 		y = math.min(y, c.Y - math.abs(c.XVector.Y) * h.X - math.abs(c.YVector.Y) * h.Y - math.abs(c.ZVector.Y) * h.Z)
@@ -111,6 +120,7 @@ end
 -- unaccounted: live + destroyed + culled = initial.
 function Support.check(w, initial: number, tolerance: number?)
 	local ids, total, rootOf = {}, 0, {}
+	local bareOk = w.hidden ~= nil
 	for _, s in w.structures do
 		local g, v = s.grid, s.view
 		total += g.count
@@ -122,6 +132,7 @@ function Support.check(w, initial: number, tolerance: number?)
 			local key = `{s.source}:{g:voxelId(idx)}`
 			ensure(not ids[key], `voxel {key} exists twice`)
 			ids[key] = true
+			if v.mode == "Bare" then continue end
 			local box = v.owner[idx]
 			ensure(box and box.part.Parent == v.model, `voxel {key} is not covered by a box in its own model`)
 			local x, y, z = g:coords(idx)
@@ -131,6 +142,13 @@ function Support.check(w, initial: number, tolerance: number?)
 			if pose then at *= pose end
 			local gap = (box.part.CFrame * inBox - at * g:center(idx)).Magnitude
 			ensure(gap < (tolerance or 0.01), `voxel {key} is drawn {gap} studs from its posed position`)
+		end
+		if v.mode == "Bare" then
+			-- A standing body whose drawing is left to the clients. It must not have any geometry at all.
+			ensure(bareOk and s.standing, `structure {s.id} has no parts but is not a hidden standing body`)
+			ensure(v.boxCount == 0 and next(v.owner) == nil, `structure {s.id} should have no boxes`)
+			for _, p in v.model:GetChildren() do ensure(p == v.root or carriers[p], `unexpected {p.Name} in a body without parts`) end
+			continue
 		end
 		for idx in v.owner do ensure(g:isOccupied(idx), "a box covers a destroyed voxel") end
 		local volume, boxes = 0, 0

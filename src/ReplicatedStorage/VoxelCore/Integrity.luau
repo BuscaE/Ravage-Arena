@@ -7,10 +7,12 @@
 -- that would have to be removed to separate them (minimum vertex cut, by augmenting paths). That is the thinnest
 -- cross-section of whatever material is left, at any height and in any shape. A link weaker than its share of the
 -- undamaged strength breaks right there: weakCells() returns those voxels and connectivity then sees a real separation.
+-- Voxels that a blunt blow left WEAK carry nothing: they still hang together, but a link must do without them.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 
-export type CellBox = { min: Vector3, max: Vector3 } -- cells at resolution 1, max exclusive
+-- Cells at resolution 1, max exclusive; with `bone`, only the cells that bone carries.
+export type CellBox = { min: Vector3, max: Vector3, bone: number? }
 export type Kind = "Vital" | "Arm" | "Leg" | "Other"
 export type Link = { from: CellBox, to: CellBox, keep: number } -- keep: fraction of the intact strength
 export type Part = {
@@ -42,6 +44,8 @@ export type Status = {
 
 local Integrity = {}
 
+local WEAK = VoxelGrid.WEAK
+
 local function cellsIn(grid: VoxelGrid.VoxelGrid, box: CellBox, scale: number): { number }
 	local a, b = box.min * scale, box.max * scale
 	local list: { number } = {}
@@ -49,7 +53,7 @@ local function cellsIn(grid: VoxelGrid.VoxelGrid, box: CellBox, scale: number): 
 		for y = a.Y, b.Y - 1 do
 			for x = a.X, b.X - 1 do
 				local idx = grid:index(x, y, z)
-				if grid:isOccupied(idx) then
+				if grid:isOccupied(idx) and (not box.bone or buffer.readu8(grid.bone, idx) == box.bone) then
 					table.insert(list, idx)
 				end
 			end
@@ -58,12 +62,12 @@ local function cellsIn(grid: VoxelGrid.VoxelGrid, box: CellBox, scale: number): 
 	return list
 end
 
--- Minimum number of occupied cells that separate two sets, counted up to limit. The sets themselves are anchors: only
+-- Minimum number of bearing cells that separate two sets, counted up to limit. The sets themselves are anchors: only
 -- cells between them count. Below limit the second result is one such set of cells, the one nearest to `from`.
 -- Every cell may carry one path. States of the search: 2*cell = entering it, 2*cell+1 = leaving it.
 -- Third result, when the limit is reached: every cell of the paths, ends included.
 function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number): (number, { number }?, { number }?)
-	local state, offsets, cells = grid.state, grid.offsets, grid.cells
+	local state, mark, offsets, cells = grid.state, grid.mark, grid.offsets, grid.cells
 	local target = buffer.create(cells)
 	for _, idx in to do
 		buffer.writeu8(target, idx, buffer.readu8(state, idx) == 1 and 1 or 0)
@@ -113,13 +117,15 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 				for i = 1, 6 do
 					local n = (idx + offsets[i]) * 2
 					if buffer.readu8(state, n // 2) == 1 and buffer.readu32(parent, n * 4) == 0 then
-						buffer.writeu32(parent, n * 4, s + 1)
 						if buffer.readu8(target, n // 2) == 1 then
+							buffer.writeu32(parent, n * 4, s + 1)
 							reached = n
 							break
+						elseif buffer.readu8(mark, n // 2) < WEAK then
+							buffer.writeu32(parent, n * 4, s + 1)
+							tail += 1
+							queue[tail] = n
 						end
-						tail += 1
-						queue[tail] = n
 					end
 				end
 			end
@@ -212,10 +218,85 @@ local function remaining(grid: VoxelGrid.VoxelGrid, list: { number }): number
 	return n
 end
 
+local function stillBears(grid: VoxelGrid.VoxelGrid, list: { number }): boolean
+	for _, idx in list do
+		if buffer.readu8(grid.state, idx) ~= 1 or buffer.readu8(grid.mark, idx) >= WEAK then
+			return false
+		end
+	end
+	return true
+end
+
+-- Weak cells that would still join the two ends of a link once the cells of `cut` are gone.
+local function bridging(grid: VoxelGrid.VoxelGrid, b: Bound, cut: { number }): { number }
+	local state, mark, offsets = grid.state, grid.mark, grid.offsets
+	local gone = buffer.create(grid.cells)
+	for _, idx in cut do
+		buffer.writeu8(gone, idx, 1)
+	end
+	-- Everything the near end holds on to by sound cells, and the weak cells around that.
+	local border: { number } = {}
+	local queue: { number } = {}
+	for _, idx in b.from do
+		if buffer.readu8(state, idx) == 1 then
+			buffer.writeu8(gone, idx, 1)
+			table.insert(queue, idx)
+		end
+	end
+	local head = 1
+	while head <= #queue do
+		local idx = queue[head]
+		head += 1
+		for _, off in offsets do
+			local n = idx + off
+			if buffer.readu8(state, n) == 1 and buffer.readu8(gone, n) == 0 then
+				buffer.writeu8(gone, n, 1)
+				table.insert(if buffer.readu8(mark, n) >= WEAK then border else queue, n)
+			end
+		end
+	end
+	if #border == 0 then
+		return border
+	end
+	-- Of those, the ones that the far end also touches.
+	local far = buffer.create(grid.cells)
+	table.clear(queue)
+	for _, idx in b.to do
+		if buffer.readu8(state, idx) == 1 then
+			buffer.writeu8(far, idx, 1)
+			if buffer.readu8(gone, idx) == 0 then
+				table.insert(queue, idx)
+			end
+		end
+	end
+	head = 1
+	while head <= #queue do
+		local idx = queue[head]
+		head += 1
+		for _, off in offsets do
+			local n = idx + off
+			if buffer.readu8(state, n) == 1 and buffer.readu8(gone, n) == 0 and buffer.readu8(far, n) == 0 then
+				buffer.writeu8(far, n, 1)
+				table.insert(queue, n)
+			end
+		end
+	end
+	local list: { number } = {}
+	for _, idx in border do
+		for _, off in offsets do
+			if buffer.readu8(far, idx + off) == 1 then
+				table.insert(list, idx)
+				break
+			end
+		end
+	end
+	return list
+end
+
 -- Strength of a link up to what it needs, from its proof while that holds.
 local function linkStrength(grid: VoxelGrid.VoxelGrid, b: Bound, proofs: Proofs?): (number, { number }?)
 	local known = proofs and proofs[b]
-	if known and remaining(grid, known) == #known then
+	if known and stillBears(grid, known) then
 		return b.need, nil
 	end
 	local flow, cut, proof = Integrity.strength(grid, b.from, b.to, b.need)
@@ -238,9 +319,9 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 	for _, b in body.bound do
 		if b.need > 1 and endWorks(grid, b) then
 			local flow, cut = linkStrength(grid, b, proofs)
-			if flow > 0 and cut then
+			if cut then
 				local best, least, at = cut, neighbours(grid, cut), cut
-				while true do
+				while flow > 0 do
 					local f, further = Integrity.strength(grid, at, b.to, flow + 1)
 					if f > flow or not further then
 						break
@@ -251,10 +332,12 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 						best, least = further, n
 					end
 				end
-				for _, idx in best do
-					if not seen[idx] then
-						seen[idx] = true
-						table.insert(cells, idx)
+				for _, list in { best, bridging(grid, b, best) } do
+					for _, idx in list do
+						if not seen[idx] then
+							seen[idx] = true
+							table.insert(cells, idx)
+						end
 					end
 				end
 			end

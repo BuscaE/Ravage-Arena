@@ -16,18 +16,22 @@ return function(t)
 		}
 	end
 	local function motion(id)
-		return { id = id, pos = Vector3.new(70.5, 0.25, -30), yaw = 1.5, phase = 7, walk = 0.5, time = 12.5 }
+		return { id = id, pos = Vector3.new(70.5, 0.25, -30), yaw = 1.5, phase = 7, walk = 0.5, time = 12.5, vel = Vector3.new(-6.5, 0, 12), turn = -3.2, air = 0.75 }
 	end
 	local function messages()
 		local occupancy = buffer.create(75)
 		buffer.fill(occupancy, 0, 0xAB)
 		local supports = { { bone = 10, point = Vector3.new(1, 0, 0.5) } }
+		local cracks = buffer.create(75)
+		buffer.fill(cracks, 0, 0x11)
 		return {
 			{ type = "welcome", version = 1, yourId = 40000 },
-			{ type = "spawn", id = 7, rev = 3, kit = "Humanoid", resolution = 1, occupancy = occupancy, supports = supports,
+			{ type = "spawn", id = 7, rev = 3, kit = "Humanoid", resolution = 1, occupancy = occupancy, cracks = cracks, supports = supports,
 				missing = { "LeftArm" }, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(7),
 				time = 1000.25, startTime = 999.5, action = action(2, action(1)) },
-			{ type = "body", id = 7, rev = 4, occupancy = occupancy, supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3) },
+			{ type = "body", id = 7, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3) },
+			{ type = "body", id = 7, rev = 5, occupancy = occupancy, cracks = cracks, supports = supports, destroyed = {}, velocity = Vector3.zero, flinch = { at = 12.25, yaw = -1.5, power = 0.5 } },
+			{ type = "action", id = 7, time = 7, startTime = 7, action = { id = 4, kind = "Death", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0, duration = 0.75, yaw = 0.5 } },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 3, kind = "Guard", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0.1, duration = math.huge, releasedAt = 0.5 } },
 			{ type = "action", id = 7, time = 6, startTime = 6 },
 			{ type = "status", id = 7, alive = false, missing = { "Head" } },
@@ -47,8 +51,12 @@ return function(t)
 		local spawn = Protocol.decode(Protocol.encode(messages()[2]))
 		expect.equal(spawn.action.from.id, 1); expect.equal(spawn.missing[1], "LeftArm"); expect.equal(spawn.hand, "RightArm")
 		expect.near(spawn.motion.phase, 7 - 2 * math.pi, 1e-3, "phase is sent modulo a turn")
-		local guard = Protocol.decode(Protocol.encode(messages()[4]))
+		local guard = Protocol.decode(Protocol.encode(messages()[6]))
 		expect.equal(guard.action.duration, math.huge); expect.equal(guard.action.move, nil)
+		local hit = Protocol.decode(Protocol.encode(messages()[4]))
+		expect.equal(hit.flinch.at, 12.25); expect.equal(hit.flinch.yaw, -1.5); expect.equal(hit.flinch.power, 0.5)
+		expect.equal(Protocol.decode(Protocol.encode(messages()[3])).flinch, nil)
+		expect.equal(Protocol.decode(Protocol.encode(messages()[5])).action.yaw, 0.5)
 	end)
 
 	t.test("protocol: intent and motion round trip, sizes as documented", function()
@@ -56,6 +64,11 @@ return function(t)
 		expect.equal(buffer.len(payload), 5)
 		local i = Protocol.decodeIntent(payload)
 		expect.equal(i.seq, 70000 % 65536); expect.equal(i.kind, "Attack"); expect.equal(i.move, 2); expect.equal(i.pitch, -33)
+		expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 1, kind = "Equip", move = 3, pitch = 0 })).move, 3)
+		for _, place in { 0, Protocol.MAX_LOADOUT + 1 } do
+			expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 1, kind = "Equip", move = place, pitch = 0 })), nil, "no such place in a loadout")
+		end
+		expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 1, kind = "GuardUp", move = 1, pitch = 0 })), nil, "a guard names no move")
 		local records = {}
 		for k = 1, Protocol.MAX_MOTION do records[k] = motion(k) end
 		local packet = Protocol.encodeMotion(9, 123.5, records)
@@ -63,6 +76,7 @@ return function(t)
 		local back = Protocol.decodeMotion(packet)
 		expect.equal(#back.records, Protocol.MAX_MOTION); expect.equal(back.time, 123.5)
 		expect.near(back.records[1].yaw, 1.5, 1e-3); expect.near(back.records[1].walk, 0.5, 0.01)
+		expect.equal(back.records[1].vel, Vector3.new(-6.5, 0, 12)); expect.near(back.records[1].turn, -3.2, 0.01); expect.equal(back.records[1].air, 0.75)
 		return `{Protocol.MAX_MOTION} records = {buffer.len(packet)} B`
 	end)
 
@@ -92,9 +106,9 @@ return function(t)
 		expect.equal(Protocol.decode(nan), nil, "NaN")
 	end)
 
-	t.test("occupancy: 75 bytes, applying it removes exactly the missing cells, twice is harmless", function()
+	t.test("occupancy: one bit per voxel of the model, applying it removes exactly the missing cells, twice is harmless", function()
 		local server, client = Mannequin.build(1, 0.3, 1), Mannequin.build(1, 0.3, 1)
-		expect.equal(buffer.len(Protocol.packOccupancy(server)), 75)
+		expect.equal(buffer.len(Protocol.packOccupancy(server)), math.ceil(server.count / 8))
 		local gone = { server:index(3, 0, 0), server:index(5, 14, 1), server:index(10, 6, 2) }
 		table.sort(gone)
 		for _, idx in gone do server:damage(idx, 1) end
@@ -104,6 +118,20 @@ return function(t)
 		expect.equal(client.count, server.count)
 		expect.equal(#Protocol.applyOccupancy(client, bits), 0)
 		expect.equal(Protocol.applyOccupancy(client, buffer.create(10)), nil, "wrong size")
+		expect.equal(Protocol.applyOccupancy(client, buffer.create(75)), nil, "too long")
+		expect.equal(client.count, server.count, "a bitmap that does not fit changes nothing")
+	end)
+
+	t.test("cracks: only damaged living voxels are marked, nothing is sent for an unhurt body", function()
+		local server, client = Mannequin.build(1, 0.3, 100), Mannequin.build(1, 0.3, 100)
+		expect.equal(buffer.len(Protocol.packCracks(server)), 0)
+		local hurt, dead = server:index(3, 0, 0), server:index(5, 14, 1)
+		server:damage(hurt, 40); server:damage(dead, 100)
+		local bits = Protocol.packCracks(server)
+		local fresh = Protocol.applyCracks(client, bits)
+		expect.equal(#fresh, 1); expect.equal(fresh[1], hurt)
+		expect.equal(#Protocol.applyCracks(client, bits), 0, "twice is harmless")
+		expect.equal(client.count, 342, "a crack removes nothing")
 	end)
 
 	local function intent(seq, pitch)
@@ -253,7 +281,7 @@ return function(t)
 		expect.near(to("Attack", 2).pitch, -math.pi / 4, 1e-9)
 		expect.equal(to("Attack", 4).move, "Kick")
 		expect.equal(to("Feint", 0).move, nil)
-		for _, bad in { { "Attack", 0 }, { "Attack", 5 }, { "Feint", 1 } } do
+		for _, bad in { { "Attack", 0 }, { "Attack", #Protocol.MOVES + 1 }, { "Feint", 1 } } do
 			local payload = Protocol.encodeIntent({ seq = 1, kind = bad[1], move = bad[2], pitch = 0 })
 			expect.equal(Protocol.decodeIntent(payload), nil, "move index")
 		end
@@ -286,10 +314,10 @@ return function(t)
 		})
 		local grid = Humanoid.build(1, 0.3, 1)
 		local function spawn(id)
-			return { type = "spawn", id = id, rev = 0, kit = "Humanoid", resolution = 1, occupancy = Protocol.packOccupancy(grid),
+			return { type = "spawn", id = id, rev = 0, kit = "Humanoid", resolution = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid),
 				supports = {}, missing = {}, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(id), time = 10, startTime = 10 }
 		end
-		world:receive({ type = "welcome", version = 1, yourId = 1 })
+		world:receive({ type = "welcome", version = Protocol.VERSION, yourId = 1 })
 		world:receive(spawn(1)); world:receive(spawn(2))
 		local own = world.fighters[1]
 		expect.truthy(own.view and #own.view.model:GetChildren() > 1, "parts built")
@@ -303,7 +331,7 @@ return function(t)
 		world:render(10.5)
 		expect.equal(world.fighters[2].state.action, served)
 		grid:damage(grid:index(3, 0, 0), 1)
-		world:receive({ type = "body", id = 2, rev = 1, occupancy = Protocol.packOccupancy(grid), supports = {}, destroyed = { grid:index(3, 0, 0) }, velocity = Vector3.zero })
+		world:receive({ type = "body", id = 2, rev = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), supports = {}, destroyed = { grid:index(3, 0, 0) }, velocity = Vector3.zero })
 		expect.equal(world.fighters[2].grid.count, grid.count)
 		for _, d in world.fighters[2].view.model:GetDescendants() do
 			if d:IsA("BasePart") then expect.equal(d.CanCollide, false) end
@@ -445,11 +473,9 @@ return function(t)
 			if shown.view and now.weapon and now.hand then
 				-- The client draws the weapon from the grips of its one solve: the same frame kit.grip would give.
 				local limb = shown.kit.limbs[now.hand]
-				local blade = shown.blades[1]
-				if blade then
-					local box = require(ReplicatedStorage.VoxelCore.Weapons).get(now.weapon).boxes[1]
-					local direct = shown.corner * shown.poses[limb.lower] * shown.kit.grip(shown.state, now.hand, 0.3) * box.offset
-					expect.near((blade.CFrame.Position - direct.Position).Magnitude, 0, 1e-3, `{label}: {f.id} blade`)
+				if shown.weapon then
+					local direct = shown.corner * shown.poses[limb.lower] * shown.kit.grip(shown.state, now.hand, 0.3)
+					expect.near((shown.weapon.PrimaryPart.CFrame.Position - direct.Position).Magnitude, 0, 1e-3, `{label}: {f.id} weapon`)
 				end
 			end
 			for _, name in LIMBS do

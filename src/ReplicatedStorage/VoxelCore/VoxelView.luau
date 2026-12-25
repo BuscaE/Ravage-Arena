@@ -4,7 +4,9 @@
 -- Visual + collision representation derived from a VoxelGrid. Never read back as voxel truth.
 -- Voxels are covered by box Parts welded to one invisible root part at the grid's minimum corner, so a structure
 -- is a single rigid assembly. The boxes reproduce the voxel geometry exactly; nothing is approximated.
--- Mode "Greedy" merges same-region neighbours into larger boxes. Mode "Voxel" makes one Part per voxel.
+-- Mode "Greedy" merges neighbours that look the same into larger boxes. Mode "Voxel" makes one Part per voxel. Mode "Bare"
+-- makes none: a body that nobody sees or touches as parts (the server's standing fighters) costs nothing until it is cut
+-- up, and its pieces are then built in the mode of the world.
 --
 -- Articulated structures get one invisible carrier part per bone, welded straight to the root with C0 = that bone's
 -- pose. Boxes never span two bones. Carriers have no joints between them: the skeleton hierarchy exists only in
@@ -12,7 +14,7 @@
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 
-export type Mode = "Greedy" | "Voxel"
+export type Mode = "Greedy" | "Voxel" | "Bare"
 type Box = { x: number, y: number, z: number, sx: number, sy: number, sz: number, bone: number, part: Part, weld: Weld }
 export type Poses = { [number]: CFrame } -- bone index -> rest space to structure space; missing = identity
 
@@ -31,6 +33,34 @@ VoxelView.COLORS = COLORS
 
 function VoxelView.color(region: number): Color3
 	return COLORS[(region - 1) % #COLORS + 1]
+end
+
+local CRACK = 0.55 -- brightness of a cracked voxel
+
+-- What boxes may merge over: palette entry and crack for a painted body, else the region. Up to 9 bits.
+local function lookOf(grid: VoxelGrid.VoxelGrid, idx: number): number
+	local look = grid.look
+	if not look then
+		return buffer.readu8(grid.region, idx)
+	end
+	local mark = buffer.readu8(grid.mark, idx)
+	return (if mark % 2 == 1 then look.flesh else buffer.readu8(grid.paint, idx)) + (if mark >= 2 then 256 else 0)
+end
+
+local function dress(part: Part, grid: VoxelGrid.VoxelGrid, key: number)
+	local look = grid.look
+	if not look then
+		part.Color = VoxelView.color(key)
+		return
+	end
+	local entry = look.palette[key % 256]
+	part.Color = if key >= 256 then entry.color:Lerp(Color3.new(), 1 - CRACK) else entry.color
+	part.Material = entry.material
+end
+
+function VoxelView.cellColor(grid: VoxelGrid.VoxelGrid, idx: number): Color3
+	local look = grid.look
+	return if look then look.palette[buffer.readu8(grid.paint, idx)].color else VoxelView.color(buffer.readu8(grid.region, idx))
 end
 
 type Fields = { model: Model, root: Part, mode: Mode, owner: { [number]: Box }, boxCount: number, poses: Poses, carriers: { [number]: Part }, carrierWelds: { [number]: Weld }, group: string }
@@ -101,9 +131,12 @@ end
 
 -- Covers exactly the given occupied cells with boxes. The list must be ascending.
 function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { number })
-	local todo = buffer.create(grid.cells * 2) -- region + 256*bone; 0 = done. Boxes merge only equal keys
+	if self.mode == "Bare" then
+		return
+	end
+	local todo = buffer.create(grid.cells * 4) -- look + 512*bone; 0 = done. Boxes merge only equal keys
 	for _, idx in list do
-		buffer.writeu16(todo, idx * 2, buffer.readu8(grid.region, idx) + 256 * buffer.readu8(grid.bone, idx))
+		buffer.writeu32(todo, idx * 4, lookOf(grid, idx) + 512 * buffer.readu8(grid.bone, idx))
 	end
 	local px, pxy = grid.px, grid.px * grid.py
 	local size = grid.voxelSize
@@ -111,19 +144,19 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 	local greedy = self.mode == "Greedy"
 
 	for _, idx in list do
-		local region = buffer.readu16(todo, idx * 2)
+		local region = buffer.readu32(todo, idx * 4)
 		if region == 0 then
 			continue
 		end
 		local sx, sy, sz = 1, 1, 1
 		if greedy then
-			while buffer.readu16(todo, (idx + sx) * 2) == region do
+			while buffer.readu32(todo, (idx + sx) * 4) == region do
 				sx += 1
 			end
 			local grow = true
 			while grow do
 				for i = 0, sx - 1 do
-					if buffer.readu16(todo, (idx + i + px * sy) * 2) ~= region then grow = false; break end
+					if buffer.readu32(todo, (idx + i + px * sy) * 4) ~= region then grow = false; break end
 				end
 				if grow then sy += 1 end
 			end
@@ -131,7 +164,7 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 			while grow do
 				for j = 0, sy - 1 do
 					for i = 0, sx - 1 do
-						if buffer.readu16(todo, (idx + i + px * j + pxy * sz) * 2) ~= region then grow = false; break end
+						if buffer.readu32(todo, (idx + i + px * j + pxy * sz) * 4) ~= region then grow = false; break end
 					end
 					if not grow then break end
 				end
@@ -142,12 +175,12 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 		local x, y, z = grid:coords(idx)
 		local part = Instance.new("Part")
 		local weld = Instance.new("Weld")
-		local bone = region // 256
+		local bone = region // 512
 		local box: Box = { x = x, y = y, z = z, sx = sx, sy = sy, sz = sz, bone = bone, part = part, weld = weld }
 		local offset = boxOffset(box, size)
 		part.Name = `V_{x + grid.ox}_{y + grid.oy}_{z + grid.oz}`
 		part.Size = Vector3.new(sx, sy, sz) * size
-		part.Color = VoxelView.color(region % 256)
+		dress(part, grid, region % 512)
 		part.TopSurface = Enum.SurfaceType.Smooth
 		part.BottomSurface = Enum.SurfaceType.Smooth
 		part.CanTouch = false
@@ -164,7 +197,7 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 			for j = 0, sy - 1 do
 				for i = 0, sx - 1 do
 					local c = idx + i + px * j + pxy * k
-					buffer.writeu16(todo, c * 2, 0)
+					buffer.writeu32(todo, c * 4, 0)
 					self.owner[c] = box
 				end
 			end
@@ -172,8 +205,11 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 	end
 end
 
--- Call after cells were destroyed. Only boxes that contained a destroyed cell are rebuilt.
+-- Call after cells were destroyed or changed their look. Only boxes that contain one of them are rebuilt.
 function VoxelView.refresh(self: VoxelView, grid: VoxelGrid.VoxelGrid, destroyed: { number })
+	if self.mode == "Bare" then
+		return
+	end
 	local owner = self.owner
 	local survivors: { number } = {}
 	local dirty: { [Box]: boolean } = {}
@@ -205,6 +241,10 @@ end
 -- Hands the boxes covering list to another view whose grid was cropped by (dx,dy,dz) cells.
 -- A box only ever contains connected cells, so it always belongs to exactly one component.
 function VoxelView.transfer(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { number }, to: VoxelView, toGrid: VoxelGrid.VoxelGrid, dx: number, dy: number, dz: number)
+	if self.mode == "Bare" then
+		to:cover(toGrid, toGrid:occupied())
+		return
+	end
 	local moved: { [Box]: boolean } = {}
 	for _, idx in list do
 		local box = self.owner[idx]
@@ -220,6 +260,14 @@ function VoxelView.transfer(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { 
 		end
 		self.owner[idx] = nil :: any
 		to.owner[toGrid:index(x - dx, y - dy, z - dz)] = box
+	end
+end
+
+-- Builds the parts of a body that had none.
+function VoxelView.materialize(self: VoxelView, grid: VoxelGrid.VoxelGrid, mode: Mode)
+	if self.mode == "Bare" then
+		self.mode = mode
+		self:cover(grid, grid:occupied())
 	end
 end
 

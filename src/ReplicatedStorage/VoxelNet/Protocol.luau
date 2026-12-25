@@ -6,50 +6,57 @@
 --   Intent  RemoteEvent            client -> server   5 B
 --   Hello   RemoteEvent            client -> server   2 B, once: "I am listening, send snapshots"
 --   World   RemoteEvent            server -> client   one message per payload, first byte = kind
---   Motion  UnreliableRemoteEvent  server -> client   header 11 B + 23 B per fighter
+--   Motion  UnreliableRemoteEvent  server -> client   header 11 B + 27 B per fighter
 
 local Protocol = {}
 
-Protocol.VERSION = 1
+Protocol.VERSION = 2
 Protocol.FOLDER = "CombatNet"
 -- Move names by wire index. Fixed, so it does not depend on which weapon is held; append only.
-Protocol.MOVES = table.freeze({ "Slash", "Backslash", "Chop", "Kick" })
+Protocol.MOVES = table.freeze({ "Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash" })
+Protocol.MAX_LOADOUT = 4
 Protocol.MAX_DESTROYED = 48 -- destroyed cells listed for effects
-Protocol.MAX_MOTION = 42 -- records per packet; keeps it under the 1000-byte unreliable limit
+Protocol.MAX_MOTION = 36 -- records per packet; keeps it under the 1000-byte unreliable limit
 
-export type IntentKind = "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup"
-export type Intent = { seq: number, kind: IntentKind, move: number, pitch: number } -- pitch in whole degrees
-export type Motion = { id: number, pos: Vector3, yaw: number, phase: number, walk: number, time: number }
+export type IntentKind = "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip"
+-- move: index into MOVES for an attack, place in the loadout for Equip. pitch in whole degrees
+export type Intent = { seq: number, kind: IntentKind, move: number, pitch: number }
+export type Motion = {
+	id: number, pos: Vector3, yaw: number, phase: number, walk: number, time: number,
+	vel: Vector3, turn: number, air: number, -- see Pose.State
+}
 export type Support = { bone: number, point: Vector3 }
 export type Action = {
-	id: number, kind: "Attack" | "Guard" | "Stagger",
+	id: number, kind: "Attack" | "Guard" | "Stagger" | "Death",
 	weapon: string, move: string?, limb: string, pitch: number,
 	startup: number, duration: number,
-	stopAt: number?, releasedAt: number?,
+	stopAt: number?, releasedAt: number?, yaw: number?,
 	from: Action?, fromT: number?,
 }
+export type Flinch = { at: number, yaw: number, power: number }
 
 export type Welcome = { type: "welcome", version: number, yourId: number }
 export type Spawn = {
 	type: "spawn", id: number, rev: number, kit: string, resolution: number,
-	occupancy: buffer, supports: { Support }, missing: { string }, alive: boolean,
+	occupancy: buffer, cracks: buffer, supports: { Support }, missing: { string }, alive: boolean,
 	weapon: string?, hand: string?, motion: Motion,
 	time: number, startTime: number, action: Action?,
 }
 export type Body = {
-	type: "body", id: number, rev: number, occupancy: buffer, supports: { Support },
-	destroyed: { number }, velocity: Vector3,
+	type: "body", id: number, rev: number, occupancy: buffer, cracks: buffer, supports: { Support },
+	destroyed: { number }, velocity: Vector3, flinch: Flinch?,
 }
 -- time: server time of the change; startTime: server time at which actionT was 0.
 export type ActionChange = { type: "action", id: number, time: number, startTime: number, action: Action? }
+-- alive: the fighter is still a posed body; false once it has been left to physics.
 export type StatusChange = { type: "status", id: number, alive: boolean, missing: { string } }
 export type Equipped = { type: "equipped", id: number, weapon: string?, hand: string? }
 export type Removed = { type: "removed", id: number }
 export type Shove = { type: "shove", velocity: Vector3 }
 export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove
 
-local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup" }
-local ACTIONS = { "Attack", "Guard", "Stagger" }
+local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip" }
+local ACTIONS = { "Attack", "Guard", "Stagger", "Death" }
 local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove" }
 local MAX_STRING = 32
 local MAX_SUPPORTS = 64
@@ -86,6 +93,7 @@ local function done(w: Writer): buffer
 end
 -- Each reserves first: reserve may replace the buffer.
 local function u8(w: Writer, v: number) local at = reserve(w, 1); buffer.writeu8(w.b, at, v) end
+local function i8(w: Writer, v: number) local at = reserve(w, 1); buffer.writei8(w.b, at, math.clamp(math.round(v), -127, 127)) end
 local function u16(w: Writer, v: number) local at = reserve(w, 2); buffer.writeu16(w.b, at, v) end
 local function u32(w: Writer, v: number) local at = reserve(w, 4); buffer.writeu32(w.b, at, v) end
 local function f32(w: Writer, v: number) local at = reserve(w, 4); buffer.writef32(w.b, at, v) end
@@ -122,6 +130,7 @@ local function take(r: Reader, size: number): number
 	return at
 end
 local function ru8(r: Reader): number return buffer.readu8(r.b, take(r, 1)) end
+local function ri8(r: Reader): number return buffer.readi8(r.b, take(r, 1)) end
 local function ru16(r: Reader): number return buffer.readu16(r.b, take(r, 2)) end
 local function ru32(r: Reader): number return buffer.readu32(r.b, take(r, 4)) end
 local function finite(v: number): number
@@ -187,8 +196,9 @@ function Protocol.decodeIntent(value: unknown): Intent?
 	end
 	local kind = INTENTS[buffer.readu8(value, 2)]
 	local move, pitch = buffer.readu8(value, 3), buffer.readi8(value, 4)
-	-- An attack names a move; nothing else does.
-	if not kind or math.abs(pitch) > 90 or (if kind == "Attack" then not Protocol.MOVES[move] else move ~= 0) then
+	-- An attack names a move and a change of weapon a place in the loadout; nothing else names anything.
+	if not kind or math.abs(pitch) > 90
+		or (if kind == "Attack" then not Protocol.MOVES[move] elseif kind == "Equip" then move < 1 or move > Protocol.MAX_LOADOUT else move ~= 0) then
 		return nil
 	end
 	return { seq = buffer.readu16(value, 0), kind = kind, move = move, pitch = pitch }
@@ -217,6 +227,8 @@ local function writeMotion(w: Writer, m: Motion)
 	u16(w, math.floor((m.phase % TAU) / TAU * 65536) % 65536)
 	u8(w, math.round(math.clamp(m.walk, 0, 1) * 255))
 	f32(w, m.time)
+	i8(w, m.vel.X * 8); i8(w, m.vel.Z * 8); i8(w, m.turn * 10)
+	u8(w, math.round(math.clamp(m.air * 64, 0, 255)))
 end
 
 local function readMotion(r: Reader): Motion
@@ -225,7 +237,9 @@ local function readMotion(r: Reader): Motion
 	local yaw = ru16(r) / 65536 * TAU
 	local phase = ru16(r) / 65536 * TAU
 	local walk = ru8(r) / 255
-	return { id = id, pos = pos, yaw = yaw, phase = phase, walk = walk, time = rf32(r) }
+	local time = rf32(r)
+	local x, z, turn = ri8(r) / 8, ri8(r) / 8, ri8(r) / 10
+	return { id = id, pos = pos, yaw = yaw, phase = phase, walk = walk, time = time, vel = Vector3.new(x, 0, z), turn = turn, air = ru8(r) / 64 }
 end
 
 function Protocol.encodeMotion(seq: number, time: number, records: { Motion }): buffer
@@ -274,6 +288,7 @@ local function writeAction(w: Writer, a: Action, depth: number)
 	optional(w, a.stopAt)
 	optional(w, a.releasedAt)
 	optional(w, a.fromT)
+	optional(w, a.yaw)
 	local from = if depth < 2 then a.from else nil
 	u8(w, if from then 1 else 0)
 	if from then
@@ -289,7 +304,7 @@ local function readAction(r: Reader, depth: number): Action
 	local move = rname(r)
 	local limb = rstr(r)
 	local pitch, startup, duration = rf32(r), rf32(r), rf32(r)
-	local stopAt, releasedAt, fromT = roptional(r), roptional(r), roptional(r)
+	local stopAt, releasedAt, fromT, yaw = roptional(r), roptional(r), roptional(r), roptional(r)
 	local from: Action? = nil
 	if ru8(r) == 1 then
 		assert(depth < 2, "action nesting too deep")
@@ -298,7 +313,7 @@ local function readAction(r: Reader, depth: number): Action
 	return {
 		id = id, kind = kind :: any, weapon = weapon, move = move, limb = limb, pitch = pitch, startup = startup,
 		duration = if duration < 0 then math.huge else duration,
-		stopAt = stopAt, releasedAt = releasedAt, from = from, fromT = fromT,
+		stopAt = stopAt, releasedAt = releasedAt, from = from, fromT = fromT, yaw = yaw,
 	}
 end
 
@@ -359,17 +374,22 @@ function Protocol.encode(message: Message): buffer
 		u8(w, m.version); u16(w, m.yourId)
 	elseif m.type == "spawn" then
 		u16(w, m.id); u16(w, m.rev % 65536); str(w, m.kit); u8(w, m.resolution)
-		blob(w, m.occupancy); writeSupports(w, m.supports); writeNames(w, m.missing); u8(w, if m.alive then 1 else 0)
+		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports); writeNames(w, m.missing); u8(w, if m.alive then 1 else 0)
 		str(w, m.weapon); str(w, m.hand); writeMotion(w, m.motion)
 		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action)
 	elseif m.type == "body" then
-		u16(w, m.id); u16(w, m.rev % 65536); blob(w, m.occupancy); writeSupports(w, m.supports)
+		u16(w, m.id); u16(w, m.rev % 65536); blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
 		local n = math.min(#m.destroyed, Protocol.MAX_DESTROYED)
 		u8(w, n)
 		for i = 1, n do
 			u16(w, m.destroyed[i])
 		end
 		vec(w, m.velocity)
+		local flinch = m.flinch
+		u8(w, if flinch then 1 else 0)
+		if flinch then
+			f32(w, flinch.at); f32(w, flinch.yaw); f32(w, flinch.power)
+		end
 	elseif m.type == "action" then
 		u16(w, m.id); f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action)
 	elseif m.type == "status" then
@@ -393,6 +413,7 @@ function readers.spawn(r)
 	local id, rev, kit, resolution = ru16(r), ru16(r), rstr(r), ru8(r)
 	assert(resolution >= 1 and resolution <= 8, "bad resolution")
 	local occupancy = rblob(r)
+	local cracks = rblob(r)
 	local supports = readSupports(r)
 	local missing = readNames(r)
 	local alive = ru8(r) == 1
@@ -400,7 +421,7 @@ function readers.spawn(r)
 	local motion = readMotion(r)
 	local time, startTime = rf64(r), rf64(r)
 	return {
-		type = "spawn", id = id, rev = rev, kit = kit, resolution = resolution, occupancy = occupancy,
+		type = "spawn", id = id, rev = rev, kit = kit, resolution = resolution, occupancy = occupancy, cracks = cracks,
 		supports = supports, missing = missing, alive = alive, weapon = weapon, hand = hand, motion = motion,
 		time = time, startTime = startTime, action = readOptionalAction(r),
 	}
@@ -408,6 +429,7 @@ end
 function readers.body(r)
 	local id, rev = ru16(r), ru16(r)
 	local occupancy = rblob(r)
+	local cracks = rblob(r)
 	local supports = readSupports(r)
 	local n = ru8(r)
 	assert(n <= Protocol.MAX_DESTROYED, "too many destroyed cells")
@@ -415,7 +437,17 @@ function readers.body(r)
 	for i = 1, n do
 		destroyed[i] = ru16(r)
 	end
-	return { type = "body", id = id, rev = rev, occupancy = occupancy, supports = supports, destroyed = destroyed, velocity = rvec(r) }
+	local velocity = rvec(r)
+	local flinch: Flinch? = nil
+	if ru8(r) == 1 then
+		local at = rf32(r)
+		local yaw = rf32(r)
+		flinch = { at = at, yaw = yaw, power = rf32(r) }
+	end
+	return {
+		type = "body", id = id, rev = rev, occupancy = occupancy, cracks = cracks, supports = supports,
+		destroyed = destroyed, velocity = velocity, flinch = flinch,
+	}
 end
 function readers.action(r)
 	local id, time, startTime = ru16(r), rf64(r), rf64(r)
@@ -445,56 +477,88 @@ function Protocol.decode(value: unknown): Message?
 	end) :: any
 end
 
--- Occupancy bitmap ---------------------------------------------------------------------------------------------
--- Bit x + sx*(y + sy*z) is set when that cell of the original model is still occupied. 75 bytes for the 11x18x3
--- humanoid. A whole bitmap supersedes every earlier one, so applying it twice or skipping one is harmless.
-type Grid = {
-	sx: number, sy: number, sz: number,
-	index: (any, number, number, number) -> number,
-	isOccupied: (any, number) -> boolean,
-	damage: (any, number, number) -> boolean,
-}
+-- Cell bitmaps -------------------------------------------------------------------------------------------------
+-- One bit for each cell that the undamaged model fills, in index order: set while the cell is still part of the body
+-- (occupancy) or cracked (cracks, empty when nothing is). Server and client build the same model, so they agree on the
+-- order. A whole bitmap supersedes every earlier one, so applying it twice or skipping one is harmless.
+type Grid = { cells: number, state: buffer, mark: buffer, damage: (any, number, number) -> boolean }
+
+local function pack(g: Grid, set: (idx: number) -> boolean): (buffer, boolean)
+	local out = buffer.create(g.cells // 8 + 1)
+	local bit, any = 0, false
+	for idx = 0, g.cells - 1 do
+		if buffer.readu8(g.state, idx) ~= 0 then
+			if set(idx) then
+				any = true
+				buffer.writeu8(out, bit // 8, bit32.bor(buffer.readu8(out, bit // 8), bit32.lshift(1, bit % 8)))
+			end
+			bit += 1
+		end
+	end
+	local exact = buffer.create((bit + 7) // 8)
+	buffer.copy(exact, 0, out, 0, buffer.len(exact))
+	return exact, any
+end
 
 function Protocol.packOccupancy(grid: any): buffer
 	local g = grid :: Grid
-	local out = buffer.create((g.sx * g.sy * g.sz + 7) // 8)
-	local bit = 0
-	for z = 0, g.sz - 1 do
-		for y = 0, g.sy - 1 do
-			for x = 0, g.sx - 1 do
-				if g:isOccupied(g:index(x, y, z)) then
-					local at = bit // 8
-					buffer.writeu8(out, at, bit32.bor(buffer.readu8(out, at), bit32.lshift(1, bit % 8)))
-				end
-				bit += 1
+	return (pack(g, function(idx)
+		return buffer.readu8(g.state, idx) == 1
+	end))
+end
+
+function Protocol.packCracks(grid: any): buffer
+	local g = grid :: Grid
+	local bits, any = pack(g, function(idx)
+		return buffer.readu8(g.state, idx) == 1 and buffer.readu8(g.mark, idx) >= 2
+	end)
+	return if any then bits else buffer.create(0)
+end
+
+-- Cells still there whose bit is `wanted`, ascending; nil when the bitmap belongs to another model.
+local function unpackCells(g: Grid, bits: buffer, wanted: number): { number }?
+	local list: { number } = {}
+	local bit, bytes = 0, buffer.len(bits)
+	for idx = 0, g.cells - 1 do
+		local state = buffer.readu8(g.state, idx)
+		if state ~= 0 then
+			if bit >= bytes * 8 then
+				return nil
 			end
+			if state == 1 and bit32.extract(buffer.readu8(bits, bit // 8), bit % 8) == wanted then
+				table.insert(list, idx)
+			end
+			bit += 1
 		end
 	end
-	return out
+	return if (bit + 7) // 8 == bytes then list else nil
 end
 
 -- Removes from grid every cell the bitmap says is gone. Returns their grid indices, ascending, or nil when the
--- bitmap does not belong to a grid of this size.
+-- bitmap does not belong to this model.
 function Protocol.applyOccupancy(grid: any, bits: buffer): { number }?
 	local g = grid :: Grid
-	if buffer.len(bits) ~= (g.sx * g.sy * g.sz + 7) // 8 then
-		return nil
+	local gone = unpackCells(g, bits, 0)
+	for _, idx in gone or {} do
+		g:damage(idx, 255)
 	end
-	local removed: { number } = {}
-	local bit = 0
-	for z = 0, g.sz - 1 do
-		for y = 0, g.sy - 1 do
-			for x = 0, g.sx - 1 do
-				local idx = g:index(x, y, z)
-				if g:isOccupied(idx) and bit32.band(buffer.readu8(bits, bit // 8), bit32.lshift(1, bit % 8)) == 0 then
-					g:damage(idx, 255)
-					table.insert(removed, idx)
-				end
-				bit += 1
+	return gone
+end
+
+-- Marks cracked cells. Returns those that were not marked before.
+function Protocol.applyCracks(grid: any, bits: buffer): { number }
+	local g = grid :: Grid
+	local fresh: { number } = {}
+	if buffer.len(bits) > 0 then
+		for _, idx in unpackCells(g, bits, 1) or {} do
+			local m = buffer.readu8(g.mark, idx)
+			if m < 2 then
+				buffer.writeu8(g.mark, idx, m + 2)
+				table.insert(fresh, idx)
 			end
 		end
 	end
-	return removed
+	return fresh
 end
 
 return Protocol
