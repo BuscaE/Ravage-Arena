@@ -152,13 +152,7 @@ return function(probe: RemoteEvent, client: Client)
 
 	local function drive()
 		local root, humanoid = capsule()
-		if not root or not humanoid then
-			return
-		end
-		if mode == "speed" then
-			local a = os.clock() * 3
-			humanoid.WalkSpeed = 36
-			humanoid:Move(Vector3.new(math.cos(a), 0, math.sin(a)), false)
+		if not root or not humanoid or mode == "speed" then
 			return
 		end
 		local own = world.fighters[world.yourId]
@@ -214,18 +208,29 @@ return function(probe: RemoteEvent, client: Client)
 		end
 	end
 
+	local function race()
+		local _, humanoid = capsule()
+		if humanoid and mode == "speed" then
+			local a = os.clock() * 3
+			humanoid.WalkSpeed = 36
+			humanoid:Move(Vector3.new(math.cos(a), 0, math.sin(a)), false)
+		end
+	end
+
 	RunService.RenderStepped:Connect(function()
 		renderStepped += 1
 		lastRender = os.clock()
 	end)
-	RunService:BindToRenderStep("CombatBot", Enum.RenderPriority.Camera.Value, function()
-		drive()
-	end)
+	-- The bot walks where the control scripts would: before the Mover, which takes the wish and moves the capsule.
+	RunService:BindToRenderStep("CombatBot", Enum.RenderPriority.Input.Value, drive)
+	-- The cheat goes past the Mover and has the last word on the capsule.
+	RunService:BindToRenderStep("CombatCheat", Enum.RenderPriority.Camera.Value, race)
 	RunService.Heartbeat:Connect(function(dt: number)
 		heartbeats += 1
 		steady = if dt < 0.5 then steady + 1 else 0
 		if not rendering() then
 			drive()
+			race()
 		end
 	end)
 
@@ -337,7 +342,7 @@ return function(probe: RemoteEvent, client: Client)
 			local id = string.match(child.Name, "^Fighter_(%d+)$")
 			if id then
 				table.insert(models, id)
-			elseif child.Name == "Blade" then
+			elseif child.Name == "Weapon" then
 				blades += 1
 			end
 		end
@@ -384,6 +389,11 @@ return function(probe: RemoteEvent, client: Client)
 			end
 		elseif command.cmd == "fight" then
 			mode = "fight"
+			-- nobody is at the keyboard: the control scripts would ask for standing still in every frame
+			local module = player:WaitForChild("PlayerScripts"):FindFirstChild("PlayerModule")
+			if module then
+				(require :: any)(module):GetControls():Disable()
+			end
 		elseif command.cmd == "stop" then
 			mode = "idle"
 			lowerGuard = math.huge
