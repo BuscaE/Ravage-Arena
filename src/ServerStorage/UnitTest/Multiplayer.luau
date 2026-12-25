@@ -7,7 +7,7 @@
 -- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
 -- remotes as a player; this side only tells them when, and watches. The one thing it does to the game itself is
 -- behead the cheating client's fighter (to test attacking while dead) and hold the dummies' attacks during the quiet
--- phases. args.sabotage = "desync" makes one client misreport a voxel: the run must then FAIL.
+-- phases. args.opponents = true brings the game's own opponents instead of the dummies. args.sabotage = "desync" makes one client misreport a voxel: the run must then FAIL.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -263,9 +263,17 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 
 	-- Stops everyone, waits until nothing changes, and compares every client with the server.
 	local sabotaged = false
+	-- With args.opponents: they walk and look about even while their blows are held.
+	local function toggleOpponents()
+		if args.opponents then
+			(ServerStorage:FindFirstChild("CombatProbe") :: BindableFunction):Invoke("calm")
+		end
+	end
+
 	local function settle(label: string, present: { Player }): { [Player]: boolean }
 		local checked: { [Player]: boolean } = {}
 		quiet = true
+		toggleOpponents()
 		for _, player in present do
 			tell(player, { cmd = "stop" })
 		end
@@ -310,6 +318,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		if not before then
 			check(`{label}: server came to rest`, false, "bodies still changing after 25 s; nothing compared")
 			quiet = false
+			toggleOpponents()
 			return checked
 		end
 		local server = before :: { [string]: Checks.Body }
@@ -382,6 +391,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			end
 		end
 		quiet = false
+		toggleOpponents()
 		return checked
 	end
 
@@ -673,7 +683,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		else
 			if run.join then
 				lateJoin()
-				task.wait(3)
+				task.wait(6)
 			end
 			if run.leave then
 				until_(seconds - 3)
