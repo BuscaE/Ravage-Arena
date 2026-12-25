@@ -297,12 +297,16 @@ return function(t)
 		expect.equal(r.destroyed + r.stale, n, "each contact applied once"); expect.equal(r.stale, 0, "stale")
 		expect.equal(#w:commit(a), 0, "second commit is empty")
 	end)
-	case("collision: matches the independent reference for a walking, turning target and 7 scripted swings", function(w)
-		local rng, total = Random.new(11), 0
-		for _, name in { "Waist", "Neck", "Vertical", "Diagonal", "Arm", "Legs", "Waist" } do
-			w:clear()
-			local c = spawn(w, nil, ORIGIN * CFrame.Angles(0, rng:NextNumber(-3, 3), 0) * CFrame.new(0, 0, 2.5))
-			c.speed, c.turn = rng:NextNumber(4, 14), rng:NextNumber(-3, 3)
+	-- One test per swing so that shards can balance. Target heading, speed and turn rate are written out, so every
+	-- engine runs the same poses; each swing must give at least 9 reference voxels (more than 60 over the seven).
+	for i, case_ in {
+		{ "Waist", -3.00, 4.20, -1.70 }, { "Neck", 1.20, 10.15, -1.34 }, { "Vertical", -1.92, 11.76, -2.07 },
+		{ "Diagonal", 2.53, 4.75, 1.35 }, { "Arm", 3.00, 5.00, 0.00 }, { "Legs", -2.16, 9.20, 2.65 }, { "Waist", 1.29, 9.99, 0.39 },
+	} do
+		local name, yaw, speed, turn = case_[1], case_[2], case_[3], case_[4]
+		case(`collision: matches the independent reference for a walking, turning target, scripted swing {i} ({name})`, function(w)
+			local c = spawn(w, nil, ORIGIN * CFrame.Angles(0, yaw, 0) * CFrame.new(0, 0, 2.5))
+			c.speed, c.turn = speed, turn
 			local a = Attack.new(1, Attack.SWINGS[name], ORIGIN * CFrame.new(0, 0, 2.4))
 			local strict, loose = {}, {}
 			local tick = 0
@@ -315,11 +319,11 @@ return function(t)
 				tick += n
 				task.wait()
 			end)[c.structure] or { map = {}, order = {} }
-			total += compare(hits, strict, loose)
-		end
-		expect.truthy(total > 60, "enough contacts to mean something")
-		return `{total} reference voxels, 0 missed, 0 invented`
-	end)
+			local total = compare(hits, strict, loose)
+			expect.truthy(total >= 9, `enough contacts to mean something ({total})`)
+			return `{total} reference voxels, 0 missed, 0 invented`
+		end)
+	end
 	for _, swing in { "Slash", "Chop" } do
 		case(`collision: character-held sword ({swing}) versus a walking target matches the reference`, function(w)
 			local total = 0

@@ -73,7 +73,7 @@ function Probe.run(arena: any, seconds: number?): string
 	-- Bodies change while the reply is in flight, so a client may match any state the server had recently.
 	local seen: { [string]: { [string]: boolean } } = {}
 	local function record()
-		for _, f in arena.fighters do
+		for _, f in if arena then arena.fighters else {} do
 			if f.character.active then
 				local id = tostring(f.id)
 				seen[id] = seen[id] or {}
@@ -96,7 +96,7 @@ function Probe.run(arena: any, seconds: number?): string
 			hitch, hitchAt = dt, os.clock() - sampled
 		end
 	end)
-	local late = catchUp(probe, players)
+	local late = if arena then catchUp(probe, players) else {} -- no game, no motion to be behind on
 	for _, player in players do
 		probe:FireClient(player, duration)
 	end
@@ -124,7 +124,7 @@ function Probe.run(arena: any, seconds: number?): string
 	beats:Disconnect()
 
 	local standing = 0
-	for _, f in arena.fighters do
+	for _, f in if arena then arena.fighters else {} do
 		standing += if f.character.active then 1 else 0
 	end
 	local lines = {
@@ -154,7 +154,9 @@ function Probe.run(arena: any, seconds: number?): string
 			player.Name, r.kbps, r.reliable, r.reliableBytes / duration / 1024, r.packets, r.motionBytes / duration / 1024,
 			r.lost, r.age * 1000, r.oldest * 1000, shown, matched,
 			if #differ > 0 then " | MISMATCH ids " .. table.concat(differ, ",") else "",
-			r.frames, r.frameMs[1], r.frameMs[2], r.frameMs[3], r.worldMs[1], r.worldMs[2], r.worldMs[3]))
+			r.frames, r.frameMs[1], r.frameMs[2], r.frameMs[3], r.worldMs[1], r.worldMs[2], r.worldMs[3])
+			-- Studio draws a window in the background at 15 fps.
+			.. (if r.frameMs[1] > 55 then " (window throttled in the background: frame times are not the game's, ClientWorld times are)" else ""))
 	end
 	table.move(late, 1, #late, #lines + 1, lines)
 	return table.concat(lines, "\n")

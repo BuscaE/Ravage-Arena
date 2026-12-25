@@ -12,6 +12,7 @@ local Humanoid = require(Core.Humanoid)
 local World = require(Lab.World)
 local Arena = require(Lab.Arena)
 local Character = require(Lab.Character)
+local PlayerBinding = require(Lab.Net.PlayerBinding)
 
 local Bench = {}
 local ORIGIN = CFrame.new(0, 0, -120)
@@ -281,7 +282,9 @@ end
 
 -- 7. A real fight: 2, 4, 8 or 16 fighters in ONE arena, so every swing is tested against every body.
 -- One call is one row of the matrix and takes about 3 + seconds. layout "melee": a ring, everyone in reach of a
--- neighbour; "duel": separate pairs. A row is INVALID when the driver errored, nothing was attacked or nothing was cut.
+-- neighbour; "duel": separate pairs; "idle" and "walk": the ring with nobody attacking, standing or walking in circles.
+-- A row is INVALID when the driver errored, or (melee and duel) nothing was attacked or nothing was cut.
+-- Built like CombatServer: standing bodies in a server-made Camera (not replicated), no loose cubes, voxel collision group.
 -- Server numbers only. In a solo Play session the client shares the process: use a server + client test for totals.
 local function summary(list)
 	if #list == 0 then return "-" end
@@ -290,7 +293,12 @@ end
 
 function Bench.arena(fighters, seconds, layout, resolution)
 	seconds, layout, resolution = seconds or 20, layout or "melee", resolution or 1
+	assert(layout == "melee" or layout == "duel" or layout == "idle" or layout == "walk", `unknown layout {layout}`)
+	local peaceful = layout == "idle" or layout == "walk"
 	local folder = newFolder()
+	local hidden = Instance.new("Camera")
+	hidden.Name = "BenchBodies"
+	hidden.Parent = workspace
 	local series = {}
 	local function add(k, v)
 		local list = series[k]
@@ -300,7 +308,8 @@ function Bench.arena(fighters, seconds, layout, resolution)
 	local attacks, cuts, destroyed, detached, respawns, clashes = 0, 0, 0, 0, 0, 0
 	local arena
 	local ok, err = pcall(function()
-		arena = Arena.new(folder, { resolution = resolution })
+		pcall(PlayerBinding.setupCollisions) -- already registered when the combat server runs
+		arena = Arena.new(folder, { resolution = resolution, hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })
 		arena.listener = { clash = function() clashes += 1 end }
 		local world = arena.world
 		local sweepTime, commitTime = 0, 0
@@ -332,7 +341,7 @@ function Bench.arena(fighters, seconds, layout, resolution)
 		local slots, list = {}, {}
 		for i = 1, fighters do
 			local at
-			if layout == "melee" then
+			if layout ~= "duel" then
 				local angle = (i - 1) / fighters * 2 * math.pi
 				at = ORIGIN * CFrame.Angles(0, angle, 0) * CFrame.new(0, 0, math.max(1.7, fighters * 2.6 / (2 * math.pi)))
 			else
@@ -344,6 +353,7 @@ function Bench.arena(fighters, seconds, layout, resolution)
 		end
 		local function place(i)
 			list[i] = arena:spawn({ kit = Humanoid, frame = slots[i].at, weapon = "Sword" })
+			if layout == "walk" then list[i].character.speed, list[i].character.turn = 4, 1.2 end
 		end
 		for i = 1, fighters do place(i) end
 
@@ -356,7 +366,7 @@ function Bench.arena(fighters, seconds, layout, resolution)
 				if not f.status.alive or (f.status.arms == 0 and not action) then
 					arena:remove(f); place(i)
 					respawns += 1
-				elseif clock >= slots[i].next then
+				elseif not peaceful and clock >= slots[i].next then
 					slots[i].next = clock + 0.9
 					f.character.turn = rng:NextNumber(-1, 1)
 					local move = if f.character.now.weapon then ({ "Slash", "Backslash", "Chop" })[rng:NextInteger(1, 3)] else "Kick"
@@ -378,13 +388,15 @@ function Bench.arena(fighters, seconds, layout, resolution)
 			end
 		end
 		local function census()
-			local parts = #world.looseCubes:GetChildren()
+			local parts = 0
 			for _, s in world.structures do parts += s.view.boxCount end
 			local seen, assemblies = {}, 0
-			for _, p in folder:GetDescendants() do
-				if p:IsA("BasePart") then
-					local root = p.AssemblyRootPart
-					if root and not root.Anchored and not seen[root] then seen[root] = true; assemblies += 1 end
+			for _, container in { folder, hidden } do
+				for _, p in container:GetDescendants() do
+					if p:IsA("BasePart") then
+						local root = p.AssemblyRootPart
+						if root and not root.Anchored and not seen[root] then seen[root] = true; assemblies += 1 end
+					end
 				end
 			end
 			add("parts", parts); add("assemblies", assemblies); add("structures", #world.structures); add("drops", #world.drops)
@@ -410,10 +422,11 @@ function Bench.arena(fighters, seconds, layout, resolution)
 	workspace:SetAttribute("BenchPhase", "")
 	if arena then pcall(arena.clear, arena) end
 	folder:Destroy()
+	hidden:Destroy()
 
 	local head = `arena {layout} n{fighters} r{resolution} {seconds}s`
 	if not ok then return `INVALID {head}: driver error: {err}` end
-	if attacks == 0 or cuts == 0 then return `INVALID {head}: {attacks} attacks, {cuts} cuts` end
+	if not peaceful and (attacks == 0 or cuts == 0) then return `INVALID {head}: {attacks} attacks, {cuts} cuts` end
 	local lines = { `{head}: {attacks} attacks, {cuts} cuts, {destroyed} voxels destroyed, {detached} pieces, {clashes} clashes, {respawns} respawns` }
 	for _, group in {
 		{ "server ms p50/p95/max", { "frame", "heartbeat", "physics", "step", "sweep", "commit", "cut", "connectivity" } },

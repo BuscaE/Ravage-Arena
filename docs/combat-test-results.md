@@ -1,6 +1,6 @@
 # Combat test results
 
-State of the working tree on 2026-12-25 (uncommitted, on top of f7adfca). Owner: qa.
+State on 2026-12-25: HEAD d27db36 plus uncommitted work. Owner: qa.
 
 ## How to run
 - Local (no Roblox): `LUNE=path/to/lune.exe tools/test.sh [name filter]`. Pure Luau with stand-in Instances; no physics,
@@ -8,24 +8,44 @@ State of the working tree on 2026-12-25 (uncommitted, on top of f7adfca). Owner:
 - Studio: in Play, server: `require(game.ServerStorage.UnitTest.RunUnitTest)(filter?, timeout?)`. The default timeout of
   10 s per test is too short for G; pass a large one (for example 600).
 
-## Last local run
-167 run, 166 passed, 1 failed, 14 skipped as needing Studio. Wall time 3 min with 4 processes.
+## Runs
+- Studio, whole suite at 18afb02 (run by main): A 22, B 19, C 37, D 30, E 33, F 16 all passed; G 25 of 26. The one
+  failure was the non-number `pitch`, fixed since.
+- Local, 23f0ec9 (run by main): 0 failures. This includes B's and C's non-physics cases; physics was covered by the
+  Studio run above.
+- Local, d27db36 plus the working tree (run by qa): C 38 run, 0 failed, 5 need Studio; G guard cases 10 run, 2 failed;
+  type check 0 findings. `Weapons` and `SwingPose` were being edited at the time (Chop, Kick, High line), so the Chop
+  numbers below are expected to move. The other modules were not rerun after those edits.
 
-| module | run | failed | skipped | covers |
-|---|---:|---:|---:|---|
-| A_Logic | 22 | 0 | 0 | grid, sweep, attack clock, connectivity |
-| B_World | 12 | 0 | 7 | cut transaction, parts match voxels |
-| C_Articulation | 32 | 0 | 5 | posed bodies, moving targets |
-| D_Combat | 28 | 0 | 1 | weapons, attack states, clash, guard |
-| E_Integrity | 33 | 0 | 0 | body status |
-| F_Net | 16 | 0 | 0 | protocol and validation |
-| G_Acceptance | 24 | 1 | 1 | the whole fight through Arena |
+## Guard (local, working tree)
+Share of the voxels cut by the same swing without a guard that a held guard saves, at 2.5 / 3.5 / 4.5 studs.
 
-Open failure: `G validation: bad and illegitimate requests...`: a non-number `pitch` raises in `CombatState.luau`
-(owner: combat). The test stops there, so its `rtt` cases have not run against this tree.
+| swing | unguarded voxels | from the front | from behind | wrong line |
+|---|---:|---|---|---|
+| Slash | 66 | 100 / 100 / 100 % | 8 / 8 / 8 % | Right 17-20 %, High 8 % |
+| Backslash | 66 | 95 / 91 / 85 % | **100 / 100 / 100 %** | Left 8 %, High 8 % |
+| Chop | 6 | 100 / 100 / 100 % | 0 / 0 / 0 % | **Left 100 %** |
 
-The suite does not meet the one-minute target. The five "random" batches take 60 to 80 s of CPU each and are almost all
-`Arena:step`; the fragment budget test and one C reference test are the other long ones. Nothing was dropped or shrunk.
+Two G cases fail on purpose and were not loosened:
+- A held guard stops a Backslash from behind (a clash is reported: the defender's blade is in the path).
+- The Left line stops a Chop as completely as the High line does (also a real clash).
+A Chop only cuts 6 voxels of an unguarded target, so its percentages say little.
+
+Feint report (nothing asserted): a Slash feinted into a Chop against a held guard is saved 100 %, with no clash counted,
+at all three distances.
+
+## Performance, Studio AFTER the pose cache
+Same bench and conditions, run by main, no local runs at the same time (step ms, p50 / p95 / max).
+
+| fighters | BEFORE | AFTER | AFTER frame p50 / p95 | AFTER cut p50 / p95 |
+|---:|---|---|---|---|
+| 8 | 5.0 / 90.5 / 175.6 | 4.7 / 23.0 / 54.2 | 17.0 / 38.3 | 2.8 / 6.9 |
+| 16 | 171.9 / 579.7 / 606.7 | 11.1 / 54.2 / 182.0 | 19.5 / 79.7 | 3.4 / 7.4 |
+
+Studio runs `--!native` modules in the interpreter (main checked: same timing with and without), so all Studio numbers
+are pessimistic and a live server is unmeasured. These rows were taken with the OLD bench, which built bodies in a
+visible folder (they replicated to the client) and spawned loose cubes. `Bench.arena` now builds like `CombatServer`
+and has "idle" and "walk" layouts; it has not been run in Studio in this form.
 
 ## What G establishes (locally)
 - Two attackers on one target give the same surviving voxel ids in every spawn order and with the update list reversed.
@@ -57,17 +77,13 @@ Teammates' local test runs shared the CPU during these, so read them as an upper
 - One cut: p50 4.8 ms, p95 10.5 ms, of which connectivity 1.3 ms.
 - Memory about 2.09 GB total for Studio; Lua heap 3.3 MB.
 - Cause reported by main: each pose was solved again for every attacker, target and 240 Hz tick, twice for a grip.
-  There is no AFTER row yet.
-
-## Run in Studio
-77 of 77 for the baseline before the combat changes (run by main). Nothing later was run by qa.
 
 ## Unproven
 - Everything physical: falling, settling, resting on the floor, impulses. This includes the strengthened asserts in B
   (`sword ...: fragments fall`) and C (`physics: ...`).
 - Walls stopping blades (`studio:` case in G, and the one in D).
-- Guard strength: the G case only asserts that a raised sword protects more than nothing (66 voxels cut unguarded,
-  60 guarded in the triage run). That is not a working guard; the assertion is to be tightened once agreed.
+- Guard in Studio: the cases above have only run locally.
 - Multiplayer: no test with a real client, latency or packet loss. Network traffic and client frame time unmeasured.
-- Performance: `Bench.arena(fighters, seconds, "melee"|"duel", resolution)` was smoke-run locally only, to show that
+- Performance on a live server, and any client cost.
+- The new bench form: `Bench.arena(fighters, seconds, "melee"|"duel"|"idle"|"walk", resolution)` was smoke-run locally only, to show that
   the driver works. Studio server numbers are in the table above; no client numbers.

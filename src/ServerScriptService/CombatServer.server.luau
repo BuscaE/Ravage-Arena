@@ -52,6 +52,15 @@ local worldRemote: RemoteEvent = remote("RemoteEvent", "World")
 local motionRemote: UnreliableRemoteEvent = remote("UnreliableRemoteEvent", "Motion")
 net.Parent = ReplicatedStorage
 
+-- Studio traffic control: args.combat = false runs no game at all, only the measurement of what Studio itself sends.
+if RunService:IsStudio() then
+	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
+	if type(args) == "table" and args.combat == false then
+		(require :: any)(ServerStorage.UnitTest.Multiplayer)(nil, nil, args)
+		return
+	end
+end
+
 PlayerBinding.setupCollisions()
 
 local arena: any = Arena.new(structures, { hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })

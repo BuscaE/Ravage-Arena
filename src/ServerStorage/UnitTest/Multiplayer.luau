@@ -2,6 +2,8 @@
 -- Automated multiplayer session, run from the edit datamodel:
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(n, { combat = true, clients = n, seconds = 15 })
 -- args.phases = any of "fight", "join", "leave", "cheat", "traffic" (nil = all); each brings the setup it needs.
+-- args.crowd = n adds phase "crowd" (off otherwise): n server-driven fighters fight while the clients watch. It runs
+-- last and removes the dummies.
 -- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
 -- remotes as a player; this side only tells them when, and watches. The one thing it does to the game itself is
 -- behead the cheating client's fighter (to test attacking while dead) and hold the dummies' attacks during the quiet
@@ -100,8 +102,13 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 	local players: { [number]: boolean } = {} -- fighter ids that belonged to players
 	local hitCount, destroyed = 0, 0
 	local step = arena.step
+	local stepTimes: { number }? = nil -- seconds per arena.step, while collecting
 	arena.step = function(self: any, dt: number)
+		local began = os.clock()
 		local reports = step(self, dt)
+		if stepTimes then
+			table.insert(stepTimes, os.clock() - began)
+		end
 		for _, r in reports do
 			destroyed += r.destroyed
 			for _, id in r.attacks do
@@ -517,9 +524,15 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 
 	-- In mid swing.
 	local function leave()
+		-- Nothing may meet the leaver's blade: the others stop, the dummies are held, and every swing and stagger ends first.
+		quiet = true
+		for _, player in Players:GetPlayers() do
+			tell(player, { cmd = "stop" })
+		end
+		task.wait(0.5)
 		waitFor(10, function()
 			local f = binding:fighterOf(leaver)
-			return f ~= nil and f.status.alive
+			return f ~= nil and f.status.alive and not acting()
 		end)
 		local fighter = binding:fighterOf(leaver)
 		local asked = os.clock()
@@ -537,7 +550,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		task.wait(0.5)
 		local action = fighter.character.now.action
 		local swings: { number } = started[fighter.id] or {}
-		check("leaver was in mid swing", action ~= nil and action.kind == "Attack", string.format(
+		check("leaver was in mid swing", action ~= nil and action.kind == "Attack" and action.stopAt == nil, string.format(
 			"%s at removal; client saw its swing confirmed: %s (%.2f s after the order), gone %.2f s after it, last swing began %.2f s before that",
 			if action then action.kind else "no action", tostring(leaving ~= nil and leaving.confirmed), confirmedAfter, goneAfter,
 			if #swings > 0 then asked + goneAfter - (swings[#swings] :: number) else -1))
@@ -558,6 +571,10 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			table.insert(left, "body parts")
 		end
 		check("leaver left nothing on the server", #left == 0, if #left > 0 then table.concat(left, ", ") else nil)
+		quiet = false
+		for _, player in Players:GetPlayers() do
+			tell(player, { cmd = "fight" })
+		end
 	end
 
 	local function until_(at: number)
@@ -756,6 +773,141 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		settle("after the cheating", present)
 	end
 
+	-- Crowd: how the game holds up with more fighters than this machine can start clients for --------------------
+	if run.crowd then
+		local size: number = args.crowd or 0
+		if size < 1 then
+			check("crowd phase has a crowd", false, "args.crowd is missing or 0")
+			return
+		end
+		presentNow()
+		local Humanoid = require(ReplicatedStorage.VoxelCore.Humanoid)
+		local floor = (workspace :: any).Combat.Floor :: BasePart
+		local centre = floor.Position + Vector3.new(0, floor.Size.Y / 2, 0)
+		-- The dummies go, so that the total is the players plus the crowd and nothing else.
+		for i = #arena.fighters, 1, -1 do
+			local f = arena.fighters[i]
+			if not playerOf(f) then
+				arena:remove(f)
+			end
+		end
+
+		-- Each walks to the nearest other one and asks for attacks exactly as any caller of the arena does.
+		type Member = { fighter: any, deadFor: number, next: number }
+		local random = Random.new(1)
+		local members: { Member } = {}
+		local attacksAsked, respawns = 0, 0
+		local function nearest(f: any): any
+			local best, distance = nil, math.huge
+			for _, other in members do
+				local g = other.fighter
+				if g ~= f and g.status.alive and g.character.active then
+					local d = (g.character.now.frame.Position - f.character.now.frame.Position).Magnitude
+					if d < distance then
+						best, distance = g, d
+					end
+				end
+			end
+			return best
+		end
+		local function spawn(i: number): any
+			local angle = i / size * 2 * math.pi
+			local at = centre + Vector3.new(math.sin(angle), 0, math.cos(angle)) * (if i % 2 == 0 then 6 else 11)
+			local f = arena:spawn({ kit = Humanoid, frame = CFrame.lookAt(at, centre), weapon = "Sword" })
+			f.character.drive = function(dt: number): CFrame
+				local frame = f.character.now.frame
+				local target = if quiet then nil else nearest(f)
+				if not target then
+					return frame
+				end
+				local way = (target.character.now.frame.Position - frame.Position) * Vector3.new(1, 0, 1)
+				if way.Magnitude < 0.1 then
+					return frame
+				end
+				local position = frame.Position
+				if way.Magnitude > 3.5 then
+					position += way.Unit * math.min(8 * dt, way.Magnitude - 3.5)
+				end
+				return CFrame.lookAlong(position, way.Unit)
+			end
+			return f
+		end
+		for i = 1, size do
+			members[i] = { fighter = spawn(i), deadFor = 0, next = random:NextNumber(0, 1) }
+		end
+		local thinking = RunService.Heartbeat:Connect(function(dt: number)
+			if quiet then
+				return
+			end
+			for i, m in members do
+				local f = m.fighter
+				if not f.status.alive then
+					m.deadFor += dt
+					if m.deadFor > 5 then
+						arena:remove(f)
+						m.fighter, m.deadFor = spawn(i), 0
+						respawns += 1
+					end
+					continue
+				end
+				m.next -= dt
+				local target = nearest(f)
+				if m.next > 0 or not target then
+					continue
+				end
+				if (target.character.now.frame.Position - f.character.now.frame.Position).Magnitude > 5 then
+					continue
+				end
+				m.next = random:NextNumber(0.5, 0.9)
+				if not f.character.now.weapon then
+					arena:request(f, { kind = "Pickup" })
+					arena:request(f, { kind = "Attack", move = "Kick", pitch = 0 })
+				else
+					arena:request(f, { kind = "Attack", move = ({ "Slash", "Backslash", "Chop" })[random:NextInteger(1, 3)], pitch = math.rad(random:NextInteger(-35, 5)) })
+				end
+				attacksAsked += 1
+			end
+		end)
+
+		local total = #present + size
+		note(`crowd: {#present} real clients, {#present} player fighters + {size} server-driven = {total} fighters (dummies removed)`)
+		for _, player in present do
+			tell(player, { cmd = "watch", at = centre })
+		end
+		task.wait(6) -- into the thick of it
+		local cutBefore = destroyed
+		local times: { number } = {}
+		local frames: { number } = {}
+		local beats = RunService.Heartbeat:Connect(function(dt: number)
+			table.insert(frames, dt)
+		end)
+		stepTimes = times
+		local measured: string = (require :: any)(ServerStorage.VoxelLab.Net.Probe).run(arena, 20)
+		stepTimes = nil
+		beats:Disconnect()
+		local function spread(list: { number }): string
+			table.sort(list)
+			local function at(q: number): number
+				return 1000 * (list[math.max(1, math.ceil(#list * q))] or 0)
+			end
+			return string.format("p50 %.1f, p95 %.1f, max %.1f ms (%d samples)", at(0.5), at(0.95), at(1), #list)
+		end
+		note(`crowd of {total} fighters, {#present} real clients: {measured}`)
+		note(`crowd server: arena step {spread(times)}; frame {spread(frames)}`)
+		note(`crowd: {attacksAsked} attacks asked, {destroyed - cutBefore} voxels cut while measuring, {respawns} respawns`)
+		check("the crowd fought while measured", destroyed > cutBefore, `{destroyed - cutBefore} voxels`)
+		check("every client answered the crowd probe", not string.find(measured, "NO REPLY", 1, true))
+		check("every client had caught up before the crowd probe", not string.find(measured, "NOT CAUGHT UP", 1, true))
+		if string.find(measured, "| 0 frames", 1, true) then
+			untested("crowd frame time", "a client rendered no frame while measured")
+		end
+		settle("after the crowd fight", present)
+		thinking:Disconnect()
+		for _, m in members do
+			arena:remove(m.fighter)
+		end
+	end
+
 	-- 5. Numbers
 	presentNow()
 	for _, player in present do
@@ -785,12 +937,47 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
 end
 
+-- No game: connect, then five quiet seconds. What the clients receive here is Studio's own.
+local function control(args: any)
+	local clients: number = args.clients or 2
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "Probe"
+	remote.Parent = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
+	local connected: { [Player]: boolean } = {}
+	remote.OnServerEvent:Connect(function(player: Player, message: any)
+		if type(message) == "table" and message.kind == "connected" then
+			connected[player] = true
+		end
+	end)
+	local till = os.clock() + JOIN_LIMIT
+	local ready = 0
+	repeat
+		task.wait(1)
+		ready = 0
+		for _, player in Players:GetPlayers() do
+			if connected[player] then
+				ready += 1
+			else
+				remote:FireClient(player, { cmd = "connected" })
+			end
+		end
+	until ready >= clients or os.clock() > till
+	task.wait(5)
+	local measured: string = (require :: any)(ServerStorage.VoxelLab.Net.Probe).run(nil, 5)
+	local ok = ready >= clients and not string.find(measured, "NO REPLY", 1, true)
+	StudioTestService:EndTest(`{if ok then "PASS" else "FAIL"}: CONTROL, no game running, {ready}/{clients} clients\n{measured}`)
+end
+
 return function(arena: any, binding: any, args: any)
+	if args.combat == false then
+		control(args)
+		return
+	end
 	local lines: { string } = {}
 	local failed = { 0, 0 } -- failed, not tested
 	local began = os.clock()
 	local done = false
-	local run, header, unknown = Checks.phases(args.phases)
+	local run, header, unknown = Checks.phases(args.phases, args.crowd)
 	for _, name in unknown do
 		failed[1] += 1
 		table.insert(lines, `FAIL unknown phase "{name}"`)
@@ -808,8 +995,9 @@ return function(arena: any, binding: any, args: any)
 			failed[1] += 1
 			table.insert(lines, extra)
 		end
-		table.insert(lines, 1, string.format("%s: %d failed, %d not tested, %s, %d clients, %.0f s", if failed[1] == 0 then "PASS" else "FAIL",
-			failed[1], failed[2], header, args.clients or 2, os.clock() - began))
+		table.insert(lines, 1, string.format("%s: %d failed, %d not tested, %s, %d real clients%s, %.0f s", if failed[1] == 0 then "PASS" else "FAIL",
+			failed[1], failed[2], header, args.clients or 2,
+			if run.crowd then ` + {args.crowd or 0} server-driven fighters in the crowd phase` else "", os.clock() - began))
 		StudioTestService:EndTest(table.concat(lines, "\n"))
 	end
 	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)

@@ -53,10 +53,14 @@ Checks.PHASES = { "fight", "join", "leave", "cheat", "traffic" }
 
 -- Which phases to run (nil = all), and the words the report's header uses for them. A partial run says so and names
 -- what it left out, so that it cannot be read as a full one. Names that are not phases are returned to be failed.
-function Checks.phases(asked: { string }?): ({ [string]: boolean }, string, { string })
+-- "crowd" is extra: it runs only when a crowd size is given or it is asked for, and not running it takes nothing away.
+function Checks.phases(asked: { string }?, crowd: number?): ({ [string]: boolean }, string, { string })
 	local run: { [string]: boolean }, unknown: { string } = {}, {}
+	if not asked and (crowd or 0) > 0 then
+		run.crowd = true
+	end
 	for _, name in asked or Checks.PHASES do
-		if table.find(Checks.PHASES, name) then
+		if name == "crowd" or table.find(Checks.PHASES, name) then
 			run[name] = true
 		else
 			table.insert(unknown, name)
@@ -68,6 +72,10 @@ function Checks.phases(asked: { string }?): ({ [string]: boolean }, string, { st
 	end
 	local header = if #skipped == 0 then "all phases"
 		else `PARTIAL: ran {if #ran > 0 then table.concat(ran, "+") else "no phase"}, NOT run {table.concat(skipped, "+")}`
+	if run.crowd then
+		header = if #skipped == 0 then header .. " + crowd" elseif #ran == 0 then `PARTIAL: ran crowd, NOT run {table.concat(skipped, "+")}`
+			else `PARTIAL: ran {table.concat(ran, "+")}+crowd, NOT run {table.concat(skipped, "+")}`
+	end
 	return run, header, unknown
 end
 

@@ -369,6 +369,19 @@ return function(probe: RemoteEvent, client: Client)
 			task.wait(0.5)
 			connection:Disconnect()
 			probe:FireServer({ kind = "age", age = oldest })
+		elseif command.cmd == "connected" then
+			-- For the control run, which has no fighter to be ready with.
+			if steady >= 60 then
+				probe:FireServer({ kind = "connected" })
+			end
+		elseif command.cmd == "watch" then
+			-- Stand still and look at a place, so that what happens there is drawn.
+			mode = "idle"
+			local camera = workspace.CurrentCamera
+			if camera then
+				camera.CameraType = Enum.CameraType.Scriptable
+				camera.CFrame = CFrame.lookAt(command.at + Vector3.new(0, 18, 30), command.at)
+			end
 		elseif command.cmd == "fight" then
 			mode = "fight"
 		elseif command.cmd == "stop" then
@@ -383,6 +396,10 @@ return function(probe: RemoteEvent, client: Client)
 			probe:FireServer({ kind = `done_{command.what}`, claimed = claimed })
 		elseif command.cmd == "leave" then
 			mode = "idle"
+			local root = capsule()
+			if root then
+				look(root.CFrame.LookVector, 0) -- level, so that no swing meets the floor
+			end
 			local test: any = game:GetService("StudioTestService")
 			-- Leave in the middle of a swing. Swings are asked for without pause, so that one chains into the next and the
 			-- fighter is still swinging however long the disconnect takes; go once the server has confirmed one (a

@@ -57,7 +57,7 @@ local services: { [string]: any } = {
 		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
 	},
 	Players = { GetPlayers = function() return {} end },
-	HttpService = {}, AssetService = {}, PhysicsService = {}, CollectionService = {},
+	HttpService = {}, AssetService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = function() end }, CollectionService = {},
 }
 for _, name in SERVICES do
 	services[name] = node(name, nil)
