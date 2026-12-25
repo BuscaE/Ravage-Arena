@@ -157,7 +157,7 @@ seconds; pieces of up to `CrumbVoxels` cells go first and after `CrumbLifetime`.
 ### Replication
 Live bodies exist as parts on the server only (container: a server-created `Camera`; verified not to replicate in this
 engine build, and guarded at run time). Clients build their own body from kit + occupancy bitmap and pose it with
-`Pose.solve`. A cut sends the **whole occupancy bitmap** (75 bytes at resolution 1), not a delta: a later message always
+`Pose.solve`. A cut sends the **whole occupancy bitmap** (75 bytes for the mannequin; Player 499, Raider 760, Brute 1350), not a delta: a later message always
 supersedes an earlier one, so a gap cannot corrupt a client. Fragments and corpses are ordinary replicated physics parts.
 Measured reason: engine replication of posed bodies costs about 28 KB/s per body per client (452 KB/s for 16 bodies).
 
