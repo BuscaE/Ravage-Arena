@@ -215,8 +215,8 @@ return function(t)
 	end
 
 	-- A target that stands still and is replaced whenever it dies: how often each one strikes, and how it rests.
-	local function rhythm(kind: string, seconds: number)
-		local s = setup(kind, 11)
+	local function rhythm(kind: string, seconds: number, seed: number?)
+		local s = setup(kind, seed or 11)
 		local foe = s.add(kind, CFrame.identity)
 		local p = player(s.arena, CFrame.new(0, 0, -6), "Longsword")
 		local openers, lastId, ended, shortest, inSwing = 0, 0, nil :: number?, math.huge, false
@@ -242,6 +242,11 @@ return function(t)
 	t.test("rhythm: the Brute commits to fewer blows than the Raider and both rest between them", function()
 		local raider, restA, feints = rhythm("Raider", 40)
 		local brute, restB = rhythm("Brute", 40)
+		-- a feint is one blow in five or six: one bout of a dozen blows may well have none
+		for seed = 12, 14 do
+			if feints > 0 then break end
+			feints = select(3, rhythm("Raider", 40, seed))
+		end
 		expect.truthy(feints > 0, "the Raider never feinted")
 		expect.truthy(brute < raider, `Brute {brute}, Raider {raider} a minute`)
 		expect.truthy(restB > 0.25, `the Brute swung again after {restB} s`)

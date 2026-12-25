@@ -46,6 +46,7 @@ type Fields = {
 	reaction: number, reactionAt: number,
 	heading: Vector3, face: Vector3?, move: Vector3,
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, retreatUntil: number, punishUntil: number,
+	respiteUntil: number, limbs: { [any]: number }, -- fighter -> the arms and legs it was last seen with
 	side: number, sideAt: number,
 	met: { [any]: boolean }, sloppy: number, -- extra studs the next attack is started from
 	judged: { [any]: string }, opened: { [any]: string }, -- fighter -> the last swing and opening weighed
@@ -72,7 +73,7 @@ function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, i
 		state = "Idle" :: State, tracks = {}, target = nil,
 		reaction = draw(rng, archetype.reaction), reactionAt = 0,
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero,
-		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, retreatUntil = 0, punishUntil = 0,
+		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, retreatUntil = 0, punishUntil = 0, respiteUntil = 0, limbs = {},
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0,
 		intent = nil, intentUntil = 0,
 		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil,
@@ -269,6 +270,11 @@ local function feint(self: Brain, now: number): boolean
 	return true
 end
 
+-- Strikes are written for the right hand: the left swings them the other way round.
+local function handed(self: Brain, yaw: number): number
+	return if self.fighter.character.now.hand == "LeftArm" then -yaw else yaw
+end
+
 -- Asks for the next move of the combo shortly before the running one can chain.
 local function followUp(self: Brain, distance: number, reach: number, finishing: boolean, now: number)
 	local swing = self.swing
@@ -282,11 +288,11 @@ local function followUp(self: Brain, distance: number, reach: number, finishing:
 		swing.step += 1
 	end
 	local move = swing.plan[swing.step + 1]
-	if not move or swing.asked > swing.step or action.stopAt or distance > reach + 0.8 then
+	if not move or swing.asked > swing.step or action.stopAt or now < self.respiteUntil or distance > reach + 0.8 then
 		return
 	end
 	local running = Weapons.get(action.weapon).moves[action.move :: string]
-	if now - self.fighter.machine.since >= action.startup + running.active + running.chainAt - 0.18 then
+	if now - self.fighter.machine.since >= action.startup + running.active + math.max(running.chainAt - 0.18, 0.02) then -- late enough to have seen what the last one did
 		swing.asked = swing.step + 1
 		local pitch = swing.pitch
 		local strikes = self.archetype.strikes[action.weapon]
@@ -297,7 +303,7 @@ local function followUp(self: Brain, distance: number, reach: number, finishing:
 			if not follow then
 				return -- no blow of that kind from here that is not through the middle
 			end
-			pitch, swing.yaw = follow.pitch, follow.yaw
+			pitch, swing.yaw = follow.pitch, handed(self, follow.yaw)
 		end
 		self.io.request({ kind = "Attack", move = move, pitch = pitch })
 	end
@@ -394,6 +400,13 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	local kickReach = math.max(Tactics.reach(body, "Kick") + radius, 2.4)
 
 	local action = fighter.machine.action
+	local whole = seen.arms + seen.legs
+	if whole < (self.limbs[target] or whole) then
+		self.respiteUntil = now + draw(rng, a.respite)
+		self.retreatUntil, self.punishUntil = now + 0.7, 0
+	end
+	self.limbs[target] = whole
+
 	if action and action.kind == "Guard" then
 		self.state, self.move = "Guard", if distance > reach - 0.5 then direction * a.walk else Vector3.zero
 		if not action.releasedAt and ((now >= self.wardUntil and now - self.threatAt > GUARD_HOLD) or now - self.guardSince > GUARD_MOST) then
@@ -416,7 +429,10 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		end
 		-- steps in behind the blow, but not into the other body
 		self.move = if distance > reach - 1.2 and not a.strikes[action.weapon] then direction * 0.5 else Vector3.zero
-		followUp(self, distance, reach, Tactics.finishable(seen), now)
+		-- it sees at once what its own blow has just cut off, and does not go on into the rest
+		if target.status.arms + target.status.legs >= whole then
+			followUp(self, distance, reach, Tactics.finishable(seen), now)
+		end
 		return
 	elseif action then
 		self.state, self.move = "Recover", Vector3.zero
@@ -443,7 +459,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	end
 	local punishing = now < self.punishUntil
 
-	local rested = now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
+	local rested = now >= self.respiteUntil and now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
 	if not self.met[target] then
 		self.met[target] = true
 		self.nextAttack = math.max(self.nextAttack, now + draw(rng, a.greet))
@@ -493,7 +509,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	end
 
 	if turn and not self.guardAt then
-		local line = if intent then turned(mark, intent.yaw) else direction
+		local line = if intent then turned(mark, handed(self, intent.yaw)) else direction
 		self.face = line
 		local aimed = self.heading:Dot(line) >= math.cos(if intent then 0.2 else AIMED)
 		local clear = self.tracks[target].visible and self.io.visible(Perception.eye(fighter), Perception.eye(target))
@@ -513,16 +529,17 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 			elseif strikes and intent and (punishing or impatient or rng:NextNumber() < a.aggression * (if hopping then 0.6 else 1)) then
 				-- where the other will be when the blow arrives, if it keeps coming
 				local closing = math.max(-seen.velocity:Dot(direction), 0)
-				local arrival = distance - closing * (if a.tempo > 1.4 then 0.45 else 0.7)
+				local arrival = distance - math.min(closing * (if a.tempo > 1.4 then 0.8 else 0.7), if a.tempo > 1.4 then 5 else 1)
 				local function fits(s: Archetypes.Strike): boolean
 					-- somebody already close is struck with the close blows, however fast they are still coming
 					local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival
-					return low >= s.near - 0.6 and arrival <= s.far + 0.2 -- beyond that the same blow goes through the middle
+					-- beyond that the same blow goes through the middle
+					return low >= s.near - 0.6 and arrival <= s.far + 0.2
 				end
 				local chosen: Archetypes.Strike? = if fits(intent) then intent else nil
 				if not chosen and (punishing or impatient or distance < intent.near) then
 					chosen = Tactics.strike(strikes, rng, finishing, fits)
-					if chosen and self.heading:Dot(turned(mark, chosen.yaw)) < math.cos(0.2) then
+					if chosen and self.heading:Dot(turned(mark, handed(self, chosen.yaw))) < math.cos(0.2) then
 						self.intent, chosen = chosen, nil -- turns to it first
 					end
 				end
@@ -533,7 +550,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 						table.insert(plan, next[rng:NextInteger(1, #next)])
 					end
 					local pitch = chosen.pitch + rng:NextNumber(-0.03, 0.03)
-					if begin(self, target, plan, pitch, now, chosen.yaw) then
+					if begin(self, target, plan, pitch, now, handed(self, chosen.yaw)) then
 						self.state = if punishing then "Punish" else "Attack"
 						return
 					end
@@ -590,7 +607,7 @@ end
 
 -- Lets go of everything held about fighters who are dead or gone, so that their bodies can be collected.
 function Brain.forget(self: Brain, living: { [any]: boolean })
-	for _, map in { self.tracks, self.met, self.judged, self.opened } :: { { [any]: any } } do
+	for _, map in { self.tracks, self.met, self.judged, self.opened, self.limbs } :: { { [any]: any } } do
 		for fighter in map do
 			if not living[fighter] then
 				map[fighter] = nil

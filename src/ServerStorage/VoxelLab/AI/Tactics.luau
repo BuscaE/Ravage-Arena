@@ -111,9 +111,10 @@ local function weighted(combos: { Archetypes.Combo }, rng: Random): { string }
 	return combos[#combos].moves
 end
 
--- Is it already hurt or helpless enough that the blow through the middle is the thing to do?
+-- Is it helpless enough that the blow through the middle is the thing to do? Somebody short of one limb still
+-- gets to use what is left.
 function Tactics.finishable(seen: Perception.Seen): boolean
-	return seen.arms < 2 or seen.legs < 2 or not seen.weapon or seen.action == "Stagger"
+	return seen.arms + seen.legs <= 2 or not seen.weapon or seen.action == "Stagger"
 end
 
 -- One of the strikes that `fits`, by weight; finishing blows only when `finishing`, and then before the others.
