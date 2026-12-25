@@ -48,13 +48,14 @@ function CombatState.new(): Machine
 end
 
 -- The guard line for a player who did not name one: the one that meets the swing coming from the nearest attacker in
--- front. nil when nothing is coming, so that the caller leaves the guard where it is (or takes the default).
-function CombatState.guardLine(weapon: string, defender: CFrame, threats: { Threat }): string?
+-- front, and that swing's pitch, for a player who did not aim the guard either. nil when nothing is coming, so that the
+-- caller leaves the guard where it is (or takes the default).
+function CombatState.guardLine(weapon: string, defender: CFrame, threats: { Threat }): (string?, number?)
 	local own = Weapons.all[weapon]
 	if not own or not own.guard then
-		return nil
+		return nil, nil
 	end
-	local best: string?, nearest = nil :: string?, math.huge
+	local best: string?, pitch: number?, nearest = nil :: string?, nil :: number?, math.huge
 	local flat = Vector3.new(1, 0, 1)
 	for _, threat in threats do
 		local a = threat.action
@@ -75,10 +76,10 @@ function CombatState.guardLine(weapon: string, defender: CFrame, threats: { Thre
 		end
 		local line = Weapons.guardAgainst(own, move.id, threat.side)
 		if line then
-			best, nearest = line, distance
+			best, pitch, nearest = line, a.pitch, distance
 		end
 	end
-	return best
+	return best, pitch
 end
 
 local function working(w: Weapons.Weapon, caps: Caps): number

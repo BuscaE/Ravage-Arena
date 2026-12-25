@@ -20,6 +20,7 @@ export type Participant = {
 	knots: { number }?, -- where the path bends (ends of sweep segments)
 	seen: ((attacker: number, alpha: number) -> CFrame)?, -- Guard: the pose the attacker saw (lag compensation)
 	parry: ((alpha: number) -> boolean)?, -- Guard: is a block at this moment a parry
+	against: ((attacker: number) -> boolean)?, -- Guard: can it be braced against this attacker at all
 }
 export type Wall = { id: number, alpha: number }
 export type Kind = "Clash" | "Blocked" | "Parried" | "Wall"
@@ -148,6 +149,9 @@ function ClashSweep.resolve(participants: { Participant }, walls: { Wall }?): ({
 			end
 			if a.kind == "Guard" then
 				a, b = b, a
+			end
+			if b.against and not b.against(a.id) then
+				continue
 			end
 			local lo, hi = math.max(a.from, b.from), math.min(a.to, b.to)
 			if hi - lo <= 1e-9 then

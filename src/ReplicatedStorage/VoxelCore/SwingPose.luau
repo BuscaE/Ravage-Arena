@@ -22,6 +22,9 @@ function SwingPose.direction(arc: Weapons.Arc, pitch: number, u: number, side: n
 	local d = raw(arc, pitch, th)
 	local t = (raw(arc, pitch, th + 1e-3) - raw(arc, pitch, th - 1e-3)) * math.sign(arc.to - arc.from)
 	t = (t - d * t:Dot(d)).Unit
+	-- A vertical arc starts from a shoulder or hip beside the body; turned inward it crosses the midline in reach.
+	local inward = CFrame.Angles(0, arc.inward, 0)
+	d, t = inward * d, inward * t
 	if side < 0 then
 		return Vector3.new(-d.X, d.Y, d.Z), Vector3.new(-t.X, t.Y, t.Z)
 	end

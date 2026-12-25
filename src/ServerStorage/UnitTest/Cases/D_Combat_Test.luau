@@ -524,6 +524,17 @@ return function(t)
 		events = ClashSweep.resolve({ swing, own })
 		expect.equal(#events, 0, "own weapon")
 	end)
+	t.test("clash: a guard stops only a swing it can be braced against", function()
+		local swing = bar(1, "Swing", -1.2, 0.8, 0)
+		local asked
+		local function guard(braced)
+			return bar(2, "Guard", 0, 0, 0, { against = function(attacker) asked = attacker; return braced end })
+		end
+		local events, stops = ClashSweep.resolve({ swing, guard(false) })
+		expect.equal(#events, 0, "the swing goes through"); expect.equal(stops[1], nil); expect.equal(asked, 1, "asked about the attacker")
+		events, stops = ClashSweep.resolve({ swing, guard(true) })
+		expect.equal(#events, 1); expect.equal(stops[1].reason, "Blocked")
+	end)
 	t.test("clash: a guard that finishes rising mid-step does not sweep in from where it was not", function()
 		-- a blade resting high above the guard, on the way from the "not there" pose far overhead
 		local far = CFrame.new(0, 1e6, 0)
@@ -655,8 +666,12 @@ return function(t)
 			return { frame = frame, action = a, t = o.t or 0.1, side = o.side or 1 }
 		end
 		local function choose(...): string?
-			return CombatState.guardLine("Sword", defender, { ... })
+			return (CombatState.guardLine("Sword", defender, { ... }))
 		end
+		local aimed = threat("Slash", 0, -4)
+		aimed.action = attack("Slash", -0.3)
+		local line, pitch = CombatState.guardLine("Sword", defender, { aimed })
+		expect.equal(line, "Left"); expect.equal(pitch, -0.3, "the attack's height")
 		expect.equal(choose(), nil)
 		expect.equal(choose(threat("Slash", 0, -4)), "Left")
 		expect.equal(choose(threat("Backslash", 0, -4)), "Right")
@@ -670,7 +685,49 @@ return function(t)
 		expect.equal(choose(threat("Slash", 0, -4, { t = 0.45 })), nil, "already recovering")
 		expect.equal(choose(threat("Slash", 0, -4, { stopAt = 0.3, t = 0.35 })), nil, "already stopped")
 		expect.equal(choose(threat("Kick", 0, -2)), nil, "a blade guard has no line for a kick")
-		expect.equal(CombatState.guardLine("Kick", defender, { threat("Slash", 0, -4) }), nil, "no guard at all")
+		expect.equal((CombatState.guardLine("Kick", defender, { threat("Slash", 0, -4) })), nil, "no guard at all")
+	end)
+
+	t.test("vertical arcs: a chop and a kick hit what stands straight ahead", function()
+		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
+		local function cut(move, distance, offset): { [number]: number }
+			local folder = Instance.new("Folder")
+			folder.Parent = workspace
+			local arena = Arena.new(folder, { looseCubes = false, resolution = 1 })
+			local a = arena:spawn({ frame = CFrame.new(), weapon = "Sword" })
+			local v = arena:spawn({ frame = CFrame.new(offset, 0, -distance) * CFrame.Angles(0, math.pi, 0) })
+			local regions = v.character.structure.grid.region
+			local lost: { [number]: number } = {}
+			arena.listener = {
+				damaged = function(_, cells)
+					for _, idx in cells do
+						local region = buffer.readu8(regions, idx)
+						lost[region] = (lost[region] or 0) + 1
+					end
+				end,
+			}
+			assert(arena:request(a, { kind = "Attack", move = move, pitch = 0 }))
+			for _ = 1, 45 do
+				arena:step(1 / 60)
+			end
+			arena:clear()
+			folder:Destroy()
+			return lost
+		end
+		for _, distance in { 2.5, 3.5, 4.5 } do
+			for _, offset in { -0.3, 0, 0.3 } do
+				local lost = cut("Chop", distance, offset)
+				local core = (lost[VoxelGrid.Region.Head] or 0) + (lost[VoxelGrid.Region.Torso] or 0)
+				expect.truthy(core >= 10, `chop at {distance}, offset {offset}: {core} head and torso voxels`)
+			end
+			task.wait()
+		end
+		for _, distance in { 1.5, 2, 2.4 } do
+			for _, offset in { -0.45, 0, 0.45 } do
+				expect.truthy(next(cut("Kick", distance, offset)) ~= nil, `kick at {distance}, offset {offset} connects`)
+			end
+			task.wait()
+		end
 	end)
 
 	-- OBSTACLES (need the engine) -----------------------------------------------

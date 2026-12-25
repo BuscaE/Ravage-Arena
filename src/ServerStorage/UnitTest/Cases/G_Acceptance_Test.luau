@@ -5,6 +5,7 @@ return function(t)
 	local Core = game:GetService("ReplicatedStorage").VoxelCore
 	local Config = require(Core.Config)
 	local Humanoid = require(Core.Humanoid)
+	local Weapons = require(Core.Weapons)
 	local Plan = require(Core.HumanoidBody)
 	local Arena = require(ServerStorage.VoxelLab.Arena)
 	local World = require(ServerStorage.VoxelLab.World)
@@ -527,16 +528,143 @@ return function(t)
 		finish(sc, { a })
 		return v, a
 	end
-	with("guard: a raised sword stops a frontal slash that otherwise cuts", function(sc)
-		local v = frontal(sc, false, "Sword")
-		local open = Support.count(lost(sc, v))
-		expect.truthy(open > 0, "control: unguarded target is cut")
-		sc.arena:clear(); sc.spawned = 0
-		local g = frontal(sc, true, "Sword")
-		expect.truthy(sc.events.clash >= 1, "a clash was reported")
-		expect.truthy(Support.count(lost(sc, g)) < open, `guard protects ({Support.count(lost(sc, g))} against {open})`)
-		return `{open} voxels unguarded, {Support.count(lost(sc, g))} guarded`
+	-- One swing at an armed defender. guard: false = none, true = GuardUp without a line (the server picks and follows),
+	-- or a line name. behind: the defender has its back to the attacker. off: degrees the attacker stands away from the
+	-- front (or back) of the defender, facing it. Returns the defender's lost voxels.
+	local function guarded(move: string, dist: number, behind: boolean, guard: boolean | string, feint: string?, off: number?)
+		local sc = scene()
+		local v = spawn(sc, ORIGIN * CFrame.Angles(0, if behind then 0 else math.pi, 0), "Sword")
+		local a = spawn(sc, ORIGIN * CFrame.Angles(0, math.rad(off or 0), 0) * CFrame.new(0, 0, dist), "Sword")
+		step(sc)
+		if guard then
+			local ok, why = sc.arena:request(v, { kind = "GuardUp", move = if guard == true then nil else guard })
+			expect.truthy(ok, `guard {tostring(guard)} accepted: {why}`)
+		end
+		for _ = 1, 12 do step(sc) end
+		expect.truthy(attack(sc, a, move, 0), "attack")
+		local followed = true
+		if feint then
+			for _ = 1, 3 do step(sc) end
+			followed = sc.arena:request(a, { kind = "Feint" })
+			if followed then
+				for _ = 1, 3 do step(sc) end
+				followed = attack(sc, a, feint, 0)
+			end
+		end
+		finish(sc, { a })
+		local result = lost(sc, v)
+		local clashes = sc.events.clash
+		destroyScene(sc)
+		return result, clashes, followed
+	end
+	-- Share of the voxels the same swing cuts without a guard that the guard saved.
+	local function saved(open, held): number
+		return 1 - (Support.count(open) - Support.count(Support.minus(open, held))) / Support.count(open)
+	end
+	local DISTANCES = { 2.5, 3.5, 4.5 }
+	local function percent(x: number): string
+		return `{math.floor(x * 100 + 0.5)}%`
+	end
+	-- Runs every combination before judging, so that a failure shows the whole picture.
+	local function judge(move: string, behind: boolean, passes: (number) -> boolean)
+		local out, failed, measured = {}, {}, 0
+		for _, dist in DISTANCES do
+			local open = guarded(move, dist, behind, false)
+			if Support.count(open) == 0 then
+				table.insert(out, `{dist}: swing cuts nothing`)
+				continue
+			end
+			measured += 1
+			local share = saved(open, (guarded(move, dist, behind, true)))
+			local line = `{dist}: {percent(share)} of {Support.count(open)}`
+			table.insert(out, line)
+			if not passes(share) then table.insert(failed, line) end
+			task.wait()
+		end
+		return table.concat(out, ", "), failed, measured
+	end
+	for _, move in { "Slash", "Backslash", "Chop" } do
+		t.test(`guard: from the front, a held guard saves at least 80% against a {move} at 2.5, 3.5 and 4.5 studs`, function()
+			local report, failed, measured = judge(move, false, function(share) return share >= 0.8 end)
+			expect.truthy(measured >= 2, `the unguarded swing cuts ({report})`)
+			expect.equal(#failed, 0, `below 80% ({report}) failures`)
+			return report
+		end)
+		t.test(`guard: from behind, it saves less than 10% against a {move}`, function()
+			local report, failed, measured = judge(move, true, function(share) return share < 0.1 end)
+			expect.truthy(measured >= 2, `the unguarded swing cuts ({report})`)
+			expect.equal(#failed, 0, `protects the back ({report}) failures`)
+			return report
+		end)
+		-- "clearly worse": at least 30 percentage points less than the line that meets the swing
+		t.test(`guard: a wrongly named line is clearly worse than the right one against a {move}`, function()
+			local sword = Weapons.all.Sword.guard
+			local right = sword.blocks[move]
+			local out, failed = {}, {}
+			for _, dist in DISTANCES do
+				local open = guarded(move, dist, false, false)
+				if Support.count(open) == 0 then continue end
+				local good = saved(open, (guarded(move, dist, false, right)))
+				for line in sword.lines do
+					if line == right then continue end
+					local bad = saved(open, (guarded(move, dist, false, line)))
+					local text = `{dist}: {right} {percent(good)}, {line} {percent(bad)}`
+					table.insert(out, text)
+					if not (bad <= good - 0.3) then table.insert(failed, text) end
+					task.wait()
+				end
+			end
+			expect.truthy(#out > 0, "something was measured")
+			expect.equal(#failed, 0, `not clearly worse: {table.concat(failed, "; ")} failures`)
+			return table.concat(out, "; ")
+		end)
+	end
+	t.test("guard: it blocks an attacker 80 degrees off the defender's facing and not one 100 degrees off", function()
+		local out, failed, blocked = {}, {}, 0
+		for _, off in { 80, -80, 100, -100 } do
+			for _, move in { "Slash", "Backslash", "Chop" } do
+				for _, dist in DISTANCES do
+					local open = guarded(move, dist, false, false, nil, off)
+					if Support.count(open) == 0 then
+						table.insert(out, `{off} {move} {dist}: cuts nothing`)
+						continue
+					end
+					local held, clashes = guarded(move, dist, false, true, nil, off)
+					local share = saved(open, held)
+					local line = `{off} {move} {dist}: saved {percent(share)} of {Support.count(open)}, clashes {clashes}`
+					table.insert(out, line)
+					-- A raised arm is body in another place, so the cut differs a little even where nothing is blocked.
+					if math.abs(off) > 90 then
+						if clashes ~= 0 or share >= 0.5 then table.insert(failed, line) end
+					elseif clashes > 0 then
+						blocked += 1
+					end
+					task.wait()
+				end
+			end
+		end
+		expect.equal(#failed, 0, `braced from behind the side: {table.concat(failed, "; ")} failures`)
+		expect.truthy(blocked > 0, `nothing is blocked at 80 degrees ({table.concat(out, "; ")})`)
+		return table.concat(out, "; ")
 	end)
+	-- Report only: whether a feint should beat a held guard is a design choice.
+	t.test("guard: report - a Slash feinted into a Chop against a held guard", function()
+		local out = {}
+		for _, dist in DISTANCES do
+			local open = guarded("Chop", dist, false, false)
+			local held, clashes, followed = guarded("Slash", dist, false, true, "Chop")
+			if not followed then
+				table.insert(out, `{dist}: feint or follow-up refused`)
+			elseif Support.count(open) == 0 then
+				table.insert(out, `{dist}: a Chop cuts nothing`)
+			else
+				table.insert(out, `{dist}: saved {percent(saved(open, held))} of {Support.count(open)}, clashes {clashes}`)
+			end
+			task.wait()
+		end
+		return table.concat(out, ", ")
+	end)
+
 	local function wall(sc, z: number)
 		local p = Instance.new("Part")
 		p.Name, p.Anchored, p.Size = "Wall", true, Vector3.new(12, 10, 0.05)

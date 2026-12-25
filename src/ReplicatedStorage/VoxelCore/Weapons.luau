@@ -17,6 +17,7 @@ export type Arc = {
 	from: number, to: number, -- angle in the plane at the start and end of the active window, right-hand view
 	pitchMin: number, pitchMax: number, -- limits of the player's aim
 	twist: number, -- torso yaw travelled during the active window
+	inward: number, -- yaw of the whole arc towards the midline
 }
 export type Move = {
 	id: string,
@@ -61,7 +62,7 @@ local SWORD_LINES = {
 	Left = {
 		{ -1.23, -0.14, -1.14, -1.45, 0.10 },
 		{ -1.24, 0.06, -1.28, -0.70, 0.10 },
-		{ -0.86, 0.62, -1.98, -0.43, 0.13 },
+		{ -1.14, -0.09, -1.96, 0.12, 1.35 },
 		{ -0.87, 0.76, -1.68, -0.19, 0.10 },
 		{ -0.76, 0.91, -1.64, -0.10, 0.10 },
 	},
@@ -73,11 +74,11 @@ local SWORD_LINES = {
 		{ -0.52, 0.99, 1.38, -0.15, 0.25 },
 	},
 	High = {
-		{ 0.49, 0.46, -1.84, -0.00, 0.26 },
-		{ 0.19, 0.57, -2.03, 0.70, 0.16 },
-		{ -0.18, 1.09, -1.71, 0.47, 0.35 },
-		{ 0.20, 0.47, -1.76, 0.62, 0.62 },
-		{ -0.09, 0.02, -1.75, 0.83, 0.43 },
+		{ 0.06, 0.52, -2.01, 0.03, 0.73 },
+		{ 0.40, 1.19, -1.42, 0.55, 1.07 },
+		{ -0.11, 0.63, -2.41, 0.83, 0.19 },
+		{ 0.52, 0.95, -1.82, 0.56, 0.59 },
+		{ -0.27, 1.11, -1.81, 0.68, 0.64 },
 	},
 }
 -- The greatsword borrows these poses; they were fitted with the sword only and are UNFITTED for a longer blade.
@@ -92,8 +93,8 @@ local Weapons = {}
 -- For scripted paths (lab and tests): every contact counts, however slow.
 Weapons.SCRIPTED = { id = "Scripted", kind = "Cut", damage = 1, minSpeed = 0, mass = 2, impulse = 0.8, stagger = 0, shove = 0 } :: DamageProfile
 
-local function arc(roll: number, from: number, to: number, twist: number, pitchMin: number?, pitchMax: number?): Arc
-	return { roll = roll, from = rad(from), to = rad(to), twist = twist, pitchMin = rad(pitchMin or -55), pitchMax = rad(pitchMax or 35) }
+local function arc(roll: number, from: number, to: number, twist: number, pitchMin: number?, pitchMax: number?, inward: number?): Arc
+	return { roll = roll, from = rad(from), to = rad(to), twist = twist, pitchMin = rad(pitchMin or -55), pitchMax = rad(pitchMax or 35), inward = rad(inward or 0) }
 end
 
 local function move(id: string, startup: number, active: number, recovery: number, chainAt: number, chainStartup: number, next: { string }, a: Arc, profile: DamageProfile): Move
@@ -110,7 +111,7 @@ Weapons.all = {
 		moves = {
 			Slash = move("Slash", 0.25, 0.15, 0.35, 0.1, 0.16, { "Backslash", "Chop" }, arc(0, 75, -75, 0.9), SWORD_CUT),
 			Backslash = move("Backslash", 0.25, 0.15, 0.35, 0.1, 0.16, { "Slash", "Chop" }, arc(0, -75, 75, 0.9), SWORD_CUT),
-			Chop = move("Chop", 0.3, 0.15, 0.4, 0.12, 0.2, { "Slash" }, arc(math.pi / 2, 75, -75, 0), SWORD_CUT),
+			Chop = move("Chop", 0.3, 0.15, 0.4, 0.12, 0.2, { "Slash" }, arc(math.pi / 2, 75, -75, 0, nil, nil, 15), SWORD_CUT),
 		},
 		openers = { "Slash", "Backslash", "Chop" },
 		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.7, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
@@ -122,7 +123,7 @@ Weapons.all = {
 		boxes = { { size = Vector3.new(0.55, 0.14, 4.4), offset = CFrame.new(0, 0, -2.5) } },
 		moves = {
 			Slash = move("Slash", 0.45, 0.2, 0.55, 0.2, 0.3, { "Chop" }, arc(0, 75, -75, 1.1), GREAT_CUT),
-			Chop = move("Chop", 0.5, 0.2, 0.6, 0.2, 0.3, { "Slash" }, arc(math.pi / 2, 80, -75, 0), GREAT_CUT),
+			Chop = move("Chop", 0.5, 0.2, 0.6, 0.2, 0.3, { "Slash" }, arc(math.pi / 2, 80, -75, 0, nil, nil, 15), GREAT_CUT),
 		},
 		openers = { "Slash", "Chop" },
 		guard = { raise = 0.2, lower = 0.18, parryWindow = 0.25, parryStagger = 0.8, lines = SWORD_LINES, blocks = SWORD_BLOCKS, default = "Left" },
@@ -132,7 +133,7 @@ Weapons.all = {
 	Kick = {
 		id = "Kick", version = 1, hands = 0, limbs = { "RightLeg", "LeftLeg" }, bend = -0.15,
 		boxes = { { size = Vector3.new(0.7, 0.7, 0.55), offset = CFrame.new(0, 0, -0.05) } },
-		moves = { Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35), BOOT) },
+		moves = { Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT) },
 		openers = { "Kick" },
 		clashRecoil = 0.4,
 	},

@@ -26,7 +26,7 @@ export type Fighter = {
 	status: Integrity.Status, -- verdict of the last batch that changed the body
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
 	reported: boolean, -- death has been announced
-	guard: { pitch: number }?, -- a guard is held whose line the arena chooses
+	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup",
@@ -53,6 +53,7 @@ type Fields = {
 export type Arena = typeof(setmetatable({} :: Fields, Arena))
 
 local FAR = CFrame.new(0, 1e6, 0)
+local FLAT = Vector3.new(1, 0, 1)
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
 	local o: World.Options & { resolution: number? } = options or {}
@@ -160,12 +161,12 @@ local function pickup(self: Arena, f: Fighter): (boolean, string?)
 	return c:equip(d.weapon), nil
 end
 
--- The line that meets the swing coming at a fighter, as far as its player can have seen it.
-local function guardLine(self: Arena, f: Fighter): string?
+-- The line and height that meet the swing coming at a fighter, as far as its player can have seen it.
+local function guardLine(self: Arena, f: Fighter): (string?, number?)
 	local c = f.character
 	local weapon = c.now.weapon
 	if not weapon then
-		return nil
+		return nil, nil
 	end
 	local threats: { CombatState.Threat } = {}
 	for _, other in self.fighters do
@@ -190,15 +191,17 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 		return pickup(self, f)
 	end
 	f.rtt = math.clamp(rtt or 0, 0, 1)
-	local move = intent.move
-	if intent.kind == "GuardUp" and move == nil then
-		move = guardLine(self, f)
+	local move, pitch = intent.move, intent.pitch
+	local aimed = intent.kind == "GuardUp" and move == nil
+	if aimed then
+		local line, height = guardLine(self, f)
+		move, pitch = line, height or pitch
 	end
 	local ok, why = CombatState.request(f.machine, {
-		kind = intent.kind, move = move, pitch = intent.pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+		kind = intent.kind, move = move, pitch = pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
 	}, self.clock, capsOf(f))
 	if ok then
-		f.guard = if intent.kind == "GuardUp" and intent.move == nil then { pitch = intent.pitch or 0 } else nil
+		f.guard = if aimed then { pitch = pitch or 0 } else nil
 	end
 	local ended = sync(self, f)
 	if ended then
@@ -272,6 +275,11 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			seen = seen,
 			parry = function(alpha: number): boolean
 				return ready > 0 and started + alpha * dt <= guard.parryWindow
+			end,
+			-- Nobody braces against a blow from behind, even where the raised weapon sticks out into its path.
+			against = function(attacker: number): boolean
+				local frame = c.now.frame
+				return ((byId[attacker].character.now.frame.Position - frame.Position) * FLAT):Dot(frame.LookVector) > 0
 			end,
 		})
 	end
@@ -378,9 +386,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		if f.guard and (not action or action.kind ~= "Guard" or action.releasedAt) then
 			f.guard = nil
 		elseif f.guard and action then
-			local line = guardLine(self, f)
-			if line and line ~= action.move then
-				CombatState.request(f.machine, { kind = "GuardUp", move = line, pitch = f.guard.pitch }, self.clock, capsOf(f))
+			local line, pitch = guardLine(self, f)
+			if line and pitch and (line ~= action.move or pitch ~= f.guard.pitch)
+				and CombatState.request(f.machine, { kind = "GuardUp", move = line, pitch = pitch }, self.clock, capsOf(f)) then
+				f.guard.pitch = pitch
 				sync(self, f)
 			end
 		end
