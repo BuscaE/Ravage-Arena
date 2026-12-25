@@ -7,8 +7,16 @@ Open
   bodies. Several cuts in one frame add up.
 - **The greatsword's guard is not fitted.** It borrows the sword's poses and has not been measured. Nobody carries a greatsword in
   the place yet; it exists for the two-handed rule and its tests.
+- **One clean blade cut through the trunk kills**, as the survival rules say (a split torso is death). Opponents go for arms
+  and legs first and only finish somebody who is nearly helpless, but a player who aims at the waist ends most fights with one unguarded blow. A
+  tougher trunk that needs two cuts would be a new rule, so it is the user's decision.
+- **Sounds have not been judged by ear.** They are Roblox's own files, chosen and mixed by data only.
 
 Accepted limits
+- A connection that freezes for more than about 0.6 s while its player walks puts that player back to where the server last
+  saw them (once in 156 s over simulated 4G on a loaded computer, a freeze of 1.1 s). Allowing more would let a cheater fake a
+  freeze and appear 18 studs further on. Hopping on one leg survives such freezes.
+- After somebody loses a limb an opponent holds back for 3 to 4.5 s, so that the loss can be played with.
 - Studio runs our `--!native` modules in the interpreter (three identical timings with and without the directive), so
   Studio timings are pessimistic. Timings on a live Roblox server are unknown.
 - A step is an atom of time (at most 0.1 s). Below 10 server frames per second the simulation runs in slow motion rather
