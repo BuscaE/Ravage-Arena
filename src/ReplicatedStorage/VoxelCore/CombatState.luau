@@ -60,7 +60,7 @@ end
 -- The guard line for a player who did not name one: the one that meets the swing coming from the nearest attacker in
 -- front, and that swing's pitch, for a player who did not aim the guard either. nil when nothing is coming, so that the
 -- caller leaves the guard where it is (or takes the default).
-function CombatState.guardLine(weapon: string, defender: CFrame, threats: { Threat }): (string?, number?)
+function CombatState.guardLine(weapon: string, defender: CFrame, threats: { Threat }, side: number?): (string?, number?)
 	local own = Weapons.all[weapon]
 	if not own or not own.guard then
 		return nil, nil
@@ -84,7 +84,7 @@ function CombatState.guardLine(weapon: string, defender: CFrame, threats: { Thre
 			or towards:Dot(defender.LookVector) <= 0 or towards:Dot(threat.frame.LookVector) >= 0 then
 			continue
 		end
-		local line = Weapons.guardAgainst(own, move.id, threat.side)
+		local line = Weapons.guardAgainst(own, move.id, threat.side, side)
 		if line then
 			best, pitch, nearest = line, a.pitch, distance
 		end

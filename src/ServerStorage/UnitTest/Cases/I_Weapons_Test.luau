@@ -313,4 +313,41 @@ return function(t)
 		end
 		expect.equal(g.count, 8 * 30 * 8, "strike changes nothing")
 	end)
+
+	t.test("a guard does not pass through the body that holds it", function()
+		local Clear = require(game:GetService("ServerStorage").VoxelLab.GuardClearance)
+		local GRAZE, HAFT = 0.1, 0.3
+		local bad, count = {}, 0
+		local worst = { core = 0, behind = 0, offhand = 0 }
+		for _, weapon in ARSENAL do
+			local lines = {}
+			for name in (Weapons.get(weapon).guard :: any).lines do table.insert(lines, name) end
+			table.sort(lines)
+			local hands = if Weapons.get(weapon).hands == 2 then { "RightArm" } else { "RightArm", "LeftArm" }
+			for _, kit in { "Player", "Raider", "Brute" } do
+				local probe = Clear.new(kit, weapon)
+				for _, hand in hands do
+					for _, line in lines do
+						for _, pitch in { -0.6, -0.3, 0, 0.25, 0.5 } do
+							-- the last third of the raise and the held guard; before that the body is still in its carry
+							for _, raised in { 2 / 3, 1, 3 } do
+								local d = probe.measure(line, pitch, hand, raised)
+								local off = if raised >= 1 then d.offhand else 0
+								count += 1
+								worst.core, worst.behind = math.max(worst.core, d.core), math.max(worst.behind, d.behind)
+								worst.offhand = math.max(worst.offhand, off)
+								if d.core > GRAZE or d.behind > GRAZE or off > HAFT then
+									table.insert(bad, string.format("%s %s %s %s %.2f t%.2f: %.2f/%.2f/%.2f",
+										weapon, kit, hand, line, pitch, raised, d.core, d.behind, off))
+								end
+							end
+						end
+					end
+				end
+				probe.close()
+			end
+		end
+		expect.truthy(#bad == 0, `{#bad} of {count} poses (inside head or torso/behind the back/free hand off the haft): {table.concat(bad, "; ", 1, math.min(#bad, 12))}`)
+		return string.format("%d poses, worst %.2f inside, %.2f behind, free hand %.2f", count, worst.core, worst.behind, worst.offhand)
+	end)
 end

@@ -108,7 +108,7 @@ local SWORD_BLOCKS = {
 
 -- BEGIN fitted guard tables
 -- Per weapon, fitted against the strikes of the kit characters. Diagonal meets the katana's Kesa, which no
--- other line reaches; DiagonalOff meets it when attacker and defender use different hands.
+-- other line reaches. The '...Off' lines are for attacker and defender using different hands.
 local LONGSWORD_LINES = {
 	Left = {
 		{ -1.46, -0.26, -1.73, -0.81, 0.10 },
@@ -144,6 +144,27 @@ local LONGSWORD_LINES = {
 		{ -0.27, 1.35, 0.78, -0.99, 0.40 },
 		{ 0.42, 1.35, 0.02, -0.24, 0.37 },
 		{ 0.36, 0.76, 0.49, -0.08, 0.80 },
+	},
+	LeftOff = {
+		{ -1.49, -0.50, -0.72, -1.08, 0.29 },
+		{ -1.30, -0.28, -1.15, -0.99, 0.23 },
+		{ -1.52, 0.50, -0.81, -0.91, 0.60 },
+		{ -1.26, 1.01, -0.82, -0.54, 0.42 },
+		{ -1.26, 1.04, -0.75, -0.54, 0.42 },
+	},
+	RightOff = {
+		{ 0.70, 0.63, 1.77, -1.22, 0.66 },
+		{ 1.03, 0.71, 1.67, -1.21, 0.85 },
+		{ 0.87, 0.96, 1.56, -0.96, 0.98 },
+		{ 0.82, 1.32, 1.41, -0.63, 1.06 },
+		{ 0.81, 1.35, 1.32, -0.22, 1.10 },
+	},
+	HighOff = {
+		{ 1.01, 0.71, -1.65, 0.45, 0.51 },
+		{ 1.01, 0.71, -1.65, 0.45, 0.51 },
+		{ 0.93, 0.68, -1.45, 0.57, 0.52 },
+		{ 0.93, 0.68, -1.45, 0.57, 0.52 },
+		{ 0.93, 0.68, -1.45, 0.57, 0.52 },
 	},
 }
 local KATANA_LINES = {
@@ -181,6 +202,27 @@ local KATANA_LINES = {
 		{ -0.51, 1.08, 1.45, -0.19, 0.91 },
 		{ -0.08, 1.06, 1.55, -1.22, 0.57 },
 		{ -0.32, 0.97, 1.55, -1.55, 0.68 },
+	},
+	LeftOff = {
+		{ -1.46, -0.35, -1.05, -1.49, 0.20 },
+		{ -1.06, -0.36, -1.20, -1.44, 0.23 },
+		{ -1.53, 0.16, -1.30, -0.24, 1.42 },
+		{ -0.43, 0.60, -2.07, -0.22, 1.37 },
+		{ -0.43, 0.54, -1.14, 0.24, 1.75 },
+	},
+	RightOff = {
+		{ 1.13, 0.21, 2.31, -1.53, 0.16 },
+		{ 1.27, 0.21, 2.30, -1.54, 0.16 },
+		{ 0.96, 0.60, 2.36, -1.05, 0.46 },
+		{ -0.50, 1.33, 1.52, -0.40, 1.35 },
+		{ -0.47, 1.14, 1.52, -0.69, 1.06 },
+	},
+	HighOff = {
+		{ 0.65, 1.35, -1.75, 0.56, 0.40 },
+		{ 0.65, 1.24, -1.41, 0.52, 0.52 },
+		{ 0.63, 1.18, -1.14, 0.67, 0.59 },
+		{ 0.63, 1.18, -1.14, 0.67, 0.59 },
+		{ 0.63, 1.18, -1.14, 0.67, 0.59 },
 	},
 }
 local HAMMER_LINES = {
@@ -371,15 +413,22 @@ function Weapons.get(id: string): Weapon
 end
 
 local OPPOSITE: { [string]: string } = {
-	Left = "Right", Right = "Left", Diagonal = "DiagonalOff", DiagonalOff = "Diagonal",
+	Left = "Right", Right = "Left", LeftOff = "RightOff", RightOff = "LeftOff",
 }
 
--- The line that meets a move, given the hand (side +1 right, -1 left) the attacker swings it with.
-function Weapons.guardAgainst(w: Weapon, move: string, attackerSide: number): string?
+-- The line that meets a move, given the hands (side +1 right, -1 left) of the attacker and, if known, of the defender.
+-- A weapon may have an "...Off" line for the case that the two differ.
+function Weapons.guardAgainst(w: Weapon, move: string, attackerSide: number, defenderSide: number?): string?
 	local guard = w.guard
 	local line = guard and guard.blocks[move]
-	if line and attackerSide < 0 then
-		return OPPOSITE[line] or line
+	if not guard or not line then
+		return nil
+	end
+	if attackerSide < 0 then
+		line = OPPOSITE[line] or line
+	end
+	if defenderSide and defenderSide * attackerSide < 0 and guard.lines[line .. "Off"] then
+		line ..= "Off"
 	end
 	return line
 end

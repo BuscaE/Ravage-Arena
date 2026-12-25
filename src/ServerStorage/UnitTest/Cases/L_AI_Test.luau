@@ -63,6 +63,8 @@ return function(t)
 		p.move = if to.Magnitude > keep then to.Unit * 0.7 else Vector3.zero
 		return to.Magnitude
 	end
+	-- These stand-ins walk at 7 studs/s, a real player at 12: no result here is one against a real player. Mashing at
+	-- 7 the Brute won 11 of 24 bouts, mashing at 12 it won none of 24.
 	function BOTS.aggressive(arena, p, enemy, mind)
 		local d = approach(p, enemy, 3.8)
 		if d < 4.8 and not p.f.machine.action and mind.clock >= (mind.next or 0) then

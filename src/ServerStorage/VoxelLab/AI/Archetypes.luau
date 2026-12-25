@@ -38,6 +38,7 @@ export type Archetype = {
 	crowd: number, -- closer than this it kicks or backs off
 	kick: number, -- chance to kick when crowded or facing a guard
 	flinch: number, -- chance to give ground when hit
+	charge: number?, -- meets somebody charging in from further off, reckoning with this many seconds of their run
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	recover: Range, -- and this long after one that landed
 	combos: { Combo }, -- of its own weapon; another weapon is used by its openers and follow-ups
@@ -107,7 +108,7 @@ local Archetypes: { [string]: Archetype } = {
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7,
 		turnRate = 2.6, walk = 0.55, circle = 0.3,
 		preferred = -0.8, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, mistake = 0.2,
-		meet = 0.7, ward = 0.05, guard = 0.08, guardError = 0.35, guardDelay = { 0.05, 0.15 }, backstep = 0,
+		meet = 1, charge = 0.9, ward = 0.05, guard = 0.08, guardError = 0.35, guardDelay = { 0.05, 0.15 }, backstep = 0,
 		punish = 0.3, crowd = 2.6, kick = 0.6, flinch = 0.05, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 },
 		combos = {
 			{ weight = 3, moves = { "Swing" } },

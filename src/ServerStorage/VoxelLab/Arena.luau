@@ -219,7 +219,7 @@ local function guardLine(self: Arena, f: Fighter): (string?, number?)
 			end
 		end
 	end
-	return CombatState.guardLine(weapon, c.now.frame, threats)
+	return CombatState.guardLine(weapon, c.now.frame, threats, if c.now.hand == "LeftArm" then -1 else 1)
 end
 
 -- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.

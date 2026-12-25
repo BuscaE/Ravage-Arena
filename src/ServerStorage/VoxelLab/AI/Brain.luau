@@ -31,6 +31,7 @@ local FLAT = Vector3.new(1, 0, 1)
 local AIMED = 0.45 -- rad off the target within which a blow is started
 local GUARD_HOLD = 0.3 -- keeps a guard up this long after the last threat
 local GUARD_MOST = 1.8
+local CHARGING = 6.3 -- studs/s towards it: faster than somebody who is only walking up
 local DROP_SEARCH = 35
 -- with nobody about
 local FIRST_WAIT = { 3.2, 4.2 }
@@ -144,7 +145,7 @@ end
 
 local function lineFor(self: Brain, weapon: string, seen: Perception.Seen): string?
 	local own = Weapons.get(weapon)
-	local right = Weapons.guardAgainst(own, seen.move :: string, seen.side)
+	local right = Weapons.guardAgainst(own, seen.move :: string, seen.side, if self.fighter.character.now.hand == "LeftArm" then -1 else 1)
 	if not own.guard then
 		return nil
 	end
@@ -451,7 +452,9 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		end
 	end
 	-- somebody rushing in is met before they arrive
-	if seen.weapon and -seen.velocity:Dot(direction) > 3 and distance < reach + 2 and now >= self.meetAt then
+	local coming = -seen.velocity:Dot(direction)
+	local charged = a.charge ~= nil and coming > CHARGING and distance < reach + 5
+	if seen.weapon and (charged or coming > 3 and distance < reach + 2) and now >= self.meetAt then
 		self.meetAt = now + 2
 		if rng:NextNumber() < a.meet then
 			self.punishUntil, self.nextAttack = now + 0.8, now
@@ -529,7 +532,9 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 			elseif strikes and intent and (punishing or impatient or rng:NextNumber() < a.aggression * (if hopping then 0.6 else 1)) then
 				-- where the other will be when the blow arrives, if it keeps coming
 				local closing = math.max(-seen.velocity:Dot(direction), 0)
-				local arrival = distance - math.min(closing * (if a.tempo > 1.4 then 0.8 else 0.7), if a.tempo > 1.4 then 5 else 1)
+				local arrival = if a.charge and closing > CHARGING
+					then distance - closing * a.charge
+					else distance - math.min(closing * (if a.tempo > 1.4 then 0.8 else 0.7), if a.tempo > 1.4 then 5 else 1)
 				local function fits(s: Archetypes.Strike): boolean
 					-- somebody already close is struck with the close blows, however fast they are still coming
 					local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival

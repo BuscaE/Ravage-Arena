@@ -1,0 +1,87 @@
+# Fits the guard poses in Weapons.luau to the strikes of the kit characters. Run from anywhere; LUNE=path to lune.
+#   guardfit.py fit <Longsword|Katana|Hammer> <line> [seconds]   search one line (line: Left Right High Diagonal
+#                                                                DiagonalOff LeftOff RightOff HighOff)
+#   guardfit.py apply                                            write the fitted lines; others stay as they are
+#   guardfit.py duels <weapon> <Player|Raider|Brute>             real one-button duels, right-handed
+#   guardfit.py left <weapon> <kit> <defender|attacker>          the same with one side left-handed
+#   guardfit.py clear <weapon>                                   how deep each guard goes into the body that holds it
+#   guardfit.py sheet <weapon>                                   pictures of every guard line (Player, front and side)
+#   guardfit.py wrong <weapon>                                   what a guard on a wrong line still stops
+# Results go to $GUARDFIT_OUT (default: <temp>/guardfit). A fit takes 3 to 12 minutes and one core, so the jobs can
+# run side by side; run them all before "apply", and again when a strike path or a Guard clip changes.
+# Hammer has no LeftOff/RightOff/HighOff: its defender needs both arms.
+import os, re, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+WEAPONS_LUAU = os.path.join(REPO, "src", "ReplicatedStorage", "VoxelCore", "Weapons.luau")
+OUT = os.environ.get("GUARDFIT_OUT") or os.path.join(tempfile.gettempdir(), "guardfit")
+ROW = r"^\t\t\{.*\},$"
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read().decode().replace("\r\n", "\n")
+
+def run(name, template, subs):
+    body = read(os.path.join(HERE, template))
+    for key, value in subs.items():
+        body = body.replace("@%s@" % key, value)
+    script = os.path.join(OUT, name + ".luau")
+    with open(script, "w", newline="\n") as f:
+        f.write(read(os.path.join(HERE, "common.tpl")) + body)
+    lune = os.environ.get("LUNE", "lune")
+    done = subprocess.run([lune, "run", "tools/localtest.luau", "--script", script], cwd=REPO, capture_output=True, text=True)
+    text = done.stdout + done.stderr
+    with open(os.path.join(OUT, name + ".txt"), "w", newline="\n") as f:
+        f.write(text)
+    print(text if template != "sheet.tpl" else "")
+    return done.returncode
+
+def fit(weapon, line, seconds):
+    template = "fitoff.tpl" if line == "DiagonalOff" else "fitmix.tpl" if line.endswith("Off") else "fit.tpl"
+    return run("fit_%s_%s" % (weapon, line), template, {"W": weapon, "L": line, "T": seconds})
+
+def apply():
+    crlf = b"\r\n" in open(WEAPONS_LUAU, "rb").read()
+    text = read(WEAPONS_LUAU)
+    for weapon in ["Longsword", "Katana", "Hammer"]:
+        start = text.index("local %s_LINES = {" % weapon.upper())
+        end = text.index("\n}\n", start)
+        table = text[start:end]
+        for line in re.findall(r"^\t(\w+) = \{$", table, re.M):
+            result = os.path.join(OUT, "fit_%s_%s.txt" % (weapon, line))
+            if not os.path.exists(result):
+                continue
+            rows = re.findall(ROW, read(result), re.M)
+            assert len(rows) == 5, "%s holds no finished fit" % result
+            a = table.index("\t%s = {\n" % line) + len("\t%s = {\n" % line)
+            b = table.index("\n\t},", a)
+            table = table[:a] + "\n".join(rows) + table[b:]
+            print("wrote", weapon, line)
+        text = text[:start] + table + text[end:]
+    with open(WEAPONS_LUAU, "wb") as f:
+        f.write((text.replace("\n", "\r\n") if crlf else text).encode())
+    return 0
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    mode, args = sys.argv[1], sys.argv[2:]
+    if mode == "fit":
+        code = fit(args[0], args[1], args[2] if len(args) > 2 else "220")
+    elif mode == "apply":
+        code = apply()
+    elif mode == "duels":
+        code = run("duels_%s_%s" % tuple(args), "duel.tpl", {"W": args[0], "K": args[1]})
+    elif mode == "left":
+        code = run("left_%s_%s_%s" % tuple(args), "left.tpl", {"W": args[0], "K": args[1], "M": args[2]})
+    elif mode == "clear":
+        code = run("clear_" + args[0], "clear.tpl", {"W": args[0]})
+    elif mode == "sheet":
+        code = run("sheet_" + args[0], "sheet.tpl", {"W": args[0]})
+        subprocess.run([sys.executable, os.path.join(HERE, "sheet.py"), os.path.join(OUT, "sheet_%s.txt" % args[0]),
+            os.path.join(OUT, "sheet_%s.png" % args[0])])
+    elif mode == "wrong":
+        code = run("wrong_" + args[0], "wrong.tpl", {"W": args[0]})
+    else:
+        sys.exit("unknown mode " + mode)
+    sys.exit(code)
