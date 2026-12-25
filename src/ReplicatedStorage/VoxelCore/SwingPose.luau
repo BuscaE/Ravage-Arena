@@ -1,5 +1,5 @@
 --!strict
--- Where a swing points, and the limb rotations that put it there. Pure: no rig, no grid, no Instances.
+-- Where a swing points, when, and the limb rotations that put it there. Pure: no rig, no grid, no Instances.
 -- Frame: -Z forward, +Y up, +X right. Arcs are written for a right limb and mirrored for a left one.
 
 local Weapons = require(script.Parent.Weapons)
@@ -13,12 +13,11 @@ local function raw(arc: Weapons.Arc, pitch: number, th: number): Vector3
 	return CFrame.Angles(tilt, 0, 0) * (CFrame.Angles(0, 0, arc.roll) * v)
 end
 
--- Unit direction from the shoulder or hip at progress u (0..1), and the unit direction of travel there.
+-- Unit direction from the shoulder or hip at an angle in the arc's plane, and the unit direction of travel there.
 -- A level arc (roll 0) keeps a constant elevation, so at horizontal distance D the path is D * tan(pitch) above the
 -- shoulder across the whole swing. A vertical arc is centred on the pitch.
-function SwingPose.direction(arc: Weapons.Arc, pitch: number, u: number, side: number): (Vector3, Vector3)
+function SwingPose.at(arc: Weapons.Arc, pitch: number, th: number, side: number): (Vector3, Vector3)
 	pitch = math.clamp(pitch, arc.pitchMin, arc.pitchMax)
-	local th = arc.from + (arc.to - arc.from) * u
 	local d = raw(arc, pitch, th)
 	local t = (raw(arc, pitch, th + 1e-3) - raw(arc, pitch, th - 1e-3)) * math.sign(arc.to - arc.from)
 	t = (t - d * t:Dot(d)).Unit
@@ -29,6 +28,38 @@ function SwingPose.direction(arc: Weapons.Arc, pitch: number, u: number, side: n
 		return Vector3.new(-d.X, d.Y, d.Z), Vector3.new(-t.X, t.Y, t.Z)
 	end
 	return d, t
+end
+
+-- The same at progress u (0..1) through the active window.
+function SwingPose.direction(arc: Weapons.Arc, pitch: number, u: number, side: number): (Vector3, Vector3)
+	return SwingPose.at(arc, pitch, arc.from + (arc.to - arc.from) * u, side)
+end
+
+-- Angle in the arc's plane at action time t: drawn back during the windup, along the arc in the active window, carried
+-- on past its end in the recovery. The blade's speed is continuous throughout: it reaches arc.from with the speed the
+-- active window begins with, and what is left of its speed at arc.to runs out over the follow-through.
+function SwingPose.angle(move: Weapons.Move, startup: number, t: number): number
+	local arc, ease = move.arc, move.ease or 1
+	local way, span = math.sign(arc.to - arc.from), math.abs(arc.to - arc.from)
+	local after = t - startup
+	if after <= 0 then
+		local back = move.windup or 0
+		local run = 0.55 * startup
+		local s = 1 + after / run
+		if s <= 0 or back == 0 then
+			return arc.from - way * back
+		end
+		local speed = (if ease > 1 then 0.3 else 1) * span / move.active
+		return arc.from - way * back * (1 - s ^ math.max(1.2, speed * run / back))
+	elseif after <= move.active then
+		return arc.from + way * span * Weapons.progress(move, after / move.active)
+	end
+	local on = move.follow or 0
+	if on == 0 then
+		return arc.to
+	end
+	local speed = (0.3 + 0.7 * ease) * span / move.active
+	return arc.to + way * on * (1 - math.exp(-speed * (after - move.active) / on))
 end
 
 -- Orientation whose -Z is `dir` and whose X (the cutting edge) is as close to `edge` as that allows.

@@ -1,0 +1,187 @@
+--!strict
+--!native
+--!optimize 2
+-- What a body does by itself: standing, walking and running in any direction, hopping on one leg. A foot on the ground
+-- moves against the body exactly as the ground does, so it stays where it was put; the clips add how high it is lifted,
+-- how it rolls, and what the rest of the body does.
+
+local Posture = require(script.Parent.Posture)
+local Clip = require(script.Parent.Clip)
+local Library = require(script.Parent.Library)
+local Skeleton = require(script.Parent.Skeleton)
+local Pose = require(script.Parent.Parent.Pose)
+
+type State = Pose.State
+
+-- How one moves at a speed, everything in leg lengths, seconds and gait cycles.
+export type Pace = {
+	speed: number, -- of the feet over the ground, turning included
+	ahead: number, aside: number, -- direction of travel: 1 forward, 1 to the right
+	cadence: number, -- cycles per second
+	stance: number, -- share of a cycle a foot stands
+	run: number, -- 0 walk .. 1 run
+	moving: number, -- 0 standing .. 1 on the way
+}
+
+local TAU = 2 * math.pi
+local TURN_STEP = 0.3 -- leg lengths from the middle of the body at which turning moves the feet
+local LEG = 2.8 -- studs; longer legs step slower
+-- One leg: seconds on the ground between two hops, and studs/s with which one leaves it.
+local CONTACT, LAUNCH = 0.22, 15
+
+local Gait = {}
+Gait.CONTACT, Gait.LAUNCH = CONTACT, LAUNCH
+
+local function smooth(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+function Gait.pace(leg: number, vel: Vector3, turn: number): Pace
+	local along = math.sqrt(vel.X * vel.X + vel.Z * vel.Z) / leg
+	local speed = along + TURN_STEP * math.abs(turn)
+	local ahead, aside = 0, 0
+	if along > 1e-3 then
+		local share = math.min(1, along / 0.4) / (along * leg)
+		ahead, aside = -vel.Z * share, vel.X * share
+	end
+	local run = smooth((speed - 1.9) / 1.7)
+	return {
+		speed = speed, ahead = ahead, aside = aside, run = run,
+		cadence = (0.85 + 0.16 * speed) * (1 + 0.45 * aside * aside) * math.sqrt(LEG / leg),
+		stance = 0.62 - 0.24 * run,
+		moving = smooth(speed / 0.75),
+	}
+end
+
+-- Radians the gait advances in dt.
+function Gait.advance(leg: number, vel: Vector3, turn: number, dt: number): number
+	return TAU * Gait.pace(leg, vel, turn).cadence * dt
+end
+
+-- Position of a foot along the way of its step, -0.5 (behind) .. 0.5: straight back while it stands, forward in between.
+-- The speed at which it touches down is that of the ground.
+local function stride(at: number, stance: number): number
+	if at < stance then
+		return 0.5 - at / stance
+	end
+	local p = (at - stance) / (1 - stance)
+	local slope = -(1 - stance) / stance
+	return (3 - 2 * p) * p * p - 0.5 + slope * p * (1 + p * (2 * p - 3))
+end
+
+local walk, run = Posture.new(), Posture.new()
+
+-- Stretches a clip's cycle so that its feet stand as long as the pace says.
+local function warp(clip: Clip.Clip, at: number, stance: number): number
+	local own = clip.info.Stance
+	return if at < stance then at / stance * own else own + (at - stance) / (1 - stance) * (1 - own)
+end
+
+-- The clip of a weapon, or the one for empty hands.
+local function clipOf(weapon: string?, name: string, mirror: boolean): Clip.Clip
+	local own = `{weapon}_{name}`
+	return Library.get(if weapon and Library.has(own) then own else `Move_{name}`, mirror)
+end
+
+-- Two legs. Returns how much of the posture is locomotion.
+local function steps(k: Skeleton.Skeleton, s: State, mirror: boolean, pace: Pace, p: Posture.Posture): number
+	local moving = pace.moving
+	if moving <= 0 then
+		return 0
+	end
+	local at = (s.phase / TAU) % 1
+	local body = if mirror then at + 0.5 else at
+	Clip.sample(clipOf(s.weapon, "Walk", mirror), body, walk)
+	Clip.sample(clipOf(s.weapon, "Run", mirror), body, run)
+	Posture.blend(walk, run, pace.run, walk, 1, 12)
+	-- the weapon is only carried off the fight when running ahead
+	Posture.blend(walk, run, pace.run * smooth(pace.ahead * 1.4 - 0.3), walk, 13, 26)
+	Posture.blend(p, walk, moving, p, 1, 26)
+	Posture.blend(p, walk, moving, p, 37, 38)
+
+	-- Diagonals are walked with turned hips, straight sideways steps with the hips in front.
+	local hips = -1.24 * pace.ahead * pace.aside * moving
+	p[4] += hips
+	p[7] -= 0.85 * hips
+
+	local walking, running = Library.get("Move_Walk"), Library.get("Move_Run")
+	local lift = math.min(1, pace.speed / 1.2)
+	local time = pace.stance / pace.cadence -- seconds a foot stands
+	for _, g in k.legs do
+		local c = g.first
+		local own = (at + (if g.side > 0 then 0 else 0.5 - 0.22 * pace.aside)) % 1
+		local z = stride(own, pace.stance)
+		-- both feet take the right one's channels
+		Clip.sample(walking, warp(walking, own, pace.stance), walk, 27, 31)
+		Clip.sample(running, warp(running, own, pace.stance), run, 27, 31)
+		Posture.blend(walk, run, pace.run, walk, 27, 31)
+		-- where the foot is halfway through its step, and how fast the body passes over that point
+		local x0 = p[c] + (walk[27] + 0.05 * math.abs(pace.aside) - p[c]) * moving
+		local z0 = p[c + 2] * (1 - moving)
+		local hx, hz = g.ankle.X - k.pelvis.X + x0 * g.side * k.leg, g.ankle.Z - k.pelvis.Z + z0 * k.leg
+		local vx, vz = s.vel.X + s.turn * hz, s.vel.Z - s.turn * hx
+		p[c] = x0 + vx * time * z / k.leg * g.side
+		p[c + 1] = p[c + 1] * (1 - moving) + walk[28] * lift
+		p[c + 2] = z0 + vz * time * z / k.leg
+		p[c + 3] = p[c + 3] * (1 - moving) + walk[30] * lift * pace.ahead
+		p[c + 4] += (walk[31] - p[c + 4]) * moving - (hips + s.turn * time * z) * g.side
+	end
+	return moving
+end
+
+-- One leg. On the ground the time since the landing drives it, in the air the climb: both come from the body's real
+-- motion, so the leg pushes when the body rises and reaches when it falls.
+local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Posture)
+	-- clips stand on the right leg
+	Clip.sample(Library.get("Hop_Idle", left), s.time / Library.get("Hop_Idle").length, walk)
+	local along = math.sqrt(s.vel.X * s.vel.X + s.vel.Z * s.vel.Z)
+	local on = math.max(smooth(along / 2.5), s.walk)
+	local grounded = s.air <= 0
+	local at = if grounded then math.min(1, s.landed / CONTACT) else math.clamp(0.5 - 0.5 * s.rise / LAUNCH, 0, 1)
+	-- landing without going on: the leg gives and comes back up
+	local settle = if grounded and s.landed < 0.6 then (s.landed / 0.09) * math.exp(1 - s.landed / 0.09) * (1 - on) else 0
+	if not grounded then
+		on = 1
+	end
+	if on > 0 then
+		Clip.sample(Library.get("Hop_Cycle", left), if grounded then at else 1 + at, run)
+		Posture.blend(walk, run, on, walk)
+	end
+	walk[2] -= 0.10 * settle
+	walk[8] -= 0.16 * settle
+	Posture.blend(p, walk, 1, p, 1, 12)
+	-- the free arm balances, the armed one keeps the weapon up and gives with the body
+	for name, first in { RightArm = Posture.RightArm, LeftArm = Posture.LeftArm } do
+		if name ~= s.hand and p[38] < 0.5 then
+			Posture.blend(p, walk, 1, p, first, first + 6)
+		else
+			p[first + 1] += 0.35 * (walk[2] + 0.1)
+		end
+	end
+	Posture.blend(p, walk, 1, p, 27, 36)
+	-- the ground passes under the standing foot
+	for _, g in k.legs do
+		if not s.missing[g.name] then
+			local z = if grounded then 0.5 - at else at - 0.5
+			local far = CONTACT * 0.8 * on * z / k.leg
+			p[g.first] += s.vel.X * far * g.side
+			p[g.first + 2] += s.vel.Z * far
+		end
+	end
+end
+
+-- Fills in the posture of a body that only stands or goes. Returns the share of it that the legs need for that and
+-- that an action must leave alone.
+function Gait.base(k: Skeleton.Skeleton, s: State, pace: Pace, p: Posture.Posture): number
+	local mirror = s.hand == "LeftArm"
+	local idle = clipOf(s.weapon, "Idle", mirror)
+	Clip.sample(idle, s.time / idle.length, p)
+	if s.missing.LeftLeg or s.missing.RightLeg then
+		hop(k, s, s.missing.RightLeg == true, p)
+		return 1
+	end
+	return steps(k, s, mirror, pace, p)
+end
+
+return Gait

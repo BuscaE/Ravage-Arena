@@ -1,0 +1,291 @@
+--!strict
+--!native
+--!optimize 2
+-- Turns a posture into bone rotations for one biped: feet and hands are placed by two-bone IK, the rest by its angles.
+-- Works in rest space (studs from the grid's minimum corner, axes of the body), so nothing here knows the world.
+
+local Posture = require(script.Parent.Posture)
+local Rig = require(script.Parent.Parent.Rig)
+local Pose = require(script.Parent.Parent.Pose)
+
+export type Spec = { rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number }
+export type Arm = {
+	name: string, side: number, first: number, -- first channel
+	shoulder: Vector3, -- from the torso's joint
+	a: number, b: number, length: number, -- upper arm, elbow to grip, both
+	upper: number, lower: number, hand: number,
+	restUpper: CFrame, restLower: CFrame, -- inverse frames of the resting segments
+	hold: CFrame, unhold: CFrame, -- the fist's frame in the forearm's rest space
+}
+export type Leg = {
+	name: string, side: number, first: number,
+	hip: Vector3, -- from the pelvis' joint
+	ankle: Vector3, -- at rest
+	a: number, b: number, upper: number, lower: number, foot: number,
+	restUpper: CFrame, restLower: CFrame,
+	sole: number, toe: number, ball: number, heel: number, -- height of the ankle, z of the foot's ends and of the ball
+}
+export type Skeleton = {
+	pelvis: Vector3, torso: Vector3, -- torso: from the pelvis' joint
+	leg: number, arm: number, -- hip height, shoulder to grip
+	arms: { Arm }, legs: { Leg },
+	bones: { pelvis: number, torso: number, neck: number, head: number },
+	count: number,
+	chest: Vector3, -- middle between the shoulders at rest
+}
+-- Joints of the trunk for one posture.
+export type Trunk = { pelvisAt: Vector3, pelvis: CFrame, torsoAt: Vector3, torso: CFrame }
+
+local ZERO = Vector3.zero
+local REACH = 0.985 -- of a limb's length: never quite straight, so that joints do not snap
+local FORWARD, BACK = Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)
+-- The elbow hangs down when the hand is in front. The one direction in which it is undefined, opposite to this, is behind
+-- the back, where no hand goes.
+local ARM_REST = Vector3.new(0.45, -0.25, -0.85).Unit
+local ARM_POLE = (Vector3.new(0, -1, 0) - ARM_REST * Vector3.new(0, -1, 0):Dot(ARM_REST)).Unit
+
+local Skeleton = {}
+
+local function segment(dir: Vector3): CFrame
+	local y = -dir.Unit
+	local x = y:Cross(BACK).Unit
+	return CFrame.fromMatrix(ZERO, x, y, x:Cross(y)):Inverse()
+end
+
+function Skeleton.new(spec: Spec): Skeleton
+	local rig, unit = spec.rig, spec.unit
+	local index = rig.index
+	local function pivot(name: string): Vector3
+		return rig.bones[index[name]].pivot
+	end
+	local pelvis, torso = pivot("Pelvis"), pivot("Torso")
+	local arms: { Arm }, legs: { Leg } = {}, {}
+	for _, side in { "Right", "Left" } do
+		local l = spec.limbs[side .. "Arm"]
+		local root, mid, tip = l.root * unit, l.mid * unit, l.tip * unit
+		local restLower = segment(tip - mid)
+		local hold = restLower:Inverse() * CFrame.fromMatrix(ZERO, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis)
+		table.insert(arms, {
+			name = side .. "Arm", side = l.side, first = if side == "Right" then Posture.RightArm else Posture.LeftArm,
+			shoulder = root - torso, a = (mid - root).Magnitude, b = (tip - mid).Magnitude, length = (mid - root).Magnitude + (tip - mid).Magnitude,
+			upper = l.upper, lower = l.lower, hand = l.tail :: number,
+			restUpper = segment(mid - root), restLower = restLower, hold = hold, unhold = hold:Inverse(),
+		})
+		local g = spec.limbs[side .. "Leg"]
+		local foot = g.tail :: number
+		local hip, knee, ankle = g.root * unit, g.mid * unit, rig.bones[foot].pivot
+		local toe, heel, sole = math.huge, -math.huge, 0
+		for _, p in rig.supports do
+			if p.bone == foot then
+				toe, heel, sole = math.min(toe, p.point.Z - ankle.Z), math.max(heel, p.point.Z - ankle.Z), ankle.Y - p.point.Y
+			end
+		end
+		table.insert(legs, {
+			name = side .. "Leg", side = g.side, first = if side == "Right" then Posture.RightLeg else Posture.LeftLeg,
+			hip = hip - pelvis, ankle = ankle, a = (knee - hip).Magnitude, b = (ankle - knee).Magnitude,
+			upper = g.upper, lower = g.lower, foot = foot, restUpper = segment(knee - hip), restLower = segment(ankle - knee),
+			sole = sole, toe = toe, ball = toe * 0.6, heel = heel,
+		})
+	end
+	return {
+		pelvis = pelvis, torso = torso - pelvis, leg = legs[1].hip.Y + pelvis.Y, arm = arms[1].length,
+		arms = arms, legs = legs, count = #rig.bones,
+		bones = { pelvis = index.Pelvis, torso = index.Torso, neck = index.Neck, head = index.Head },
+		chest = torso + (arms[1].shoulder + arms[2].shoulder) / 2,
+	}
+end
+
+-- How far the ankle moves when the foot rolls over its ball or its heel, which stays in place.
+local function roll(g: Leg, p: Posture.Posture): Vector3
+	local tilt, yaw = -p[g.first + 3], -p[g.first + 4] * g.side
+	if tilt == 0 then
+		return ZERO
+	end
+	local z = if tilt < 0 then g.ball else g.heel
+	local cos, sin = math.cos(tilt), math.sin(tilt)
+	-- pivot minus the turned pivot, in the foot's vertical plane
+	local up, along = -g.sole - (-g.sole * cos - z * sin), z - (-g.sole * sin + z * cos)
+	return Vector3.new(math.sin(yaw) * along, up, math.cos(yaw) * along)
+end
+
+local function ankleOf(k: Skeleton, g: Leg, p: Posture.Posture): Vector3
+	local c = g.first
+	return g.ankle + Vector3.new(p[c] * g.side, p[c + 1], p[c + 2]) * k.leg + roll(g, p)
+end
+Skeleton.ankle = ankleOf
+
+-- Puts a foot so that its ankle is at a point of rest space.
+function Skeleton.step(k: Skeleton, p: Posture.Posture, g: Leg, ankle: Vector3)
+	local at = (ankle - roll(g, p) - g.ankle) / k.leg
+	local c = g.first
+	p[c], p[c + 1], p[c + 2] = at.X * g.side, at.Y, at.Z
+end
+
+-- Pelvis and torso. The pelvis is let down as far as the standing feet need to stay where they are.
+function Skeleton.trunk(k: Skeleton, p: Posture.Posture): Trunk
+	local pelvis = CFrame.fromEulerAnglesYXZ(p[5], p[4], p[6])
+	local at = k.pelvis + Vector3.new(p[1], p[2], p[3]) * k.leg
+	local drop = 0
+	for _, g in k.legs do
+		local planted = 1 - p[g.first + 1] * 6
+		if planted > 0 then
+			local d = ankleOf(k, g, p) - (at + pelvis * g.hip)
+			local most = (g.a + g.b) * REACH
+			local flat = d.X * d.X + d.Z * d.Z
+			local need = -d.Y - math.sqrt(math.max(0, most * most - flat))
+			local soft = 0.03 * k.leg -- rounds the corner between "reaches" and "does not"
+			if need > -soft then
+				drop = math.max(drop, planted * (if need > soft then need else (need + soft) ^ 2 / (4 * soft)))
+			end
+		end
+	end
+	at -= Vector3.new(0, drop, 0)
+	return {
+		pelvisAt = at, pelvis = pelvis,
+		torsoAt = at + pelvis * k.torso, torso = pelvis * CFrame.fromEulerAnglesYXZ(p[8], p[7], p[9]),
+	}
+end
+
+-- The elbow or knee's side, perpendicular to `dir`: `pole` carried from `rest` to `dir` the shortest way.
+local function carry(pole: Vector3, rest: Vector3, dir: Vector3): Vector3
+	return pole - (rest + dir) * (dir:Dot(pole) / math.max(1e-3, 1 + rest:Dot(dir)))
+end
+
+-- Shoulder, hand, and the axes of upper arm and forearm (X is the hinge, shared).
+local function armOf(arm: Arm, p: Posture.Posture, trunk: Trunk, hand: Vector3?): (Vector3, Vector3, Vector3, Vector3, Vector3, Vector3, Vector3)
+	local c, side = arm.first, arm.side
+	local shoulder = trunk.torsoAt + trunk.torso * arm.shoulder
+	local to = if hand then trunk.torso:VectorToObjectSpace(hand - shoulder) else Vector3.new(p[c] * side, p[c + 1], p[c + 2]) * arm.length
+	local d = to.Magnitude
+	local dir = if d > 1e-4 then to / d else Vector3.new(0, -1, 0)
+	d = math.clamp(d, 0.25 * arm.length, REACH * arm.length)
+	local flip = Vector3.new(side, 1, 1)
+	local pole = carry(ARM_POLE * flip, ARM_REST * flip, dir).Unit
+	local swivel = p[c + 3] * side
+	pole = pole * math.cos(swivel) - dir:Cross(pole) * math.sin(swivel)
+	dir, pole = trunk.torso * dir, trunk.torso * pole
+	local a, b = arm.a, arm.b
+	local cosA = math.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)
+	local sinA = math.sqrt(1 - cosA * cosA)
+	local cosB, sinB = (d - a * cosA) / b, a * sinA / b
+	local upper, lower = dir * cosA + pole * sinA, dir * cosB - pole * sinB
+	return shoulder, shoulder + dir * d, pole:Cross(dir), upper, pole * cosA - dir * sinA, lower, pole * cosB + dir * sinB
+end
+
+-- Rotation of the fist against the forearm as twist about the forearm and the two bends of the wrist.
+local function wrist(turn: CFrame): (number, number, number)
+	local axis, angle = turn:ToAxisAngle()
+	local s = math.sin(angle / 2)
+	local x, y, z, w = axis.X * s, axis.Y * s, axis.Z * s, math.cos(angle / 2)
+	if w < 0 then
+		x, y, z, w = -x, -y, -z, -w
+	end
+	local twist = 2 * math.atan2(z, w)
+	local c, n = math.cos(twist / 2), math.sin(twist / 2)
+	x, y = c * x + n * y, c * y - n * x
+	local size = math.sqrt(x * x + y * y)
+	if size < 1e-6 then
+		return twist, 0, 0
+	end
+	local bend = 2 * math.atan2(size, math.sqrt(z * z + w * w)) / size
+	return twist, x * bend, y * bend
+end
+
+local function fist(twist: number, x: number, y: number): CFrame
+	local size = math.sqrt(x * x + y * y)
+	local bend = if size > 1e-6 then CFrame.fromAxisAngle(Vector3.new(x / size, y / size, 0), size) else CFrame.identity
+	return CFrame.fromEulerAnglesYXZ(0, 0, twist) * bend
+end
+
+-- Turns the fist of an arm so that what it holds points at `target` (rest space) with its edge along `edge`, as far as
+-- weight says. The hand stays where it is.
+function Skeleton.point(k: Skeleton, p: Posture.Posture, name: string, weight: number, aim: (hand: Vector3) -> CFrame)
+	local arm = k.arms[if name == "LeftArm" then 2 else 1]
+	local trunk = Skeleton.trunk(k, p)
+	local _, hand, hinge, _, _, lower, side = armOf(arm, p, trunk)
+	local forearm = CFrame.fromMatrix(ZERO, side, hinge, -lower)
+	local twist, x, y = wrist(forearm:Inverse() * aim(hand))
+	local c = arm.first
+	p[c + 4] += (twist * arm.side - p[c + 4]) * weight
+	p[c + 5] += (x * arm.side - p[c + 5]) * weight
+	p[c + 6] += (y - p[c + 6]) * weight
+end
+
+-- Puts a hand at a point of rest space.
+function Skeleton.place(k: Skeleton, p: Posture.Posture, name: string, trunk: Trunk, hand: Vector3)
+	local arm = k.arms[if name == "LeftArm" then 2 else 1]
+	local to = trunk.torso:VectorToObjectSpace(hand - trunk.torsoAt - trunk.torso * arm.shoulder) / arm.length
+	local c = arm.first
+	p[c], p[c + 1], p[c + 2] = to.X * arm.side, to.Y, to.Z
+end
+
+-- Bone rotations against their parents, how each limb holds something, and the height of the lowest standing foot.
+-- main: the hand with the weapon; handle: studs behind its grip where the other one takes hold.
+function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, handle: number?, missing: { [string]: boolean }): (Rig.Poses, { [string]: CFrame }, number)
+	local out: Rig.Poses = table.create(k.count, CFrame.identity)
+	local grips: { [string]: CFrame } = {}
+	local trunk = Skeleton.trunk(k, p)
+	local b = k.bones
+	out[b.pelvis] = trunk.pelvis + (trunk.pelvisAt - k.pelvis)
+	local fromPelvis, fromTorso = trunk.pelvis:Inverse(), trunk.torso:Inverse()
+	out[b.torso] = fromPelvis * trunk.torso
+	local head = fromTorso * CFrame.fromEulerAnglesYXZ(p[11], p[10], p[12])
+	local neck = CFrame.identity:Lerp(head, 0.45)
+	out[b.neck], out[b.head] = neck, neck:Inverse() * head
+
+	local low = math.huge
+	for _, g in k.legs do
+		local c = g.first
+		local ankle = ankleOf(k, g, p)
+		local hip = trunk.pelvisAt + trunk.pelvis * g.hip
+		local to = ankle - hip
+		local d = to.Magnitude
+		local dir = to / d
+		d = math.clamp(d, 0.3 * (g.a + g.b), REACH * (g.a + g.b))
+		local yaw = -p[c + 4] * g.side
+		-- the knee points between where the foot and where the hips point, carried along when the leg is lifted
+		local look = trunk.pelvis.LookVector
+		local front = (Vector3.new(-math.sin(yaw), 0, -math.cos(yaw)) + Vector3.new(look.X, 0, look.Z).Unit).Unit
+		local knee = carry(front, Vector3.new(0, -1, 0), dir).Unit
+		local cosA = math.clamp((g.a * g.a + d * d - g.b * g.b) / (2 * g.a * d), -1, 1)
+		local sinA = math.sqrt(1 - cosA * cosA)
+		local cosB, sinB = (d - g.a * cosA) / g.b, g.a * sinA / g.b
+		local hinge = dir:Cross(knee)
+		local thigh = CFrame.fromMatrix(ZERO, hinge, -(dir * cosA + knee * sinA), dir * sinA - knee * cosA) * g.restUpper
+		local shin = CFrame.fromMatrix(ZERO, hinge, knee * sinB - dir * cosB, -knee * cosB - dir * sinB) * g.restLower
+		out[g.upper] = fromPelvis * thigh
+		out[g.lower] = thigh:Inverse() * shin
+		out[g.foot] = shin:Inverse() * CFrame.fromEulerAnglesYXZ(-p[c + 3], yaw, 0)
+		if not missing[g.name] then
+			local cos, sin = math.cos(p[c + 3]), math.sin(p[c + 3])
+			low = math.min(low, hip.Y + dir.Y * d - g.sole * cos + math.min(g.toe * sin, g.heel * sin))
+		end
+		grips[g.name] = CFrame.identity
+	end
+
+	local held: Vector3? = nil
+	for turn = 1, 2 do -- the weapon hand first: the other one may have to follow it
+		local arm = k.arms[if (main == "LeftArm") == (turn == 1) then 2 else 1]
+		local c = arm.first
+		local target: Vector3? = nil
+		if held and p[38] > 0 then
+			local own = trunk.torsoAt + trunk.torso * (arm.shoulder + Vector3.new(p[c] * arm.side, p[c + 1], p[c + 2]) * arm.length)
+			target = own:Lerp(held, p[38])
+		end
+		local _, hand, hinge, upper, upperSide, lower, lowerSide = armOf(arm, p, trunk, target)
+		local bone = CFrame.fromMatrix(ZERO, hinge, -upper, upperSide) * arm.restUpper
+		local forearm = CFrame.fromMatrix(ZERO, hinge, -lower, lowerSide) * arm.restLower
+		local twist = CFrame.fromEulerAnglesYXZ(0, 0, p[c + 4] * arm.side)
+		local bend = fist(0, p[c + 5] * arm.side, p[c + 6])
+		out[arm.upper] = fromTorso * bone
+		out[arm.lower] = bone:Inverse() * forearm
+		out[arm.hand] = arm.hold * twist * arm.unhold
+		grips[arm.name] = arm.hold * bend
+		if turn == 1 and main and handle then
+			held = hand + (forearm * arm.hold * twist * bend).ZVector * handle
+		end
+	end
+	return out, grips, if low == math.huge then 0 else low
+end
+
+return Skeleton
