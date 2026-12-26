@@ -64,12 +64,26 @@ local QUARTER: { Schema.Obstacle } = {
 	{ piece = "Brazier", at = CFrame.new(-10.5, 0, INSIDE - 5.2) },
 	{ piece = "Brazier", at = CFrame.new(10.5, 0, INSIDE - 5.2) },
 }
+-- Beds of spikes on the ways from the gates to the middle and beside them; around every one there is room to go.
+local TEETH = Vector3.new(8, 2.6, 8)
+local ways: { Schema.Trap } = Draw.turned({ { id = "Way", kind = "Spikes", at = CFrame.new(0, 0, 26), size = TEETH } } :: { Schema.Trap }, 4)
+local asides: { Schema.Trap } = Draw.turned({ { id = "Aside", kind = "Spikes", at = CFrame.new(12.5, 0, 29.5), size = TEETH } } :: { Schema.Trap }, 4)
+local teeth: { Schema.Trap } = {}
+for i = 1, 4 do
+	ways[i].turn, asides[i].turn = (i - 1) / 4, (i * 0.25 + 0.375) % 1 -- they go round the ring, and never two neighbours at once
+	table.insert(teeth, ways[i])
+	table.insert(teeth, asides[i])
+end
 local AWAY = CFrame.Angles(0, math.pi, 0)
 local oldRing: Schema.Layout = {
 	name = "OldRing", title = "The Old Ring",
 	items = { { piece = "RingFloor", at = CFrame.identity } },
 	obstacles = Draw.turned(QUARTER, 4),
-	traps = { { name = "Plain", of = {}, least = 0, most = 0, danger = 0 } },
+	traps = {
+		{ name = "Plain", of = {}, least = 0, most = 0, danger = 0 },
+		{ name = "Teeth in the Ways", of = ways, least = 2, most = 4, danger = 0.35 },
+		{ name = "Old Iron", of = teeth, least = 4, most = 6, danger = 0.6 },
+	},
 	entrances = {
 		{ "South", "East", "North", "West" }, { "South", "North" }, { "East", "West" }, { "South", "East", "West" }, { "North", "East", "West" },
 	},

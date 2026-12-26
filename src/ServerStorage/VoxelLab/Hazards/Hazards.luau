@@ -16,6 +16,7 @@ export type Place = {
 export type Options = {
 	now: (() -> number)?, -- the clock that clients know as well; nil: the server's
 	kinds: { [string]: Trap.Kind }?, -- in place of those in Kinds
+	depth: number?, -- studs below the arena's ground at which whoever falls is lost; nil: DEPTH
 	harms: ((fighter: any) -> boolean)?, -- whom they touch; nil: everybody who lives
 }
 -- How dangerous a place is. level: 0..1; way, out: which way leads out, and how many studs until there; due: seconds until it
@@ -31,6 +32,8 @@ local Hazards = {}
 Hazards.__index = Hazards
 export type Hazards = typeof(setmetatable({} :: Fields, Hazards))
 
+local DEPTH = 16 -- studs; no pit is that deep
+local GONE = { id = "Abyss", kind = "Cut", damage = 255, minSpeed = 0, mass = 0, impulse = 0, stagger = 0, shove = 0 }
 local LATE = 0.15 -- seconds at most that a player's body may be behind its player
 local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
 
@@ -172,14 +175,25 @@ function Hazards.struck(self: Hazards, blow: Trap.Blow)
 	end
 end
 
+-- Whoever has fallen out of the arena does not come back, and whoever pushed them has the credit.
+local function abyss(self: Hazards, world: Trap.Io)
+	local place = self.place
+	local least = if place then place.center.Position.Y - (self.options.depth or DEPTH) else -math.huge
+	for _, body in world.bodies do
+		if body.character.now.frame.Position.Y < least then
+			world.harm(body, { what = "Abyss", profile = GONE, inside = function(_: Vector3): number?
+				return 0
+			end })
+		end
+	end
+end
+
 -- Once per frame, before the arena's own step.
 function Hazards.step(self: Hazards)
-	if #self.traps == 0 then
-		return
-	end
 	local t0 = os.clock()
 	debug.profilebegin("Hazards")
 	local world = io(self, clock(self))
+	abyss(self, world)
 	for _, trap in self.traps do
 		local kind, resting = trap.kind, trap.began == nil
 		local go = trap.when == "Round"

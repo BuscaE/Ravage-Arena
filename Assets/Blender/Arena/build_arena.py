@@ -15,9 +15,9 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from kits import colosseum, underground  # noqa: E402
+from kits import colosseum, nexus, underground, wasteland  # noqa: E402
 
-KITS = (colosseum, underground)
+KITS = (colosseum, underground, nexus, wasteland)
 PIECES = {"".join(w.capitalize() for w in f.__name__.split("_")): f for kit in KITS for f in kit.PIECES}
 wanted = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(PIECES)
 for piece in wanted:

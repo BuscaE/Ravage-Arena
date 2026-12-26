@@ -34,6 +34,7 @@ export type Kind = {
 	set: { [string]: any }, -- its other numbers; a place may have its own (Schema.Trap.set), times and idle as well
 	deadly: number, -- 0..1, what it costs a man who stands in it
 	rolled: boolean?, -- there is no getting out of its way, but a roll or a jump goes past it
+	stays: boolean?, -- what is left of it is part of the arena from then on: Trap.mend leaves it alone
 	once: boolean?, -- it happens once and stays in Deactivation (HazardMotion.EVER) until Trap.mend takes away what is left of it
 	waits: ((trap: Trap, io: Io) -> boolean)?, -- no round by the clock begins as long as this is true
 	enter: ((trap: Trap, state: State, io: Io) -> ())?, -- it has just come into this state
@@ -170,7 +171,7 @@ function Trap.mend(self: Trap, now: number): boolean
 	local hurt = self.strength < 1 and not self.began
 	if hurt then
 		self.strength = 1
-	elseif self.kind.once and self.began and (self.state == "Active" or self.state == "Deactivation") then
+	elseif self.kind.once and not self.kind.stays and self.began and (self.state == "Active" or self.state == "Deactivation") then
 		self.gone, self.began, self.state, self.since = true, nil, "Idle", now
 		return true
 	end
@@ -251,6 +252,12 @@ function Trap.within(self: Trap, io: Io, later: number, again: number?): { any }
 		end
 	end
 	return out
+end
+
+-- Studs from a point to a box whose lower face has its middle at `at`.
+function Trap.off(at: CFrame, size: Vector3, point: Vector3): number
+	local p = at:PointToObjectSpace(point)
+	return Vector3.new(math.max(0, math.abs(p.X) - size.X / 2), math.max(0, p.Y - size.Y, -p.Y), math.max(0, math.abs(p.Z) - size.Z / 2)).Magnitude
 end
 
 -- Harms a body with a shape of this trap, and remembers it if that has met it. shape.most: voxels of a man.
