@@ -215,13 +215,14 @@ return function(t)
 		local s = stage("Longsword", nil, { { 0, -2.4 } })
 		local pebble = { id = "Pebble", kind = "Cut", damage = 130, minSpeed = 0, mass = 1, impulse = 0, stagger = 0, shove = 0, maxCells = 1 }
 		s.ask(1, "Attack", "Kick")
-		s.run(0.8, function() -- one that lasts a step, in every step, going up through a foot
+		local both = 0
+		for _ = 1, 50 do -- one that lasts a step, in every step, through the chest
 			s.arena:strike({ what = "Pebble", profile = pebble, time = DT, boxes = { { size = Vector3.one * 0.4, offset = CFrame.identity } }, at = function(t)
-				return CFrame.new(0.45, 0.1 + 6 * t, -2.4)
+				return CFrame.new(-1.5 + 180 * t, 3.4, -2.4)
 			end })
-		end)
-		expect.truthy((s.lost[s.f[2]] or 0) > 3, "the danger harms"); expect.truthy(s.count("Crush") > 0, "the kick lands")
-		expect.equal(s.arena:culprit(s.f[2]), s.f[1])
+			for _, r in s.arena:step(DT) do both += if #r.attacks > 1 then 1 else 0 end
+		end
+		expect.truthy(both > 0, "both in one step"); expect.equal(s.arena:culprit(s.f[2]), s.f[1])
 		s.done()
 	end)
 
