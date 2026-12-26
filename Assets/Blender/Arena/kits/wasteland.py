@@ -75,9 +75,9 @@ def cleft():
 def ash_floor():
     p = Piece("AshFloor", "Ash in large quiet shapes on the burnt earth, and where something has burned for long.")
     for k, (w, d, x, z, r) in enumerate(((44, 26, -14, 12, 18), (38, 30, 17, -4, -31), (30, 20, -10, -26, 8), (26, 18, 22, 27, 40))):
-        p.box(f"Ash{k + 1}", (w, 0.2, d), (x, -0.05 + 0.012 * k, z), ASH, "Sand", rotation=turn("Y", r), **FLAT)
+        p.box(f"Ash{k + 1}", (w, 0.2, d), (x, -0.07 + 0.01 * k, z), ASH, "Sand", rotation=turn("Y", r), **FLAT)
     for k, (w, d, x, z, r) in enumerate(((13, 9, -36, -4, 24), (11, 14, 38, 8, -12), (15, 8, 6, -40, 15), (10, 8, -20, 36, 50))):
-        p.box(f"Burn{k + 1}", (w, 0.2, d), (x, -0.002 + 0.004 * k, z), CRUST, "Slate", rotation=turn("Y", r), **FLAT)
+        p.box(f"Burn{k + 1}", (w, 0.2, d), (x, -0.03 + 0.004 * k, z), CRUST, "Slate", rotation=turn("Y", r), **FLAT)
     p.finish()
 
 
