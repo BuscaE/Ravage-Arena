@@ -11,6 +11,9 @@ export type Body = { shoulder: number, arm: number, hip: number, leg: number, ra
 
 local Tactics = {}
 
+local EVADED = 0.12 -- seconds into a roll from which its end can be judged
+
+local HEAD, LEGS = 0.1, 0.3 -- shares of blows aimed there
 local AIM_PITCH = 0.6 -- beyond this the guard and the arcs clamp anyway
 
 function Tactics.body(f: any): Body
@@ -42,10 +45,11 @@ function Tactics.pitch(from: number, distance: number, height: number, share: nu
 	return math.clamp(math.atan2(height * share - from, math.max(distance, 1)), -AIM_PITCH, AIM_PITCH)
 end
 
-function Tactics.part(aim: Archetypes.Aim, rng: Random, hopping: boolean): number
+-- Where a blow without a strike of its own is aimed, as a share of the other's height.
+function Tactics.part(rng: Random, hopping: boolean): number
 	local roll = rng:NextNumber()
-	local legs = if hopping then aim.legs * 2 else aim.legs -- the last leg is worth going for
-	return if roll < aim.head then 0.9 elseif roll < aim.head + legs then 0.25 else 0.66 -- high enough on the trunk to meet an arm on the way
+	local legs = if hopping then 2 * LEGS else LEGS -- the last leg is worth going for
+	return if roll < HEAD then 0.9 elseif roll < HEAD + legs then 0.25 else 0.66 -- high enough on the trunk to meet an arm on the way
 end
 
 -- Why this is a good moment to hit it, or nil.
@@ -64,7 +68,9 @@ function Tactics.opening(seen: Perception.Seen): string?
 			return "recovering"
 		end
 	end
-	if not seen.weapon then
+	if seen.action == "Roll" and seen.t > EVADED then
+		return "rolling" -- a blow begun now arrives as they come to their feet
+	elseif not seen.weapon then
 		return "disarmed"
 	elseif seen.legs < 2 then
 		return "hopping"
@@ -96,21 +102,6 @@ function Tactics.threat(seen: Perception.Seen, mine: Vector3, now: number): numb
 	return seen.startup - t
 end
 
-local function weighted(combos: { Archetypes.Combo }, rng: Random): { string }
-	local total = 0
-	for _, c in combos do
-		total += c.weight
-	end
-	local roll = rng:NextNumber() * total
-	for _, c in combos do
-		roll -= c.weight
-		if roll <= 0 then
-			return c.moves
-		end
-	end
-	return combos[#combos].moves
-end
-
 -- Is it helpless enough that the blow through the middle is the thing to do? Somebody short of one limb still
 -- gets to use what is left.
 function Tactics.finishable(seen: Perception.Seen): boolean
@@ -136,26 +127,24 @@ function Tactics.strike(strikes: { Archetypes.Strike }, rng: Random, finishing: 
 	return nil
 end
 
--- The moves of one attack, first to last.
-function Tactics.combo(archetype: Archetypes.Archetype, weapon: string, chain: number, rng: Random): { string }
-	local plan: { string }
-	if weapon == archetype.weapon then
-		plan = table.clone(weighted(archetype.combos, rng))
-	else
-		local w = Weapons.get(weapon)
-		plan = { w.openers[rng:NextInteger(1, #w.openers)] }
-		local follow = w.moves[plan[1]].next
-		if #follow > 0 then
-			table.insert(plan, follow[rng:NextInteger(1, #follow)])
-		end
-	end
-	for i = 2, #plan do
-		if rng:NextNumber() > chain then
-			for j = #plan, i, -1 do
-				table.remove(plan, j)
+-- The moves of one attack, first to last: from `first` on, or from any opener of a weapon without a table of strikes.
+-- can: whether the body still has the arm for a move.
+function Tactics.combo(weapon: string, first: string?, most: number, chain: number, rng: Random, can: (move: string) -> boolean): { string }
+	local w = Weapons.get(weapon)
+	local function pick(from: { string }): string?
+		local list = {}
+		for _, move in from do
+			if can(move) then
+				table.insert(list, move)
 			end
-			break
 		end
+		return if #list > 0 then list[rng:NextInteger(1, #list)] else nil
+	end
+	local plan: { string } = {}
+	local move: string? = first or pick(w.openers)
+	while move do
+		table.insert(plan, move :: string)
+		move = if #plan < most and rng:NextNumber() < chain then pick(w.moves[move :: string].next) else nil
 	end
 	return plan
 end

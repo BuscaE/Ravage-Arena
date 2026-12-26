@@ -31,7 +31,7 @@ export type Fighter = {
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
 	reported: boolean, -- death has been announced
 	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
-	tempo: number, -- see CombatState.Caps
+	tempo: number, tells: CombatState.Tells?, -- see CombatState.Caps
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
@@ -53,7 +53,7 @@ export type Listener = {
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, resolution: number? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, resolution: number? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
 
 local Arena = {}
@@ -95,7 +95,7 @@ local function capsOf(f: Fighter): CombatState.Caps
 	local now = f.character.now
 	local v = now.vel
 	return {
-		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo,
+		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo, tells = f.tells,
 		natural = Weapons.natural(f.character.kit.natural, f.status.plates), winded = not Vitals.affords(f.vitals, Vitals.ROLL),
 		charged = now.weapon ~= nil and Vitals.full(f.vitals, now.weapon),
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
@@ -154,7 +154,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	local character = Character.new(self.world, options.kit or Kit.get(options.kitName or "Humanoid"), options.frame, options.resolution or self.resolution, options.weapon)
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
-		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1,
+		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1, tells = options.tells,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
 		vitals = Vitals.new(), paid = 0, growth = nil,
 	}

@@ -6,6 +6,7 @@
 local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
 local Defence = require(script.Parent.Defence)
 local Mind = require(script.Parent.Mind)
+local Offence = require(script.Parent.Offence)
 
 local Approach = {}
 
@@ -15,9 +16,8 @@ local TIME = 0.42 -- until they can strike: later there is no time for an answer
 
 -- Is there a blow that would come round just as they arrive?
 local function timely(self: Mind.Mind, view: Mind.View, coming: number): boolean
-	local moves = Weapons.get(view.weapon :: string).moves
 	for _, s in self.archetype.strikes[view.weapon :: string] or {} do
-		local arrival = view.distance - coming * (moves[s.move].startup * self.archetype.tempo + 0.06)
+		local arrival = view.distance - coming * (Offence.windup(self, view.weapon :: string, s.move) + 0.06)
 		if not s.shin and arrival >= s.near - 0.4 and arrival <= s.far then
 			return true
 		end

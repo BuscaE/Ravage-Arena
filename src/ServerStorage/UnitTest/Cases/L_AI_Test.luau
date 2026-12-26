@@ -255,9 +255,10 @@ return function(t)
 		return string.format("attacks started a minute: Raider %.1f (shortest rest %.2f s, %d feints), Brute %.1f (%.2f s)", raider, restA, feints, brute, restB)
 	end)
 
-	t.test("readability: every windup of an opponent takes its tempo, a player's does not", function()
+	t.test("readability: every windup of an opponent takes its tempo and never less than its tells", function()
 		local out = {}
 		for kind, tempo in { Raider = 1.6, Brute = 1.25 } do
+			local tells = require(Lab.AI.Archetypes)[kind].tells
 			local s = setup(kind, 12)
 			local foe = s.add(kind, CFrame.identity)
 			player(s.arena, CFrame.new(0, 0, -6), nil)
@@ -268,6 +269,7 @@ return function(t)
 					local move = Weapons.get(action.weapon).moves[action.move]
 					local factor = action.startup / move.startup
 					expect.truthy(factor > move.chainStartup / move.startup * tempo - 1e-6, `{kind} {move.id}: {factor}`)
+					expect.truthy(action.startup > tells.chain - 1e-6, `{kind} {move.id}: {action.startup} s`)
 					shortest = math.min(shortest, action.startup)
 				end
 			end)

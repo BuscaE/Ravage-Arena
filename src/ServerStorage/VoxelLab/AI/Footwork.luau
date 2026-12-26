@@ -19,7 +19,10 @@ function Footwork.wanted(self: Mind.Mind, view: Mind.View, turn: boolean, rested
 	if not weapon then
 		wanted = view.kickReach - 0.3
 	end
-	if turn and intent then
+	local keep = if weapon then self.archetype.keep else nil
+	if keep and view.distance < keep and now >= self.punishUntil then
+		wanted = range -- somebody has got past the point: it makes room first
+	elseif turn and intent then
 		wanted = (intent.near + intent.far) / 2 + 0.2
 	elseif turn then
 		wanted = range + self.sloppy - (if weapon then math.max(0.9, -temper.preferred) else 0.3)
@@ -46,7 +49,7 @@ end
 function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: boolean, punishing: boolean, now: number)
 	local temper = self.temper
 	local direction = view.direction
-	if now < self.stillUntil then
+	if now < self.stillUntil and not self.archetype.relentless then
 		self.state, self.move = "Recover", Vector3.zero
 		return
 	end
@@ -67,6 +70,10 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 	local pace = if turn or view.distance > view.reach + STALK then temper.walk else temper.walk * 0.6
 	local radial = direction * (if off > 0 then math.min(off / 1.2, 1) * pace else math.max(off / 1.2, -temper.yield) * temper.walk)
 	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * temper.circle * math.clamp(1.6 - math.abs(off) / 1.5, 0, 1)
+	local flank = self.archetype.flank
+	if flank and turn and off > 0.5 then
+		strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * flank -- in on a curve
+	end
 	if now < self.retreatUntil then
 		self.state, self.move = "Retreat", -direction * 0.8 + strafe
 	else

@@ -5,19 +5,14 @@
 
 local Adaptation = require(script.Parent.Adaptation)
 local Personalities = require(script.Parent.Personalities)
+local Strikes = require(script.Parent.Strikes)
 
 export type Range = Personalities.Range
-export type Combo = { weight: number, moves: { string } }
-export type Aim = { head: number, legs: number, error: number } -- shares of swings aimed there, and aim scatter
--- A blow as it is meant: what move, how high (pitch), how far off the other's middle the body is turned (degrees,
--- negative = to its own right; mirrored when the weapon is in the left hand), and the gap at which its outer part
--- arrives. `finish` blows go through the middle, the rest take an arm or a leg (measured against the Player kit,
--- test L "maiming"). A `shin` cut takes both legs from close up: it is only opened with, from far enough, against
--- somebody who is not coming in fast.
-export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?, shin: boolean? }
+export type Strike = Strikes.Strike
 export type Archetype = {
 	kit: string,
 	tempo: number, -- its windups take this many times as long, so that they can be read
+	tells: { light: number, heavy: number, chain: number }, -- and at least so many seconds (CombatState.Tells)
 	weapon: string, -- the one it fights with, and in hand at the start
 	loadout: { string }, -- all it carries, `weapon` first
 	personality: string, -- unless the spawn names one
@@ -31,97 +26,105 @@ export type Archetype = {
 	guardError: number, -- chance that the guard takes the wrong line
 	guardDelay: Range,
 	crowd: number, -- closer than this it kicks or backs off
+	keep: number?, -- closer than this its weapon is no use: it makes room
 	past: number?, -- share of its rolls that go past the other, into their back; the rest go aside or away
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	recover: Range, -- and this long after one that landed
-	combos: { Combo }, -- of its own weapon; another weapon is used by its openers and follow-ups
-	strikes: { [string]: { Strike } }, -- by weapon; a weapon not listed is swung by `combos` and `aim`
+	blows: number, -- most blows in one attack
+	strikes: { [string]: { Strike } }, -- by weapon; one that is not listed is swung by its openers and follow-ups
 	respite: Range, -- watches this long after somebody loses a limb, so that they can use what is left
-	aim: Aim,
+	bow: Range?, -- stops to be admired this long when a blow has taken a limb: its weakness
+	flank: number?, -- 0..1: comes in on a curve, and goes at once for somebody who looks elsewhere
+	relentless: boolean?, -- walks on whatever happens
 }
 
-local function strike(move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?): Strike
-	return { move = move, pitch = pitch, yaw = yaw, near = near, far = far, weight = weight, finish = finish }
-end
-
-local function shin(move: string, pitch: number, yaw: number, near: number, far: number, weight: number): Strike
-	local cut = strike(move, pitch, yaw, near, far, weight)
-	cut.shin = true
-	return cut
-end
-
-local LONGSWORD = {
-	strike("Chop", -0.3, -14, 4, 6.6, 4), -- an arm
-	strike("Slash", -0.6, -35, 4.6, 5.7, 2), -- a leg
-	strike("Backslash", -0.6, -35, 4, 5.2, 2), -- a leg
-	strike("Slash", -0.2, 0, 5.9, 6.6, 2), -- an arm, with the tip
-	strike("Backslash", -0.2, 0, 5.4, 6.2, 2),
-	strike("Slash", -0.3, 0, 4, 5.5, 2, true),
-	strike("Backslash", -0.2, 20, 4, 5.5, 1, true),
-	strike("Chop", 0, 0, 4, 5.2, 2, true),
-}
-
-local KATANA = {
-	strike("Kesa", -0.4, 0, 6, 6.5, 3), -- an arm or a leg, with the tip
-	strike("Rise", -0.2, 0, 6, 6.5, 2), -- an arm
-	strike("Rise", 0, -20, 5.7, 6, 2), -- an arm
-	shin("Rise", -0.4, -35, 4.6, 5.5, 4), -- a leg
-	shin("Kesa", -0.5, -35, 5, 5.5, 2), -- a leg
-	shin("Crosscut", -0.6, -35, 6, 6.5, 1), -- a leg
-	strike("Kesa", -0.2, 0, 4, 5.5, 2, true),
-	strike("Rise", -0.2, -20, 4, 5, 1, true),
-	strike("Crosscut", -0.4, 0, 4, 5.5, 2, true),
-}
+-- What a player must be given to see a blow, decide and be heard by the server. No archetype may be quicker by much.
+local TELLS = { light = 0.45, heavy = 0.65, chain = 0.3 }
 
 local Archetypes: { [string]: Archetype } = {
+	-- The basics: he guards, leaves gaps, strikes in short clear series, and stops to be admired when one has bitten.
+	Gladiator = {
+		kit = "Gladiator", tempo = 1.6, tells = TELLS, weapon = "Gladius", loadout = { "Gladius" }, personality = "Balanced",
+		reaction = { 0.26, 0.4 }, reflex = { 0.22, 0.3 }, sight = 60, fov = 1.6, hearing = 10, memory = 5, turnRate = 4,
+		guardError = 0.25, guardDelay = { 0, 0.05 }, crowd = 2.3, whiff = { 0.25, 0.55 }, recover = { 0.3, 0.7 }, blows = 3, bow = { 0.9, 1.4 },
+		temper = {
+			bold = 1, aggression = 0.3, cooldown = { 1.6, 3 }, patience = 3.5, greet = { 1, 2 }, meet = 0.35, punish = 0.45, chain = 0.6,
+			feint = 0.08, heavy = 0.05, mistake = 0.2, kick = 0.25, guard = 0.6, ward = 0.65, brace = 0.55, backstep = 0.1, roll = 0.1, wary = 0.4, leave = 0.3,
+			flinch = 0.5, shaken = { 0.4, 0.9 }, preferred = 2.6, yield = 0.7, walk = 0.85, circle = 0.5, probe = 0.4,
+		},
+		strikes = Strikes, respite = { 3, 4.5 },
+	},
+	-- The measure of everything: a swordsman who reads an approach and strikes back.
 	Raider = {
-		kit = "Raider", tempo = 1.6, weapon = "Longsword", loadout = { "Longsword", "Katana" }, personality = "Balanced",
+		kit = "Raider", tempo = 1.6, tells = TELLS, weapon = "Longsword", loadout = { "Longsword", "Katana" }, personality = "Balanced",
 		reaction = { 0.2, 0.34 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.75, hearing = 10, memory = 5, turnRate = 4.5,
-		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 },
+		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2,
 		temper = {
 			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, meet = 0.6, punish = 0.6, chain = 0.55,
-			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.6,
+			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.6, leave = 0.1,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.4, yield = 0.8, walk = 0.95, circle = 0.6, probe = 0.4,
 		},
-		combos = {
-			{ weight = 3, moves = { "Slash", "Backslash" } },
-			{ weight = 2, moves = { "Backslash", "Slash" } },
-			{ weight = 1, moves = { "Slash", "Backslash", "Chop" } },
-			{ weight = 2, moves = { "Slash" } },
-			{ weight = 3, moves = { "Chop" } }, -- the longest windup, the easiest to read
+		strikes = Strikes, respite = { 3, 4.5 },
+	},
+	-- Never where he was: in on a curve, two or three cuts, out again. He has the breath for three rolls.
+	Assassin = {
+		kit = "Assassin", tempo = 1.6, tells = { light = 0.4, heavy = 0.65, chain = 0.3 }, weapon = "TwinBlades", loadout = { "TwinBlades" }, personality = "Balanced",
+		reaction = { 0.2, 0.3 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.9, hearing = 14, memory = 6, turnRate = 6,
+		guardError = 0.3, guardDelay = { 0, 0.03 }, crowd = 2.2, whiff = { 0, 0.1 }, recover = { 0, 0 }, blows = 3, past = 0.5, flank = 0.8,
+		temper = {
+			bold = 1, aggression = 0.4, cooldown = { 1, 2.2 }, patience = 2.5, greet = { 0.4, 1.2 }, meet = 0.15, punish = 0.8, chain = 0.8,
+			feint = 0.2, heavy = 0.08, mistake = 0.1, kick = 0.1, guard = 0.12, ward = 0, brace = 0.1, backstep = 0.35, roll = 0.55, wary = 1, leave = 0.9,
+			flinch = 0.8, shaken = { 0.5, 1 }, preferred = 4.5, yield = 1, walk = 1, circle = 1, probe = 0.6,
 		},
-		strikes = { Longsword = LONGSWORD, Katana = KATANA }, respite = { 3, 4.5 },
-		aim = { head = 0.1, legs = 0.3, error = 0.08 },
+		strikes = Strikes, respite = { 2.5, 4 },
 	},
 	Brute = {
-		kit = "Brute", tempo = 1.25, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
+		kit = "Brute", tempo = 1.25, tells = TELLS, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7, turnRate = 2.6,
-		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 },
+		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 }, blows = 2,
 		temper = {
 			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 1, punish = 0.3, chain = 0.6,
-			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, brace = 0.05, backstep = 0, roll = 0, wary = 0,
-			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, yield = 0.7, walk = 0.55, circle = 0.3, probe = 0,
+			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, brace = 0.05, backstep = 0, roll = 0, wary = 0, leave = 0,
+			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, yield = 0.7, walk = 0.6, circle = 0.3, probe = 0,
 		},
-		combos = {
-			{ weight = 3, moves = { "Swing" } },
-			{ weight = 2, moves = { "Smash" } },
-			{ weight = 1, moves = { "Swing", "Smash" } },
+		strikes = Strikes, respite = { 3, 4.5 },
+	},
+	-- A wall with a point: he keeps the distance at which only his spear reaches, and shoves whoever gets past it.
+	Sentinel = {
+		kit = "Sentinel", tempo = 1.45, tells = TELLS, weapon = "Spear", loadout = { "Spear" }, personality = "Balanced",
+		reaction = { 0.22, 0.34 }, reflex = { 0.2, 0.28 }, sight = 60, fov = 1.6, hearing = 10, memory = 6, turnRate = 3.4,
+		guardError = 0.15, guardDelay = { 0, 0.03 }, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2,
+		temper = {
+			bold = 1, aggression = 0.35, cooldown = { 1.2, 2.4 }, patience = 3, greet = { 0.8, 1.6 }, meet = 0.8, punish = 0.6, chain = 0.45,
+			feint = 0.15, heavy = 0.1, mistake = 0.08, kick = 0.75, guard = 0.8, ward = 0.75, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.5, leave = 0.4,
+			flinch = 0.3, shaken = { 0.3, 0.6 }, preferred = 0.6, yield = 1, walk = 0.75, circle = 0.35, probe = 0.3,
 		},
-		strikes = {
-			Hammer = { -- gaps at the start of the windup: the step into the blow is in them
-				strike("Swing", -0.2, -20, 2.8, 3.4, 8), -- an arm
-				strike("Swing", -0.6, -20, 3.2, 3.6, 3), -- a leg
-				strike("Swing", -0.4, -20, 7, 8, 2), -- an arm, with the far end
-				strike("Swing", -0.2, 20, 7, 8, 2),
-				strike("Smash", -0.6, 14, 4, 6, 2), -- the rare, slow one: an arm
-				strike("Swing", 0, 0, 4.5, 7, 2, true),
-				strike("Smash", 0, 0, 4.5, 6, 2, true),
-			},
-			Longsword = LONGSWORD,
-			Katana = KATANA,
+		strikes = Strikes, respite = { 3, 4.5 },
+	},
+	-- He does not hurry and he does not stop. The blade is slow and very long; the place to be is inside it.
+	Executioner = {
+		kit = "Executioner", tempo = 1.2, tells = { light = 0.8, heavy = 0.8, chain = 0.55 }, weapon = "Cleaver", loadout = { "Cleaver" }, personality = "Balanced",
+		reaction = { 0.26, 0.38 }, reflex = { 0.3, 0.4 }, sight = 60, fov = 1.5, hearing = 9, memory = 9, turnRate = 2.4,
+		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.4, whiff = { 0.4, 0.8 }, recover = { 0.2, 0.5 }, blows = 2, relentless = true,
+		temper = {
+			bold = 1, aggression = 0.5, cooldown = { 0.9, 1.8 }, patience = 1.5, greet = { 0.4, 0.9 }, meet = 0.8, punish = 0.5, chain = 0.5,
+			feint = 0.04, heavy = 0.12, mistake = 0.1, kick = 0.35, guard = 0.05, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
+			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.5, circle = 0.1, probe = 0,
 		},
-		respite = { 3, 4.5 },
-		aim = { head = 0.1, legs = 0.3, error = 0.09 },
+		strikes = Strikes, respite = { 2, 3 },
+	},
+	-- Everything the others can do, and he learns. He turns away what he has seen too often and earns his ultimates.
+	Champion = {
+		kit = "Champion", tempo = 1.5, tells = TELLS, weapon = "Longsword", loadout = { "Longsword", "Katana", "Hammer" }, personality = "Balanced",
+		adapts = { strength = 1 },
+		reaction = { 0.18, 0.28 }, reflex = { 0.17, 0.22 }, sight = 70, fov = 1.8, hearing = 12, memory = 8, turnRate = 5,
+		guardError = 0.1, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.15 }, recover = { 0, 0 }, blows = 3, past = 0.25,
+		temper = {
+			bold = 1, aggression = 0.4, cooldown = { 1, 2.2 }, patience = 2.5, greet = { 1, 1.8 }, meet = 0.65, punish = 0.9, chain = 0.7,
+			feint = 0.25, heavy = 0.15, mistake = 0.05, kick = 0.4, guard = 0.65, ward = 0.6, brace = 0.7, backstep = 0.05, roll = 0.25, wary = 0.7, leave = 0.2,
+			flinch = 0.3, shaken = { 0.3, 0.6 }, preferred = 2.6, yield = 1, walk = 1, circle = 0.7, probe = 0.6,
+		},
+		strikes = Strikes, respite = { 2, 3 },
 	},
 }
 

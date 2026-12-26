@@ -31,7 +31,11 @@ end
 local function respite(self: Mind.Mind, view: Mind.View, now: number)
 	if view.whole < (self.limbs[view.target] or view.whole) then
 		self.respiteUntil = now + Mind.draw(self.rng, self.archetype.respite)
-		self.retreatUntil, self.punishUntil = now + 0.7, 0
+		self.retreatUntil, self.punishUntil = if self.archetype.relentless then 0 else now + 0.7, 0
+		local bow = self.archetype.bow
+		if bow then
+			self.stillUntil = now + Mind.draw(self.rng, bow) -- stops to be admired
+		end
 	end
 	self.limbs[view.target] = view.whole
 end
