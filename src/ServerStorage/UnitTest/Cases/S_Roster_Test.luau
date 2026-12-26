@@ -180,7 +180,7 @@ return function(t)
 				return grid, rig
 			end
 			local target = arena:spawn({ kit = kit, frame = CFrame.new(0, 0, -5.5), weapon = "Longsword" })
-			local angle, finished = 0, nil :: number?
+			local angle, finished, thrownAt = 0, nil :: number?, -60
 			target.character.drive = function(dt)
 				angle += round * dt
 				local middle = foe.fighter.character.now.frame.Position * FLAT
@@ -189,7 +189,9 @@ return function(t)
 			for step = 1, 24 * 60 do
 				director:step(1 / 60)
 				arena:step(1 / 60)
-				back += if foe.brain.move:Dot(towards(foe.fighter, target)) < -0.1 then 1 else 0
+				-- whom he has just thrown over his head he looks for where they were, for the time it takes him to see it
+				thrownAt = if target.heldBy then step else thrownAt
+				back += if step - thrownAt > 60 and foe.brain.move:Dot(towards(foe.fighter, target)) < -0.1 then 1 else 0
 				local a = foe.fighter.machine.action
 				if a and a.kind == "Attack" then
 					if finished then rest, rests, finished = rest + step / 60 - finished, rests + 1, nil end
