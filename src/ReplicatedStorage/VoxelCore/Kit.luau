@@ -205,6 +205,7 @@ function Kit.load(data: Data): Pose.Kit
 		name = if anatomy.name == "Biped" then nil else data.name, rig = rig, limbs = limbs, unit = data.voxel, extents = extents,
 		gaits = if anatomy.name == "Biped" then nil else anatomy.gaits,
 		outline = Outline.of(whole, rig),
+		shield = if table.find(platesOf(data), "Shield") then "LeftArm" else nil, -- always there, see docs/asset-contract
 	}) else still(limbs)
 	local head = boundsOf(anatomy.eyes)
 	local function byBone(values: { [string]: number }?): { [number]: number }?

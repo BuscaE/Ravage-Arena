@@ -86,6 +86,11 @@ return function(t)
 			expect.equal(can(m, id, "leave"), "yes"); expect.equal(can(m, id, "again"), "running")
 		end
 		expect.equal(can(m, 3, "leave"), "outside"); expect.equal(can(m, 3, "change"), "outside"); expect.equal(can(m, 3, "join"), "yes")
+		-- between two waves whoever stands may be ready for the next
+		m.course = { phase = "Breath", ends = 110 }
+		expect.equal(can(m, 1, "ready"), "yes"); expect.equal(can(m, 2, "ready"), "outside"); expect.equal(can(m, 3, "ready"), "outside"); expect.equal(can(m, 1, "vote"), "begun")
+		expect.equal(SessionModel.hurries(m, 1, 105), true); expect.equal(SessionModel.hurries(m, 1, 107.5), false, "it comes already"); expect.equal(SessionModel.hurries(m, 2, 105), false); expect.equal(SessionModel.hurries(m, 9, 105), false)
+		m.people[1].ready = true; expect.equal(SessionModel.hurries(m, 1, 105), false); m.course.phase = "Fight"; expect.equal(can(m, 1, "ready"), "begun")
 		-- results: again, unless others wait; then the hall is theirs for a while
 		local r = state("Results", endless(1), { person(1, "In"), person(3, "Hall") })
 		expect.equal(can(r, 1, "again"), "yes"); expect.equal(can(r, 3, "again"), "outside")

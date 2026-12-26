@@ -155,8 +155,9 @@ local function ankleOf(k: Body, g: Leg, p: Posture): Vector3
 	return at
 end
 
--- Bone rotations, how each limb holds its claws, and the height of the lowest paw in rest space (0 without one).
-function QuadrupedBody.pose(k: Body, p: Posture, missing: { [string]: boolean }): (Rig.Poses, { [string]: CFrame }, number)
+-- Bone rotations, how each limb holds its claws, and the height of the lowest paw in rest space (0 without one). tipped: the whole
+-- body is turned like this together with the ground it stands on, which is then a wall.
+function QuadrupedBody.pose(k: Body, p: Posture, missing: { [string]: boolean }, tipped: CFrame?): (Rig.Poses, { [string]: CFrame }, number)
 	local out: Rig.Poses = table.create(k.count, CFrame.identity)
 	local grips: { [string]: CFrame } = { Jaw = CFrame.identity }
 	local b, loose = k.bones, p[15]
@@ -177,6 +178,9 @@ function QuadrupedBody.pose(k: Body, p: Posture, missing: { [string]: boolean })
 		pelvisAt += up; chestAt += up
 	end
 	out[b.pelvis] = pelvis + (pelvisAt - k.pelvis)
+	if tipped then
+		out[b.pelvis] = CFrame.new(-k.pelvis) * tipped * CFrame.new(k.pelvis) * out[b.pelvis]
+	end
 	out[b.spine], out[b.chest] = half, half
 
 	local look = CFrame.fromEulerAnglesYXZ(p[10], p[9], p[11])
@@ -226,7 +230,8 @@ function QuadrupedBody.pose(k: Body, p: Posture, missing: { [string]: boolean })
 		if not missing[g.name] then
 			local stands = hip + dir * d
 			for _, point in g.points do
-				low = math.min(low, stands.Y + (flat * point).Y)
+				local at = stands + flat * point
+				low = math.min(low, if tipped then (tipped * at).Y else at.Y)
 			end
 		end
 		grips[g.name] = CFrame.identity
