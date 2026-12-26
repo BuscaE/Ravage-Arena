@@ -59,5 +59,5 @@ OUT=<folder> bash view.sh Nexus TheGrid 4 0.5 plan,eye --cast "Player:Longsword:
 WITHOUT=HallCeiling ...                          # leaves a piece out, to look in from above
 ```
 
-Under a roof no sky may show: `find_sky.py` searches for it with rays. And there the engine lights the shade with `Ambient`, not with `OutdoorAmbient`:
-the walls of the Underground were nearly black before its light took that into account.
+Under a roof no sky may show: `find_sky.py` searches for it with rays. And there the engine lights the shade with `Ambient`, not with `OutdoorAmbient`;
+`measure_wounds.py` reckons with that. What stands between two lamps of the Underground is painted lighter than the rest.
