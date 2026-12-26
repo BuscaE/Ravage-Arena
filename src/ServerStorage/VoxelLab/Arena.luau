@@ -41,9 +41,10 @@ export type Fighter = {
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
 	growth: Ultimates.Growth?, -- while its weapon is larger than itself
-	-- Whom blows go past, see spares. Whoever runs the match sets them, between any two steps.
+	-- Whom blows go past, see CombatState.spares. Whoever runs the match sets them, between any two steps.
 	side: string?, -- those of one side cannot harm each other; nil: everybody can
 	safe: boolean?, -- no fighter can harm it
+	rolled: number?, -- when it was last in the middle of a roll
 	wronged: { by: Fighter, at: number }?, -- whose blow, quake or parry it felt last, see culprit
 	fell: { by: Fighter?, what: string? }?, -- what killed it
 	grip: Grabs.Grip?, heldBy: Grabs.Body?, loose: number?, -- whom it has hold of, who has hold of it, see Grabs
@@ -105,6 +106,9 @@ local GIANT = 2 -- weight of a body that no quake throws to the ground
 local PACE, CHEST, EDGE = 1.2, 3, 2
 local MOST_LATE = 0.3 -- seconds of a player's delay that opponents reckon with when they come near
 local LUMP, LUMPS = 30, 3 -- voxels from which on a part of a body bursts on its own, and how many parts at most
+-- Whoever answers a blow against the ground with a roll keeps their footing, for so many seconds after it as well: such
+-- blows are announced long before they land, and the roll that answers them is over by then.
+local FOOTING = 0.35
 local BLAME = 3 -- seconds for which whoever struck, shoved or parried a body answers for what happens to it
 local HIGH = 1 -- studs; whoever dies further above the ground does not fold up on their feet
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
@@ -122,16 +126,11 @@ function Arena.new(folder: Folder, options: (World.Options & { resolution: numbe
 	} :: Fields, Arena)
 end
 
--- Whether the blows of one fighter go past another: neither a blade nor a quake finds anything there.
-function Arena.spares(by: Fighter, on: Fighter): boolean
-	return by ~= on and (on.safe == true or (by.side ~= nil and by.side == on.side))
-end
-
 -- The bodies this fighter's weapon goes through; nil if there are none.
 local function spared(self: Arena, by: Fighter): { [World.Structure]: boolean }?
 	local list: { [World.Structure]: boolean }? = nil
 	for _, f in self.fighters do
-		if Arena.spares(by, f) then
+		if CombatState.spares(by, f) then
 			local l = list or {}
 			list = l
 			l[f.character.structure] = true
@@ -221,7 +220,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1, tells = options.tells,
 		steady = options.steady or character.kit.steady or CombatState.STEADY,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
-		vitals = Vitals.new(), paid = 0, growth = nil, side = options.side, safe = options.safe, wronged = nil,
+		vitals = Vitals.new(), paid = 0, growth = nil, side = options.side, safe = options.safe, rolled = nil, wronged = nil,
 	}
 	self.nextId += 1
 	character.onDrop = function(model: Model, weapon: string)
@@ -364,7 +363,7 @@ local function guardLine(self: Arena, f: Fighter): (string?, number?)
 	end
 	local threats: { CombatState.Threat } = {}
 	for _, other in self.fighters do
-		if other ~= f and other.character.active and not Arena.spares(other, f) then
+		if other ~= f and other.character.active and not CombatState.spares(other, f) then
 			local seen = other.character:stateAt(1, f.rtt / 2)
 			local action = seen.action
 			if action and action.kind == "Attack" then
@@ -440,7 +439,7 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 				id = s.fighter.id, kind = "Swing" :: "Swing", owner = s.fighter, boxes = s.attack.boxes,
 				flesh = if s.attack.weapon then Weapons.get(s.attack.weapon).flesh else nil,
 				spares = function(id: number): boolean
-					return Arena.spares(s.fighter, everybody[id])
+					return CombatState.spares(s.fighter, everybody[id])
 				end,
 				pose = s.attack.gripAt :: (number) -> CFrame, from = segments[1].alpha0, to = segments[#segments].alpha1, knots = knots,
 				-- Two who strike at each other. Once a blade is in the other's body only a real meeting stops it.
@@ -733,7 +732,7 @@ local function overrun(self: Arena, f: Fighter, attack: Attack.Attack, segments:
 	for _, other in self.fighters do
 		local s = other.character.structure
 		local place = s.place
-		if other == f or met[s] or Arena.spares(f, other) or not other.status.alive or not other.character.active or not place then
+		if other == f or met[s] or CombatState.spares(f, other) or not other.status.alive or not other.character.active or not place then
 			continue
 		end
 		local height, radius = s.grid.sy * s.grid.voxelSize, other.character.kit.radius or 1
@@ -869,15 +868,15 @@ local function runDangers(self: Arena, dt: number, bodies: { [World.Structure]: 
 end
 
 -- Everybody on the ground around the place where a blow came down loses their footing, whether it hit them or not. Being in
--- the air or in the window of a roll at that moment saves.
+-- the air saves, and having rolled; having walked away does not.
 local function shake(self: Arena, by: Fighter, attack: Attack.Attack, at: Vector3, quake: Weapons.Quake)
 	tell(self, by, attack, nil, { kind = "Quake", point = at, direction = Vector3.yAxis, power = math.clamp(quake.radius / 10, 0.3, 1) })
 	for _, f in self.fighters do
 		local kit, now = f.character.kit, f.character.now
 		local away = now.frame.Position - at
 		local distance = (away * FLAT).Magnitude
-		if f == by or Arena.spares(by, f) or not f.status.alive or not f.character.active or distance > quake.radius + (kit.radius or 1)
-			or math.abs(away.Y) > quake.radius or now.air > 0 or CombatState.evading(now.action, now.actionT) then
+		if f == by or CombatState.spares(by, f) or not f.status.alive or not f.character.active or distance > quake.radius + (kit.radius or 1)
+			or math.abs(away.Y) > quake.radius or now.air > 0 or (f.rolled and self.clock - f.rolled <= FOOTING) then
 			continue
 		end
 		local direction = if distance > 0.1 then (away * FLAT).Unit else by.character.now.frame.LookVector
@@ -939,7 +938,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					end
 				end
 				local damaged = listener.damaged
-				local striker = owners[r.attacks[1]]
+				local striker: Fighter? = nil -- the first with a hand: a danger that harms in the same step comes before them
+				for _, id in r.attacks do
+					striker = striker or owners[id]
+				end
 				blame(self, victim, striker)
 				if victim.grip then
 					Grabs.harmed(victim, r.cells)
@@ -1076,8 +1078,12 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			growOn(self, f)
 			local c = f.character
 			c:step(dt)
-			if c.blocked and c.now.action and c.now.action.move == "Thrown" then
-				CombatState.interrupt(f.machine, { kind = "Wall", at = c.now.actionT }, self.clock)
+			local now = c.now
+			if now.action and now.action.kind == "Roll" and now.actionT >= Locomotion.ROLL.evadeFrom then
+				f.rolled = self.clock
+			end
+			if c.blocked and now.action and now.action.move == "Thrown" then
+				CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT }, self.clock)
 				sync(self, f)
 			end
 			anticipate(self, f, dt)

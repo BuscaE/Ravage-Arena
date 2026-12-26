@@ -362,7 +362,8 @@ return function(t)
 			expect.near(roll(0, wobble, Locomotion.new(0)), Locomotion.ROLL.distance, 0.12, `clock wobbling by {wobble} s`)
 		end
 		expect.near(roll(0.06, 0, Locomotion.new(0)), Locomotion.ROLL.distance, 0.12, "heard of 60 ms late")
-		expect.truthy(roll(0.3, 0, Locomotion.new(0)) < 4.5, "heard of far too late, the body is not thrown after it")
+		expect.near(roll(0.2, 0, Locomotion.new(0)), Locomotion.ROLL.distance, 0.12, "a machine that hung for 0.2 s as it began")
+		expect.truthy(roll(0.5, 0, Locomotion.new(0)) < 4.5, "heard of far too late, the body is not thrown after it")
 		local s = Locomotion.new(0)
 		roll(0, 0, s)
 		expect.near(roll(0, 0, s), Locomotion.ROLL.distance, 0.12, "the second of two")
@@ -723,6 +724,24 @@ return function(t)
 		expect.equal(later.ride, nil, "forgotten")
 		expect.truthy(not later:check(Vector3.new(burst + 1, ROOT, 0), 2.02, WALK, { hop = false, air = 0 }).accepted, "a saved roll adds nothing")
 		return `ungranted rolls for {seconds} s: {math.round(free)} studs, walking {WALK * seconds}`
+	end)
+
+	t.test("movement guard: nobody gets out through an open gate, and whoever is out may come in", function()
+		local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		guard.holds = function(at) return at.X <= 5 end
+		local still = { hop = false, air = 0 }
+		local put = 0
+		for frame = 1, 240 do -- walks on and on, and rolls once
+			if frame == 20 then guard:grant(1, 7, SPAN, frame / 60) end
+			local verdict = guard:check(Vector3.new(math.min(frame * 0.2, guard.position.X + 1), ROOT, 0), frame / 60, WALK, still)
+			expect.truthy(verdict.position.X <= 5, `at {verdict.position.X}`)
+			if verdict.correct then put += 1; guard.strikes = 0 end
+		end
+		expect.truthy(put > 0, "its capsule is put back"); expect.truthy(string.find(guard.why, "beyond the fence"), guard.why)
+		guard:reset(Vector3.new(9, ROOT, 0), 5)
+		for frame = 1, 60 do guard:check(Vector3.new(9 - frame * 0.15, ROOT, 0), 5 + frame / 60, WALK, still) end
+		expect.near(guard.position.X, 0, 1e-6, "comes in")
+		expect.equal(guard:check(Vector3.new(5.1, ROOT, 0), 7, WALK, still).accepted, false)
 	end)
 
 	t.test("movement guard: the server knows how far each action may carry a player, and pins one who lies down", function()

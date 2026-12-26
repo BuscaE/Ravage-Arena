@@ -6,6 +6,7 @@ return function(t)
 	local Lab = game:GetService("ServerStorage").VoxelLab
 	local Weapons = require(Core.Weapons)
 	local Locomotion = require(Core.Locomotion)
+	local CombatState = require(Core.CombatState)
 	local Arena = require(Lab.Arena)
 	local expect = t.expect
 
@@ -174,13 +175,13 @@ return function(t)
 		local s = stage("Longsword", TEAM, { { 0, -3, nil, OTHERS[1] } })
 		local a, b = s.f[1], s.f[2]
 		s.ask(1, "Attack", "Slash"); s.run(1)
-		expect.truthy(not s.felt(b)); expect.truthy(Arena.spares(a, b) and Arena.spares(b, a)); expect.truthy(not Arena.spares(a, a))
+		expect.truthy(not s.felt(b)); expect.truthy(CombatState.spares(a, b) and CombatState.spares(b, a)); expect.truthy(not CombatState.spares(a, a))
 		a.side, b.side, b.safe = nil, nil, true -- Free For All, and just back
-		expect.truthy(Arena.spares(a, b) and not Arena.spares(b, a), "safe is one way")
+		expect.truthy(CombatState.spares(a, b) and not CombatState.spares(b, a), "safe is one way")
 		s.ask(1, "Attack", "Slash"); s.run(1)
 		expect.truthy(not s.felt(b))
 		b.safe = nil
-		expect.truthy(not Arena.spares(a, b), "two without a side are no friends")
+		expect.truthy(not CombatState.spares(a, b), "two without a side are no friends")
 		s.ask(1, "Attack", "Slash"); s.run(1)
 		expect.truthy((s.lost[b] or 0) > 0, "now it cuts")
 		s.done()
@@ -207,6 +208,21 @@ return function(t)
 		s.f[1].vitals.meters.Hammer = 1
 		s.ask(1, "Attack", "Titan"); s.run(1.6)
 		expect.equal(s.lost[s.f[2]], nil); expect.equal(s.arena:culprit(s.f[2]), s.f[1], "a quake")
+		s.done()
+	end)
+
+	t.test("culprit: a blow counts even if a danger harms the same body in the same step", function()
+		local s = stage("Longsword", nil, { { 0, -2.4 } })
+		local pebble = { id = "Pebble", kind = "Cut", damage = 130, minSpeed = 0, mass = 1, impulse = 0, stagger = 0, shove = 0, maxCells = 1 }
+		s.ask(1, "Attack", "Kick")
+		local both = 0
+		for _ = 1, 50 do -- one that lasts a step, in every step, through the chest
+			s.arena:strike({ what = "Pebble", profile = pebble, time = DT, boxes = { { size = Vector3.one * 0.4, offset = CFrame.identity } }, at = function(t)
+				return CFrame.new(-1.5 + 180 * t, 3.4, -2.4)
+			end })
+			for _, r in s.arena:step(DT) do both += if #r.attacks > 1 then 1 else 0 end
+		end
+		expect.truthy(both > 0, "both in one step"); expect.equal(s.arena:culprit(s.f[2]), s.f[1])
 		s.done()
 	end)
 
