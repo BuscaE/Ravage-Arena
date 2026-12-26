@@ -16,6 +16,7 @@ type Balls = { Outline.Ball }
 export type Spec = {
 	name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent }, gaits: { [number]: string }?,
 	outline: { [string]: Balls }, -- of the body with its plates, in rest space
+	shield: string?, -- the limb that has one
 }
 export type Arm = {
 	name: string, side: number, first: number, -- first channel
@@ -41,6 +42,8 @@ export type Leg = {
 -- An ellipsoid in place of a part of the body: its middle from that part's joint, half its size.
 export type Skeleton = {
 	kind: string?, -- a body with clips of its own: the first part of their names
+	limps: boolean?, -- with one leg it does not hop: it goes on as before, and where the other leg would step its fists carry it
+	shield: string?, -- the arm with a shield on the outer side of its forearm: that turns as a whole, not only the hand
 	pelvis: Vector3, torso: Vector3, -- torso: from the pelvis' joint
 	leg: number, arm: number, -- hip height, shoulder to grip
 	arms: { Arm }, legs: { Leg },
@@ -158,6 +161,7 @@ function Skeleton.new(spec: Spec): Skeleton
 	end
 	local upper = spec.extents.RightUpperArm
 	return {
+		shield = spec.shield,
 		pelvis = pelvis, torso = torso - pelvis, leg = legs[1].hip.Y + pelvis.Y, arm = arms[1].length,
 		arms = arms, legs = legs, count = #rig.bones,
 		bones = { pelvis = index.Pelvis, torso = index.Torso, neck = index.Neck, head = index.Head },
@@ -300,14 +304,34 @@ function Skeleton.place(arm: Arm, p: Posture.Posture, trunk: Trunk, hand: Vector
 	p[c], p[c + 1], p[c + 2] = to.X * arm.side, to.Y, to.Z
 end
 
--- Turns the elbow about the line from the shoulder to the hand so that the outer side of the forearm looks at `way` (rest
--- space) as nearly as it can. The hand stays where it is.
-function Skeleton.face(arm: Arm, p: Posture.Posture, trunk: Trunk, way: Vector3)
+-- Turns the outer side of the forearm to look at `way` (rest space): the elbow goes up until the forearm lies across it, and
+-- the forearm rolls the rest. The hand stays where it is. weight: how far.
+function Skeleton.face(arm: Arm, p: Posture.Posture, trunk: Trunk, way: Vector3, weight: number)
 	local c = arm.first
-	local shoulder, hand, hinge = armOf(arm, p, trunk)
-	local out = hinge * arm.side
-	local turn = math.atan2(out:Cross(hand - shoulder).Unit:Dot(way), out:Dot(way))
-	p[c + 3] = (p[c + 3] + turn * arm.side + math.pi) % (2 * math.pi) - math.pi
+	local shoulder, hand, hinge, _, _, lower, side = armOf(arm, p, trunk)
+	local line = (hand - shoulder).Unit
+	local pole = line:Cross(hinge)
+	-- the forearm is line * along - pole * across
+	local along, across = lower:Dot(line), -lower:Dot(pole)
+	local x, y = pole:Dot(way), -line:Cross(pole):Dot(way)
+	local most = math.sqrt(x * x + y * y)
+	if most > 1e-3 and across > 1e-3 then
+		local to, off = math.atan2(y, x), math.acos(math.clamp(along * line:Dot(way) / (across * most), -1, 1))
+		local best, turn = -math.huge, 0
+		for _, angle in { to + off, to - off } do
+			local up = (pole * math.cos(angle) - line:Cross(pole) * math.sin(angle)).Y
+			if up > best then
+				best, turn = up, angle
+			end
+		end
+		p[c + 3] += ((turn * arm.side + math.pi) % (2 * math.pi) - math.pi) * weight
+		_, _, hinge, _, _, lower, side = armOf(arm, p, trunk)
+	end
+	local to = way * arm.side
+	local roll = math.atan2(-to:Dot(side), to:Dot(hinge)) * arm.side
+	p[c + 4] += ((roll - p[c + 4] + math.pi) % (2 * math.pi) - math.pi) * weight
+	p[c + 5] *= 1 - weight
+	p[c + 6] *= 1 - weight
 end
 
 -- Where a hand is in rest space.
@@ -519,6 +543,9 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: H
 			end
 			bone = CFrame.fromMatrix(ZERO, hinge, -upper, upperSide) * arm.restUpper
 			turned, bend = forearm:Inverse() * whole, CFrame.identity
+		end
+		if k.shield == arm.name and not held then
+			forearm, turned = forearm * turned, CFrame.identity
 		end
 		out[arm.upper] = fromTorso * bone
 		out[arm.lower] = bone:Inverse() * forearm

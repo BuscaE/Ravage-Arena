@@ -14,12 +14,12 @@ local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 local WIDE, HIGH = MenuModel.CANVAS.X, MenuModel.CANVAS.Y
 local FIGURES, COLUMNS = 6, 5
 local ROW, FIRST = 24.5, 122 -- height of a line of the table, and where the first one stands
-local COLUMN = 96 -- width of one
+local COLUMN = 80 -- width of one
 local DARK, DIM = 0.34, 7 -- transparency of what lies over the arena, and how fast it comes, per second
 local STEP = 0.07 -- seconds between two lines that appear
 
 type FigureView = { frame: Frame, value: TextLabel, title: TextLabel }
-type RowView = { frame: Frame, mark: Frame, name: TextLabel, cells: { TextLabel } }
+type RowView = { frame: Frame, mark: Frame, name: TextLabel, note: TextLabel, cells: { TextLabel } }
 export type Options = { ask: (ask: SessionModel.Ask) -> (), play: ((sound: string) -> ())? }
 type Fields = {
 	options: Options, gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, title: TextLabel, below: TextLabel, record: TextLabel,
@@ -58,9 +58,10 @@ function CombatResults.new(parent: Instance, options: Options): CombatResults
 		for k = 1, COLUMNS do
 			cells[k] = Look.text(frame, `Cell{k}`, UDim2.fromOffset(WIDE - 14 - (COLUMNS - k + 1) * COLUMN, 0), UDim2.new(0, COLUMN, 1, 0), 19, RIGHT)
 		end
-		local name = Look.text(frame, "Name", UDim2.fromOffset(16, 0), UDim2.new(0, 270, 1, 0), 19, LEFT)
+		local name = Look.text(frame, "Name", UDim2.fromOffset(16, 0), UDim2.new(0, 250, 1, 0), 19, LEFT)
 		name.TextTruncate = Enum.TextTruncate.AtEnd
-		rows[i] = { frame = frame, mark = Look.box(frame, "Mark", UDim2.new(), UDim2.new(0, 4, 1, 0), EMBER), name = name, cells = cells }
+		local note = Look.text(frame, "Note", UDim2.fromOffset(274, 0), UDim2.new(0, WIDE - 14 - COLUMNS * COLUMN - 274, 1, 0), 16, LEFT) -- of whoever went early
+		rows[i] = { frame = frame, mark = Look.box(frame, "Mark", UDim2.new(), UDim2.new(0, 4, 1, 0), EMBER), name = name, note = note, cells = cells }
 	end
 	local actions: { Look.Button } = {}
 	for i = 1, 2 do
@@ -156,6 +157,7 @@ function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, dt:
 			view.frame.BackgroundTransparency = 1 - (if row.own then 0.2 else 0.07) * there
 			view.mark.Visible = row.first
 			view.name.Text, view.name.TextTransparency = row.name, 1 - there
+			view.note.Text, view.note.TextTransparency = row.note, 1 - 0.65 * there
 			view.name.TextColor3 = if row.own then BONE else BONE:Lerp(IRON, 0.3)
 			for k, cell in view.cells do
 				cell.Text, cell.TextTransparency = row.cells[k - COLUMNS + #row.cells] or "", 1 - there

@@ -23,7 +23,7 @@ export type Caps = {
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Equip" | "Roll",
 	move: string?, pitch: number?, -- Equip: move is the id of the weapon to draw
-	yaw: number?, -- Roll: where to, seen from the body, as Action.yaw
+	yaw: number?, -- Roll: where to, seen from the body, as Action.yaw. A blow that goes up a wall: how a body looks that faces it, world
 	advance: number?, -- latency compensation: the action starts this far in
 }
 export type Event = {
@@ -66,6 +66,7 @@ local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
 local RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
 local STEADY = 1 -- seconds on its feet before a body can be knocked down again
+local LANDED = 0.12 -- seconds a leap that was stopped in the air goes on after its feet are down
 local STAGGERS = 0.4 -- what a knockdown is to a body that is steady
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
@@ -218,20 +219,31 @@ local function anyArm(caps: Caps): boolean
 	return caps.limbs.RightArm == true or caps.limbs.LeftArm == true
 end
 
+-- A move of a natural weapon as this body does it, see Weapon.armless.
+local function naturally(w: Weapons.Weapon, id: string, caps: Caps): Weapons.Move?
+	local last = w.armless
+	if last and not anyArm(caps) then
+		return if w.moves[id] then w.moves[last] else nil
+	end
+	return if id == last then nil else w.moves[id]
+end
+
 -- Which weapon, move and limb a request means, or why it cannot be done.
-local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
+function CombatState.choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
 	local held = if caps.weapon then Weapons.all[caps.weapon] else nil
 	if not (held and held.moves[id]) then
 		local own = false
 		for _, name in caps.natural or KICK do
 			local w = Weapons.all[name]
-			local move = w and w.moves[id]
-			for _, limb in if move then move.limbs or w.limbs else {} do
-				if caps.limbs[limb] and (not move.limb or move.limb == limb) then
-					return w, move, limb
+			local move = naturally(w, id, caps)
+			if move then
+				for _, limb in move.limbs or w.limbs do
+					if caps.limbs[limb] and (not move.limb or move.limb == limb) then
+						return w, move, limb
+					end
 				end
+				own = true
 			end
-			own = own or move ~= nil
 		end
 		if own then
 			return nil, nil, "no limb for it"
@@ -255,6 +267,8 @@ local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, 
 	end
 	return held, move, move.limb or hand
 end
+
+local choose = CombatState.choose
 
 -- A copy of an action as it was at time t, keeping only as much history as its pose at t still depends on.
 local function frozen(a: Pose.Action, t: number): Pose.Action
@@ -297,7 +311,7 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	local w, move, limb = choose(intent.move or "", caps)
 	if not w or not move then
 		return limb
-	elseif not table.find(w.openers, move.id) and not move.ultimate then
+	elseif not table.find(w.openers, move.id) and not move.ultimate and move.id ~= w.armless then
 		return "not an opener"
 	elseif (m.readyAt[`{w.id}/{move.id}`] or 0) > now + 1e-9 then
 		return "cooldown"
@@ -306,6 +320,9 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 			if not works and string.sub(name, -3) == "Leg" then
 				return "needs all legs"
 			end
+		end
+		if move.rush.climb and not intent.yaw then
+			return "no wall"
 		end
 	end
 	local from, fromT = nil :: Pose.Action?, nil :: number?
@@ -320,6 +337,9 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	end
 	m.riposte = nil
 	attack(m, now, w, move, limb, intent.pitch or 0, startup, math.clamp(advance, 0, startup * 0.5), from, fromT)
+	if move.rush and move.rush.climb and m.action then
+		m.action.yaw = intent.yaw
+	end
 	return nil
 end
 
@@ -690,6 +710,10 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 			stagger(m, now, event.duration or PARRIED_TIME, "Parried", frozen(stopped, now - m.since), now - m.since)
 		else
 			stopped.duration = at + (event.duration or Weapons.all[a.weapon].clashRecoil)
+			local high = Locomotion.lifted(a, at)
+			if high > 0 then -- it is not over before the body is down
+				stopped.duration = math.max(stopped.duration, at + Locomotion.fall(high) + LANDED)
+			end
 			m.action = stopped
 		end
 	end

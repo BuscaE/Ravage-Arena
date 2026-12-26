@@ -20,12 +20,14 @@ end
 
 local state = Pose.rest(CFrame.identity, rig.supports)
 state.weapon, state.hand = REQUEST.weapon, REQUEST.weapon and "RightArm" or nil
-local caps = { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }, weapon = state.weapon, hand = state.hand, natural = kit.natural }
+local caps = { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }, weapon = state.weapon, hand = state.hand,
+	natural = Weapons.natural(kit.natural, { Shield = REQUEST.kit == "Sentinel" }), charged = true }
 local machine = CombatState.new()
 local velocity, turn = Vector3.zero, 0
 local lost = {}
 local death
 local rolling
+local giant, since -- the move that makes the weapon grow, and when it did
 local alone = false -- nobody to fight in sight
 local pushed: Vector3?
 
@@ -114,6 +116,10 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 			state.rested = Pose.rested(state, dt, not machine.action and state.walk <= 0.02 and state.air == 0)
 		end
 	end
+	local a0 = machine.action
+	local special = if a0 and a0.kind == "Attack" then Weapons.get(a0.weapon).moves[a0.move].ultimate else nil
+	if special and special.kind == "Grow" and now - machine.since >= a0.startup and giant ~= special then giant, since = special, now end
+	state.grown = if giant and Weapons.grown(giant, now - since) > 0 then Weapons.grown(giant, now - since) else nil
 	state.action = machine.action
 	state.actionT = if machine.action then now - machine.since else 0
 	local corner, poses, grips = Pose.solve(kit, rig, center, state)
@@ -135,7 +141,7 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 	if REQUEST.times[nextShot] and now + 1e-6 >= REQUEST.times[nextShot] then
 		nextShot += 1
 		local label = if a then `{a.move or a.kind}` else "-"
-		table.insert(out, `S {numbers(now)} {label} {if live then 1 else 0} {state.weapon or "-"}`)
+		table.insert(out, `S {numbers(now)} {label} {if live then 1 else 0} {state.weapon or "-"} {Weapons.scale(giant, state.grown)} {Weapons.shaft(giant, state.grown)}`)
 		table.insert(out, `G {numbers(state.frame:GetComponents())}`)
 		table.insert(out, `W {numbers(grip:GetComponents())}`)
 		for bone = 1, #rig.bones do

@@ -163,7 +163,7 @@ function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 	local canvas = Look.box(gui, "Canvas", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(WIDE, HIGH))
 	canvas.AnchorPoint = Vector2.one / 2
 	local title = Look.text(canvas, "Title", UDim2.new(), UDim2.fromOffset(460, 44), 42, LEFT)
-	local below = Look.text(canvas, "Below", UDim2.fromOffset(WIDE - 420, 12), UDim2.fromOffset(280, 24), 18, RIGHT)
+	local below = Look.text(canvas, "Below", UDim2.fromOffset(WIDE - 136 - 18 - 280, 12), UDim2.fromOffset(280, 24), 18, RIGHT)
 	below.TextTransparency = 0.25
 
 	local choose = Look.box(canvas, "Choose", UDim2.fromOffset(0, TOP), UDim2.fromOffset(WIDE, TALL))

@@ -8,9 +8,11 @@
 -- there on this screen, also when the body is your own.
 
 local Protocol = require(script.Parent.Protocol)
+local InStep = require(script.Parent.InStep)
 local Remains = require(script.Parent.Remains)
 local Giant = require(script.Parent.Giant)
 local Contact = require(script.Parent.Contact)
+local Adorn = require(script.Parent.Adorn)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
 local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
 local Locomotion = require(script.Parent.Parent.VoxelCore.Locomotion)
@@ -30,7 +32,7 @@ ClientWorld.BUFFER = 0.25 -- seconds a roll that was asked for too early waits f
 export type Options = {
 	parent: Instance,
 	pose: any, -- VoxelCore.Pose
-	kit: (name: string) -> any,
+	kit: (name: string, skin: string?) -> any,
 	weapons: any?, -- VoxelCore.Weapons, for drawing held weapons and predicting your own swing
 	baseVoxelSize: number,
 	durability: number,
@@ -59,7 +61,9 @@ type Prediction = {
 type Fighter = {
 	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
 	view: VoxelView.VoxelView?, alive: boolean, state: any,
+	adorn: Adorn.Adorn?, look: string?, -- what hangs on it, and how its weapon looks
 	samples: { Sample }, actions: { any }, startTime: number,
+	inStep: InStep.InStep, -- of your own body
 	changes: { any }, -- body, status, equipped, grown and shove messages whose time has not come on this screen
 	predicted: Prediction?,
 	ownClock: boolean, -- the current action runs on this client's own start time
@@ -70,7 +74,7 @@ type Fighter = {
 	trace: { start: number, limb: string, render: number, from: CFrame?, to: CFrame }?, -- of its grip, see path
 	freed: Protocol.Freed?, loose: Loose?, -- it has been let go of: as the server said it, and as this screen has it, until somebody asked
 	hang: { off: Vector3, turn: number, since: number }?, -- your own body went into a hand: how far it was from there on this screen
-	weaponId: string?, weapon: Model?,
+	weaponId: string?, weaponLook: string?, weapon: Model?,
 	off: Model?, -- the second of a pair of blades
 	growth: Protocol.Growth?, scale: number, shaft: number, -- of the weapon drawn: its head, the thickness of the rest
 	giant: Giant.Giant?, -- while it is larger than its own size
@@ -179,7 +183,7 @@ end
 local function spawn(self: ClientWorld, m: any)
 	self:remove(m.id)
 	local options = self.options
-	local kit = options.kit(m.kit)
+	local kit = options.kit(m.kit, m.skin)
 	local grid, rig = kit.build(m.resolution, options.baseVoxelSize, options.durability)
 	Contact.measure(kit, grid)
 	if not Protocol.applyOccupancy(grid, m.occupancy) then
@@ -199,10 +203,10 @@ local function spawn(self: ClientWorld, m: any)
 			action = m.action, actionT = math.max(0, m.time - m.startTime),
 			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports, grown = nil, held = m.held,
 		},
-		samples = { sampleOf(m.time, mo) },
+		samples = { sampleOf(m.time, mo) }, inStep = InStep.new(),
 		actions = {}, changes = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
 		off = nil, growth = m.grown, scale = 1, shaft = 1, giant = nil,
-		corner = CFrame.identity, poses = {}, side = m.side, safe = m.safe, elite = m.elite,
+		corner = CFrame.identity, poses = {}, side = m.side, safe = m.safe, elite = m.elite, look = m.look,
 	}
 	self.fighters[m.id] = f
 	if not f.alive then
@@ -212,6 +216,7 @@ local function spawn(self: ClientWorld, m: any)
 	local view = VoxelView.new(`Fighter_{m.id}`, f.corner, "Drawn", true, nil, f.poses)
 	view:cover(grid, grid:occupied())
 	inert(view)
+	f.adorn = Adorn.body(kit.dress, grid, view)
 	view.model.Parent = options.parent
 	f.view = view
 end
@@ -238,10 +243,11 @@ local function body(self: ClientWorld, m: any)
 		end
 	end
 	local changed: { number } = Protocol.applyOccupancy(f.grid, m.occupancy) or {}
+	local limbs: { view: VoxelView.VoxelView, cells: { number } }? = nil
 	if f.view and m.pieces and m.fates then
 		local whole = Protocol.inPieces(changed, m.fates)
 		if #whole > 0 then
-			self.remains:cells(m.id, m.stamp, m.pieces, f, whole, self.options.parent, self.now or 0)
+			limbs = { cells = whole, view = self.remains:cells(m.id, m.stamp, m.pieces, f, whole, self.options.parent, self.now or 0) }
 		end
 	end
 	for _, list in { f.grid:markWounds(changed), Protocol.applyCracks(f.grid, m.cracks) } do
@@ -250,6 +256,9 @@ local function body(self: ClientWorld, m: any)
 	if #changed > 0 and f.view then
 		f.view:refresh(f.grid, changed)
 		inert(f.view)
+		if f.adorn then
+			f.adorn:struck(f.grid, changed, m.velocity, self.options.parent, limbs)
+		end
 	end
 	if #positions > 0 and self.options.effects then
 		local look = f.grid.look
@@ -328,7 +337,7 @@ local function change(self: ClientWorld, f: Fighter, m: any)
 		if not m.weapon then
 			leaveWeapon(self, f, m.stamp) -- let go, not put away: that names the next one
 		end
-		f.state.weapon, f.state.hand = m.weapon, m.hand
+		f.state.weapon, f.state.hand, f.look = m.weapon, m.hand, m.look
 	elseif m.type == "grown" then
 		f.growth = m.growth
 		if f.guessed then
@@ -667,17 +676,22 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 	if not f or not f.alive or f.state.action or not weapons then
 		return false
 	end
-	local weaponId, hand = f.state.weapon, f.state.hand
-	local weapon = weaponId and weapons.all[weaponId]
-	local move = weapon and weapon.moves[moveName]
-	if not move or not hand then
-		return false
+	local weaponId = f.state.weapon
+	local limbs: { [string]: boolean }, legs = {}, 0
+	for name, limb in f.kit.limbs or {} do
+		limbs[name] = not f.state.missing[name]
+		legs += if limb.kind == "Leg" and limbs[name] then 1 else 0
+	end
+	-- by the rule of the server; whether the meter is full it will say itself
+	local weapon, move, limb = CombatState.choose(moveName, { alive = true, limbs = limbs, weapon = weaponId, hand = f.state.hand, natural = f.kit.natural, charged = true })
+	if not weapon or not move or (weapon.hands == 0 and legs < 2) then
+		return false -- a kick on the only leg is a leap, and that begins with the server's word
 	end
 	local growth = f.growth -- the server corrects the aim of a grown weapon's blows
-	local held = growth and growth.weapon == weaponId and weapon.moves[growth.move]
+	local held = growth and growth.weapon == weapon.id and weapon.moves[growth.move]
 	local grow = held and held.ultimate
 	local action = {
-		id = 0, kind = "Attack", weapon = weaponId, move = moveName, limb = hand,
+		id = 0, kind = "Attack", weapon = weapon.id, move = move.id, limb = limb,
 		pitch = math.clamp(pitch + (if grow and grow.kind == "Grow" then grow.aim else 0), move.arc.pitchMin, move.arc.pitchMax),
 		startup = move.startup, duration = move.startup + move.active + move.recovery,
 	}
@@ -721,9 +735,9 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 		f.weaponId = nil
 		return
 	end
-	if f.weaponId ~= s.weapon then
+	if f.weaponId ~= s.weapon or f.weaponLook ~= f.look then
 		destroyWeapon(f)
-		f.weaponId = s.weapon
+		f.weaponId, f.weaponLook = s.weapon, f.look
 	end
 	local other: string? = nil
 	if weapon.dual then
@@ -742,7 +756,7 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 		f.scale, f.shaft = scale, if what then weapons.shaft(what, s.grown) else 1
 	end
 	local function place(model: Model?, limb: string): Model
-		local placed = model or WeaponModel.build(s.weapon)
+		local placed = model or WeaponModel.build(s.weapon, nil, f.look)
 		if not model then
 			placed.Parent = self.options.parent
 		end
@@ -945,6 +959,10 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			if last then
 				local most = ClientWorld.CATCH_UP * passed
 				s.time += math.clamp(last.clock + math.max(0, now + (self.offset or 0) - last.time) - s.time, -most, most)
+				if not s.held then
+					local look = s.frame.LookVector
+					s.phase = InStep.step(f.inStep, s.phase, s.walk, s.frame.Position, math.atan2(-look.X, -look.Z), last, now + (self.offset or 0))
+				end
 			end
 		else
 			while f.actions[1] and f.actions[1].time <= shown do

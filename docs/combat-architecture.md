@@ -41,6 +41,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | R.Locomotion [movement] | pure movement: walk, lunge, hop (load, take-off, flight, landing), falls |
 | R.CombatState [combat] | pure state machine: requests, buffer, chain, cancel, cooldown, guard, stagger |
 | R.ClashSweep [combat] | blade against blade; which swings stop, and when |
+| S.Climbs | the wall beside a body that it could go up |
 | S.Obstacles [combat] | world geometry against blades and contacts |
 | S.Lead [combat] | where the body of a striking player is by now, while the server still has it where it was |
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
@@ -54,6 +55,10 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.Net.* [netcode] | replication, request validation, movement validation, player binding |
 | P.Mover [movement] | the player's capsule: Humanoid on two legs, hops by velocity on one |
 | P.CombatInput, CombatClient, CombatFeel, CombatSound | input, local bodies, hit-stop, trails, camera, sound |
+| N.HudModel, N.MenuModel, N.Spectate [systems] | what HUD, menu and results say, and whom one watches: words and numbers, no instances |
+| P.CombatHud, CombatMenu, CombatCurtain, CombatResults, Look [systems] | draw that; `Look` has the plates, letters and buttons of all of them |
+| N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
+| N.InStep [systems] | the own feet at the same step as the server's |
 | UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
 
 ## Contracts
@@ -162,6 +167,11 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
+- **Up a wall first**: `rush.climb = { height, gap }` (the Stalker's `Drop`). Within its windup the body rears up, turns, runs `height` studs up the
+  wall beside it, hangs there looking over its back, and then leaps off with the way of the rush. `VoxelLab/Climbs` looks for the wall with plain
+  rays: any flat upright surface within reach that goes on high enough above it, so an arena need not know about it. The request asks
+  for it itself and is refused with "no wall"; `Arena:climbable(fighter, move)` tells beforehand. The only thing that travels is the yaw of the
+  wall, in the action's `yaw`; `Locomotion.climbed` and `lifted` say the rest on every side. The frame stays at the foot of the wall.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
@@ -254,7 +264,27 @@ which rule and where. What was refused is drawn again, up to 20 times, then it i
 `U_Arenas_Test` is green: as drawn, with every group of entrances, and with 200 seeds.
 
 **The player's camera** (`Shoulder`) looks over the left shoulder and 20 degrees down; that view strikes level. It is moved, never
-turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks.
+turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks. With a wall at the back the lens goes up
+along it and looks down more steeply. A new capsule turns the camera to where the body looks, not the body to the camera.
+
+**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
+a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
+do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
+studs of the player does at all, and weapons never do. From the lens a part and the window are compared as two rectangles; 27 sight lines
+for each part cost 14 times as much. The camera does not step aside for a body: that would move the view with every step of the opponent.
+
+**HUD, menu, results** (`HudModel`, `MenuModel`). They know the state of the session (`SessionModel.read`) and nothing else, so every page
+can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
+lie over others, `tools/look.sh` makes pictures. What a player presses is asked of the server (`Ask`); the page changes only when the
+session does. While the menu lies over a fight the keys of the fight are off and the feet stand (`Mover.still`).
+Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad has no button left for it: the one
+for a feint says it as long as the own body does nothing. `InputContext.Sink` is not used for that, its reference leaves open whether it
+takes only the shared key from the fight or all of them.
+
+**The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
+after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
+Until Fight nobody leaves their place (`SessionModel.still`): the client predicts no step, roll or blow then, but may turn and change
+the weapon.
 
 ### Opponents
 An opponent sends the same intents as a player to the same state machine and gets no information a player would not have: it
@@ -283,6 +313,9 @@ capsule, measured). While a player strikes, the blade is therefore moved on with
 time, at most 0.15 s, 1.4 studs and 1.2 times the walking speed, less while either is changing, never into a wall or over an
 edge, not in a dash and not within 0.1 s of a roll or a stagger. `Character.led` applies it to the grip only: the body
 stands, is seen and is struck where it has arrived.
+The own body on the screen runs ahead of the server's by the same time, but has to stand in the same pose at the same place, or the
+blade on the screen is not the one that cuts. Its breath and its steps are therefore drawn to the server's (`ClientWorld.CATCH_UP`,
+`InStep`) by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides at most.
 
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
@@ -296,6 +329,10 @@ another line stays up on the way and cannot parry again. An attacker with latenc
 
 - A kick (any profile marked `unblockable`) goes past a raised guard, and the stagger ends the guard: the answer to somebody
   who only guards. It still meets a live swing.
+- Without an arm that could hold a weapon the same button kicks in earnest: `Weapon.armless` names the move that takes the place
+  of all others (`Kick`/`Drive`: 18 cells instead of 6, 0.42 s of warning instead of 0.3, and whoever it harms goes down, not twice
+  running). `CombatState.choose` decides, for the server and for the client's prediction. Who has only dropped the weapon keeps
+  the ordinary kick, and nobody can ask for the other.
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need

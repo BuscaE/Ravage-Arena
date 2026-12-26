@@ -188,6 +188,32 @@ return function(t)
 		return `sword and hammer: {row}`
 	end)
 
+	t.test("depth: no blow cuts the Stalker's trunk in two at once, three to six at one place do", function()
+		local rows = {}
+		-- where a Chop, a Kesa and a hammer killed it soonest: from the side, aimed down at its middle
+		for _, case in { { "Longsword", "Chop", 0, -0.2, 3, 6 }, { "Longsword", "Chop", 0.5, -0.4, 3, 6 }, { "Longsword", "Chop", 0, -0.6, 3, 6 }, { "Katana", "Kesa", 0, -0.2, 3, 8 }, { "Hammer", "Swing", 0, -0.2, 3, 8 } } do
+			local folder = Instance.new("Folder"); folder.Parent = workspace
+			local arena = Arena.new(folder, { looseCubes = false })
+			local home, there = CFrame.new(case[3], 0, 0), CFrame.new(0, 0, -4.3) * CFrame.Angles(0, math.pi / 2, 0)
+			local a = arena:spawn({ kit = Kit.get("Player"), frame = home, weapon = case[1] })
+			local v = arena:spawn({ kit = Kit.get("Stalker"), frame = there })
+			a.character.drive = function() return home, 0 end
+			v.character.drive = function() return there, 0 end
+			local blows = 0
+			for _ = 1, 5 do arena:step(DT) end
+			while v.status.alive and blows < 9 do
+				blows += 1
+				a.vitals.stamina = 100
+				assert(arena:request(a, { kind = "Attack", move = case[2], pitch = case[4] }))
+				for _ = 1, 110 do arena:step(DT) end
+			end
+			table.insert(rows, blows)
+			expect.truthy(blows >= case[5] and blows <= case[6], `{case[1]} {case[2]} at {case[4]}: {blows} blows, {v.status.cause}`)
+			arena:clear(); folder:Destroy()
+		end
+		return table.concat(rows, " ")
+	end)
+
 	t.test("depth: a Ravager is worn down by a sword, not cut in two with the first blow", function()
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local arena = Arena.new(folder, { looseCubes = false })

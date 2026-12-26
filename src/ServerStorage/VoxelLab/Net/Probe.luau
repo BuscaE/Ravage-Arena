@@ -11,6 +11,10 @@
 -- puts an opponent of that kind so many studs in front of the first player, looking at them; it belongs to no wave.
 --     return game.ServerStorage.CombatProbe:Invoke("order", <fighter id>, "Seize")
 -- has a fighter begin a move now, whatever its mind would do ("calm" keeps the minds quiet).
+--     return game.ServerStorage.CombatProbe:Invoke("wear", "Sample", "SampleSword")
+-- puts all players into this skin, each in a new body, and gives their weapon this look; without names out of both.
+--     return game.ServerStorage.CombatProbe:Invoke("model", 6, "Sample")
+-- puts a player's body in this skin so many studs in front of the first player. Nobody moves it, and it can be cut.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -198,6 +202,34 @@ function Probe.bring(arena: any, director: any, studs: number, kind: string?): s
 			local at = frame.Position + frame.LookVector * studs
 			local o = director:add({ kind = kind or "Gladiator", frame = CFrame.lookAt(at, frame.Position) })
 			return `{o.fighter.id} {o.spawn.kind}`
+		end
+	end
+	return "no player stands"
+end
+
+function Probe.wear(binding: any, skin: string?, look: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local names, looks = {}, {}
+	if look then
+		looks[(require :: any)(ReplicatedStorage.VoxelCore.WeaponLooks:FindFirstChild(look)).weapon] = look
+	end
+	for _, player in Players:GetPlayers() do
+		binding:dress(player, { skin = skin, looks = looks })
+		binding:respawn(player)
+		local f = binding:fighterOf(player)
+		table.insert(names, `{player.Name}: {if f then f.skin or "plain" else "no body"}`)
+	end
+	return table.concat(names, ", ")
+end
+
+function Probe.model(arena: any, studs: number?, skin: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	for _, f in arena.fighters do
+		if f.kitName == "Player" and f.status.alive then
+			local frame = f.character.now.frame
+			local at = frame.Position + frame.LookVector * (studs or 6)
+			local m = arena:spawn({ kitName = "Player", skin = skin, frame = CFrame.lookAt(at, frame.Position), weapon = "Longsword" })
+			return `{m.id} {m.skin or "plain"}`
 		end
 	end
 	return "no player stands"

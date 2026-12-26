@@ -6,10 +6,12 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Protocol = require(ReplicatedStorage:WaitForChild("VoxelNet").Protocol)
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+local Adorn = require(ReplicatedStorage.VoxelNet.Adorn)
 local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
@@ -30,6 +32,7 @@ local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local MenuModel = require(ReplicatedStorage.VoxelNet.MenuModel)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
+local Veil = require(ReplicatedStorage.VoxelNet.Veil)
 local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
 local CombatVeil = require(script.Parent.CombatVeil)
@@ -57,6 +60,9 @@ bodies.Parent = root
 local particles = Instance.new("Folder")
 particles.Name = "Effects"
 particles.Parent = root
+local ornaments = Instance.new("Folder") -- on the pieces that lie about; those of a fighter are with its body
+ornaments.Name = "Ornaments"
+ornaments.Parent = root
 
 -- The server keeps its hit-test bodies in a Camera so that they are not replicated. That is engine behaviour rather
 -- than a documented promise: if they ever arrive, hide them and say so.
@@ -124,6 +130,13 @@ task.spawn(function()
 		end,
 		arrived = function(stamp: number, of: number?, weapon: boolean)
 			world.remains:arrived(of, stamp, if weapon then "Weapon" else "Piece", workspace:GetServerTimeNow())
+		end,
+		dress = function(piece: Instance)
+			local skin = piece:GetAttribute(Protocol.PIECE.skin)
+			local dress = if type(skin) == "string" then Kit.dress(skin) else nil
+			if dress then
+				Adorn.follow(piece, dress, ornaments)
+			end
 		end,
 	})
 end)
@@ -221,18 +234,19 @@ for _, kind in { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Health, Enum.Core
 end
 GuiService.AutoSelectGuiEnabled = false -- what a gamepad begins with is chosen by the menu
 
+-- How the session stands, as the server last said: read again once in a frame in which something of it has changed.
+local state: SessionModel.State = SessionModel.read({})
 sessionRemote.OnClientEvent:Connect(function(payload: unknown)
 	local why = if type(payload) == "table" then (payload :: any).why else nil
-	if type(why) == "string" then
+	if type(why) == "string" and not (why == "begun" and state.stage == "Match") then -- the wave was quicker than the key
 		menu:refused(why)
 		results:refused(why)
 	end
 end)
 
--- How the session stands, as the server last said: read again once in a frame in which something of it has changed.
-local state: SessionModel.State = SessionModel.read({})
 local gates: { Vector3 } = {}
 -- Before a fight against others nobody leaves their place, and that goes for what this client shows before it is told.
+local canReady = false -- whether the server would hear now that one is ready for the next wave
 local rooted = false
 local changed = true
 local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at the gate itself it would be lost
@@ -265,7 +279,7 @@ local function readSession()
 	end
 end
 
--- Tells the server once that a new own body is in sight: opponents wait for that.
+-- Tells the server once that a new own body is in sight: opponents and the countdown wait for that. Behind the curtain it is not.
 local seen = 0
 local function tellSeen(camera: Camera?)
 	local own = world.fighters[world.yourId]
@@ -328,7 +342,7 @@ local function room(from: Vector3, way: Vector3): number
 	return free(from, way, veil.models)
 end
 
--- The middle of the nearest one who still fights.
+-- Where the nearest one stands who still fights.
 local function nearestTo(own: any): Vector3?
 	local best, least = nil, math.huge
 	for _, f in world.fighters do
@@ -340,6 +354,17 @@ local function nearestTo(own: any): Vector3?
 		end
 	end
 	return best
+end
+
+-- The bones of the limb that a fighter strikes with now.
+local limbBones: { [any]: { [number]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+local function striking(f: any): { [number]: boolean }?
+	local action = f.state.action
+	local limb = if action and action.kind == "Attack" and f.kit.limbs then f.kit.limbs[action.limb] else nil
+	if limb and not limbBones[limb] then
+		limbBones[limb] = { [limb.upper] = true, [limb.lower] = true, [limb.tail or limb.lower] = true }
+	end
+	return if limb then limbBones[limb] else nil
 end
 
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
@@ -377,7 +402,6 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	else
 		mover:hang(world:hung())
 	end
-	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
 	waves:frame(now)
 	scenery:frame(now)
@@ -387,12 +411,15 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	local role = SessionModel.person(state, me)
 	-- the curtain rises on a body that stands; who has none sees the others
 	curtain:frame(state, not role or role.role ~= "In" or (own ~= nil and own.alive and own.view ~= nil), dt)
+	tellSeen(if humanoid and not curtain.changing then camera else nil)
 	results:frame(MenuModel.results(state, me, now), dt)
 	menu:frame(state, me, now, dt)
 	local busy = curtain.at > 0.5 or results.open or (menu.open and menu.view ~= nil)
 	mover.still = busy or rooted
 	if hud and controls then
-		controls.use(own ~= nil and own.alive and not busy, watched ~= nil and not busy)
+		local ready = HudModel.ready(state, me, now)
+		canReady = ready ~= nil and ready.offer and not busy
+		controls.use(own ~= nil and own.alive and not busy, watched ~= nil and not busy, canReady)
 		hud:frame({
 			own = own, fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
 			loadout = loadout, weapons = Weapons.all, now = now, state = state, me = me,
@@ -414,7 +441,9 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 			-- the only place that sets the field of view; what else wants to change it adds to this
 			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
 		end
-		veil:frame(lens.Position, if seen then seen.state.frame.Position else nil, if seen then nearestTo(seen) else nil, dt)
+		local foe = if seen then nearestTo(seen) else nil
+		veil:frame(lens.Position, if seen then seen.state.frame.Position + Veil.MIDDLE else nil, if foe then foe + Veil.MIDDLE else nil, dt)
+		veil:others(lens.Position, seen, world.fighters, striking, dt)
 		if seen and seen.view and not watched and not held then
 			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y
 			veil:own(seen.view.model, Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
@@ -452,7 +481,6 @@ local function attack(move: string)
 		return
 	end
 	local seq = send("Attack", index)
-	-- Kicks are not predicted: only the held weapon's moves are.
 	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow(), seq)
 end
 
@@ -487,6 +515,13 @@ local function keepGuard()
 	end
 end
 RunService.Heartbeat:Connect(keepGuard)
+
+local function sayReady()
+	if canReady then
+		screenSound("Press")
+		ask({ kind = "ready", yes = true })
+	end
+end
 
 local actions = {
 	attack = attack,
@@ -533,7 +568,12 @@ local actions = {
 		end
 	end,
 	feint = function()
-		send("Feint", 0)
+		local own = world.fighters[world.yourId]
+		if canReady and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not (own and own.state.action) then
+			sayReady() -- between two waves there is nothing to call off
+		else
+			send("Feint", 0)
+		end
 	end,
 	guard = function(raised: boolean)
 		guarding = raised
@@ -572,10 +612,11 @@ local actions = {
 			screenSound("Pick")
 		end
 	end,
+	ready = sayReady,
 }
 local keys = CombatInput(actions)
 controls = keys
-hud = CombatHud.new(screens, { key = keys.key, glow = keys.glow, menu = actions.menu, watch = actions.watch })
+hud = CombatHud.new(screens, { key = keys.key, glow = keys.glow, menu = actions.menu, watch = actions.watch, ready = actions.ready })
 
 -- Studio only: the server's probe asks what this client has received and is showing, and in automated tests drives a
 -- bot through the same handlers the keys use.

@@ -52,6 +52,11 @@ local POUNCE = {
 	id = "Pounce", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 0.7, stagger = 0.5, shove = 8, unblockable = true, fells = true,
 	impact = { window = 0.025, core = 0.4, reach = 1.1, cost = 5000, most = 0.25 }, -- bruises; the teeth come after it
 }
+-- Out of the air it comes down on heads: spread wider, so that no neck gives way under it.
+local DROP = {
+	id = "Drop", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 0.7, stagger = 0.5, shove = 8, unblockable = true, fells = true,
+	impact = { window = 0.025, core = 0.4, reach = 1.4, cost = 12000, most = 0.25 },
+}
 local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
 	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
@@ -117,8 +122,13 @@ local all = {
 			Pounce = move("Pounce", 0.7, 0.5, 0.75, 0, arc(0, 10, -10, 0, 0), POUNCE, {
 				ease = 1, boxes = { box(2, 2, 1.6, Vector3.new(0, 1.7, -3.4)) }, rush = { distance = 14, lift = 2.4, crash = 0.8 },
 			}),
+			-- Up the wall beside it, there it turns its head, and down on somebody. It flies over whoever stands close by.
+			Drop = move("Drop", 1.3, 0.55, 0.85, 0, arc(0, 10, -10, 0, 0), DROP, {
+				ease = 1, cancelUntil = 0.11, boxes = { box(2, 2, 1.6, Vector3.new(0, 1.7, -3.4)) },
+				rush = { distance = 15, lift = 0, crash = 0.9, climb = { height = 8.5, gap = 2.6 } },
+			}),
 		},
-		openers = { "Claw", "Bite", "Pounce" },
+		openers = { "Claw", "Bite", "Pounce", "Drop" },
 		clashRecoil = 0.45, clashWeight = 0.9, heft = 0.35,
 	},
 	ColossusFists = {

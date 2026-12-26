@@ -46,7 +46,10 @@ export type Grab = { into: string }
 -- A blow with the whole body, which runs or leaps straight ahead through its active window, whatever its legs want: studs, and
 -- how high its feet get. crash: seconds it staggers when something solid ends that. The boxes of such a move are in the frame of the
 -- body, from the ground between its feet, and not in that of a hand.
-export type Rush = { distance: number, lift: number, crash: number }
+-- climb: it goes up a wall while it warns, and leaps from there.
+export type Rush = { distance: number, lift: number, crash: number, climb: Climb? }
+-- height: studs its feet get above the ground. gap: studs between the wall and the middle of a body that stands beside it.
+export type Climb = { height: number, gap: number }
 -- opens: share of its active window at which the hand lets go. breaks: cubic studs cut out of the arm that open it before.
 export type Throws = { opens: number, breaks: number }
 -- A move that needs a full meter. Every number is tuned here and nowhere else.
@@ -82,7 +85,8 @@ export type Guard = {
 	-- A blade can only be on one side of a body at a time, so a guard covers a line: the side the blow comes from, as
 	-- the defender sees it. Each line holds one pose per GUARD_PITCHES entry, right-hand view:
 	-- { hand yaw, hand pitch, blade yaw, blade pitch, elbow bend }; positive yaw = to the right. Of something strapped to the
-	-- arm the second pair is where its outer side faces, as far as the elbow can turn it there, and positive = outward.
+	-- arm the first pair counts from the shoulder as the body behind it has turned it, the second is where its outer side
+	-- faces, and positive = outward.
 	lines: { [string]: { { number } } },
 	blocks: { [string]: string }, -- move name -> the line that meets it, for a right-handed attacker
 	default: string,
@@ -109,6 +113,8 @@ export type Weapon = {
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
 	heft: number?, -- 0 light .. 1 heavy, for effects and body animation
 	flesh: boolean?, -- a limb: a blade that meets it goes into it, only a guard stops it
+	-- The move that takes the place of all others for a body without an arm that could hold anything. Nobody else gets it.
+	armless: string?,
 }
 
 local MonsterWeapons = require(script.Parent.MonsterWeapons)
@@ -330,6 +336,9 @@ local BLADE = 130
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
 local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
 local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 100, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
+-- The same foot when there is nothing else left to fight with: the whole weight goes behind it. About nine clean ones finish a
+-- body, and whoever is hit by one goes down: against a blade that is the only moment somebody without arms gets.
+local DRIVE: DamageProfile = { id = "Drive", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 1, stagger = 0.6, maxCells = 18, shove = 18, unblockable = true, fells = true }
 
 local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
 local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
@@ -446,8 +455,11 @@ Weapons.all = {
 	Kick = {
 		id = "Kick", version = 1, hands = 0, limbs = { "RightLeg", "LeftLeg" }, bend = -0.15,
 		boxes = { { size = Vector3.new(0.7, 0.7, 0.55), offset = CFrame.new(0, 0, -0.05) } },
-		moves = { Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT) },
-		openers = { "Kick" },
+		moves = {
+			Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT),
+			Drive = move("Drive", 0.42, 0.12, 0.42, 0.2, 0.42, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), DRIVE),
+		},
+		openers = { "Kick" }, armless = "Drive",
 		clashRecoil = 0.4,
 	},
 	-- Balanced: medium speed, the best all-round guard.
@@ -510,7 +522,7 @@ Weapons.all = {
 } :: { [string]: Weapon }
 
 -- The leg alone reaches less than the distance at which bodies are kept apart plus a step: the kick steps into it.
-Weapons.all.Kick.moves.Kick.lunge = 0.9
+Weapons.all.Kick.moves.Kick.lunge, Weapons.all.Kick.moves.Drive.lunge = 0.9, 1.2
 
 -- The opponents' weapons. Numbers are a start and not yet balanced.
 local ARMS = { "RightArm", "LeftArm" }
@@ -589,18 +601,18 @@ Weapons.all.Shield = {
 			-- Fitted to the body of the clip Shield_Guard and to the ways of all light blows (tools/guardfit/shield.luau): met before
 			-- the body by those from the front and the shield's side, after it by those from the side of the spear.
 			Front = {
-				{ -1.40, -1.17, 0.44, -0.16, 1.48 },
-				{ -1.03, -1.19, 0.49, 0.11, 1.65 },
-				{ -1.01, -1.18, 0.49, 0.15, 1.76 },
-				{ -1.00, -0.93, 0.51, 0.14, 1.38 },
-				{ -0.99, -0.72, 0.52, 0.09, 1.68 },
+				{ -0.48, -1.03, 0.64, -0.11, 1.97 },
+				{ -0.47, -1.03, 0.64, -0.13, 1.96 },
+				{ -0.37, -0.95, 0.58, -0.07, 2.05 },
+				{ -0.55, -0.80, 0.52, -0.12, 2.12 },
+				{ -0.53, -0.40, 0.48, -0.10, 2.03 },
 			},
 			High = {
-				{ -1.00, -0.68, 0.23, 0.32, 2.00 },
-				{ -0.52, -0.38, -0.31, 0.55, 1.76 },
-				{ -0.51, -0.33, -0.32, 0.51, 1.79 },
-				{ -0.54, -0.32, -0.32, 0.53, 1.78 },
-				{ -0.51, -0.32, -0.32, 0.50, 1.77 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
 			},
 		},
 		blocks = SHIELD_BLOCKS, default = "Front", open = "Right",
@@ -608,8 +620,6 @@ Weapons.all.Shield = {
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
 }
 Weapons.all.Shield.moves.Bash.limb = "LeftArm"
--- A stand-in until there is a clip that turns the outer side of the arm to the front.
-Weapons.all.Shield.moves.Bash.boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } }
 -- Slow and very long. It goes through armour at once, and there is time to be inside it: the blade begins 3.3 studs in front of
 -- its wielder. Execute and Reap make room for it, a step back as they come round, and kill whoever stands from 3.5 studs on;
 -- Cleave comes forward and maims. Execute falls slanting, from the shoulder to the other hip: straight down it splits a body
@@ -712,9 +722,8 @@ function Weapons.natural(own: { string }?, plates: { [string]: boolean }): { str
 end
 
 -- How a limb holds what this action is done with, if that is fixed to its lower bone; nil: in its hand, as the pose has it.
--- Only a guard yet, see the Bash of the shield.
 function Weapons.strap(action: any, limb: string): CFrame? -- action: Pose.Action?
-	if action and action.kind == "Guard" and action.limb == limb then
+	if action and (action.kind == "Guard" or action.kind == "Attack") and action.limb == limb then
 		return Weapons.all[action.weapon].strapped
 	end
 	return nil
@@ -839,6 +848,8 @@ function Weapons.validate(w: Weapon)
 		end
 		if m.rush then
 			assert(m.rush.distance > 0 and m.rush.lift >= 0 and m.rush.crash > 0 and m.boxes and not m.ultimate, `{name}: rush`)
+			local climb = m.rush.climb
+			assert(not climb or (climb.height > 0 and climb.gap > 0 and m.rush.lift == 0), `{name}: climb`)
 		end
 		local what = m.ultimate
 		if what then
@@ -868,6 +879,7 @@ function Weapons.validate(w: Weapon)
 	for _, id in (w.slots or {}) :: { [string]: string } do
 		assert(table.find(w.openers, id), `{w.id}: slot move {id} is not an opener`)
 	end
+	assert(not w.armless or (w.hands == 0 and w.moves[w.armless] and not table.find(w.openers, w.armless)), `{w.id}: armless`)
 	if w.ultimate then
 		assert(w.moves[w.ultimate] and w.moves[w.ultimate].ultimate, `{w.id}: ultimate {w.ultimate} is not one`)
 		positive(w.charge or 0, `{w.id}.charge`)

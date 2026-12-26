@@ -3,6 +3,7 @@
 -- it means for those who play. They cannot harm each other. Whoever falls is back, whole, with the next wave, and so whoever
 -- joins later comes in: never into a wave that is being fought. The run is over when nobody stands. Pure.
 
+local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
 local Encounters = require(script.Parent.Parent.Encounters.Encounters)
 local Course = require(script.Parent.Course)
 
@@ -76,6 +77,10 @@ end
 
 function Endless.stance(_: Endless, _: number): (string?, boolean)
 	return Endless.SIDE, false
+end
+
+function Endless.hurry(self: Endless)
+	self.run:hurry(SessionModel.HURRY)
 end
 
 function Endless.struck(_: Endless, _: number) end
