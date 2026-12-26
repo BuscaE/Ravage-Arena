@@ -3,6 +3,7 @@
 -- other: one gap in the middle, or the long way round behind the platforms. These are 5 high and have one ramp each, on opposite
 -- sides of the column, so whoever is up there sees both halves and can be shut in. Stones still fall.
 
+local ColosseumRing = require(script.Parent.Parent.ColosseumRing)
 local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
@@ -12,7 +13,12 @@ local SLOPE = math.atan2(5, 16) -- of the ramps: 5 up on 16
 local WEST = CFrame.new(-27, 0, 7) * CFrame.Angles(0, math.pi / 2, 0) -- its ramp leads north
 local EAST = CFrame.Angles(0, math.pi, 0) * WEST
 local ground: { Schema.Slab } = { { at = CFrame.identity, size = Vector3.new(154, 20, 154), look = "Paving" } }
-local items: { Schema.Item } = { { piece = "FallenFloor", at = CFrame.identity } }
+-- What brought the south gate down took the upper wall on both sides of it along.
+local items = ColosseumRing.items(
+	{ [15] = "WallGap", [1] = "WallGap", [13] = "WallBroken", [3] = "WallBroken", [9] = "WallBroken" },
+	{ [15] = false, [1] = false, [14] = false, [2] = "BannerTorn", [3] = "BannerTorn", [13] = false, [9] = "BannerTorn", [6] = false }
+)
+table.insert(items, { piece = "FallenFloor", at = CFrame.identity })
 for _, at in { WEST, EAST } do -- as the piece Dais draws their edges
 	table.insert(ground, { at = at * CFrame.new(0, 5, 0), size = Vector3.new(20, 5, 14), look = "Stone" })
 	table.insert(ground, { at = at * CFrame.new(18, 2.5, 0) * CFrame.Angles(0, 0, -SLOPE), size = Vector3.new(math.sqrt(16 * 16 + 5 * 5), 5, 10), look = "Stone" })

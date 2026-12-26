@@ -16,12 +16,12 @@ def _pilaster(p):
     p.box("PilasterFoot", (4, 3, 2.4), (WIDE / 2, 0, -0.4), DEEP, "Concrete")
 
 
-def _pipes(p, y=20.5):
+def _pipes(p, y=24.4):  # above where the camera goes for somebody with his back to the wall on a gallery: 22
     along = axes()
     p.cylinder("PipeA", WIDE, 1.3, (0, y, -1), PIPE, "Metal", along)
-    p.cylinder("PipeB", WIDE, 0.8, (0, y + 1.5, -0.8), STEEL, "Metal", along)
+    p.cylinder("PipeB", WIDE, 0.8, (0, y - 1.3, -0.5), STEEL, "Metal", along)
     for k, x in enumerate((-6, 6)):
-        p.box(f"Bracket{k + 1}", (0.6, 3.4, 1.8), (x, y - 1.1, -0.7), STEEL, "Metal")
+        p.box(f"Bracket{k + 1}", (0.6, 3, 1.8), (x, y - 1.9, -0.7), STEEL, "Metal")
 
 
 def hall_wall():
@@ -50,6 +50,8 @@ def hall_window():
     p.box("RoomBack", (30, 18, 1), (0, 6, 18), BLACK)
     p.box("RoomFloor", (30, 1, 14), (0, 6, 11), DEEP)
     p.box("RoomRoof", (30, 1, 14), (0, 23, 11), BLACK)
+    for side in (-1, 1):
+        p.box("RoomSide", (1, 18, 14), (side * 14.4, 6, 11), BLACK)
     p.cylinder("Wheel", 1.6, 12, (-4.5, 14, 11), PAINT, "Metal", FRONT)["group"] = "Wheel"
     p.cylinder("Hub", 2.2, 3, (-4.5, 14, 11), EDGE, "Metal", FRONT)["group"] = "Wheel"
     for k in range(2):
@@ -108,7 +110,7 @@ def _service(name, note, sill):
     p.moves["Leaf"] = {"by": (6, 0, 0)}
     p.box("Foot", (8, 3, 0.6), (-8, -sill, -0.1), DEEP, "Concrete")
     p.box("Joint", (WIDE, 0.24, 0.1), (0, 16.5 - sill, 0), DEEP)
-    _pipes(p, 20.5 - sill)
+    _pipes(p, 24.4 - sill)
     p.box("Pilaster", (3, HIGH, 1.6), (WIDE / 2, -sill, -0.4), LIGHT, "Concrete", solid=True)
     p.box("PilasterFoot", (4, 3, 2.4), (WIDE / 2, -sill, -0.4), DEEP, "Concrete")
     p.finish()
@@ -134,9 +136,9 @@ def service_room():
 
 def hall_ceiling():
     p = Piece("HallCeiling", "Over the whole hall: six beams, between them long lamps. Casts no shadow, because the light comes from above it.")
-    p.box("Slab", (128, 2, 80), (0, HIGH, 0), DEEP, "Concrete", **FLAT)
+    p.box("Slab", (128, 2, 80), (0, HIGH, 0), DEEP, "Concrete", solid=True, **FLAT)  # solid: nothing gets up there but the lens of a camera
     for k in range(6):
-        p.box(f"Beam{k + 1}", (3, 3, 74), (24 * k - 60, HIGH - 3, 0), RAW, "Concrete", **FLAT)
+        p.box(f"Beam{k + 1}", (3, 3, 74), (24 * k - 60, HIGH - 3, 0), RAW, "Concrete", solid=True, **FLAT)
     for k in range(5):
         for m, z in enumerate((-15, 15)):
             p.box(f"Lamp{2 * k + m + 1}", (1.2, 0.5, 14), (24 * k - 48, HIGH - 1, z), LAMP, "Neon", **FLAT)
