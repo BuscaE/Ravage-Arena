@@ -72,15 +72,18 @@ function Venue.wish(match: SessionModel.Match, wave: number, source: Encounters.
 	return wish
 end
 
--- arena: the one that was voted for.
-function Venue.pick(self: Venue, match: SessionModel.Match, wave: number, source: Encounters.Source?, arena: string?): Schema.Configuration
+-- arena: the one that was voted for. breathe: may yield; the choice takes up to a third of a second.
+function Venue.pick(self: Venue, match: SessionModel.Match, wave: number, source: Encounters.Source?, arena: string?, breathe: (() -> ())?): Schema.Configuration
 	local definition: Schema.Definition? = nil
 	for _, d in self.arenas do
 		definition = if d.name == arena then d else definition
 	end
 	local seed = self.random:NextInteger(1, 1e6)
 	local chosen = definition or Rotation.next(self.arenas, seed, self.history)
-	local configuration = Configure.pick(chosen, seed, self.history, Venue.wish(match, wave, source, self.random))
+	local configuration, report = Configure.pick(chosen, seed, self.history, Venue.wish(match, wave, source, self.random), { breathe = breathe })
+	if report.plain then
+		warn(`[Venue] {chosen.name}, seed {seed}: nothing drawn has passed, {configuration.layout} as it was drawn by hand`)
+	end
 	self.history = Rotation.note(self.history, configuration)
 	return configuration
 end

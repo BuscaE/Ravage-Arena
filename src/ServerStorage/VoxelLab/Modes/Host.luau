@@ -82,8 +82,8 @@ local function change(self: Host, match: SessionModel.Match, wave: number, arena
 	local scene, fixed = self.options.scene, self.options.fixed
 	if scene.place then -- else there is only a floor
 		self.changing = true
-		scene:prepare(function(): Schema.Configuration
-			return fixed or self.venue:pick(match, wave, self.source, arena)
+		scene:prepare(function(breathe: () -> ()): Schema.Configuration
+			return fixed or self.venue:pick(match, wave, self.source, arena, breathe)
 		end)
 	end
 end
