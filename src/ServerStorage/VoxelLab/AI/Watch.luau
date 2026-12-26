@@ -40,7 +40,7 @@ function Watch.idle(self: Mind.Mind, now: number)
 	if spot then
 		local to = (spot - here) * FLAT
 		if to.Magnitude > 1 and now < self.waitUntil then
-			self.face, self.move = to.Unit, to.Unit * STROLL
+			self.face, self.move, self.goal = to.Unit, to.Unit * STROLL, spot
 			return
 		end
 		self.spot, self.waitUntil = nil, now + Mind.draw(rng, WAIT)

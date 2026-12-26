@@ -27,8 +27,10 @@ function Footwork.wanted(self: Mind.Mind, view: Mind.View, turn: boolean, now: n
 	local keep = if weapon then self.archetype.keep else nil
 	if keep and view.distance < keep and now >= self.punishUntil then
 		wanted = range -- somebody has got past the point: it makes room first
+	elseif turn and self.shoves then
+		wanted = view.kickReach - 0.4
 	elseif turn and intent then
-		wanted = (intent.near + intent.far) / 2 + 0.2
+		wanted = (intent.near + intent.far) / 2 + 0.2 + self.sloppy
 	elseif turn then
 		wanted = range + self.sloppy - (if weapon then math.max(0.9, -temper.preferred) else 0.3)
 	end
@@ -89,6 +91,9 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 	local flank = self.archetype.flank
 	if flank and turn and off > 0.5 then
 		strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * flank * (if self.charging or punishing then 1 else WALKING) -- in on a curve
+	end
+	if self.cornered and near == 0 then
+		strafe = Vector3.zero -- it has them where it wants them
 	end
 	if now < self.retreatUntil then
 		self.state, self.move = "Retreat", -direction * 0.8 + strafe
