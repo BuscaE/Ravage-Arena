@@ -2,167 +2,171 @@
 return function(t)
 	local expect = t.expect
 	local Lab = game:GetService("ServerStorage").VoxelLab
-	local Acts = require(Lab.Encounters.Acts)
 	local Encounters = require(Lab.Encounters.Encounters)
 	local Gates = require(Lab.Encounters.Gates)
 	local Places = require(Lab.Encounters.Places)
 	local DT = 1 / 30
 
-	local function only(...)
-		local there = {}
-		for _, kind in { ... } do there[kind] = true end
-		return function(kind) return there[kind] == true end
-	end
-	local function named(fights)
-		local out = {}
-		for _, f in fights do table.insert(out, table.concat(f.kinds, "+") .. (if f.boss then "!" else "")) end
-		return table.concat(out, " ")
-	end
-
-	t.test("acts: what does not exist yet is left out, and the waves grow with what does", function()
-		expect.equal(#Acts.fights(Acts.LIST, only()), 0)
-		expect.equal(named(Acts.fights(Acts.LIST, only("Raider"))), "Raider Raider", "the second act has none")
-		local two = Acts.fights(Acts.LIST, only("Raider", "Brute"))
-		expect.equal(named({ two[1], two[2] }), "Raider Brute!")
-		-- the first set
-		local first = {}
-		for _, f in Acts.fights(Acts.LIST, only("Gladiator", "Raider", "Assassin", "Brute")) do if f.act == 1 then table.insert(first, f) end end
-		expect.equal(named(first), "Gladiator Raider Gladiator+Raider Assassin Raider+Assassin Brute!")
-		for i, f in first do expect.equal(f.wave, i); expect.equal(f.waves, 6) end
-		-- all of them: every act ends with its monster, nothing is left out
-		local all = Acts.fights(Acts.LIST, function() return true end)
-		local bosses = {}
-		for _, f in all do if f.boss then table.insert(bosses, f.kinds[1]) end end
-		expect.equal(table.concat(bosses, " "), "Ravager Stalker Colossus")
-		expect.equal(#all, 17)
-		-- never the same twice running within an act, whatever is missing
-		local kinds = Acts.kinds(Acts.LIST)
-		for mask = 0, 2 ^ #kinds - 1 do
-			local fights = Acts.fights(Acts.LIST, function(kind) return bit32.extract(mask, (table.find(kinds, kind) :: number) - 1) == 1 end)
-			for i, f in fights do
-				local before = fights[i - 1]
-				if #f.kinds == 0 or (before and before.act == f.act and table.concat(before.kinds) == table.concat(f.kinds)) then error(`mask {mask}: {named(fights)}`) end
-			end
-		end
-	end)
-
-	t.test("acts: the first opponent comes alone, and whoever is new comes before they come with others", function()
-		local met, fights = {}, Acts.fights(Acts.LIST, function() return true end)
-		expect.equal(table.concat(fights[1].kinds), "Gladiator")
-		for _, f in fights do
-			local new = {}
-			for _, kind in f.kinds do if not met[kind] then met[kind] = true; table.insert(new, kind) end end
-			expect.truthy(#new <= 1, `{f.title} {f.wave}: {table.concat(new, " and ")} are both new`)
-			expect.truthy(#new == 0 or #f.kinds == 1, `{f.title} {f.wave}: {new[1]} is new and does not come alone`)
-		end
-	end)
-
-	t.test("acts: more players meet more opponents, but never two of a great one", function()
-		local fights = Acts.fights(Acts.LIST, function() return true end)
-		local counts, great = {}, {}
-		for players = 1, 6 do
-			counts[players] = #Acts.muster(fights[1], players, 0)
-			local monsters, all = 0, Acts.muster(fights[6], players, 0)
-			for _, kind in all do if kind == "Ravager" then monsters += 1 end end
-			expect.equal(monsters, 1); expect.equal(all[1], "Ravager")
-			great[players] = #all
-			if players > 1 then expect.truthy(counts[players] >= counts[players - 1] and great[players] >= great[players - 1]) end
-		end
-		expect.equal(counts[1], 1); expect.equal(counts[2], 2); expect.equal(counts[6], 5); expect.equal(great[2], 1); expect.equal(great[6], 2)
-		expect.equal(#Acts.muster(fights[3], 1, 0), 2); expect.equal(#Acts.muster(fights[3], 1, 1), 3); expect.equal(#Acts.muster(fights[3], 1, 99), 2 + Acts.ROUNDS)
-		return `players 1 to 6: {table.concat(counts, " ")} opponents in a wave of one, {table.concat(great, " ")} with a monster`
-	end)
-
-	-- A game whose fighters are only marks on paper.
-	local function paper(kinds)
-		local G = { players = 0, alive = 0, there = {}, log = {}, mended = 0, cleaned = 0, clock = 0 }
-		G.game = Encounters.new({
-			exists = only(unpack(kinds)),
-			enter = function(kind) local o = { kind = kind, stands = true, at = G.clock }; table.insert(G.there, o); return o end,
+	-- A game whose fighters are only marks on paper. fights: what comes, wave by wave: { { "Raider", ... }, boss =, last = }.
+	local function paper(fights, breath)
+		local G = { players = 0, alive = 0, there = {}, log = {}, mended = 0, cleaned = 0, clock = 0, reports = {}, moves = {}, asked = 0 }
+		G.io = {
+			next = function(wave, players)
+				G.asked += 1
+				local plan = fights[(wave - 1) % #fights + 1]
+				local comers = {}
+				for _, kind in ipairs(plan) do table.insert(comers, { kind = kind }) end
+				for _ = 2, if plan.boss then 1 else players do table.insert(comers, { kind = plan[1] }) end
+				return { wave = wave, title = `Wave {wave}`, comers = comers, boss = plan.boss == true, last = plan.last, entrances = 1, together = 5 }
+			end,
+			enter = function(comer) local o = { kind = comer.kind, stands = true, at = G.clock, mood = "Busy" }; table.insert(G.there, o); return o end,
 			stands = function(o) return o.stands end,
 			leave = function(o) o.stands = false; local i = table.find(G.there, o); if i then table.remove(G.there, i) end end,
 			players = function() return G.players, G.alive end,
-			mend = function() G.mended += 1 end, clean = function() G.cleaned += 1 end,
+			mend = function() G.mended += 1 end, clean = function() G.cleaned += 1 end, ended = function() G.ended = G.state.phase end,
+			mood = function(o) return o.mood end,
+			bring = function(o) G.io.leave(o); local new = G.io.enter(o); new.brought = (o.brought or 0) + 1; new.mood = o.mood; return new end,
+			report = function(o, what) table.insert(G.reports, what) end,
 			tell = function(s) G.state = s; table.insert(G.log, s.phase) end,
-		})
+		}
+		G.game = Encounters.new(G.io, breath)
 		function G.run(seconds) for _ = 1, math.round(seconds / DT) do G.clock += DT; G.game:step(DT) end end
 		function G.strike(n) for _ = 1, n or 99 do for _, o in G.there do if o.stands then o.stands = false; break end end end end
+		function G.untilPhase(phase) for _ = 1, 3000 do if G.game.phase == phase then return true end; G.run(DT) end; return false end
 		return G
 	end
 
-	t.test("encounters: a breath, a fight, its end, the next one; the act's end is longer and the acts begin again harder", function()
-		local G = paper({ "Raider", "Brute" })
+	t.test("encounters: a breath, a fight, its end, the next one, for ever; a great one's end is longer", function()
+		local G = paper({ { "Raider" }, { "Brute", boss = true } })
 		G.run(2); expect.equal(#G.log, 0, "nobody there")
 		G.players, G.alive = 1, 1
 		G.run(0.1); expect.equal(G.state.phase, "Breath"); expect.equal(#G.there, 0); expect.near(G.state.seconds, Encounters.FIRST, 0.01)
 		G.run(Encounters.FIRST); expect.equal(G.state.phase, "Fight"); expect.equal(#G.there, 1); expect.equal(G.there[1].kind, "Raider"); expect.equal(G.state.left, 1)
 		G.run(30); expect.equal(G.state.phase, "Fight", "as long as it takes")
-		G.strike(); G.run(0.1); expect.equal(G.state.phase, "Won"); expect.equal(G.state.left, 0); expect.equal(#G.there, 1, "the body still lies there")
+		expect.equal(G.ended, nil)
+		G.strike(); G.run(0.1); expect.equal(G.state.phase, "Won"); expect.equal(G.ended, "Fight"); expect.equal(G.state.left, 0); expect.equal(#G.there, 1, "the body still lies there")
 		local mended = G.mended
 		G.run(Encounters.WON); expect.equal(G.state.phase, "Breath"); expect.equal(#G.there, 0); expect.equal(G.mended, mended + 1); expect.equal(G.state.fight.boss, true)
-		expect.equal(table.concat(G.state.kinds), "Brute", "who comes next is known")
+		expect.equal(G.state.fight.comers[1].kind, "Brute", "who comes next is known"); expect.near(G.state.seconds, Encounters.BREATH, 0.01)
 		G.run(Encounters.BREATH + 0.1); expect.equal(G.there[1].kind, "Brute")
 		G.strike(); G.run(Encounters.WON + 0.5); expect.equal(G.state.phase, "Won", "a great one's end is left to be seen")
-		G.run(Encounters.ACT)
-		local seen = 0
-		while G.state.round == 0 and seen < 20 do
-			seen += 1
-			G.run(Encounters.BREATH + 0.2); G.strike(); G.run(Encounters.ACT + 0.5)
+		for wave = 3, 40 do
+			expect.truthy(G.untilPhase("Fight")); expect.equal(G.state.fight.wave, wave); G.run(0.1); G.strike(); G.run(0.1)
+			expect.equal(G.state.phase, "Won")
 		end
-		expect.equal(G.state.round, 1); expect.equal(G.state.fight.act, 1); expect.equal(G.state.fight.wave, 1)
-		G.run(Encounters.BREATH + 2); expect.equal(#G.there, 2, "one more than the first time")
+		local quick = paper({ { "Raider" } }, 3) -- a harder one gives less rest
+		quick.players, quick.alive = 1, 1
+		quick.untilPhase("Fight"); quick.run(0.1); quick.strike(); quick.untilPhase("Breath"); expect.near(quick.state.seconds, 3, 0.01)
 	end)
 
-	t.test("encounters: who falls comes back at the next breath or after a while; when all fall the same fight begins again", function()
-		local G = paper({ "Gladiator", "Raider", "Brute" })
+	t.test("encounters: who has fallen comes back only with a breath; when all have, it is over", function()
+		local G = paper({ { "Raider" } })
 		G.players, G.alive = 2, 2
 		G.run(Encounters.FIRST + 3); expect.equal(#G.there, 2)
-		G.alive = 1; G.run(1)
-		expect.equal(G.state.phase, "Fight"); expect.equal(G.game:returns(5), false); expect.equal(G.game:returns(Encounters.RETURN), true)
-		G.strike(); G.run(0.1); expect.equal(G.game:returns(99), false, "not while the end is shown"); G.run(Encounters.WON); expect.equal(G.game:returns(2), true)
-		G.alive = 2; G.run(Encounters.BREATH + 3)
-		local wave = G.state.fight.wave
-		expect.equal(wave, 2)
+		G.alive = 1; G.run(60)
+		expect.equal(G.state.phase, "Fight"); expect.equal(G.game:admits(60), false, "not in the middle of a fight"); expect.equal(G.game:admits(), false)
+		G.strike(); G.run(0.1); expect.equal(G.game:admits(99), false, "not while the end is shown"); G.untilPhase("Breath")
+		expect.equal(G.game:admits(99), true); expect.equal(G.game:admits(), true, "whoever is new"); expect.equal(G.game:admits(Encounters.RETURN - 0.1), false)
+		G.alive = 2; G.untilPhase("Fight"); G.run(3)
 		G.alive = 0; G.run(0.1); expect.equal(G.state.phase, "Lost"); expect.truthy(#G.there > 0, "they stand over them")
-		G.run(Encounters.LOST); expect.equal(G.state.phase, "Breath"); expect.equal(#G.there, 0); expect.equal(G.state.fight.wave, wave)
-		G.run(Encounters.BREATH + 5); expect.equal(G.state.phase, "Breath", "it does not begin without anybody")
-		G.alive = 1; G.run(0.1); expect.equal(G.state.phase, "Fight")
-		-- the last two fall together
-		G.run(3); G.strike(); G.alive = 0; G.run(0.1); expect.equal(G.state.phase, "Won")
-		-- all leave, somebody comes: from the start
-		G.players = 0; G.run(1); expect.equal(G.state.phase, "Empty"); expect.equal(#G.there, 0)
-		G.players, G.alive = 1, 1; G.run(0.1); expect.equal(G.state.fight.wave, 1); expect.equal(G.state.phase, "Breath")
+		expect.equal(G.game.why, nil); expect.equal(G.game:admits(99), false)
+		G.run(Encounters.LOST); expect.equal(G.state.phase, "Over"); expect.equal(G.game.why, "Fallen"); expect.equal(G.game.wave, 2)
+		local told = #G.log; G.run(20); expect.equal(#G.log, told, "nothing more happens")
 	end)
 
-	t.test("encounters: with six players no more than five stand at once, and they enter one after another", function()
-		local G = paper({ "Gladiator", "Raider", "Assassin", "Brute" })
+	t.test("encounters: the last two fall together: the last blow counts, and the run goes on", function()
+		local G = paper({ { "Raider" } })
+		G.players, G.alive = 1, 1
+		G.untilPhase("Fight"); G.run(1); G.strike(); G.alive = 0; G.run(0.1)
+		expect.equal(G.state.phase, "Won"); G.untilPhase("Breath"); expect.equal(G.state.fight.wave, 2)
+		G.run(30); expect.equal(G.state.phase, "Breath", "it does not begin without anybody")
+		G.alive = 1; G.run(0.1); expect.equal(G.state.phase, "Fight")
+	end)
+
+	t.test("encounters: the last one leaves, in every phase: everything goes, and it is over", function()
+		for _, phase in { "Breath", "Fight", "Won", "Move", "Lost" } do
+			local G = paper({ { "Raider", last = true } })
+			G.io.move, G.io.moved = function() end, function() return false end
+			G.players, G.alive = 1, 1
+			if phase == "Lost" then G.untilPhase("Fight"); G.run(1); G.alive = 0
+			elseif phase ~= "Breath" and phase ~= "Fight" then G.untilPhase("Fight"); G.run(1); G.strike() end
+			expect.truthy(G.untilPhase(phase), phase)
+			G.players, G.alive = 0, 0; G.run(0.1)
+			expect.equal(G.game.phase, "Over"); expect.equal(#G.there, 0, phase); expect.equal(G.game.why, if phase == "Lost" then "Fallen" else "Left")
+		end
+	end)
+
+	t.test("encounters: no more than five stand at once, and they enter one after another", function()
+		local G = paper({ { "Raider" } })
 		G.players, G.alive = 6, 6
-		G.game.at = 3 -- a pair, and four more
 		G.run(Encounters.FIRST + 0.2)
 		expect.equal(#G.there, 1); expect.equal(G.state.left, 6)
-		G.run(20); expect.equal(#G.there, Encounters.TOGETHER)
+		G.run(20); expect.equal(#G.there, 5)
 		for i = 2, #G.there do expect.truthy(G.there[i].at - G.there[i - 1].at > Encounters.ENTRY - 0.05) end
 		G.strike(1); G.run(1.5); expect.equal(#G.there, 6); expect.equal(G.state.left, 5)
 		G.strike(4); G.run(0.1); expect.equal(G.state.phase, "Fight"); G.strike(1); G.run(0.1); expect.equal(G.state.phase, "Won")
 	end)
 
 	t.test("encounters: with gates those who come are behind them before the fight, and are let out with it", function()
-		local G = paper({ "Gladiator", "Raider", "Assassin", "Brute" })
+		local G = paper({ { "Raider" } })
 		local called, begun
-		G.game.io.call = function(fight, kinds, round) called = { at = G.clock, fight = fight, kinds = kinds, there = #G.there, round = round } end
-		G.game.io.begin = function() begun = G.clock end
+		G.io.call = function(fight) called = { at = G.clock, there = #G.there, count = #fight.comers } end
+		G.io.begin = function() begun = G.clock end
 		G.players, G.alive = 6, 6
-		G.game.at = 3
 		G.run(Encounters.FIRST - Encounters.CALL - 0.1); expect.equal(called, nil); expect.equal(#G.there, 0)
-		G.run(0.3); expect.equal(called.there, 0, "called before anybody enters"); expect.equal(#called.kinds, 6); expect.equal(#G.there, Encounters.TOGETHER)
+		G.run(0.3); expect.equal(called.there, 0, "called before anybody enters"); expect.equal(called.count, 6); expect.equal(#G.there, 5)
 		expect.equal(G.state.phase, "Breath"); expect.equal(G.state.left, 6); expect.equal(begun, nil)
-		G.run(Encounters.CALL); expect.equal(G.state.phase, "Fight"); expect.near(begun - called.at, Encounters.CALL, 0.1); expect.equal(#G.there, Encounters.TOGETHER)
+		G.run(Encounters.CALL); expect.equal(G.state.phase, "Fight"); expect.near(begun - called.at, Encounters.CALL, 0.1); expect.equal(#G.there, 5)
 		G.strike(1); G.run(0.1); expect.equal(#G.there, 6, "the last one"); G.strike(); G.run(0.1); expect.equal(G.state.phase, "Won")
-		-- everybody gone while they wait: they go too, and are called again for the next player
-		G.run(Encounters.WON + Encounters.BREATH - Encounters.CALL + 0.2); expect.truthy(#G.there > 0)
-		G.players, G.alive = 0, 0; G.run(0.1); expect.equal(#G.there, 0)
-		called = nil; G.players, G.alive = 1, 1; G.run(Encounters.FIRST + 0.2)
-		expect.truthy(called); expect.equal(#G.there, 1); expect.equal(G.state.phase, "Fight")
+	end)
+
+	t.test("encounters: how many come is settled when they are called, not when they are announced", function()
+		local G = paper({ { "Raider" } })
+		G.players, G.alive = 1, 1
+		G.run(0.1); expect.equal(#G.state.fight.comers, 1)
+		G.players, G.alive = 3, 3; G.untilPhase("Fight"); expect.equal(#G.state.fight.comers, 3); expect.equal(G.state.left, 3)
+	end)
+
+	t.test("encounters: a wave cannot hang: who is lost comes in by another way, and is taken out in the end and written down", function()
+		local G = paper({ { "Raider" } })
+		G.players, G.alive = 2, 2
+		G.untilPhase("Fight"); G.run(2); expect.equal(#G.there, 2)
+		G.there[2].mood = "Lost"
+		G.run(Encounters.ASTRAY - 1); expect.equal(#G.reports, 0)
+		G.run(2); expect.equal(G.there[2].brought, 1); expect.equal(#G.reports, 1)
+		G.run(Encounters.ASTRAY); expect.equal(G.there[2].brought, 2)
+		expect.equal(G.state.left, 2)
+		G.run(Encounters.GONE - 2 * Encounters.ASTRAY); expect.equal(#G.there, 1); expect.equal(G.state.left, 1); expect.equal(#G.reports, 3)
+		expect.equal(G.state.phase, "Fight"); G.strike(); G.run(0.1); expect.equal(G.state.phase, "Won")
+		-- the only one: then the wave is won
+		G.untilPhase("Fight"); G.run(2)
+		for _, o in G.there do o.mood = "Lost" end
+		G.run(Encounters.GONE + 1); expect.equal(G.game.phase, "Won")
+	end)
+
+	t.test("encounters: nobody gets rid of a wave by running away from it, and who fights is never taken out", function()
+		local G = paper({ { "Raider" } })
+		G.players, G.alive = 1, 1
+		G.untilPhase("Fight"); G.run(1)
+		G.there[1].mood = "Chasing"
+		G.run(300); expect.equal(#G.there, 1); expect.equal(G.state.phase, "Fight"); expect.truthy(G.there[1].brought >= 10, "it comes from another side again and again")
+		G.there[1].mood = "Busy"; local brought = G.there[1].brought
+		G.run(300); expect.equal(G.there[1].brought, brought)
+	end)
+
+	t.test("encounters: after the last fight of an arena it changes, and the run goes on where it was", function()
+		local G = paper({ { "Raider" }, { "Brute", boss = true, last = true } })
+		local ready = false
+		G.io.move, G.io.moved = function(wave) table.insert(G.moves, wave) end, function() return ready end
+		G.players, G.alive = 1, 1
+		for _ = 1, 2 do G.untilPhase("Fight"); G.run(0.1); G.strike(); G.run(0.1) end
+		expect.equal(#G.moves, 0); expect.truthy(G.untilPhase("Move")); expect.equal(G.moves[1], 3); expect.equal(#G.there, 0)
+		G.run(Encounters.MOVE + 5); expect.equal(G.state.phase, "Move", "it is not ready"); expect.equal(G.game:admits(99), false)
+		ready = true; G.run(0.1); expect.equal(G.state.phase, "Breath"); expect.equal(G.state.fight.wave, 3); expect.equal(#G.moves, 1)
+		-- it never gets ready: on in the old one
+		ready = false
+		for _ = 1, 2 do G.untilPhase("Fight"); G.run(0.1); G.strike(); G.run(0.1) end
+		G.untilPhase("Move"); G.run(Encounters.MOVE + Encounters.STUCK + 0.1); expect.equal(G.state.phase, "Breath"); expect.equal(G.state.fight.wave, 5)
 	end)
 
 	t.test("gates: one in view and not far, never behind a lone player as long as there is another, two or three later on", function()
@@ -225,7 +229,7 @@ return function(t)
 	end)
 
 	t.test("places: with the arena's own circles nobody enters within 25 studs of an enemy, wherever those stand", function()
-		-- as CombatServer sets them up: players on 30 studs, opponents on 24
+		-- as Scene sets them up on a bare floor: players on 30 studs, opponents on 24
 		local players, opponents = Places.ring(CFrame.new(), 30, 12), Places.ring(CFrame.new(), 24, 8, 0.4)
 		local random, nearest = Random.new(5), math.huge
 		local function anywhere() return Vector3.new(random:NextNumber(-30, 30), 0, random:NextNumber(-30, 30)) end
@@ -316,7 +320,6 @@ return function(t)
 	t.test("encounters: a real wave in a real arena, from the first step to a clean floor", function()
 		local Arena = require(Lab.Arena)
 		local Director = require(Lab.AI.Director)
-		local Archetypes = require(Lab.AI.Archetypes)
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local arena = Arena.new(folder, { looseCubes = false })
 		local player = arena:spawn({ kitName = "Player", frame = CFrame.new(0, 0, 0), weapon = "Longsword" })
@@ -325,11 +328,11 @@ return function(t)
 		local places = Places.ring(CFrame.new(), 24, 8)
 		local function at(f) return f.character.now.frame.Position end
 		local game_ = Encounters.new({
-			exists = function(kind) return Archetypes[kind] ~= nil end,
-			enter = function(kind)
+			next = require(Lab.Modes.Waves).new("Normal", 7),
+			enter = function(comer)
 				local others = {}
 				for _, f in arena.fighters do if f ~= player then table.insert(others, at(f)) end end
-				return director:add({ kind = kind, frame = Places.choose(places, { at(player) }, others) })
+				return director:add({ kind = comer.kind, skill = comer.skill, personality = comer.personality, frame = Places.choose(places, { at(player) }, others) })
 			end,
 			stands = function(o) return o.fighter ~= nil and o.fighter.status.alive end,
 			leave = function(o) director:remove(o) end,
@@ -341,7 +344,7 @@ return function(t)
 			game_:step(1 / 60); director:step(1 / 60); arena:step(1 / 60)
 			entered = math.max(entered, #arena.fighters - 1)
 		end
-		expect.equal(told.phase, "Fight"); expect.equal(entered, #told.kinds)
+		expect.equal(told.phase, "Fight"); expect.equal(entered, #told.fight.comers)
 		local foe = director.opponents[1].fighter
 		expect.truthy((at(foe) - at(player)).Magnitude < 16, "it comes to the player")
 		foe.character.structure.status.alive = false -- struck down
@@ -350,6 +353,6 @@ return function(t)
 		for _ = 1, math.round((Encounters.WON + 0.5) * 60) do game_:step(1 / 60) end
 		expect.equal(told.phase, "Breath"); expect.equal(#arena.fighters, 1, "its body is gone"); expect.equal(#director.opponents, 0)
 		arena:clear(); folder:Destroy()
-		return table.concat(told.kinds, "+") .. " comes next"
+		return told.fight.comers[1].kind .. " comes next"
 	end)
 end

@@ -62,18 +62,23 @@ return function(t)
 			end), "and they fall again")
 			expect.truthy(came and out(foe) < 47, "behind the opponent"); expect.equal(gui.Gate1.Visible, false)
 			expect.truthy(P.run(12, function() return ((foe.character.now.frame.Position - P.fighter().character.now.frame.Position) * FLAT).Magnitude < 8 end), "who knows where to go")
-			-- fallen and back again: at a place for players, and what was broken stands
+			-- fallen: a result, and the next run begins in an arena that stands somewhere else, whole; the first one is gone
 			local b = place.barricades[1]
 			local fallen = P.fighter()
 			P.game.probe("cut", fallen.id, "Neck")
 			expect.truthy(P.run(6, function() return net:GetAttribute("Phase") == "Lost" end), "lost")
 			place:struck({ kind = "Wall", point = (b.at * CFrame.new(0, 2, -0.7)).Position, direction = -b.at.LookVector, power = 1 }); expect.equal(b.model, nil)
-			expect.truthy(P.run(14, function() return P.fighter() ~= nil and P.fighter() ~= fallen and P.fighter().status.alive end), "back again")
-			P.run(0.5); expect.truthy(b.model, "the barricade stands again")
+			expect.truthy(P.run(20, function() return P.fighter() ~= nil and P.fighter() ~= fallen and P.fighter().status.alive end), "back again")
+			P.run(0.5)
+			local new = P.game.scene.place
+			expect.truthy(new ~= place and (new.center.Position - place.center.Position).Magnitude > 200, "another arena"); expect.equal(#place.solids, 0, "the old one is gone")
+			for _, one in new.barricades do expect.truthy(one.model, "every barricade stands") end
 			local p, near = P.fighter().character.now.frame.Position, math.huge
-			for _, start in place.starts do near = math.min(near, ((start.Position - p) * FLAT).Magnitude) end
+			for _, start in new.starts do near = math.min(near, ((start.Position - p) * FLAT).Magnitude) end
 			expect.truthy(near < 0.5, `{near} studs from the nearest place`)
-			for _, s in place.solids do expect.truthy(((s.position - p) * FLAT).Magnitude > s.radius + 0.5, "clear of everything") end
+			for _, s in new.solids do expect.truthy(((s.position - p) * FLAT).Magnitude > s.radius + 0.5, "clear of everything") end
+			expect.truthy(P.run(10, function() return net:GetAttribute("Gate1") ~= nil end), "a gate is called there too")
+			expect.truthy((net:GetAttribute("Gate1") - new.center.Position).Magnitude < 60, "of this arena")
 			return string.format("out %.1f s after the bars began to rise", came - rose)
 		end)
 	end)

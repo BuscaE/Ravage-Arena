@@ -45,7 +45,7 @@ export type Match = {
 }
 export type Choice = { arena: string, title: string, votes: number }
 -- One of those who took part, best first. best: the best wave of this player at this difficulty with this run counted, 0 where
--- there is none. record: this run set it.
+-- there is none. record: this run set it. monsters: how many of the kills were monsters. helped: wounded what another felled.
 export type Line = {
 	id: number, name: string, kills: number, monsters: number, helped: number, falls: number, rounds: number, best: number, record: boolean,
 }
@@ -134,7 +134,6 @@ SessionModel.REASONS = {
 	already = "You are in it already.",
 	outside = "You take no part in it.",
 	unknown = "There is no such thing.",
-	fast = "Too fast.",
 } :: { [string]: string }
 
 function SessionModel.mode(id: string?): ModeInfo?

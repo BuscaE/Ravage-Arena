@@ -269,7 +269,35 @@ function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next()
 local debug_ = setmetatable({ profilebegin = function() end, profileend = function() end }, { __index = debug })
 local virtual = false -- while the server script runs (t.here.serve): os.clock is the simulation's too
 local os_ = setmetatable({ clock = function() return if virtual then clock else os.clock() end }, { __index = os })
-local task_ = { wait = function(t) clock += t or 1 / 60; return taskLib.wait() end, spawn = taskLib.spawn, defer = taskLib.defer, delay = taskLib.delay, cancel = taskLib.cancel }
+-- While the server script runs, a thread that waits does so in the simulation's time, and G.step wakes it.
+local sleepers: { { at: number, thread: thread } }, spawned = {}, setmetatable({}, { __mode = "k" }) :: any
+local function resume(co: thread, ...)
+	local ok, why = coroutine.resume(co, ...)
+	if not ok then error(debug.traceback(co, tostring(why)), 0) end
+end
+local task_ = {
+	wait = function(t)
+		local co = coroutine.running()
+		if not virtual or not spawned[co] then clock += t or 1 / 60; return taskLib.wait() end
+		table.insert(sleepers, { at = clock + (t or 0), thread = co })
+		return coroutine.yield()
+	end,
+	spawn = function(fn, ...)
+		if not virtual or type(fn) ~= "function" then return taskLib.spawn(fn, ...) end
+		local co = coroutine.create(fn)
+		spawned[co] = true
+		resume(co, ...)
+		return co
+	end,
+	defer = taskLib.defer, delay = taskLib.delay, cancel = taskLib.cancel,
+}
+local function wake()
+	local due = sleepers
+	sleepers = {}
+	for _, s in due do
+		if s.at <= clock then resume(s.thread, 0) else table.insert(sleepers, s) end
+	end
+end
 
 -- Newer than this Lune.
 local starts = setmetatable({}, { __mode = "k" }) :: any
@@ -366,16 +394,17 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	rawset(n, "source", fs.readFile(`{ROOT}/ServerScriptService/CombatServer.server.luau`)); rawset(n, "path", "CombatServer")
 	load(n, function(source)
 		source = without(source, { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" })
-		source = without(source, { "group = PlayerBinding.VOXEL_GROUP })" }, "group = PlayerBinding.VOXEL_GROUP, light = false })") -- P_Place_Test has the light
-		source = without(source, { "binding:start()" }, "game:GetService('StudioTestService').binding = binding; game:GetService('StudioTestService').director = director; binding:start()")
-		source = without(source, { "local groundRay =" }, "game:GetService('StudioTestService').arena = arena; game:GetService('StudioTestService').place = place; local groundRay =")
+		source = without(source, { "net = net, group = PlayerBinding.VOXEL_GROUP," }, "net = net, group = PlayerBinding.VOXEL_GROUP, light = false,") -- P_Place_Test has the light
+		source = without(source, { "binding:start()" }, "local shown: any = game:GetService('StudioTestService'); shown.binding, shown.arena, shown.scene, shown.host = binding, arena, scene, host; binding:start()")
 		return source:gsub("net%.Name = Protocol%.FOLDER", "%0; game:GetService('StudioTestService').net = net")
 	end)
 	local shown = services.StudioTestService
-	G.net, G.arena, G.binding, G.place, G.director = shown.net, shown.arena, shown.binding, shown.place, shown.director
-	local seen = 0
-	local function scene() -- what of the arena is solid now: gates and barricades come and go
-		local place = G.place
+	G.net, G.arena, G.binding, G.scene, G.host, G.director = shown.net, shown.arena, shown.binding, shown.scene, shown.host, shown.scene.director
+	local seen, stood = 0, nil
+	local function scene() -- what of the arena is solid now: gates and barricades come and go, and so does the whole of it
+		local place = G.scene.place
+		if place ~= stood then stood, seen = place, -1 end
+		G.place = place
 		if not place then return end
 		local stamp = 0
 		for i, gate in place.gates do stamp += if gate.bar.CanCollide then 2 ^ i else 0 end
@@ -386,7 +415,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	function G.join(player) table.insert(players, player); added.fire(player) end
 	function G.leave(player) table.remove(players, table.find(players, player)); removing.fire(player) end
 	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
-	function G.step(dt) clock += dt; beat.fire(dt); scene() end
+	function G.step(dt) clock += dt; wake(); beat.fire(dt); scene() end
 	function G.now() return clock end
 	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once, and what it
 	-- sends is heard at once, unless `C.character` and `line` say otherwise (UnitTest/Game). Returns
@@ -447,7 +476,8 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		return C
 	end
 	function G.stop()
-		if G.place then G.place:clear() end
+		G.scene:clear()
+		table.clear(sleepers)
 		table.clear(scenery)
 		services.Players.GetPlayers, services.Players.LocalPlayer, run.Heartbeat, virtual = before.GetPlayers, nil, before.Heartbeat, false
 		for _, name in { "Combat", "ServerBodies", "CombatView" } do

@@ -92,7 +92,7 @@ return function(t)
 		r.people[2].role = "Queue"; expect.equal(can(r, 1, "again"), "turn"); expect.equal(can(r, 3, "again"), "outside")
 		local after = state("Hall", nil, { person(1, "Hall"), person(3, "Queue") }, { ends = 110 })
 		expect.equal(can(after, 1, "open", E, 105), "turn"); expect.equal(can(after, 3, "open", E, 105), "yes"); expect.equal(can(after, 1, "open", E, 110), "yes")
-		for _, why in { "loading", "running", "turn", "host", "begun", "few", "nothing", "already", "outside", "unknown", "fast" } do expect.truthy(SessionModel.REASONS[why], why) end
+		for _, why in { "loading", "running", "turn", "host", "begun", "few", "nothing", "already", "outside", "unknown" } do expect.truthy(SessionModel.REASONS[why], why) end
 	end)
 
 	t.test("session: where somebody comes in who joins", function()
