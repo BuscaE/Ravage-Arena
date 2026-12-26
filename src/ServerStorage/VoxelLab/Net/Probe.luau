@@ -214,6 +214,18 @@ function Probe.order(arena: any, id: number?, move: string?): string
 	return "nobody of that number"
 end
 
+-- Whether a bone lies along Z, as the neck of a beast does, rather than upright.
+local function lies(rig: any, bone: string): boolean
+	local index = rig.index[bone]
+	for _, b in rig.bones do
+		if b.parent == index then
+			local way: Vector3 = b.pivot - rig.bones[index].pivot
+			return math.abs(way.Z) > math.abs(way.Y)
+		end
+	end
+	return false
+end
+
 function Probe.cut(arena: any, id: number?, bone: string?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
 	local lines = {}
@@ -222,18 +234,23 @@ function Probe.cut(arena: any, id: number?, bone: string?): string
 		local grid = c.structure.grid
 		if f.id == id and bone then
 			local cells: { number } = {}
-			local low, high = math.huge, 0
+			local low: number, high: number = math.huge, 0
+			local lying = lies(c.rig, bone)
+			local function along(idx: number): number -- how far along the bone
+				local _, y, z = grid:coords(idx)
+				return if lying then z else y
+			end
 			for _, idx in grid:occupied() do
 				if buffer.readu8(grid.bone, idx) == c.rig.index[bone] then
 					table.insert(cells, idx)
-					local _, y = grid:coords(idx)
-					low, high = math.min(low, y), math.max(high, y)
+					local at = along(idx)
+					low, high = math.min(low, at), math.max(high, at)
 				end
 			end
+			local middle = math.floor((low :: number + high :: number) / 2)
 			local hits: any = { map = {}, at = {}, order = {}, duplicates = 0 }
 			for _, idx in cells do
-				local _, y = grid:coords(idx)
-				if y == (low + high) // 2 then
+				if along(idx) == middle then
 					hits.map[idx] = c.now.frame.RightVector * 20
 					table.insert(hits.order, idx)
 				end
