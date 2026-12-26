@@ -35,7 +35,7 @@ local GATE = {
 for _, one in { { id = "SouthGate", side = 10 }, { id = "NorthGate", side = 5 }, { id = "WestGate", side = 8 } } do
 	local i = one.side
 	table.insert(entrances, {
-		id = one.id, kind = "Gate", at = side(i), width = 15, height = 19, piece = "FortGate", room = "Chamber", behind = Vector3.new(17, 20, 25), waiting = GATE,
+		id = one.id, kind = "Gate" :: "Gate", at = side(i), width = 15, height = 19, piece = "FortGate", room = "Chamber", behind = Vector3.new(17, 20, 25), waiting = GATE,
 	})
 	put(i, { { "FortWall", -24.4, 0.4, 2 }, { "Cliff", 24.4, 0.6, -3 } })
 end
@@ -47,7 +47,7 @@ for _, one in {
 } do
 	local i = one.side
 	table.insert(entrances, {
-		id = one.id, kind = "Door", at = side(i), width = 6, height = 9, piece = "Cleft", room = "Cell", behind = Vector3.new(8, 10, 18), waiting = CLEFT,
+		id = one.id, kind = "Door" :: "Door", at = side(i), width = 6, height = 9, piece = "Cleft", room = "Cell", behind = Vector3.new(8, 10, 18), waiting = CLEFT,
 	})
 	put(i, { { "Cliff", -21, 0.5, 2 }, { "Cliff", 21, 0.5, -2 } })
 end

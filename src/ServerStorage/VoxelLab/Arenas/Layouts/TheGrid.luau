@@ -1,6 +1,6 @@
 --!strict
 -- The Grid: nine plates with gaps between them. The current wanders over seven of them, so that no place is good for long; two corners have
--- none, but there a generator takes the room and the edge is near. A gap can be jumped, a bridge walked.
+-- none, but there a generator fills the corner and the edge is near. A gap can be jumped, a bridge walked.
 
 local Draw = require(script.Parent.Parent.Draw)
 local NexusGround = require(script.Parent.Parent.NexusGround)
@@ -24,7 +24,7 @@ for i = -1, 1 do
 	end
 end
 local obstacles: { Schema.Obstacle } = Draw.turned({
-	{ piece = "Generator", at = CFrame.new(-PITCH, 0, -PITCH) * CFrame.Angles(0, math.rad(45), 0) },
+	{ piece = "Generator", at = CFrame.new(-28.6, 0, -28.6) * CFrame.Angles(0, math.rad(45), 0) },
 	{ piece = "GlassScreen", at = CFrame.new(PITCH, 0, -30.2) },
 	{ piece = "Console", at = CFrame.new(-7, 0, 29.6) },
 	{ piece = "Console", at = CFrame.new(29.6, 0, 7) * ACROSS },
