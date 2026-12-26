@@ -273,6 +273,12 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 		return "not an opener"
 	elseif (m.readyAt[`{w.id}/{move.id}`] or 0) > now + 1e-9 then
 		return "cooldown"
+	elseif move.rush then
+		for name, works in caps.limbs do
+			if not works and string.sub(name, -3) == "Leg" then
+				return "needs all legs"
+			end
+		end
 	end
 	local from, fromT = nil :: Pose.Action?, nil :: number?
 	if m.action then
