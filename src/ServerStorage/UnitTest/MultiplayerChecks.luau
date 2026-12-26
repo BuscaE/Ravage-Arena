@@ -44,12 +44,35 @@ function Checks.excess(samples: { Sample }, rate: number, allowance: number): nu
 	return worst
 end
 
+-- A roll or a dash as it was seen: how far it went from where it began, the seconds until nine tenths of that were
+-- covered, and the farthest the body came back from there.
+function Checks.ride(samples: { Sample }): (number, number, number)
+	local first = samples[1]
+	if not first then
+		return 0, 0, 0
+	end
+	local function away(s: Sample): number
+		return ((s.p - first.p) * Vector3.new(1, 0, 1)).Magnitude
+	end
+	local far, back = 0, 0
+	for _, s in samples do
+		far = math.max(far, away(s))
+		back = math.max(back, far - away(s))
+	end
+	for _, s in samples do
+		if away(s) >= far * 0.9 then
+			return far, s.t - first.t, back
+		end
+	end
+	return far, 0, back
+end
+
 -- The most intents a token bucket lets through in this many seconds.
 function Checks.allowed(seconds: number, burst: number, rate: number): number
 	return math.floor(burst + rate * seconds) + 1
 end
 
-Checks.PHASES = { "fight", "join", "leave", "cheat", "traffic" }
+Checks.PHASES = { "rides", "fight", "join", "leave", "cheat", "traffic" }
 
 -- Which phases to run (nil = all), and the words the report's header uses for them. A partial run says so and names
 -- what it left out, so that it cannot be read as a full one. Names that are not phases are returned to be failed.
