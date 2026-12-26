@@ -13,6 +13,8 @@ local Config = require(ReplicatedStorage.VoxelCore.Config)
 local Kit = require(ReplicatedStorage.VoxelCore.Kit)
 local Arena = require(Lab.Arena)
 local ArenaPlace = require(Lab.ArenaPlace)
+local Colosseum = require(Lab.Arenas.Colosseum)
+local Configure = require(Lab.Arenas.Configure)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
@@ -90,7 +92,7 @@ end
 
 PlayerBinding.setupCollisions()
 if not plain then
-	place = ArenaPlace.build(CENTER, folder, { group = PlayerBinding.VOXEL_GROUP })
+	place = ArenaPlace.build(Configure.of(Colosseum), CENTER, folder, { fence = PlayerBinding.FENCE_GROUP, group = PlayerBinding.VOXEL_GROUP })
 end
 -- The first use of a kit takes a good part of a second; not in the middle of a fight.
 local function prepare(kit: string)
@@ -168,6 +170,9 @@ local function isOpponent(f: any): boolean
 end
 
 binding = PlayerBinding.new({
+	holds = if place then function(at: Vector3): boolean
+		return (place :: ArenaPlace.Place):holds(at)
+	end else nil,
 	arena = arena, replicator = replicator, kit = "Player", loadout = LOADOUT, groundAt = groundAt,
 	spawnFrame = function()
 		return Places.choose(placesOf(Places.PLAYER, 30, 12, 0), standing(isOpponent), standing(isPlayer))
@@ -205,13 +210,12 @@ arena.listener = {
 }
 
 -- Opponents ----------------------------------------------------------------------------------------------------
-local FLAT = Vector3.new(1, 0, 1)
 local director = Director.new(arena, {
 	isTarget = function(f: any): boolean
 		return binding:awake(f, os.clock())
 	end,
 	within = if place then function(at: Vector3): boolean
-		return ((at - CENTER.Position) * FLAT).Magnitude < (place :: ArenaPlace.Place).radius
+		return (place :: ArenaPlace.Place):within(at)
 	end else nil,
 	through = if place then function(f: any): { Instance }
 		local out: { Instance } = {}

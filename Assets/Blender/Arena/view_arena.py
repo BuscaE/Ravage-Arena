@@ -1,8 +1,8 @@
 """The arena as it stands, seen by a player: every part that VoxelLab/ArenaPlace builds, fighters in it, the light of
 ArenaLight as near as a small renderer gets to it. Blender's axes are (-x, z, y) of Roblox.
 
-  "$LUNE" run tools/localtest.luau --script Assets/Blender/Arena/dump_arena.luau > parts.txt      (in the repository's root)
-  ../blender.sh view_arena.py -- --parts parts.txt --out view.png [--view start|above|side] [--size 1280x720]
+  ./view.sh Colosseum OldRing 1 0 start,above       arena, layout, number of the trap set, how far its traps have moved, views
+  ../blender.sh view_arena.py -- --parts parts.txt --out view.png --eye 0,6,-20 --to 0,4,0 --cast "Player:Longsword:0,0,180; Colossus::0,30,0"
 """
 import argparse
 import math
@@ -32,6 +32,9 @@ CAST["above"] = CAST["side"] = CAST["fight"]
 CAST["ways"] = [("Gladiator", "Gladius", -9, 40, 0)]
 
 
+CAST["plan"] = []
+
+
 def linear(rgb, by=1.0):
     return tuple((c / 255) ** 2.2 * by for c in rgb)
 
@@ -48,6 +51,9 @@ def main():
     ap.add_argument("--parts", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--view", default="start")
+    ap.add_argument("--eye", help="x,y,z in studs, Roblox axes; with --to instead of a view")
+    ap.add_argument("--to")
+    ap.add_argument("--cast", help="kit:weapon:x,z,degrees[,height]; ...")
     ap.add_argument("--size", default="1280x720")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
     os.environ["REVIEW"] = "fast"
@@ -62,14 +68,21 @@ def main():
     text = open(args.parts, encoding="utf-8").read()
     if "-- COUNT" not in text:
         raise SystemExit("the parts are not complete")
-    for kit, weapon, x, z, turn in CAST[args.view]:
-        fighter(kit, weapon, x, z, turn, 12 if kit == "Stalker" else 0)
+    cast = [(*c, 12 if c[0] == "Stalker" else 0) for c in CAST.get(args.view, ())]
+    if args.cast is not None:
+        cast = []
+        for one in filter(str.strip, args.cast.split(";")):
+            kit, weapon, where = one.strip().split(":")
+            x, z, turn, *y = (float(v) for v in where.split(","))
+            cast.append((kit, weapon or None, x, z, turn, y[0] if y else 0))
+    for one in cast:
+        fighter(*one)
 
     lamps = [SWAP @ Vector((float(a), 5.4, float(c))) for a, _, c in re.findall(r"-- LAMP (\S+) (\S+) (\S+)", text)]
     rooms = []
-    for turn in range(4):  # the chambers behind the gates: ArenaPlan.INSIDE + DEEP and so on
-        about = Matrix.Rotation(turn * math.pi / 2, 3, "Z")
-        a, b = about @ Vector((-8.6, 53, -0.1)), about @ Vector((8.6, 76, 20.1))
+    for corners in re.findall(r"-- ROOM (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)", text):
+        c = [float(v) for v in corners]
+        a, b = SWAP @ Vector(c[:3]), SWAP @ Vector(c[3:])
         rooms.append((tuple(min(p, q) for p, q in zip(a, b)), tuple(max(p, q) for p, q in zip(a, b))))
     soft.SCENE.update(
         rooms=rooms,
@@ -81,7 +94,13 @@ def main():
     res = tuple(int(v) for v in args.size.split("x"))
     data = cam.data
     data.type, data.sensor_fit, data.angle = "PERSP", "VERTICAL", math.radians(70)  # Roblox's own field of view
-    if args.view in ("start", "fight"):
+    if args.eye:
+        eye, to = (Vector([float(v) for v in t.split(",")]) for t in (args.eye, args.to))
+        way = (to - eye).normalized()
+    elif args.view == "plan":  # straight down, without perspective
+        eye, way = Vector((0, 200, -0.01)), Vector((0, -1, 0.0001))
+        data.type, data.ortho_scale = "ORTHO", 150 * max(res) / min(res) * 0.78
+    elif args.view in ("start", "fight"):
         # Behind the first start, as the game holds it: 12.5 studs from the head, looking 12 degrees down.
         head, tilt = Vector((-4, 6.0, 10)), math.radians(12)
         way = Vector((0, -math.sin(tilt), math.cos(tilt)))

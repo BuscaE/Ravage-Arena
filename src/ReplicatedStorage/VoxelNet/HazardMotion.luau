@@ -1,0 +1,199 @@
+--!strict
+-- What the server writes on a danger of the arena, and everything that follows from it by formula: in which state it is, where
+-- its moving parts are, how its sign on the ground looks. Pure, and used by both sides: the server harms bodies where this says
+-- that something is, the clients draw it there, and nobody sends where a part is. A round is written down once, when its
+-- warning begins (attribute Since, server time); all that comes after it is known from then on.
+
+export type State = "Idle" | "Warning" | "Activation" | "Active" | "Deactivation" | "Cooldown"
+export type Times = { Warning: number, Activation: number, Active: number, Deactivation: number, Cooldown: number } -- seconds
+-- How a group of parts gets from its place at rest (share 0) to its place at share 1, seen from the origin of the piece: it
+-- slides by `by`, or turns by `turn` degrees about an axis through `about`.
+export type Move = { by: Vector3?, about: Vector3?, axis: Vector3?, turn: number? }
+-- A place where a danger harms: a box, `at` in the middle of its lower face.
+export type Area = { at: CFrame, size: Vector3 }
+
+local HazardMotion = {}
+
+-- On the model of a danger. Attributes: Kind, Size, Since (nil: it rests), the Times by name, Heading (degrees, of what can go
+-- several ways), Strength (0..1, of what has to be broken first), Gone (nothing is left of it).
+HazardMotion.TAG = "ArenaHazard"
+HazardMotion.ORDER = { "Warning", "Activation", "Active", "Deactivation", "Cooldown" } :: { State }
+HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fromRGB(30, 27, 30) -- the sign lit and at rest, in every arena
+-- The spikes of a field: studs between two of them, how thick they are at the foot and at the tip, how high they come out, and
+-- how much wider than the iron the hole is that it tears.
+HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.5 }
+HazardMotion.EVER = 1e6 -- seconds; what is over once and for all
+
+local TICKS = 6 -- knocks in a warning, faster and faster
+
+local function lasts(times: Times, state: State): number
+	return (times :: any)[state]
+end
+
+-- The state so many seconds after the warning began, how long it has been in it, and which share of that state.
+function HazardMotion.at(times: Times, seconds: number): (State, number, number)
+	local left = seconds
+	for _, state in if seconds >= 0 then HazardMotion.ORDER else {} do
+		local time = lasts(times, state)
+		if left < time then
+			return state, left, left / time
+		end
+		left -= time
+	end
+	return "Idle", math.max(0, left), 0
+end
+
+-- Seconds from the beginning of the warning to the beginning of a state.
+function HazardMotion.start(times: Times, state: State): number
+	local sum = 0
+	for _, s in HazardMotion.ORDER do
+		if s == state then
+			break
+		end
+		sum += lasts(times, s)
+	end
+	return sum
+end
+
+-- Curves -------------------------------------------------------------------------------------------------------------
+type Curve = {
+	warn: ((u: number, seconds: number) -> number)?, -- share while it warns; nil: 0
+	go: (u: number) -> number, -- share in Activation, from what the warning ended with to 1
+	back: ((u: number) -> number)?, -- in Deactivation; nil: it stays where it is
+	hits: number, -- share of Activation after which it harms
+}
+local function smooth(u: number): number
+	return u * u * (3 - 2 * u)
+end
+local function away(u: number): number
+	return 1 - smooth(u)
+end
+local LEAN = 0.035 -- share by which a breaking pillar leans before it goes
+
+local CURVES: { [string]: Curve } = {
+	-- The tips look out and rattle before they shoot up.
+	Spikes = {
+		warn = function(u, seconds) return if u < 0.45 then 0 else 0.07 + 0.025 * math.sin(seconds * 46) end,
+		go = function(u) return 1 - 0.9 * (1 - u) ^ 2 end, back = away, hits = 0,
+	},
+	-- It leans, hangs, and goes over faster and faster.
+	FallingPillar = {
+		warn = function(u, seconds) return LEAN * smooth(u) + 0.0015 * math.sin(seconds * 38) * u end,
+		go = function(u) return LEAN + (1 - LEAN) * u ^ 2.3 end, hits = 0.6,
+	},
+}
+local PLAIN: Curve = { go = smooth, back = away, hits = 0 }
+
+function HazardMotion.curve(kind: string): Curve
+	return CURVES[kind] or PLAIN
+end
+
+-- Where the moving parts are: 0 at rest, 1 all the way.
+function HazardMotion.share(kind: string, times: Times, seconds: number): number
+	local curve = HazardMotion.curve(kind)
+	local state, inside, u = HazardMotion.at(times, seconds)
+	if state == "Idle" then
+		return 0
+	elseif state == "Warning" then
+		return if curve.warn then curve.warn(u, inside) else 0
+	elseif state == "Activation" then
+		return curve.go(u)
+	elseif state == "Active" or not curve.back then
+		return 1
+	end
+	return if state == "Deactivation" then curve.back(u) else 0
+end
+
+function HazardMotion.moved(move: Move, share: number): CFrame
+	if move.by then
+		return CFrame.new(move.by * share)
+	end
+	local about = move.about or Vector3.zero
+	return CFrame.new(about) * CFrame.fromAxisAngle((move.axis or Vector3.xAxis).Unit, math.rad(move.turn or 0) * share) * CFrame.new(-about)
+end
+
+-- From when on it harms, in seconds after its warning began, and until when.
+function HazardMotion.harms(kind: string, times: Times): (number, number)
+	return times.Warning + HazardMotion.curve(kind).hits * times.Activation, times.Warning + times.Activation + times.Active
+end
+
+-- The sign on the ground: how far its plate has grown from the rim to the middle (it is full when the danger strikes, so it is
+-- the clock as well), and how brightly it is lit.
+function HazardMotion.sign(kind: string, times: Times, seconds: number): (number, number)
+	local state = HazardMotion.at(times, seconds)
+	if state == "Idle" or state == "Cooldown" then
+		return 0, 0
+	elseif state == "Deactivation" then
+		return 1, 0.35
+	end
+	local from = HazardMotion.harms(kind, times)
+	local u = if from > 0 then math.clamp(seconds / from, 0, 1) else 1
+	return u, if u >= 1 then 1 else 0.7 + 0.3 * math.cos(2 * math.pi * TICKS * u * u)
+end
+
+-- Knocks heard so far in this warning; it is lit most brightly at each of them.
+function HazardMotion.ticks(kind: string, times: Times, seconds: number): number
+	local from = HazardMotion.harms(kind, times)
+	return if seconds < 0 or seconds >= from then 0 else 1 + math.floor(TICKS * (seconds / from) ^ 2)
+end
+
+-- Four plates along the inner side of the rim of a danger, so and so wide: a frame, or, as they grow, the whole ground of it.
+function HazardMotion.rim(size: Vector3, wide: number): { Area }
+	local x, z = math.min(wide, size.X / 2), math.min(wide, size.Z / 2)
+	return {
+		{ at = CFrame.new(0, 0.06, -(size.Z - z) / 2), size = Vector3.new(size.X, 0.06, z) },
+		{ at = CFrame.new(0, 0.06, (size.Z - z) / 2), size = Vector3.new(size.X, 0.06, z) },
+		{ at = CFrame.new(-(size.X - x) / 2, 0.06, 0), size = Vector3.new(x, 0.06, math.max(0.05, size.Z - 2 * z)) },
+		{ at = CFrame.new((size.X - x) / 2, 0.06, 0), size = Vector3.new(x, 0.06, math.max(0.05, size.Z - 2 * z)) },
+	}
+end
+
+-- Shapes -------------------------------------------------------------------------------------------------------------
+-- Along one side of a field: the first place, and how many there are.
+local function row(length: number): (number, number)
+	local n = math.max(1, math.floor((length - HazardMotion.SPIKE.thick) / HazardMotion.SPIKE.gap) + 1)
+	return -(n - 1) * HazardMotion.SPIKE.gap / 2, n
+end
+
+-- Where the spikes of a field stand, seen from its middle.
+function HazardMotion.spikes(size: Vector3): { Vector3 }
+	local out: { Vector3 }, gap = {}, HazardMotion.SPIKE.gap
+	local x0, nx = row(size.X)
+	local z0, nz = row(size.Z)
+	for i = 0, nx - 1 do
+		for k = 0, nz - 1 do
+			table.insert(out, Vector3.new(x0 + i * gap, 0, z0 + k * gap))
+		end
+	end
+	return out
+end
+
+-- Whether a point, seen from the middle of the field, is torn by one of its spikes while they are out by that share.
+function HazardMotion.spiked(size: Vector3, share: number, p: Vector3): boolean
+	local spike = HazardMotion.SPIKE
+	local up = (p.Y + (1 - share) * spike.height) / spike.height -- 0 at the foot of the spike, 1 at its tip
+	if p.Y < 0 or up >= 1 then
+		return false
+	end
+	local x0, nx = row(size.X)
+	local z0, nz = row(size.Z)
+	local i, k = math.round((p.X - x0) / spike.gap), math.round((p.Z - z0) / spike.gap)
+	local half = (spike.thick + (spike.tip - spike.thick) * up + spike.tears) / 2
+	return i >= 0 and k >= 0 and i < nx and k < nz
+		and math.abs(p.X - x0 - i * spike.gap) <= half and math.abs(p.Z - z0 - k * spike.gap) <= half
+end
+
+-- Where a danger of this kind and size harms, seen from its place. heading: degrees, once that is known; what can go several
+-- ways may harm in all of them until then.
+function HazardMotion.areas(kind: string, size: Vector3, heading: number?): { Area }
+	if kind == "FallingPillar" then -- size is that of the standing pillar
+		local out: { Area } = {}
+		for _, way in if heading then { heading } else { 0, 90, 180, 270 } do
+			table.insert(out, { at = CFrame.Angles(0, math.rad(way), 0) * CFrame.new(0, 0, -(size.X + size.Y) / 2), size = Vector3.new(size.X, size.X, size.Y) })
+		end
+		return out
+	end
+	return { { at = CFrame.identity, size = size } }
+end
+
+return HazardMotion
