@@ -179,7 +179,7 @@ return function(t)
 		return worst, where
 	end
 
-	local TELL = true -- prints every scene over the limit
+	local TELL = false -- prints every scene over the limit
 	local LIMIT = 0.2 -- studs: one voxel
 	local worstAll = {}
 	local function smoothly(name, make)
@@ -191,7 +191,6 @@ return function(t)
 				CombatState.update(f.machine, 0, f.caps)
 				f.machine.action = nil
 				local d, at = run(f, case.length, case.script)
-				d *= Kit.get("Player").eye / f.body.kit.eye -- a taller body moves its parts as much further
 				count += 1
 				if TELL and d > LIMIT then print(string.format("  %.3f  %s: %s", d, case.name, at)) end
 				if d > worst then worst, where = d, `{case.name}: {at}` end
