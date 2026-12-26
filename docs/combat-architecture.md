@@ -150,6 +150,24 @@ Two legs: the Roblox Humanoid walks. One leg: the Humanoid's states are off and 
 `Locomotion`: load, take-off, ballistic flight, landing. There is no travel while the foot is down. The server moves its
 own fighters with the same module, and `MovementGuard` refuses anything a hop cannot do.
 
+**Rolls and dashes of players** (`Net/Follow`): a capsule reaches the server late and drawn out (a dash of 0.18 s was seen to
+take a second), so a ride is the server's own path. It leaves from where the body stands, is held up by the same walls and
+bodies as an opponent's (`Legs:travel`), and blade and body are on it in the active window. At its end the body waits for the
+capsule (at most 1.2 s); what is left between the two is walked off at 8 studs/s, and more than 4 studs puts the capsule
+right. A dash's direction stands 0.18 s before it starts (`Locomotion`), so that client and server have the same one. The
+client steers its capsule to where the ride should be by now, not by speed alone (`Mover`).
+
+**What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
+says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
+draws those, a corpse or a dropped weapon itself until the real ones are complete (attribute `Parts`), at most 0.8 s.
+
+**Encounters** (`VoxelLab/Encounters`): `Acts` names who fights in which order and skips kinds without an archetype, so waves
+grow as opponents are finished. `Encounters` is the course (Breath, Fight, Won or Lost) and knows no engine; `CombatServer`
+hands it the arena. The state goes to clients as attributes of the net folder (see `Protocol`). The arena tells where people
+enter with tagged parts: `PlayerSpawn` and `OpponentSpawn` (the foot of the part, looking along its front; attribute `Large`
+where a monster fits). Player and opponent places should be 25 studs or more apart. Without such parts two circles are used.
+Opponents go for a player 3 s after its client has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+
 ### Opponents
 An opponent sends the same intents as a player to the same state machine and gets no information a player would not have: it
 perceives after a delay, forgets, misjudges distance, and may not attack while too many others already do.
