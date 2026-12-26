@@ -64,7 +64,6 @@ local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
 local RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
 local STEADY = 1 -- seconds on its feet before a body can be knocked down again
-local FIRM, OWED = 1, 3 -- seconds after its stagger before a blow of a fighter can be broken again; to begin the one that cannot be
 local STAGGERS = 0.4 -- what a knockdown is to a body that is steady
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
@@ -76,6 +75,9 @@ local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to t
 local CombatState = {}
 CombatState.RIPOSTE = 0.6 -- seconds after a parry in which an attack is a riposte
 CombatState.STEADY = 0.25 -- cubic studs of wound that break the blow of most bodies (Pose.Kit.steady)
+-- Whoever had a blow broken is spared the next time: seconds after its stagger in which no wound breaks a blow of it, and
+-- seconds it has to begin one that is struck through whatever happens. 0 and 0: every blow can be broken.
+CombatState.SPARED = { again = 1, answer = 3 }
 CombatState.KNOCKDOWN = 1.3 -- seconds from falling to standing again
 
 function CombatState.new(): Machine
@@ -593,7 +595,7 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 	end
 	if kind == "Broken" then
 		local free = now + (given or 0)
-		m.firm, m.owed = free + FIRM, free + OWED
+		m.firm, m.owed = free + CombatState.SPARED.again, free + CombatState.SPARED.answer
 		kind = "Hit"
 	end
 	if kind == "Hit" or kind == "WeaponLost" then

@@ -40,10 +40,21 @@ function Ultimates.shrink(g: Growth, clock: number): Growth
 	return { weapon = g.weapon, move = g.move, since = clock - at, t = at }
 end
 
-function Ultimates.scaled(boxes: { Weapons.Box }, scale: number): { Weapons.Box }
+-- The boxes of a grown weapon: the head (the first) grows evenly, the rest becomes `shaft` times as thick and reaches from where
+-- it always began to the head, so that nobody stands safe between the hand and the giant part.
+function Ultimates.scaled(boxes: { Weapons.Box }, scale: number, shaft: number): { Weapons.Box }
 	local out = {}
 	for i, box in boxes do
-		out[i] = { size = box.size * scale, offset = box.offset.Rotation + box.offset.Position * scale }
+		local size, at = box.size, box.offset.Position
+		if i == 1 then
+			out[i] = { size = size * scale, offset = box.offset.Rotation + at * scale }
+		else
+			local near, far = -at.Z - size.Z / 2, (-at.Z + size.Z / 2) * scale
+			out[i] = {
+				size = Vector3.new(size.X * shaft, size.Y * shaft, far - near),
+				offset = CFrame.new(at.X * shaft, at.Y * shaft, -(near + far) / 2),
+			}
+		end
 	end
 	return out
 end

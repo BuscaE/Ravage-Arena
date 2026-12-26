@@ -359,6 +359,26 @@ return function(t)
 		return `at most {worst} voxels of a body, slowest step {math.round(slowest * 1000)} ms here`
 	end)
 
+	t.test("titan: the haft strikes as thin as it is drawn, from the hand to the head", function()
+		local boxes = Ultimates.scaled(Weapons.get("Hammer").boxes, Weapons.scale(TITAN.ultimate, 1), Weapons.shaft(TITAN.ultimate, 1))
+		local head, haft = boxes[1], boxes[2]
+		expect.near(head.size.X, 17, 1e-6); expect.near(haft.size.X, 0.6, 1e-6)
+		local near, far = -haft.offset.Z - haft.size.Z / 2, -haft.offset.Z + haft.size.Z / 2
+		expect.near(near, 0.77, 1e-6); expect.truthy(far >= -head.offset.Z - head.size.Z / 2 and far < -head.offset.Z, `reaches the head: {far}`)
+		local grip = CFrame.new(0, 3, 0)
+		expect.truthy(Ultimates.meets(boxes, grip, Vector3.new(0, 0, -3), 5, 1), "somebody right in front")
+		expect.truthy(Ultimates.meets(boxes, grip, Vector3.new(1.2, 0, -14), 5, 1), "beside the haft")
+		expect.equal(Ultimates.meets(boxes, grip, Vector3.new(1.6, 0, -14), 5, 1), nil, "where only a haft ten times as thick would be")
+		-- And in a fight: close up and between hand and head.
+		local s = stage("Hammer", { { 0, -3.5 }, { -3, -9 } })
+		assert(use(s, "Titan"))
+		s.run(TITAN.startup + 0.5)
+		assert(use(s, "Swing"))
+		s.run(1.2)
+		expect.truthy(not s.f[2].status.alive and not s.f[3].status.alive, "both are struck")
+		s.done()
+	end)
+
 	t.test("titan: whoever it kills bursts, one body in a step; a giant that lives through it does not", function()
 		local Monsters = require(game:GetService("ServerStorage").UnitTest.Monsters)
 		-- Three so close together that the head crosses two of them in the same step.
