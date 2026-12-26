@@ -43,6 +43,15 @@ local SLAM = {
 local GRASP = { id = "Grasp", kind = "Blunt", damage = 1, minSpeed = 0, mass = 10, impulse = 0, stagger = 0, shove = 0, unblockable = true }
 -- What announces itself only briefly, claw and bite, tears off an arm, a leg or a piece, and rarely kills a whole man at once.
 -- maxCells: enough for the claws to come through an arm or a leg; in a trunk they leave furrows.
+-- Its whole weight at a run: wide and not deep, and nobody stays on their feet.
+local RAM = {
+	id = "Ram", kind = "Blunt", damage = 100, minSpeed = 9, mass = 30, impulse = 1, stagger = 0.8, shove = 30, unblockable = true, fells = true,
+	impact = { window = 0.03, core = 0.6, reach = 1.5, cost = 9500, most = 1.2 },
+}
+local POUNCE = {
+	id = "Pounce", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 0.7, stagger = 0.5, shove = 8, unblockable = true, fells = true,
+	impact = { window = 0.025, core = 0.4, reach = 1.1, cost = 5000, most = 0.25 }, -- bruises; the teeth come after it
+}
 local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
 	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
@@ -84,8 +93,13 @@ local all = {
 			-- lifts him before its face, over its head, and hurls him where it looks. Its arm is open to him all that time.
 			Seize = move("Seize", 0.95, 0.26, 0.8, 1.5, arc(90, -50, 10, -20, 20), GRASP, { grab = { into = "Throw" } }),
 			Throw = move("Throw", 1.35, 0.24, 0.75, 0, arc(90, 85, 0, 0, 0), GRASP, { cancelUntil = 0, throws = { opens = 0.45, breaks = 0.5 } }),
+			-- Head down and straight ahead, for whoever keeps away from it. It cannot turn any more: step aside, and best with a pillar
+			-- behind you, because after that it stands there dazed.
+			Ram = move("Ram", 1.05, 0.75, 0.95, 0, arc(0, 10, -10, 0, 0), RAM, {
+				ease = 1, boxes = { box(4.8, 5, 2, Vector3.new(0, 3.2, -2.6)) }, rush = { distance = 22, lift = 0, crash = 1.6 },
+			}),
 		},
-		openers = { "Maul", "Slam", "Seize" },
+		openers = { "Maul", "Slam", "Seize", "Ram" },
 		clashRecoil = 0.55, clashWeight = 2.6, heft = 0.8,
 	},
 	StalkerClaws = {
@@ -99,8 +113,12 @@ local all = {
 			Claw = move("Claw", 0.45, 0.14, 0.4, 1, arc(60, 60, -60, -40, 35), CLAW, { next = { "Claw", "Bite" } }),
 			-- For whoever has got inside the reach of its paws.
 			Bite = move("Bite", 0.5, 0.12, 0.55, 1, arc(90, 20, -20, -45, 40), BITE, { limbs = { "Jaw" }, boxes = { box(1.1, 1, 1.1, Vector3.new(0, 0.1, 0.35)) } }),
+			-- Out of a distance, with both paws ahead: whoever is under it when it lands lies on their back.
+			Pounce = move("Pounce", 0.7, 0.5, 0.75, 0, arc(0, 10, -10, 0, 0), POUNCE, {
+				ease = 1, boxes = { box(2, 2, 1.6, Vector3.new(0, 1.7, -3.4)) }, rush = { distance = 14, lift = 2.4, crash = 0.8 },
+			}),
 		},
-		openers = { "Claw", "Bite" },
+		openers = { "Claw", "Bite", "Pounce" },
 		clashRecoil = 0.45, clashWeight = 0.9, heft = 0.35,
 	},
 	ColossusFists = {
