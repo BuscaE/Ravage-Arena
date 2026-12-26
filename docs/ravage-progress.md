@@ -2,6 +2,25 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Arenas finished, monsters with minds, the shop planned (2026-12-27, accepted: `b591ea3`; merged since: `97a55a9`)
+| what | where | result |
+|---|---|---|
+| whole suite on `b591ea3` (menu, four finished arenas) | local | 970 of 971; red: guard pose (I_Weapons). **Accepted, `ravage-arena` stands here** |
+| whole suite on `71ef976` (Stalker, Colossus, new difficulty) | local | 982 of 986; red: guard pose; Q_Encounter "a real wave" and S_Minds "the same Raider" (both with ai); the cost of ten spike fields was the busy computer (alone 18 ms, limit 40) |
+| every mode with two real clients on `a512460` | Studio | all checks passed; nobody moves or stands too near before a fight |
+| duel of two without arms (new part `bare` of the match session) | Studio, two clients | won after 50 s and 85 kicks: too slow, combat works on it |
+| Endless, five waves, gate falls, next arena | Studio, solo | Colosseum to Nexus; the new arena stood after 0.4 s, the gate stayed down 4.8 s (shorter on `ra/modes`) |
+| menu during a fight | Studio, solo | opens, does not strike; a click beside the panel does nothing |
+| Stalker against somebody who stands still, Easy | Studio, solo | bites, leaps from 11 studs, dead after 17 s |
+| Colossus, the same | Studio, solo | one Sweep after 2.2 s of warning takes 1024 of 1493 voxels: too much, ai and destruction work on it |
+| doors of Nexus, Underground, Wasteland half open | Studio | right, nothing comes through the walls |
+
+Found by looking: fires never flickered in the real game (math.noise with the server time, repaired). Pump Hall was never too dark, my pictures were: hold the real camera in place for 2 s before a picture.
+
+Decided: a great opponent closes every arena from wave 5 on in all difficulties (`ra/ai` b55c002, being measured). The shop: `docs/ravage-shop-plan.md`; being built are the code for skins, IronVanguard and Daybreak, then a look in Studio before anything is made in number.
+
+Open: Sentinel's shield guard (`ra/animation`), falling over edges (`ra/hazards`), "ready" between waves (`ra/modes`, one test failed once in 17 runs), a strong kick for whoever has no arms (`ra/combat`), the Stalker on walls (`ra/destruction`), a great monster hides the player from the camera (`ra/systems`), phone and pad in Studio, frame times on a quiet computer.
+
 ## The menu, and every mode played by two real clients without a fault (2026-12-26, `5600b26` and destruction `0c13573`)
 | what | where | result |
 |---|---|---|
