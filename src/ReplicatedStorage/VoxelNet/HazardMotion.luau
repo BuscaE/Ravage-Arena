@@ -22,7 +22,7 @@ HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fr
 -- Studs between two spikes, how thick they are at the foot and at the tip, how high, and how much wider than the iron the hole is that
 -- it tears.
 export type Spike = { gap: number, thick: number, tip: number, height: number, tears: number }
-HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.7 } :: Spike -- they come out of the ground
+HazardMotion.SPIKE = { gap = 2, thick = 0.8, tip = 0.16, height = 2.6, tears = 0.7 } :: Spike -- they come out of the ground
 HazardMotion.STAKE = { gap = 3, thick = 0.8, tip = 0.2, height = 3.4, tears = 1.1 } :: Spike -- at the bottom of a pit
 HazardMotion.EVER = 1e6 -- seconds; what is over once and for all
 
