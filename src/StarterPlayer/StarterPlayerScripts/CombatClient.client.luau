@@ -104,9 +104,14 @@ task.spawn(function()
 	for _, name in Protocol.PIECES do
 		folder = folder:WaitForChild(name)
 	end
-	Pieces(folder, function(stamp: number, of: number?, by: number?): number
-		return world:wait(stamp, of, by, workspace:GetServerTimeNow())
-	end)
+	Pieces(folder, {
+		wait = function(stamp: number, of: number?, by: number?): number
+			return world:wait(stamp, of, by, workspace:GetServerTimeNow())
+		end,
+		arrived = function(stamp: number, of: number?, weapon: boolean)
+			world.remains:arrived(of, stamp, if weapon then "Weapon" else "Piece", workspace:GetServerTimeNow())
+		end,
+	})
 end)
 
 feel = CombatFeel.new(world, shown, CombatSound.new(particles))

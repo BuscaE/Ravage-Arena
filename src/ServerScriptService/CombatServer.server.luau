@@ -152,6 +152,9 @@ binding = PlayerBinding.new({
 })
 
 arena.listener = {
+	dropped = function(f: any, model: Model)
+		replicator:dropped(f, model)
+	end,
 	spawned = function(f: any)
 		replicator:spawned(f)
 	end,
@@ -353,6 +356,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 	end
 	arena:step(dt)
 	binding:step(now)
-	replicator:mark(structures)
+	replicator:mark(structures, arena.world.structures)
 	replicator:step(dt)
 end)

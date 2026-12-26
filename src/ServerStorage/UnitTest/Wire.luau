@@ -29,7 +29,8 @@ function Wire.session(count, options)
 	local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
 	local folder = Instance.new("Folder")
 	folder.Parent = workspace
-	local arena = Arena.new(folder, { looseCubes = false })
+	-- options.pieces: as in the game, only what came off lies in the folder, and is marked
+	local arena = Arena.new(folder, { looseCubes = false, hidden = if options.pieces then Instance.new("Camera") else nil })
 	local S = { arena = arena, clock = 100, clients = {}, fighters = {}, history = {}, steps = 0 }
 	local function deliver(client, payload, motionPacket)
 		local c = S.clients[client]
@@ -47,7 +48,9 @@ function Wire.session(count, options)
 		damaged = function(f, cells, velocity, by) replicator:damaged(f, cells, velocity, by) end,
 		impact = function(e) replicator:impact(e) end,
 		vitals = function(f) replicator:vitals(f) end,
+		dropped = function(f, model) replicator:dropped(f, model) end,
 	}
+	S.folder = folder
 	local function receive(c)
 		while c.queue[1] and c.queue[1].at <= S.clock + 1e-9 do
 			local m = table.remove(c.queue, 1)
@@ -83,6 +86,7 @@ function Wire.session(count, options)
 		end
 		S.clock += dt
 		arena:step(dt)
+		if options.pieces then replicator:mark(folder, arena.world.structures) end
 		replicator:step(dt)
 		local states, looks = {}, {}
 		for _, f in S.fighters do states[f.id], looks[f.id] = f.character.now, Wire.lookOf(f) end

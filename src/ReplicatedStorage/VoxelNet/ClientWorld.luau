@@ -8,6 +8,7 @@
 -- there on this screen, also when the body is your own.
 
 local Protocol = require(script.Parent.Protocol)
+local Remains = require(script.Parent.Remains)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
 local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
 local Locomotion = require(script.Parent.Parent.VoxelCore.Locomotion)
@@ -68,12 +69,13 @@ type Fields = {
 	offset: number?, motionSeq: number?, now: number?, -- now: this client's estimate of server time, when it last drew
 	impacts: { Protocol.Impact }, -- not shown yet
 	wanted: { yaw: number, seq: number?, untilTime: number }?, -- a roll asked for just before the current action ends
+	remains: Remains.Remains, -- what came off, until its pieces are here
 	renders: number, -- calls of render, for diagnosis
 }
 export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
 
 function ClientWorld.new(options: Options): ClientWorld
-	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, renders = 0 } :: Fields, ClientWorld)
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, remains = Remains.new(), renders = 0 } :: Fields, ClientWorld)
 end
 
 local function set(list: { string }): { [string]: boolean }
@@ -126,6 +128,7 @@ function ClientWorld.clear(self: ClientWorld)
 	for id in table.clone(self.fighters) do
 		self:remove(id)
 	end
+	self.remains:clear()
 end
 
 local function solve(self: ClientWorld, f: Fighter)
@@ -193,6 +196,12 @@ local function body(self: ClientWorld, m: any)
 		end
 	end
 	local changed: { number } = Protocol.applyOccupancy(f.grid, m.occupancy) or {}
+	if f.view and m.pieces and m.fates then
+		local whole = Protocol.inPieces(changed, m.fates)
+		if #whole > 0 then
+			self.remains:cells(m.id, m.stamp, m.pieces, f, whole, self.options.parent, self.now or 0)
+		end
+	end
 	for _, list in { f.grid:markWounds(changed), Protocol.applyCracks(f.grid, m.cracks) } do
 		table.move(list, 1, #list, #changed + 1, changed)
 	end
@@ -209,6 +218,15 @@ local function body(self: ClientWorld, m: any)
 	end
 end
 
+-- The weapon stays in the air until the one that falls is here.
+local function leaveWeapon(self: ClientWorld, f: Fighter, stamp: number)
+	if f.weapon then
+		self.remains:keep(f.id, stamp, "Weapon", 1, { f.weapon }, self.now or 0)
+		f.weapon = nil
+		destroyWeapon(f)
+	end
+end
+
 -- A body, status, equipped, grown or shove message, now.
 local function change(self: ClientWorld, f: Fighter, m: any)
 	if m.type == "body" then
@@ -217,9 +235,18 @@ local function change(self: ClientWorld, f: Fighter, m: any)
 		f.state.missing = set(m.missing)
 		f.alive = m.alive
 		if not f.alive then
+			local view = f.view
+			if view and m.pieces then
+				self.remains:keep(m.id, m.stamp, "Piece", m.pieces, { view.model }, self.now or 0)
+				f.view = nil
+			end
+			leaveWeapon(self, f, m.stamp)
 			destroyBody(f)
 		end
 	elseif m.type == "equipped" then
+		if not m.weapon then
+			leaveWeapon(self, f, m.stamp) -- let go, not put away: that names the next one
+		end
 		f.state.weapon, f.state.hand = m.weapon, m.hand
 	elseif m.type == "grown" then
 		f.growth = m.growth
@@ -708,6 +735,7 @@ function ClientWorld.render(self: ClientWorld, now: number)
 		f.view:setPoses(f.corner, f.poses)
 		placeWeapon(self, f)
 	end
+	self.remains:frame(now)
 	-- After the bodies, so that a hit-stop holds what the blow has made of them.
 	if #self.impacts > 0 then
 		local waiting = self.impacts

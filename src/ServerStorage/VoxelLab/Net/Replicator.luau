@@ -29,6 +29,10 @@ type Fields = {
 	transport: Transport, clock: () -> number,
 	fighters: { Sent }, clients: { any }, owner: { [number]: any }, ownId: { [any]: number },
 	destroyed: { [number]: { number } }, velocity: { [number]: Vector3 }, by: { [number]: number }, -- since the last flush
+	struck: { [number]: { [number]: boolean } }, -- all destroyed cells, not only those that are listed
+	pieces: { [number]: number }, -- pieces that came off a fighter
+	marked: number?, -- when pieces were last marked: what is told of the same blows bears the same time
+	droppers: { [Instance]: number }, -- whose a dropped weapon was, until it is marked
 	seq: number, since: number,
 }
 export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
@@ -36,7 +40,7 @@ export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
 function Replicator.new(transport: Transport, clock: () -> number): Replicator
 	return setmetatable({
 		transport = transport, clock = clock, fighters = {}, clients = {}, owner = {}, ownId = {},
-		destroyed = {}, velocity = {}, by = {}, seq = 0, since = 0,
+		destroyed = {}, velocity = {}, by = {}, struck = {}, pieces = {}, marked = nil, droppers = {}, seq = 0, since = 0,
 	} :: Fields, Replicator)
 end
 
@@ -149,14 +153,34 @@ function Replicator.removed(self: Replicator, f: any)
 		self.ownId[client] = nil
 		self.owner[f.id] = nil
 	end
-	self.destroyed[f.id], self.velocity[f.id], self.by[f.id] = nil :: any, nil :: any, nil :: any
+	self.destroyed[f.id], self.velocity[f.id], self.by[f.id], self.struck[f.id] = nil :: any, nil :: any, nil :: any, nil :: any
 	broadcast(self, { type = "removed", id = f.id })
 end
 
 -- Pieces the engine replicates by itself (severed parts, corpses, dropped weapons) are marked with when they came off, whom
 -- they belonged to and whose blow it was, so that clients can show them together with the wound. Call before flushing.
--- A piece belongs to whoever was struck nearest to it since the last flush, or else to the nearest fighter.
-function Replicator.mark(self: Replicator, folder: Instance)
+-- structures: those of the world, which know whose they were. Anything else belongs to whoever was struck nearest to it
+-- since the last flush, or else to the nearest fighter.
+function Replicator.mark(self: Replicator, folder: Instance, structures: { any }?)
+	local now = self.clock()
+	self.marked = now
+	local sources: { [Instance]: number }? = nil
+	local function sourceOf(piece: Instance): number?
+		if not sources then
+			local all: { [Instance]: number }, ids: { [number]: number } = {}, {}
+			for _, sent in self.fighters do
+				local s = sent.fighter.character.structure
+				if s then
+					ids[s.source] = sent.fighter.id
+				end
+			end
+			for _, s in structures or {} do
+				all[s.view.model] = ids[s.source]
+			end
+			sources = all
+		end
+		return (sources :: { [Instance]: number })[piece]
+	end
 	for _, piece in folder:GetChildren() do
 		if not piece:IsA("Model") or piece:GetAttribute(Protocol.PIECE.stamp) then
 			continue
@@ -170,21 +194,39 @@ function Replicator.mark(self: Replicator, folder: Instance)
 				owner, best = id, away
 			end
 		end
-		piece:SetAttribute(Protocol.PIECE.stamp, Protocol.stamp(self.clock()))
+		local known = sourceOf(piece)
+		if known then
+			owner = known
+			local parts = 0
+			for _, child in piece:GetChildren() do
+				parts += if child:IsA("BasePart") then 1 else 0
+			end
+			piece:SetAttribute(Protocol.PIECE.parts, parts)
+			self.pieces[known] = (self.pieces[known] or 0) + 1
+		end
+		owner = self.droppers[piece] or owner
+		piece:SetAttribute(Protocol.PIECE.stamp, Protocol.stamp(now))
 		piece:SetAttribute(Protocol.PIECE.of, owner)
 		piece:SetAttribute(Protocol.PIECE.by, if owner then self.by[owner] else nil)
 	end
+	table.clear(self.droppers)
+end
+
+-- Fighter f has let go of its weapon, which lies in the world as this model.
+function Replicator.dropped(self: Replicator, f: any, model: Instance)
+	self.droppers[model] = f.id
 end
 
 -- Optional hint from the simulation: which cells were destroyed (not merely detached), for effects, and by whom.
 function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocity: Vector3?, by: number?)
-	local list = self.destroyed[f.id] or {}
+	local list, struck = self.destroyed[f.id] or {}, self.struck[f.id] or {}
 	for _, idx in cells do
-		if #list >= Protocol.MAX_DESTROYED then
-			break
+		if #list < Protocol.MAX_DESTROYED then
+			table.insert(list, idx)
 		end
-		table.insert(list, idx)
+		struck[idx] = true
 	end
+	self.struck[f.id] = struck
 	self.destroyed[f.id] = list
 	self.velocity[f.id] = velocity or self.velocity[f.id] or Vector3.zero
 	self.by[f.id] = by or self.by[f.id]
@@ -280,7 +322,8 @@ end
 -- Sends every change since the last call.
 function Replicator.flush(self: Replicator)
 	local now = self.clock()
-	local stamp = Protocol.stamp(now)
+	local stamp = Protocol.stamp(self.marked or now)
+	self.marked = nil
 	for _, sent in self.fighters do
 		local f = sent.fighter
 		local by = self.by[f.id]
@@ -289,10 +332,14 @@ function Replicator.flush(self: Replicator)
 		local grid = f.character.structure.grid
 		local flinched = s.flinch ~= sent.flinch and s.flinch ~= nil
 		local bodyChanged = flinched or sent.supports ~= s.supports
+		local pieces, fates = self.pieces[f.id], nil :: buffer?
 		if grid.revision ~= sent.gridRevision or grid.count ~= sent.count then
 			sent.gridRevision = grid.revision
 			if grid.count ~= sent.count then
 				sent.count = grid.count
+				if pieces then
+					fates = Protocol.packFates(grid, sent.occupancy, self.struck[f.id] or {})
+				end
 				sent.occupancy = Protocol.packOccupancy(grid)
 				bodyChanged = true
 			end
@@ -308,14 +355,15 @@ function Replicator.flush(self: Replicator)
 			broadcast(self, {
 				type = "body", id = f.id, stamp = stamp, by = by, rev = sent.rev, occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {},
 				destroyed = self.destroyed[f.id] or {}, velocity = self.velocity[f.id] or Vector3.zero,
-				flinch = if flinched then s.flinch else nil,
+				flinch = if flinched then s.flinch else nil, pieces = pieces, fates = fates,
 			})
 			self.destroyed[f.id], self.velocity[f.id] = nil :: any, nil :: any
 		end
+		self.struck[f.id] = nil :: any
 		local isAlive = alive(f)
 		if isAlive ~= sent.alive or s.missing ~= sent.missing then
 			sent.alive, sent.missing = isAlive, s.missing
-			broadcast(self, { type = "status", id = f.id, stamp = stamp, by = by, alive = isAlive, missing = missingLimbs(f) })
+			broadcast(self, { type = "status", id = f.id, stamp = stamp, by = by, alive = isAlive, missing = missingLimbs(f), pieces = pieces })
 		end
 		if s.weapon ~= sent.weapon or s.hand ~= sent.hand then
 			sent.weapon, sent.hand = s.weapon, s.hand
@@ -337,6 +385,7 @@ function Replicator.flush(self: Replicator)
 		end
 		sendLoadout(self, sent)
 	end
+	table.clear(self.pieces)
 end
 
 -- Call after every simulation step.
