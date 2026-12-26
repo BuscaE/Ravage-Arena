@@ -11,7 +11,8 @@ LIGHTS = (((48, 0, 35), 0.80), ((60, 0, -60), 0.20), ((-55, 0, 20), 0.36))  # ch
 AMBIENT, BACKGROUND = 0.26, (0.20, 0.215, 0.24)
 # A place instead of a review sheet, see Arena/view_arena.py: { "sun": direction to it, "warm": its colour, "shade": colour
 # of the light from everywhere, "haze": (colour, share per stud), "sky": (colour at the horizon, overhead),
-# "lamps": [(point, colour, range)] }, all linear.
+# "lamps": [(point, colour, range)], "rooms": [(low corner, high corner)] with a roof, where only a fifth of the shade
+# arrives }, all linear.
 SCENE = {}
 
 
@@ -155,7 +156,10 @@ def _place(pixels, q, turn, eye, which, colour, glow, normal, sunlight, seen, sc
     low, high = (np.array(c) for c in SCENE["sky"])
     pixels[:] = low + (high - low) * up
     n, at = normal[which], q @ turn.T + eye
-    light = np.array(SCENE["shade"]) * (0.8 + 0.2 * n[:, 2:3]) + np.array(SCENE["warm"]) * sunlight[:, None]
+    inside = np.zeros(len(at), bool)
+    for low_corner, high_corner in SCENE.get("rooms", ()):
+        inside |= ((at > low_corner) & (at < high_corner)).all(1)
+    light = np.array(SCENE["shade"]) * (0.8 + 0.2 * n[:, 2:3]) * np.where(inside, 0.2, 1)[:, None] + np.array(SCENE["warm"]) * sunlight[:, None]
     for point, tint, reach in SCENE["lamps"]:
         way = np.array(point) - at
         far = np.linalg.norm(way, axis=1)

@@ -24,6 +24,8 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "src", "ServerStorag
 BUDGET = 32
 
 STONE, PALE, DARK, SHADE = (190, 162, 124), (212, 186, 146), (142, 118, 92), (52, 44, 46)
+FACE = (170, 143, 110)  # the lower wall, behind the bodies: quieter than what lies above it
+BASALT, ASH, SOOT = (108, 101, 101), (148, 138, 130), (76, 70, 73)  # the pillars: darker than sand and wall, to be found at a glance
 IRON, EDGE = (66, 72, 88), (116, 124, 142)
 WOOD, SPLIT = (104, 70, 46), (142, 102, 66)
 CLOTH, FOLD, IVORY = (132, 30, 36), (96, 22, 30), (228, 214, 182)
@@ -77,22 +79,23 @@ class Piece(Weapon):
 
 def wall():
     p = Piece("Wall", "20 wide, 26 high. Its front face is z = 0; the buttress stands on its right end and hides the seam.")
-    p.box("Body", (20, 14, 6), (0, 0, 3), STONE, solid=True)
+    p.box("Body", (20, 14, 6), (0, 0, 3), FACE, solid=True)
     p.box("Plinth", (20, 2.6, 1), (0, 0, -0.3), DARK, solid=True)
     p.box("Ledge", (20, 1.2, 7), (0, 14, 2.6), PALE, solid=True)
     p.box("Band", (20, 0.7, 0.4), (0, 11.8, -0.1), IRON, "Metal")
     # A few stones stand out of the face; enough to give it a scale, too few to flicker.
     for k, (x, y, w, c) in enumerate(((-5.4, 8.6, 3.4, PALE), (3.6, 9.4, 2.6, DARK), (-1.2, 4.6, 3, DARK), (6.6, 5.4, 3.2, PALE))):
         p.box(f"Stone{k + 1}", (w, 1.5, 0.3), (x, y, -0.05), c)
-    # Behind the ledge two arches in the shade, and a cornice.
-    p.box("Shade", (20, 9, 1), (0, 15.2, 5.5), SHADE)
+    # Behind the ledge two arches in the shade, and a cornice. Two segments of a ring part behind their front faces, so what
+    # is seen up there reaches over the seam: the right pier stands on it.
+    p.box("Shade", (23, 9, 1), (0, 15.2, 5.5), SHADE)
     p.box("PierMiddle", (3, 9, 3), (0, 15.2, 3.6), STONE)
     p.box("PierLeft", (2, 9, 3), (-9, 15.2, 3.6), STONE)
-    p.box("PierRight", (2, 9, 3), (9, 15.2, 3.6), STONE)
+    p.box("PierRight", (4, 9, 3.4), (10, 15.2, 3.6), STONE)
     for name, x, side in (("ArchA", -6.8, 1), ("ArchB", -2.7, -1), ("ArchC", 2.7, 1), ("ArchD", 6.8, -1)):
         # A wedge fills the corner below the cornice: full faces to the cornice and to its pier, slope to the opening.
         p.slope(name, (2.6, 2.4, 2.4), (x, 23, 3.6), STONE, rotation=axes(right=(0, 0, -side), up=(0, -1, 0)))
-    p.box("Cornice", (20, 1.8, 4.6), (0, 24.2, 3.4), PALE)
+    p.box("Cornice", (22.4, 1.8, 4.6), (0, 24.2, 3.4), PALE)
     # The buttress on the seam to the next segment.
     p.box("Buttress", (3.4, 14.4, 2.4), (10, 0, 0), PALE, solid=True)
     p.box("ButtressFoot", (4.4, 2.8, 3.2), (10, 0, 0), DARK, solid=True)
@@ -124,9 +127,9 @@ def gate():
 
 def pillar():
     p = Piece("Pillar", "A pier 7 x 7, 16 high, flat on all sides: the Stalker climbs it and stands on it.")
-    p.box("Shaft", (7, 16, 7), (0, 0, 0), STONE, solid=True)  # the one body that anything meets
-    p.box("Foot", (7.6, 1.8, 7.6), (0, 0, 0), DARK)
-    p.box("Head", (7.5, 1.7, 7.5), (0, 14.4, 0), PALE)
+    p.box("Shaft", (7, 16, 7), (0, 0, 0), BASALT, solid=True)  # the one body that anything meets
+    p.box("Foot", (7.6, 1.8, 7.6), (0, 0, 0), SOOT)
+    p.box("Head", (7.5, 1.7, 7.5), (0, 14.4, 0), ASH)
     for k, y in enumerate((4.4, 11.2)):
         p.box(f"Band{k + 1}", (7.36, 0.8, 7.36), (0, y, 0), IRON, "Metal")
     # Where claws went up before.
@@ -134,8 +137,8 @@ def pillar():
         p.box(f"Claw{k + 1}", (0.28, h, 0.2), (x, y + h / 2, -3.48), SHADE, rotation=turn("Z", -9))
     for k, (z, y, h) in enumerate(((0.6, 6.4, 3.2), (1.5, 5.8, 3.8))):
         p.box(f"Claw{k + 4}", (0.2, h, 0.28), (3.48, y + h / 2, z), SHADE, rotation=turn("X", 10))
-    p.box("StoneA", (0.3, 1.6, 3), (-3.45, 7.6, 1), PALE)
-    p.box("StoneB", (2.8, 1.6, 0.3), (1, 7.2, 3.45), DARK)
+    p.box("StoneA", (0.3, 1.6, 3), (-3.45, 7.6, 1), ASH)
+    p.box("StoneB", (2.8, 1.6, 0.3), (1, 7.2, 3.45), SOOT)
     p.finish()
 
 

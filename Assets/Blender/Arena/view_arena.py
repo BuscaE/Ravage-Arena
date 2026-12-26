@@ -65,7 +65,13 @@ def main():
         fighter(kit, weapon, x, z, turn, 16 if kit == "Stalker" else 0)
 
     lamps = [SWAP @ Vector((float(a), 5.4, float(c))) for a, _, c in re.findall(r"-- LAMP (\S+) (\S+) (\S+)", text)]
+    rooms = []
+    for turn in range(4):  # the chambers behind the gates: ArenaPlan.INSIDE + DEEP and so on
+        about = Matrix.Rotation(turn * math.pi / 2, 3, "Z")
+        a, b = about @ Vector((-8.6, 53, -0.1)), about @ Vector((8.6, 76, 20.1))
+        rooms.append((tuple(min(p, q) for p, q in zip(a, b)), tuple(max(p, q) for p, q in zip(a, b))))
     soft.SCENE.update(
+        rooms=rooms,
         sun=tuple(SWAP @ SUN), warm=(1.0, 0.86, 0.66), shade=linear((150, 146, 164)),
         haze=(linear((206, 184, 160)), 0.0026), sky=(linear((214, 192, 168)), linear((120, 138, 164))),
         lamps=[(tuple(p), linear((255, 166, 84), 1.3), 24) for p in lamps],

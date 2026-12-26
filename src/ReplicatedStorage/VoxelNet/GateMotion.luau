@@ -5,6 +5,7 @@
 local GateMotion = {}
 
 GateMotion.TAG = "ArenaGate" -- on the gate's model; its attributes: Up (boolean), Since (server time)
+GateMotion.GLOW = "ArenaGlow" -- on the light of every fire
 GateMotion.LIFT = 17.6 -- studs the bars go up; the rest stays to be seen under the lintel
 GateMotion.RISE, GateMotion.FALL = 2, 0.55 -- seconds
 GateMotion.PASS = 1.5 -- seconds after which bodies pass a rising gate

@@ -5,6 +5,8 @@
 -- never covers more than the edge of the ring, and cool, rather dark shade. So every voxel shows three different faces, and
 -- what glows by itself (cuts, eyes, the core of the Colossus) is brighter than anything the sun lights.
 
+local GateMotion = require(game:GetService("ReplicatedStorage").VoxelNet.GateMotion)
+
 local ArenaLight = {}
 
 local AIR: { [string]: any } = {
@@ -71,8 +73,6 @@ local function keys(points: { { number } }): NumberSequence
 	return NumberSequence.new(list)
 end
 
-ArenaLight.GLOW = "Glow" -- the light of a fire; the clients let it flicker
-
 -- One small flame and one light without shadows at a point.
 function ArenaLight.fire(at: Attachment)
 	local flame = Instance.new("ParticleEmitter")
@@ -90,7 +90,8 @@ function ArenaLight.fire(at: Attachment)
 	flame.LightEmission, flame.LightInfluence = 0.9, 0
 	flame.Parent = at
 	local glow = Instance.new("PointLight")
-	glow.Name = ArenaLight.GLOW
+	glow.Name = "Glow"
+	glow:AddTag(GateMotion.GLOW)
 	glow.Color, glow.Brightness, glow.Range, glow.Shadows = Color3.fromRGB(255, 166, 84), 1.6, 24, false
 	glow.Parent = at
 end

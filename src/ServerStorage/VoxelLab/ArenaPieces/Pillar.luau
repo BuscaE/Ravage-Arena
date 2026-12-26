@@ -5,9 +5,9 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Shaft", shape = "Block", size = { 7, 16, 7 }, cf = { 0, 8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 190, 162, 124 }, material = "SmoothPlastic", solid = true },
-		{ name = "Foot", shape = "Block", size = { 7.6, 1.8, 7.6 }, cf = { 0, 0.9, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 142, 118, 92 }, material = "SmoothPlastic" },
-		{ name = "Head", shape = "Block", size = { 7.5, 1.7, 7.5 }, cf = { 0, 15.25, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 212, 186, 146 }, material = "SmoothPlastic" },
+		{ name = "Shaft", shape = "Block", size = { 7, 16, 7 }, cf = { 0, 8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 101, 101 }, material = "SmoothPlastic", solid = true },
+		{ name = "Foot", shape = "Block", size = { 7.6, 1.8, 7.6 }, cf = { 0, 0.9, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 76, 70, 73 }, material = "SmoothPlastic" },
+		{ name = "Head", shape = "Block", size = { 7.5, 1.7, 7.5 }, cf = { 0, 15.25, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 148, 138, 130 }, material = "SmoothPlastic" },
 		{ name = "Band1", shape = "Block", size = { 7.36, 0.8, 7.36 }, cf = { 0, 4.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
 		{ name = "Band2", shape = "Block", size = { 7.36, 0.8, 7.36 }, cf = { 0, 11.6, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
 		{ name = "Claw1", shape = "Block", size = { 0.28, 3.6, 0.2 }, cf = { -1.5, 8, -3.48, 0.98769, 0.15643, 0, -0.15643, 0.98769, 0, 0, 0, 1 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
@@ -15,7 +15,7 @@ return {
 		{ name = "Claw3", shape = "Block", size = { 0.28, 3.3, 0.2 }, cf = { 0.3, 7.65, -3.48, 0.98769, 0.15643, 0, -0.15643, 0.98769, 0, 0, 0, 1 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
 		{ name = "Claw4", shape = "Block", size = { 0.2, 3.2, 0.28 }, cf = { 3.48, 8, 0.6, 1, 0, 0, 0, 0.98481, -0.17365, 0, 0.17365, 0.98481 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
 		{ name = "Claw5", shape = "Block", size = { 0.2, 3.8, 0.28 }, cf = { 3.48, 7.7, 1.5, 1, 0, 0, 0, 0.98481, -0.17365, 0, 0.17365, 0.98481 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
-		{ name = "StoneA", shape = "Block", size = { 0.3, 1.6, 3 }, cf = { -3.45, 8.4, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 212, 186, 146 }, material = "SmoothPlastic" },
-		{ name = "StoneB", shape = "Block", size = { 2.8, 1.6, 0.3 }, cf = { 1, 8, 3.45, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 142, 118, 92 }, material = "SmoothPlastic" },
+		{ name = "StoneA", shape = "Block", size = { 0.3, 1.6, 3 }, cf = { -3.45, 8.4, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 148, 138, 130 }, material = "SmoothPlastic" },
+		{ name = "StoneB", shape = "Block", size = { 2.8, 1.6, 0.3 }, cf = { 1, 8, 3.45, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 76, 70, 73 }, material = "SmoothPlastic" },
 	},
 }

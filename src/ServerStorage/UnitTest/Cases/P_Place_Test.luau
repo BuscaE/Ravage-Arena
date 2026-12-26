@@ -227,6 +227,35 @@ return function(t)
 		expect.equal(blur.Parent, lighting); expect.equal(#lighting:GetChildren(), 2)
 	end)
 
+	t.test("view: the client slides the bars by what the server wrote, also when it joins late; fires flicker a little", function()
+		local ArenaView = require(game:GetService("StarterPlayer").StarterPlayerScripts.ArenaView)
+		with(function(place, folder)
+			local function find(tag)
+				local out = {}
+				for _, d in folder:GetDescendants() do if d:HasTag(tag) then table.insert(out, d) end end
+				return out
+			end
+			expect.equal(#find(GateMotion.TAG), 4); expect.equal(#find(GateMotion.GLOW), 8)
+			local bars, view = place.gates[1].model.Grille, ArenaView.new(find)
+			local bar = bars.Bar1
+			local low = bar.CFrame.Position.Y
+			local now = workspace:GetServerTimeNow()
+			view:frame(now); expect.near(bar.CFrame.Position.Y, low, 1e-3)
+			place:open(1)
+			now = place.gates[1].model:GetAttribute("Since")
+			view:frame(now + 1); expect.truthy(bar.CFrame.Position.Y > low + 3 and bar.CFrame.Position.Y < low + GateMotion.LIFT - 3, "half way")
+			expect.near(place.gates[2].model.Grille.Bar1.CFrame.Position.Y, low, 1e-3)
+			view:frame(now + 9); expect.near(bar.CFrame.Position.Y, low + GateMotion.LIFT, 1e-3)
+			local most, least = 0, math.huge
+			local glow = find(GateMotion.GLOW)[1]
+			for i = 1, 200 do view:frame(now + 9 + i / 30); most, least = math.max(most, glow.Brightness), math.min(least, glow.Brightness) end
+			expect.truthy(most > least and most < 2.1 and least > 1.1, `{least} to {most}`)
+			place:close(1); place:step(DT, {})
+			now = place.gates[1].model:GetAttribute("Since")
+			view:frame(now + 2); expect.near(bar.CFrame.Position.Y, low, 1e-3)
+		end)
+	end)
+
 	-- With real fighters, who are only held up by what t.here.walls says outside Studio.
 	t.test("barricade: a hammer in a fighter's hands breaks it, a sword stops at it, and nobody behind it is touched", function()
 		local Arena = require(Lab.Arena)
