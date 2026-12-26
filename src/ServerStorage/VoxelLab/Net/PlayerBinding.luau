@@ -23,6 +23,8 @@ PlayerBinding.HEARD = 0.25 -- seconds after which a client has surely heard that
 PlayerBinding.ROOT_SIZE = Vector3.new(2, 2, 1)
 PlayerBinding.CAPSULE_GROUP = "Capsule"
 PlayerBinding.VOXEL_GROUP = "Voxel" -- World puts every voxel part, fragment and dropped weapon in it
+PlayerBinding.FENCE_GROUP = "Fence" -- unseen parts in it stop players' capsules and nothing else (gateways)
+PlayerBinding.RIDE_GROUP = "Ride" -- no part is in it: the server's rays ask with it what a player's roll or dash runs into
 PlayerBinding.GRACE = 3 -- seconds after a player first sees the own body in which no opponent goes for it
 PlayerBinding.UNSEEN = 20 -- seconds after which it is fair game although its client has never said that it sees it
 local PING_SAMPLES = 9
@@ -34,6 +36,7 @@ export type Options = {
 	loadout: { string }, -- the first is in hand
 	spawnFrame: () -> CFrame, -- ground frame
 	groundAt: (Vector3) -> number?,
+	holds: ((at: Vector3) -> boolean)?, -- whether a player may be there; nil: everywhere
 	returns: ((fallen: number) -> boolean)?, -- whether somebody who fell so many seconds ago stands up again; nil: after RESPAWN
 }
 type Bound = {
@@ -93,6 +96,14 @@ function PlayerBinding.setupCollisions()
 	physics:RegisterCollisionGroup(PlayerBinding.VOXEL_GROUP)
 	-- A severed piece appears inside its owner's capsule; colliding would throw both.
 	physics:CollisionGroupSetCollidable(PlayerBinding.CAPSULE_GROUP, PlayerBinding.VOXEL_GROUP, false)
+	physics:RegisterCollisionGroup(PlayerBinding.FENCE_GROUP)
+	physics:RegisterCollisionGroup(PlayerBinding.RIDE_GROUP)
+	for _, group in { "Default", PlayerBinding.VOXEL_GROUP, PlayerBinding.FENCE_GROUP } do
+		physics:CollisionGroupSetCollidable(PlayerBinding.FENCE_GROUP, group, false)
+	end
+	for _, group in { PlayerBinding.VOXEL_GROUP, PlayerBinding.CAPSULE_GROUP } do
+		physics:CollisionGroupSetCollidable(PlayerBinding.RIDE_GROUP, group, false)
+	end
 end
 
 function PlayerBinding.capsule(name: string, frame: CFrame): (Model, BasePart, Humanoid)
@@ -122,7 +133,7 @@ end
 -- What takes the body along with a capsule that this guard watches.
 function PlayerBinding.follow(arena: any, fighter: any, guard: MovementGuard.MovementGuard): Follow.Follow
 	return Follow.new(fighter.character, guard, {
-		exclude = arena.walls, group = arena.group,
+		exclude = arena.walls, group = PlayerBinding.RIDE_GROUP,
 		others = function(): { any }
 			local list = {}
 			for _, f in arena.fighters do
@@ -174,6 +185,7 @@ local function spawnFighter(self: PlayerBinding, b: Bound)
 	root:SetNetworkOwner(b.player)
 
 	local guard = MovementGuard.new(root.CFrame.Position, os.clock())
+	guard.holds = self.options.holds
 	b.model, b.humanoid, b.guard = model, humanoid, guard
 	b.bornAt, b.awakeAt = os.clock(), nil
 	embody(self, b, root, guard, frame, self.options.loadout[1])
