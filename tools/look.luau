@@ -9,7 +9,7 @@ return function(here)
 	Pages.each(here, ALL, function(size) return size.Y < 500 end, function(name, size, gui)
 		if size == Pages.PHONE or size == Pages.DESK or name == "choose" then
 			table.insert(out, `=== {name}-{size.X} {size.X} {size.Y}`)
-			table.insert(out, Screen.html(Screen.lay(gui, size)))
+			table.insert(out, Screen.html(Screen.lay(gui)))
 		end
 	end)
 	return table.concat(out, "\n")

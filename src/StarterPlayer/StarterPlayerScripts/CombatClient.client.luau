@@ -570,7 +570,7 @@ local actions = {
 	end,
 	feint = function()
 		local own = world.fighters[world.yourId]
-		if canReady and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not (own and own.state.action) then
+		if canReady and UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse and not (own and own.state.action) then
 			sayReady() -- between two waves there is nothing to call off
 		else
 			send("Feint", 0)

@@ -73,7 +73,7 @@ function Pages.each(here, screens, touched, each, pad)
 	hud("overtime", S.free(8, { phase = "Overtime" }))
 	hud("duel", S.duel(), nil, 4)
 	hud("duel-round", S.duel({ phase = "Round", won = 2 }))
-	hud("hall", S.hall(2), { input = { strip = "Choose your fight" } })
+	hud("hall", S.hall(2), { without = true, input = { strip = "Choose your fight" } })
 
 	local function result(name, state)
 		on(`results-{name}`, function()

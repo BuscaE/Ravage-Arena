@@ -27,7 +27,7 @@ type Definition = {
 	name: string, label: string?, keys: { Enum.KeyCode },
 	set: string?, -- when it counts: Combat (nil), Watch, Ready or Menu, see Controls.use
 	together: { Enum.KeyCode }?, -- two buttons that mean this when both are down, whichever comes first
-	onPad: string?, -- a gamepad has no button left for it: the one that another action shares with it, see Feint in CombatClient
+	onPad: string?, -- neither a gamepad nor two thumbs have a button left for it: the one that is shared with Feint, see CombatClient
 	press: (Handlers) -> (), release: ((Handlers) -> ())?,
 }
 
@@ -52,7 +52,7 @@ local ACTIONS: { Definition } = {
 	{ name = "Menu", set = "Menu", keys = { Enum.KeyCode.M, Enum.KeyCode.ButtonSelect }, press = function(h) h.menu() end },
 }
 
-type Button = { button: TextButton, edge: UIStroke }
+type Button = { button: TextButton, edge: UIStroke, lent: boolean }
 
 -- Round buttons under the right thumb, the most used ones nearest; where the thumb steers and looks stays free.
 local function touchButtons(bindings: { [string]: InputAction }, parent: Instance): (ScreenGui, { [string]: Button })
@@ -86,7 +86,7 @@ local function touchButtons(bindings: { [string]: InputAction }, parent: Instanc
 		binding.Name = "Touch"
 		binding.UIButton = button
 		binding.Parent = bindings[def.name]
-		buttons[def.name] = { button = button, edge = edge }
+		buttons[def.name] = { button = button, edge = edge, lent = false }
 	end
 	gui.Parent = parent
 	return gui, buttons
@@ -198,6 +198,12 @@ return function(handlers: Handlers): Controls
 		end,
 		use = function(fights: boolean, watches: boolean, waits: boolean)
 			contexts.Watch.Enabled, contexts.Ready.Enabled = watches, waits
+			local shared = buttons.Feint
+			if shared and waits ~= shared.lent then
+				shared.lent = waits
+				shared.button.Text, shared.button.TextColor3 = if waits then "READY" else "Feint", if waits then EMBER else BONE
+				shared.edge.Color, shared.edge.Transparency, shared.edge.Thickness = if waits then EMBER else BONE, if waits then 0 else 0.5, if waits then 3 else 1.5
+			end
 			if contexts.Combat.Enabled ~= fights then
 				contexts.Combat.Enabled = fights
 				refresh()
