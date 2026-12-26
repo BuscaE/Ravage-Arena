@@ -297,6 +297,9 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if not intent or not fighter then
 		return
 	end
+	if intent.facing then
+		binding:turned(player, intent.facing, os.clock())
+	end
 	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
 	if ok and intent.kind == "Attack" then
 		binding:struck(player, os.clock())

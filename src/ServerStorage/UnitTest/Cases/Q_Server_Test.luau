@@ -167,13 +167,14 @@ return function(t)
 				expect.truthy(fight() ~= began, `after {began} comes {fight()}`)
 				table.insert(waves, fight())
 			end
-			-- both fall: lost, and the act begins again with whole bodies
+			-- both fall: lost, and the same fight begins again with whole bodies
+			local lost = fight()
 			P.game.probe("cut", a.world.yourId, "Neck"); P.game.probe("cut", b.world.yourId, "Neck")
 			local fallen = a.world.yourId
 			expect.truthy(P.run(5, function() return P.phase() == "Lost" end), "lost")
 			expect.truthy(P.run(15, function() return P.phase() == "Breath" end), "another try")
 			expect.truthy(P.run(10, function() return a.world.yourId ~= fallen and a.world.fighters[a.world.yourId] ~= nil and a.world.fighters[a.world.yourId].alive end), "whole again")
-			expect.equal(P.course().wave, 1, "the act from its beginning")
+			expect.equal(fight(), lost, "the same fight once more")
 			P.leave(b); P.run(1)
 			local bodies = 0
 			for _, f in a.world.fighters do bodies += if f.kit.name == "Player" then 1 else 0 end
