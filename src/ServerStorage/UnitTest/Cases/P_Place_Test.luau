@@ -481,6 +481,41 @@ return function(t)
 		expect.truthy(GateMotion.height(true, GateMotion.PASS) >= 10, "a man in a helmet passes when bodies do")
 	end)
 
+	t.test("way: opponents of every build get at a player on a platform, with the ramp on its far side", function()
+		if not t.here then return "see Studio" end
+		local Arena, Guide, Director = require(Lab.Arena), require(Lab.Arenas.Guide), require(Lab.AI.Director)
+		local said = {}
+		with(function(place, folder)
+			t.here.look(folder)
+			for _, kind in { "Gladiator", "Assassin", "Ravager" } do
+				local bodies = Instance.new("Folder"); bodies.Parent = workspace
+				local arena = Arena.new(bodies, { looseCubes = false })
+				table.insert(arena.walls, place.loose)
+				local up = place.center:PointToWorldSpace(Vector3.new(27, 5, -6))
+				local player = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(up), weapon = "Longsword" })
+				local guide = Guide.new(function(...) return place:way(...) end)
+				local director = Director.new(arena, {
+					seed = 1, rouse = true, isTarget = function(f) return f == player end, within = function(at) return place:within(at) end,
+					guide = function(...) return guide:turn(...) end,
+				})
+				local from = place.center * CFrame.new(38, 0, -6) -- behind the platform, 11 studs from the player and 5 below
+				local foe = director:add({ kind = kind, frame = from }).fighter
+				local now, near = 0, math.huge
+				while now < 25 and near > 6 and player.status.alive do
+					director:step(DT); arena:step(DT); place:step(DT, arena.fighters)
+					now += DT
+					local away = foe.character.now.frame.Position - player.character.now.frame.Position
+					near = if math.abs(away.Y) < 1.5 then math.min(near, (away * Vector3.new(1, 0, 1)).Magnitude) else near
+				end
+				table.insert(said, string.format("%s %.1f s", kind, now))
+				expect.truthy(near <= 6 or not player.status.alive, `the {kind} is at {place.center:PointToObjectSpace(foe.character.now.frame.Position)} after {now} s`)
+				director:clear(); arena:clear(); bodies:Destroy()
+			end
+			t.here.look(Instance.new("Folder"))
+		end, CFrame.new(0, 300, 900) * CFrame.Angles(0, 0.7, 0), Configure.of(Colosseum, "FallenArena"))
+		return table.concat(said, ", ")
+	end)
+
 	t.test("way: through where a barricade stood; round a danger; the map of the place is seen from the world", function()
 		with(function(place)
 			local b = place.barricades[1]
