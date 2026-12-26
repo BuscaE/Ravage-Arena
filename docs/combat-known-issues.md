@@ -23,7 +23,7 @@ Accepted limits
   than sweeping longer steps.
 - Rewinding for latency stops at 150 ms. A player with a slower connection must lead their target.
 - A player's own body reaches the server late (about 60 ms in solo play, 100 to 150 ms on real lines), position and facing. For
-  the own swing the arena guesses the rest of the way (`Lead`). In a model of 600 blows of running players per connection,
+  the own swing the arena guesses the rest of the way (`Lead`). In a model of 600 blows per connection of players who run sideways (other directions: being measured),
   many of whom stop, turn or look round while they strike, 31 of 339 clean hits missed on the server at 100 ms without the
   guess and 6 with it; at 150 ms 86 and 29. What is left are blows at somebody who runs as well. A guess that is wrong costs
   or gives at most 1.4 studs. Others see the body where it was, so a wound can appear that far beside the blade they see.
