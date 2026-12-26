@@ -39,7 +39,7 @@ KATANA = dict(
 # ground, the left hand on the butt in front.
 HAMMER = dict(
     hips=(0.0, -0.14, 0.03), hips_r=(-30, 8, -3), chest=(-14, 11, -3), head=(0, 6, 0),
-    R=(0.10, -0.74, 0.06), RE=36, RB=(-146, -30, "R"), L=(-0.40, -0.62, 0.36), LE=40, LT=0,
+    R=(0.10, -0.74, 0.06), RE=36, RB=(-146, -30, "L"), L=(-0.40, -0.62, 0.36), LE=40, LT=0,
     RF=(0.17, -0.29, 44), LF=(0.14, 0.31, 8), arc=0, both=1)
 # Nobody near: the head stands on the ground beside the foot, the arm hangs on the haft, the other hand is on the hip.
 HAMMER_AT_REST = dict(

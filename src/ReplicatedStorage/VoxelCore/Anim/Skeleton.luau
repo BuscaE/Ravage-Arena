@@ -304,10 +304,14 @@ function Skeleton.letGo(k: Skeleton, p: Posture.Posture, main: string, behind: n
 	p[38] = 0
 end
 
--- The turn that lifts a weapon held at `hand` off the ground, if it is in it. soft: how early it begins.
-local function lifted(held: Held, hand: Vector3, at: CFrame, side: number, soft: number): CFrame?
+-- The turn that lifts a weapon held at `hand` off the ground, if it is in it. over: radians the body is turned; then
+-- it begins earlier, and any side of the weapon may come down while it is lifted.
+local function lifted(held: Held, hand: Vector3, at: CFrame, side: number, over: number): CFrame?
 	local dir, edge = -at.ZVector, at.XVector.Y
+	local tumbling, turning = math.min(1, over / 0.5), math.min(1, over / 0.08)
+	local soft = 0.06 + 0.19 * tumbling * tumbling * (3 - 2 * tumbling)
 	local below = math.max(-edge * held.edge, edge * held.back) + math.abs(at.YVector.Y) * held.across
+	below += (math.max(held.edge, held.back) - below) * turning * turning * (3 - 2 * turning)
 	local low = math.min(0.95, (FLOOR + below - hand.Y) / held.reach)
 	if dir.Y >= low + soft then
 		return nil
@@ -445,7 +449,8 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: H
 		if turn == 1 and main and weapon then
 			local fore = forearm * arm.hold * twist
 			local at = fore * bend
-			local lift = if over then lifted(weapon, over * hand, over.Rotation * at, arm.side, 0.25) else lifted(weapon, hand, at, arm.side, 0.06)
+			local lift = if over then lifted(weapon, over * hand, over.Rotation * at, arm.side, math.sqrt(p[Posture.OverX] ^ 2 + p[Posture.OverZ] ^ 2) + math.abs(p[Posture.Spin]))
+				else lifted(weapon, hand, at, arm.side, 0)
 			if lift then
 				at = if over then over.Rotation:Inverse() * lift * over.Rotation * at else lift * at
 				bend = fore:Inverse() * at

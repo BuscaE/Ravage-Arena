@@ -2,15 +2,16 @@
 from . import Clip, merged
 from .move import RUN, RUN_KEYS, WALK, WALK_KEYS, carried
 from .stances import HAMMER as IDLE
+from .stances import HAMMER_AT_REST as AT_REST
 from .stances import breathing
 
 SWING = [
     (0.00, IDLE),
     # sink, and drag the head around behind
     (0.14, dict(hips=(0.06, -0.24, -0.07), hips_r=(-44, 11, 4), head=(-4, 7, 0))),
-    (0.18, dict(chest=(-24, 18, 8), R=(-0.36, -0.24, 0.64), RE=36, RB=(-100, 16, "R"))),
+    (0.18, dict(chest=(-24, 18, 8), R=(-0.10, -0.48, 0.30), RE=40, RB=(-146, -16, "D"))),
     (0.30, dict(hips=(0.11, -0.27, -0.15), hips_r=(-60, 9, 7), LF=(0.13, 0.24, 4, 26, 0.0))),
-    (0.34, dict(chest=(-42, 11, 12), R=(-0.44, -0.18, 0.70), RE=34, RB=(-150, 2, "R"), arc=0, head=(-9, 6, 0))),
+    (0.34, dict(chest=(-42, 11, 12), R=(-0.40, -0.10, 0.62), RE=34, RB=(-158, 14, "R"), arc=0, head=(-9, 6, 0))),
     # the step falls forward before the hammer moves
     (0.42, dict(LF=(0.13, 0.38, 2, 0, 0.09), hips=(0.06, -0.20, 0.02), hips_r=(-48, 10, 3), arc=0.8)),
     (0.51, dict(LF=(0.14, 0.53, 0, 0, 0), hips=(0.0, -0.27, 0.12), hips_r=(-22, 13, 0), arc=1)),
@@ -25,7 +26,11 @@ SWING = [
     (0.92, dict(RF=(0.10, 0.26, -6, 0, 0), hips=(-0.10, -0.28, 0.30), hips_r=(52, 18, -10), chest=(22, 30, -11), R=(-0.56, -0.26, 0.76), RB=(100, -30, "B"), arc=0.4, head=(5, 11, 0))),
     (1.04, dict(hips=(-0.07, -0.30, 0.24), hips_r=(42, 21, -7), chest=(18, 33, -8), R=(-0.56, -0.28, 0.74), arc=0)),
     # heave it back
-    (1.16, dict(hips=(0.0, -0.17, 0.06), hips_r=(8, 7, 0), chest=(6, 9, 0), R=(-0.48, -0.24, 0.64), RE=32, RB=(20, 28, "F"), RF=(0.14, 0.0, 16, 0, 0.06), head=(0, 6, 0))),
+    (0.98, dict(RB=(100, -30, "B"))),
+    (1.09, dict(R=(-0.50, -0.30, 0.68), RE=32, RB=(44, -6))),
+    (1.16, dict(hips=(0.0, -0.17, 0.06), hips_r=(8, 7, 0), chest=(6, 9, 0), RF=(0.14, 0.0, 16, 0, 0.06), head=(0, 6, 0))),
+    (1.18, dict(R=(-0.30, -0.36, 0.56), RE=36, RB=(-24, 0))),
+    (1.27, dict(R=(-0.04, -0.56, 0.32), RE=40, RB=(-92, -12))),
     (1.24, dict(RF=(0.17, -0.27, 42, 0, 0), LF=(0.14, 0.42, 6, 0, 0.035))),
     (1.30, dict(LF=IDLE["LF"], hips=(0.03, -0.20, -0.04), hips_r=(-26, 9, 2))),
     (1.36, IDLE),
@@ -33,10 +38,11 @@ SWING = [
 
 SMASH = [
     (0.00, IDLE),
-    (0.16, dict(hips=(0.03, -0.29, -0.03), hips_r=(-22, 17, 0), chest=(-8, 25, 0), R=(-0.42, -0.38, 0.62), RE=32, RB=(-60, 20, "F"), head=(0, 6, 0))),
+    (0.16, dict(hips=(0.03, -0.29, -0.03), hips_r=(-22, 17, 0), chest=(-8, 25, 0), R=(0.02, -0.72, 0.14), RE=38, RB=(-138, -34, "L"), head=(0, 6, 0))),
     # hoist: legs first, then the back, the head of the hammer comes over last
     (0.32, dict(hips=(0.02, -0.07, -0.02), hips_r=(-18, 1, 0), RF=(0.16, -0.29, 40, 14))),
-    (0.36, dict(chest=(-8, -6, 2), R=(-0.52, 0.42, 0.52), RE=34, RB=(-40, 84, "F"), arc=0, head=(0, 0, 0))),
+    (0.27, dict(R=(-0.18, -0.20, 0.52), RE=38, RB=(-100, 16, "F"))),
+    (0.36, dict(chest=(-8, -6, 2), R=(-0.50, 0.40, 0.50), RE=34, RB=(-80, 68, "F"), arc=0, head=(0, 0, 0))),
     (0.46, dict(hips=(0.0, 0.0, -0.05), hips_r=(-14, -10, 0), chest=(-6, -22, 0), RF=(0.16, -0.29, 34, 30), LF=(0.14, 0.29, 6, 24, 0.0), head=(0, -4, 0))),
     (0.50, dict(R=(-0.60, 0.72, 0.10), RE=30, RB=(178, 44, "U"), arc=0.5)),
     (0.56, dict(LF=(0.14, 0.40, 3, 0, 0.08), hips=(0.0, -0.02, 0.04), arc=1)),
@@ -51,7 +57,8 @@ SMASH = [
     (1.00, dict(arc=0)),
     (0.98, dict(hips=(0.0, -0.33, 0.17), hips_r=(2, 28, 0), chest=(2, 29, 0), head=(0, 10, 0))),
     (1.10, dict(hips=(0.0, -0.32, 0.15), hips_r=(0, 27, 0), chest=(0, 28, 0), R=(-0.62, 0.0, 0.74), RF=(0.16, -0.29, 30, 30))),
-    (1.26, dict(hips=(0.01, -0.18, 0.05), hips_r=(-10, 12, 0), chest=(-2, 14, 0), R=(-0.50, -0.20, 0.68), RE=32, RB=(-24, 10), head=(0, 5, 0))),
+    (1.26, dict(hips=(0.01, -0.18, 0.05), hips_r=(-10, 12, 0), chest=(-2, 14, 0), R=(-0.44, -0.24, 0.64), RE=32, RB=(-14, -2), head=(0, 5, 0))),
+    (1.42, dict(R=(-0.08, -0.52, 0.34), RE=38, RB=(-88, -14))),
     (1.14, dict(RF=(0.16, -0.29, 30, 30))),
     (1.21, dict(RF=(0.17, -0.29, 38, 10, 0.07))),
     (1.28, dict(RF=IDLE["RF"], LF=(0.14, 0.50, 2, 0, 0))),
@@ -62,27 +69,28 @@ SMASH = [
 
 GUARD = merged(IDLE, dict(hips=(0.02, -0.21, -0.04), hips_r=(-22, 8, 0), chest=(-4, 11, 0), head=(0, 7, 0),
                           RF=(0.19, -0.32, 46), LF=(0.16, 0.29, 12)))
-SHOULDERED = dict(RE=30, RB=(-168, 34, "U"), both=1)
 
 CLIPS = [
     Clip("Hammer_Idle", (4.0,), breathing(IDLE, 4.0, 5.0, 0.022, shift=0.018, sway=0.02), loop=True),
+    Clip("Hammer_Rest", (4.0,), breathing(AT_REST, 4.0, 4.0, 0.012), loop=True),
     # every step takes the weight of two: the body drops onto the foot, the head of the hammer nods after it
     carried("Hammer_Walk", WALK, WALK_KEYS, IDLE, [
-        (0.00, dict(hips=(-0.02, -0.135, 0.0), hips_r=(-8, 8, 3), chest=(-12, 14, 4), head=(0, 6, 0))),
-        (0.14, dict(hips=(0.045, -0.205, 0.0), chest=(-8, 18, -2))),
-        (0.16, dict(R=(-0.51, -0.08, 0.68), RE=18, RB=(-57, 38, "F"), L=IDLE["L"], LE=IDLE["LE"], both=1)),
-        (0.36, dict(R=(-0.51, 0.04, 0.69), RE=18, RB=(-61, 50, "F"), hips=(0.05, -0.12, 0.0), hips_r=(-16, 8, -4))),
-        (0.50, dict(hips=(0.02, -0.135, 0.0), hips_r=(-22, 8, -3), chest=(-2, 14, -4))),
-        (0.64, dict(hips=(-0.045, -0.205, 0.0), chest=(-4, 18, 5))),
-        (0.66, dict(R=(-0.51, -0.08, 0.68), RE=18, RB=(-57, 38, "F"))),
-        (0.86, dict(R=(-0.51, 0.04, 0.69), RE=18, RB=(-61, 50, "F"), hips=(-0.05, -0.12, 0.0), hips_r=(-14, 8, 4))),
+        (0.00, dict(hips=(-0.02, -0.115, 0.03), hips_r=(-14, 8, 3), chest=(-18, 12, 2), head=(0, 6, 0))),
+        (0.14, dict(hips=(0.045, -0.185, 0.03), chest=(-14, 16, -4))),
+        (0.16, dict(R=(0.10, -0.76, 0.03), RE=36, RB=(-149, -33, "L"), L=IDLE["L"], LE=IDLE["LE"], both=1)),
+        (0.36, dict(R=(0.10, -0.71, 0.08), RE=36, RB=(-143, -24, "L"), hips=(0.05, -0.10, 0.03), hips_r=(-22, 8, -4))),
+        (0.50, dict(hips=(0.02, -0.115, 0.03), hips_r=(-28, 8, -3), chest=(-8, 12, -6))),
+        (0.64, dict(hips=(-0.045, -0.185, 0.03), chest=(-10, 16, 3))),
+        (0.66, dict(R=(0.10, -0.76, 0.03), RE=36, RB=(-149, -33, "L"))),
+        (0.86, dict(R=(0.10, -0.71, 0.08), RE=36, RB=(-143, -24, "L"), hips=(-0.05, -0.10, 0.03), hips_r=(-20, 8, 4))),
     ]),
+    # it is pulled along: one long arm behind, the whole body leaning into it, the head swinging from side to side
     carried("Hammer_Run", RUN, RUN_KEYS, IDLE, [
-        (0.06, dict(R=(-0.30, -0.12, 0.52), **SHOULDERED)),
-        (0.28, dict(R=(-0.30, -0.02, 0.52), **merged(SHOULDERED, dict(RB=(-168, 40, "U"))))),
-        (0.56, dict(R=(-0.30, -0.12, 0.52), **SHOULDERED)),
-        (0.78, dict(R=(-0.30, -0.02, 0.52), **merged(SHOULDERED, dict(RB=(-168, 40, "U"))))),
-    ], hips=(0, -0.03, 0)),
+        (0.06, dict(R=(0.24, -0.74, -0.34), RE=18, RB=(-158, -22, "L"), both=0)),
+        (0.28, dict(R=(0.24, -0.70, -0.30), RE=18, RB=(-150, -15, "L"))),
+        (0.56, dict(R=(0.22, -0.74, -0.26), RE=18, RB=(-142, -22, "L"))),
+        (0.78, dict(R=(0.23, -0.70, -0.30), RE=18, RB=(-150, -15, "L"))),
+    ], hips=(0, -0.05, 0.03), hips_r=(-8, 6, 0), chest=(-8, 10, 0), head=(0, 4, 0)),
     Clip("Hammer_Guard", (3.0,), breathing(GUARD, 3.0, 2.4, 0.012), loop=True),
     Clip("Hammer_Swing", (0.52, 0.74, 1.36), SWING, lunge=0.7, left=(0.35, 0.50), right=(0.83, 0.92)),
     Clip("Hammer_Smash", (0.64, 0.84, 1.58), SMASH, lunge=0.9, left=(0.47, 0.62), right=(1.14, 1.28)),

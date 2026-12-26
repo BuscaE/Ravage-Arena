@@ -20,6 +20,7 @@ ClientWorld.__index = ClientWorld
 
 ClientWorld.DELAY = 0.07 -- the server assumes this when it rewinds targets
 ClientWorld.SAMPLES = 20
+ClientWorld.SIGHT = 60 -- studs: nobody puts his weapon down with somebody alive nearer than this
 ClientWorld.PREDICTION_TIMEOUT = 0.6 -- what the server has neither confirmed nor refused is given up after this
 ClientWorld.BUFFER = 0.25 -- seconds a roll that was asked for too early waits for the body to be free, as on the server
 
@@ -763,8 +764,23 @@ local function growing(self: ClientWorld, f: Fighter, id: number, at: number)
 	s.grown = if what and since >= 0 then weapons.grown(what, since) else nil
 end
 
+-- Whether a fighter may put his weapon down: he stands about, and nobody else is alive within SIGHT.
+local function calmly(self: ClientWorld, id: number, f: Fighter): boolean
+	local s = f.state
+	if not f.alive or s.action or s.walk > 0.02 or s.air ~= 0 or math.abs(s.turn) > 0.1 then
+		return false
+	end
+	for other, o in self.fighters do
+		if other ~= id and o.alive and (o.state.frame.Position - s.frame.Position).Magnitude < ClientWorld.SIGHT then
+			return false
+		end
+	end
+	return true
+end
+
 function ClientWorld.render(self: ClientWorld, now: number)
 	self.renders += 1
+	local passed = math.max(0, now - (self.now or now))
 	self.now = now
 	local shown = now + (self.offset or 0) - ClientWorld.DELAY
 	for id, f in self.fighters do
@@ -806,6 +822,7 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			s.actionT = shownTime(f, math.max(0, shown - f.startTime))
 		end
 		growing(self, f, id, if id == self.yourId then now else shown)
+		s.rested = self.options.pose.rested(s, passed, calmly(self, id, f))
 		solve(self, f)
 		f.view:setPoses(f.corner, f.poses)
 		placeWeapon(self, f)

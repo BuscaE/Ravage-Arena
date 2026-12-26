@@ -38,6 +38,9 @@ export type State = {
 	-- by that much to jump or to land.
 	air: number, rise: number,
 	landed: number, -- seconds since the feet last came down; large when they never left the ground
+	-- Seconds it has stood still with nobody to fight in sight, see Pose.rested; nil = 0. Only what draws bodies counts them:
+	-- on the server everybody is ready to fight.
+	rested: number?,
 	flinch: Flinch?,
 	action: Action?, actionT: number, -- seconds since the action started
 	weapon: string?, hand: string?, -- held weapon and the limb that holds it
@@ -80,6 +83,8 @@ export type Kit = {
 
 local Pose = {}
 Pose.SETTLED = 10 -- `landed` stops counting here
+Pose.EASE, Pose.EASED = 1.5, 2.4 -- seconds of `rested`: from here on a body puts its weapon down; by then it has
+local ROUSED = 0.15 -- seconds in which it is ready again
 local SMOOTHING = 12 -- 1/s, of vel and turn
 
 function Pose.rest(frame: CFrame, supports: { Rig.Support }): State
@@ -139,6 +144,16 @@ function Pose.advance(state: State, kit: Kit, frame: CFrame, dt: number, air: nu
 	new.rise = (new.air - state.air) / dt
 	new.landed = if new.air > 0 then 0 else math.min(state.landed + dt, Pose.SETTLED)
 	return new
+end
+
+-- What `rested` is dt seconds later. calm: it stands still, does nothing, and nobody it has to fear is in sight. Otherwise it
+-- does not begin anew at once: the body has to take the weapon up again, well before any blow it begins is dangerous.
+function Pose.rested(state: State, dt: number, calm: boolean): number
+	local rested = state.rested or 0
+	if calm then
+		return math.min(rested + dt, Pose.SETTLED)
+	end
+	return math.max(0, math.min(rested, Pose.EASED) - dt * (Pose.EASED - Pose.EASE) / ROUSED)
 end
 
 -- Ground contacts of a damaged body: each supporting bone stands on its lowest remaining voxels.
