@@ -294,6 +294,118 @@ return function(t)
 		expect.near(travel, 1.5, 0.35, "lunge")
 	end)
 
+	local function rolling(yaw, id)
+		return { id = id or 5, kind = "Roll", weapon = "", limb = "", pitch = 0, startup = 0, duration = Locomotion.ROLL.time, yaw = yaw }
+	end
+
+	t.test("roll: a quick start, a controlled end, and exactly its distance", function()
+		local ROLL = Locomotion.ROLL
+		expect.equal(ROLL.time, 0.55); expect.equal(ROLL.distance, 7)
+		expect.equal(Locomotion.roll(-1), 0); expect.equal(Locomotion.roll(0), 0)
+		expect.equal(Locomotion.roll(ROLL.time), ROLL.distance); expect.equal(Locomotion.roll(9), ROLL.distance)
+		local previous, top = 0, 0
+		for i = 1, 5500 do
+			local time = i / 10000
+			local at, speed = Locomotion.roll(time)
+			expect.truthy(at >= previous, "never backwards")
+			if time < ROLL.time - 1e-9 then expect.near((at - previous) * 10000, speed, 0.05, `speed is the slope at {time}`) end
+			previous, top = at, math.max(top, speed)
+		end
+		expect.near(select(1, Locomotion.roll(ROLL.time - 1e-7)), ROLL.distance, 1e-4, "arrives without a step")
+		expect.truthy(Locomotion.roll(0.1) > 1, "gone within a tenth of a second")
+		expect.truthy(Locomotion.roll(ROLL.evadeTo) > ROLL.distance * 0.6, "most of the way while nothing can hit")
+		local _, last = Locomotion.roll(ROLL.time - 1e-6)
+		expect.truthy(last < 4, `ends at {last} studs/s`)
+		return string.format("top speed %.1f studs/s, %.1f studs untouchable", top, Locomotion.roll(ROLL.evadeTo) - Locomotion.roll(ROLL.evadeFrom))
+	end)
+
+	t.test("roll: goes where its yaw says, whatever the keys and the camera do meanwhile, at any frame rate", function()
+		for facing = -3, 3 do
+			for _, case in { { 0, -FORWARD }, { math.pi, FORWARD }, { -math.pi / 2, RIGHT }, { math.pi / 2, -RIGHT } } do
+				local world = CFrame.Angles(0, facing, 0):VectorToWorldSpace(case[2])
+				expect.near((Locomotion.direction(facing, case[1]) - world).Magnitude, 0, 1e-5, "direction")
+				local d = (Locomotion.bearing(facing, world) - case[1] + math.pi) % (2 * math.pi) - math.pi
+				expect.near(d, 0, 1e-5, "and back")
+			end
+		end
+		local p = Locomotion.params("Player")
+		for _, hz in { 15, 30, 60, 144 } do
+			local s = Locomotion.new(0.4)
+			run(s, p, { wish = RIGHT, face = 0.4, mode = "Normal" }, 0.5, hz)
+			local travel, clock = Vector3.zero, 0
+			while clock < Locomotion.ROLL.time do
+				clock += 1 / hz
+				travel += Locomotion.step(s, p, { wish = RIGHT, face = 2.5, mode = "Normal", action = rolling(1.1), actionT = clock }, 1 / hz)
+				if clock < Locomotion.ROLL.time then expect.near(s.yaw, 0.4, 1e-6, "the body does not turn in a roll") end
+			end
+			-- the last frame may already hold a few steps of walking
+			local along = travel:Dot(Locomotion.direction(0.4, 1.1))
+			expect.near(along, Locomotion.ROLL.distance, 0.25, `{hz} Hz`)
+			expect.truthy((travel - Locomotion.direction(0.4, 1.1) * along).Magnitude < 0.6, `straight at {hz} Hz`)
+			local stop = run(s, p, { wish = Vector3.zero, mode = "Normal" }, 0.5, hz)
+			expect.truthy(stop.Magnitude < 0.6, `and then stands: {stop.Magnitude}`)
+		end
+	end)
+
+	t.test("roll: its distance is exact when the clock and the frames disagree, when it is heard of late, and twice in a row", function()
+		local p = Locomotion.params("Player")
+		local function roll(late, wobble, s)
+			local travel, clock, frame = Vector3.zero, late, 0
+			while clock < Locomotion.ROLL.time do
+				frame += 1
+				clock += 1 / 60 + wobble * (if frame % 2 == 0 then 1 else -1) -- the clock the client reads, not the frame's length
+				travel += Locomotion.step(s, p, { wish = Vector3.zero, mode = "Normal", action = rolling(0, if frame > 6 then 9 else 0), actionT = clock }, 1 / 60)
+			end
+			return travel:Dot(-FORWARD)
+		end
+		for _, wobble in { 0, 0.003, 0.02 } do
+			expect.near(roll(0, wobble, Locomotion.new(0)), Locomotion.ROLL.distance, 0.12, `clock wobbling by {wobble} s`)
+		end
+		expect.near(roll(0.06, 0, Locomotion.new(0)), Locomotion.ROLL.distance, 0.12, "heard of 60 ms late")
+		expect.truthy(roll(0.3, 0, Locomotion.new(0)) < 4.5, "heard of far too late, the body is not thrown after it")
+		local s = Locomotion.new(0)
+		roll(0, 0, s)
+		expect.near(roll(0, 0, s), Locomotion.ROLL.distance, 0.12, "the second of two")
+	end)
+
+	t.test("dash: a move that dashes covers its distance in its active window, forward, and stops where it is stopped", function()
+		local Weapons = require(Core.Weapons)
+		local move = table.clone(Weapons.get("Katana").moves.Kesa)
+		move.ultimate = { kind = "Dash", distance = 9 }
+		Weapons.all.Katana.moves.Kesa, move = move, Weapons.all.Katana.moves.Kesa
+		local dash = Weapons.all.Katana.moves.Kesa
+		local ok, why = pcall(function()
+			local p = Locomotion.params("Player")
+			for _, case in { { nil, 9 }, { dash.startup + dash.active / 3, 3 } } do
+				local action = { id = 1, kind = "Attack", weapon = "Katana", move = "Kesa", limb = "RightArm", pitch = 0, startup = dash.startup, duration = 0.6, stopAt = case[1] }
+				local s, travel, clock = Locomotion.new(0), Vector3.zero, 0
+				for _ = 1, 40 do
+					clock += 1 / 60
+					local before = clock <= dash.startup
+					local d = Locomotion.step(s, p, { wish = RIGHT * 0, mode = "Normal", action = action, actionT = clock }, 1 / 60)
+					if before then expect.truthy(d.Magnitude < 0.3, "nothing before the window") end
+					travel += d
+				end
+				expect.near(-travel.Z, case[2], 0.35, "studs forward")
+			end
+		end)
+		Weapons.all.Katana.moves.Kesa = move
+		if not ok then error(why, 0) end
+	end)
+
+	t.test("knocked down or held, a body does not walk", function()
+		local p = Locomotion.params("Player")
+		for _, action in { { id = 1, kind = "Stagger", move = "Knockdown", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1.3 }, { id = 1, kind = "Held", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1, by = 2 } } do
+			local s, clock = Locomotion.new(0), 0
+			local travel = 0
+			for _ = 1, 30 do
+				clock += 1 / 60
+				travel += Locomotion.step(s, p, { wish = FORWARD, mode = "Normal", action = action, actionT = clock }, 1 / 60).Magnitude
+			end
+			expect.equal(travel, 0, action.kind)
+		end
+	end)
+
 	local function fighter(arena, kit, frame)
 		return arena:spawn({ kitName = kit, frame = frame, weapon = "Sword" })
 	end
@@ -498,6 +610,122 @@ return function(t)
 			x += 12 / 60
 			expect.truthy(runner:check(Vector3.new(x, ROOT, 0), 1 + frame / 60, 6, { hop = true, air = 0 }).accepted, `latency {frame}`)
 		end
+	end)
+
+	-- A two-legged player's capsule as the server sees it. at(time) = where the client really is; the server starts its
+	-- rolls when it hears of them. Returns how far the server let it get, rejected samples, times it was put back.
+	local WALK, SPAN = 12, Locomotion.ROLL.time
+	local function watch(at, seconds, options)
+		local o = options or {}
+		local random = Random.new(o.seed or 1)
+		local guard = MovementGuard.new(Vector3.new(at(0), ROOT, 0), 0)
+		local rejected, corrected, shown = 0, 0, 0
+		for frame = 1, math.round(seconds * 60) do
+			local now = frame / 60
+			for i, start in o.rolls or {} do
+				local since = now - start - (o.event or 0)
+				if since >= 0 and since < SPAN then
+					guard:grant(i, Locomotion.ROLL.distance, SPAN, now) -- at every step of it, as PlayerBinding does
+				end
+			end
+			-- what physics replication shows is late, by an amount that wanders and never goes back
+			local stalled = o.stall and now > o.stall[1] and now < o.stall[2]
+			if not stalled then
+				shown = math.max(shown, now - (o.late or 0) - random:NextNumber(0, o.jitter or 0))
+			end
+			local verdict = guard:check(Vector3.new(at(shown), ROOT, 0), now, WALK, { hop = false, air = 0 })
+			rejected += if verdict.accepted then 0 else 1
+			corrected += if verdict.correct then 1 else 0
+		end
+		return guard.position.X, rejected, corrected
+	end
+	-- Walks at `speed` and does the rolls: `studs` in the time of one, from each start.
+	local function mover(speed, rolls, studs)
+		return function(time)
+			local x, left = 0, time
+			for _, start in rolls do
+				local t = math.clamp(time - start, 0, SPAN)
+				x += Locomotion.roll(t) * (studs or 7) / 7
+				left -= t
+			end
+			return x + speed * math.max(0, left)
+		end
+	end
+
+	t.test("movement guard: honest rolls pass at any ping, with jitter, after a stall and three in a row", function()
+		local worst = 0
+		for _, rolls in { { 1 }, { 1, 1 + SPAN }, { 1, 1 + SPAN, 1 + 2 * SPAN }, { 0.05 }, { 1, 2, 3, 4 } } do
+			for _, case in {
+				{}, { event = 0.05, late = 0.05 }, { event = 0.05, late = 0.09, jitter = 0.05 }, { event = 0.15, late = 0.15, jitter = 0.05 },
+				{ event = 0.03, late = 0.12, jitter = 0.03 }, { event = 0.1, late = 0.04, jitter = 0.02 },
+			} do
+				for seed = 1, 4 do
+					local o = table.clone(case)
+					o.rolls, o.seed = rolls, seed
+					local got, rejected, corrected = watch(mover(WALK, rolls), 7, o)
+					expect.equal(corrected, 0, `put back with {#rolls} rolls, event {case.event}, late {case.late}`)
+					worst = math.max(worst, rejected)
+					expect.truthy(got > 7 * #rolls, "and it got there")
+				end
+			end
+		end
+		-- the connection freezes just before the roll, or in the middle of it, and then everything is there at once
+		for _, stall in { { 0.8, 1.2 }, { 1.2, 1.6 }, { 0.6, 1 } } do
+			local rolls = { math.max(1, stall[2] - 0.1) }
+			local _, _, corrected = watch(mover(WALK, rolls), 4, { rolls = rolls, stall = stall, late = 0.05, event = 0.05 })
+			expect.equal(corrected, 0, `put back after a stall from {stall[1]} to {stall[2]}`)
+		end
+		expect.truthy(worst <= 2, `{worst} samples rejected`)
+		return `at most {worst} samples rejected in one run`
+	end)
+
+	t.test("movement guard: a roll without leave, two at once or a longer one get nobody further than the server granted", function()
+		local seconds, slack = 6, MovementGuard.SLACK
+		local burst = WALK * slack * MovementGuard.WINDOW + MovementGuard.MARGIN
+		-- without leave: rolls back to back, never granted, are at best a sprint within the tolerance of walking
+		local many = {}
+		for i = 0, 10 do many[i + 1] = i * SPAN end
+		local free = watch(mover(0, many), seconds)
+		expect.truthy(free <= WALK * slack * seconds + MovementGuard.MARGIN, `rolling without leave got {free}`)
+		-- faster ones, never granted
+		local fast, rejected = watch(mover(0, many, 14), seconds)
+		expect.truthy(fast <= WALK * slack * seconds + burst and rejected > 30, `double rolls without leave got {fast}`)
+		-- one granted, and in its time the client covers more: another roll at the same moment, or a longer one
+		for _, studs in { 10, 14, 21 } do
+			local starts = 2
+			local at = mover(WALK, { starts }, studs)
+			local honest = mover(WALK, { starts })
+			local _, _, corrected = watch(at, starts + SPAN + 0.02, { rolls = { starts } })
+			local got = watch(at, starts + SPAN, { rolls = { starts } })
+			expect.truthy(got <= honest(starts + SPAN) + MovementGuard.RIDE_MARGIN + 0.01, `a roll of {studs} studs got {got - honest(starts)}`)
+			expect.truthy(corrected > 0, `a roll of {studs} studs is put back`)
+		end
+		-- a grant is not collected by asking again, and is worth nothing later
+		local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		for frame = 1, 30 do
+			guard:grant(1, 7, SPAN, frame / 60)
+			guard:check(Vector3.new(0, ROOT, 0), frame / 60, WALK, { hop = false, air = 0 })
+		end
+		-- it stood still for half a second, which may have hidden as much walking: one roll and that, not thirty rolls
+		expect.truthy(not guard:check(Vector3.new(7 + burst + 0.5, ROOT, 0), 0.51, WALK, { hop = false, air = 0 }).accepted, "granted at every step, it counts once")
+		local later = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		later:grant(1, 7, SPAN, 0)
+		for frame = 1, 120 do later:check(Vector3.new(0, ROOT, 0), frame / 60, WALK, { hop = false, air = 0 }) end
+		expect.equal(later.ride, nil, "forgotten")
+		expect.truthy(not later:check(Vector3.new(burst + 1, ROOT, 0), 2.02, WALK, { hop = false, air = 0 }).accepted, "a saved roll adds nothing")
+		return `ungranted rolls for {seconds} s: {math.round(free)} studs, walking {WALK * seconds}`
+	end)
+
+	t.test("movement guard: the server knows how far each action may carry a player, and pins one who lies down", function()
+		local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
+		local studs, seconds = PlayerBinding.ride(rolling(0))
+		expect.equal(studs, Locomotion.ROLL.distance); expect.equal(seconds, SPAN)
+		expect.equal(PlayerBinding.ride({ kind = "Attack", weapon = "Longsword", move = "Slash" }), 0)
+		expect.equal(PlayerBinding.ride(nil), 0)
+		local whole = { alive = true, locomotion = "Normal" }
+		expect.equal(PlayerBinding.speedFor(whole, { kind = "Stagger", move = "Knockdown" }, 0.1), PlayerBinding.WALK_SPEED, "it may not know yet")
+		expect.equal(PlayerBinding.speedFor(whole, { kind = "Stagger", move = "Knockdown" }, 0.5), PlayerBinding.PINNED)
+		expect.equal(PlayerBinding.speedFor(whole, { kind = "Attack", move = "Slash" }, 0.5), PlayerBinding.WALK_SPEED)
 	end)
 
 	t.test("movement guard: a player's hop reaches the body as height", function()

@@ -27,7 +27,48 @@ each chain. A pivot is the joint at the bone's upper end.
   UpperArm; LowerArm -> Forearm; Hand, fingers, thumb -> Hand; UpperLeg -> Thigh; LowerLeg -> Shin; Foot, ToeBase -> Foot.
 - **Rest pose of the runtime (I-pose):** standing upright, arms hanging straight down, palms towards the body, legs straight, feet
   flat and pointing forward. A source mesh in another pose is posed into this one before it is voxelised, so that limbs run along the grid.
-- Other anatomies use other bone lists; nothing outside the biped animator may assume these names.
+- Other anatomies use other bone lists; nothing outside `Anatomy` and the animators may assume these names.
+
+## Monsters: bones, order, sizes
+Kit data names its anatomy: `anatomy = "Ravager"` (without it: `"Biped"`). Parents come before children, a pivot is the joint at the bone's
+upper (nearer the root) end, axes and exporter as above. Bones may be added at the end of a list, never renamed or moved.
+
+**Ravager**: 10 to 12 studs, voxel 0.4, at most 2600 cells. The 16 biped bones in their order, so every biped clip fits, then
+| # | bone | parent | for |
+|---|---|---|---|
+| 17 | `Jaw` | Head | roar |
+| 18, 19 | `LeftFingers`, `RightFingers` | LeftHand, RightHand | closing around what `Seize` takes; the thumb stays with the hand |
+
+Rest pose is the I-pose of the bipeds: legs straight, arms hanging, although the arms are long (hands end above the ground, between knee and
+ankle) and the head sits in front of the chest. The stoop belongs to the animation. `grips`: `LeftHand`, `RightHand` = centre of the fist.
+
+**Colossus**: 14 to 17 studs, voxel 0.5, at most 3200 cells, plates included. The 16 biped bones in their order, then
+| # | bone | parent | for |
+|---|---|---|---|
+| 17 | `Core` | Torso | the vital part: 3 x 3 x 3 cells or a little more in the middle of the chest, directly behind the plate `Chest`, all of its cells and nothing else on this bone; pivot = its centre |
+
+Plates (below) one cell thick, each one connected patch lying on flesh: `LeftShin, RightShin, LeftThigh, RightThigh, Chest, LeftShoulder,
+RightShoulder, Back`. Bare flesh shows at knees, hips, waist, elbows and neck. `grips`: `LeftHand`, `RightHand`.
+
+**Stalker**: 4 to 5 studs at the back, 7 to 9 long, voxel 0.25, at most 2600 cells (finer than the other two: at 0.4 a leg would be 2 x 2 cells).
+| # | bone | parent |
+|---|---|---|
+| 1 to 3 | `Pelvis, Spine, Chest` | root, Pelvis, Spine |
+| 4 to 6 | `Neck, Head, Jaw` | Chest, Neck, Head |
+| 7 to 9 | `Tail1, Tail2, Tail3` | Pelvis, Tail1, Tail2 |
+| 10 to 12 | `FrontLeftUpper, FrontLeftLower, FrontLeftPaw` | Chest, then down the chain |
+| 13 to 15 | `FrontRightUpper, FrontRightLower, FrontRightPaw` | Chest, ... |
+| 16 to 18 | `BackLeftUpper, BackLeftLower, BackLeftPaw` | Pelvis, ... |
+| 19 to 21 | `BackRightUpper, BackRightLower, BackRightPaw` | Pelvis, ... |
+
+Rest pose: standing on four straight, vertical legs, spine level, neck and head straight forwards (-Z), tail straight backwards (+Z), jaw
+closed. The hind paw carries heel and toes. Pivot of `Pelvis`: between the hips; of `Spine` and `Chest`: where they bend, on the spine's line.
+`grips`: `FrontLeftPaw`, `FrontRightPaw` = middle of the claws; `Jaw` = between the front teeth.
+The body turns around the middle of its grid: pad the grid with empty cells in x and z until that is the point between the four paws (1 cell off is
+fine).
+
+For all three: an empty column separates the legs from each other, and arms from the trunk, below the joint. A limb hangs on by at least
+9 cells of flesh (plates do not count), the neck by at least 12. One connected body, as ever.
 
 ## Voxel characters
 - Cell size **0.2 studs** for every character. Budget: player and fighter up to 1600 occupied cells, brute up to 3200.
@@ -42,11 +83,22 @@ return {
 	size = { 17, 31, 9 },                            -- cells x, y, z (Roblox axes, from the minimum corner)
 	bones = { { "Pelvis", "", 8.5, 14, 4.5 }, ... }, -- name, parent, pivot in cells
 	grips = { LeftHand = { 1.5, 13, 4.5 }, RightHand = { ... } }, -- centre of the fist, cells
-	palette = { { 198, 162, 134, "SmoothPlastic" }, ... },  -- sRGB 0-255 and Enum.Material name; at most 100 entries
+	anatomy = "Biped",                               -- a module of VoxelCore/Anatomy; may be left out for a biped
+	palette = { { 198, 162, 134, "SmoothPlastic" }, ... },  -- sRGB 0-255, Enum.Material name, toughness?, plate?; at most 100 entries
 	flesh = 7,                                       -- palette entry shown where a cut opened the body
 	cells = "120 0 0 3 1 4 ...",                     -- runs of count, bone, paint; 0 0 = empty; x fastest, then y, then z
 }
 ```
+**Toughness**, optional 5th field of a palette entry, 1 to 255: what a voxel of that paint endures. Flesh, cloth and leather: 100, or leave it out. A blade
+does 130 per contact, so up to 130 it goes at once; from 131 on it cracks and stops the blade, and the second cut at the same place takes it.
+Iron: 200. Stone plates of the Colossus: 255.
+
+**Plate**, optional 6th field: the name of the armour plate that the cells of this paint belong to. Several paints may carry the same name; left and right
+are two names, so the same colour needs two entries. When less than its share is left, all that remains of a plate falls off as one piece.
+Cells of a plate are not flesh: they hold no limb on and do not count for its health, so there must be a whole body underneath. Names in use:
+`Helmet, Chest, Back, LeftShoulder, RightShoulder, LeftForearm, RightForearm, LeftThigh, RightThigh, LeftShin, RightShin, Shield`. A shield is
+a plate named `Shield` on the bone `LeftForearm`. Armour that shall only be hard, and never fall off, has a toughness and no plate.
+
 Names: `Player` (from BaseHumanoid, whose source is never changed), `Raider` (standard fighter), `Brute` (heavy).
 
 ## Weapons

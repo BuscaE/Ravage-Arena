@@ -5,6 +5,7 @@
 -- Per simulation step: step() -> the body has moved -> sweeps -> commits -> settle(). stateAt(alpha) gives the state at any
 -- fraction of the step, so a weapon is tested against the pose a body really had at that instant.
 
+local Debris = game:GetService("Debris")
 local Core = game:GetService("ReplicatedStorage").VoxelCore
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
@@ -231,6 +232,17 @@ function Character.dropWeapon(self: Character): Model?
 	return model
 end
 
+-- One of a pair of blades falls with the arm that held it. Nobody can use a single one, so it is only something to see.
+function Character.dropBlade(self: Character, limb: string)
+	local model = WeaponModel.build(self.now.weapon :: string, self.world.options.collisionGroup)
+	local handle = model.PrimaryPart :: BasePart
+	handle.CFrame = self:gripAt(1, limb)
+	model.Parent = self.world.folder
+	WeaponModel.release(model)
+	handle.AssemblyLinearVelocity = (handle.CFrame.Position - self:gripAt(0, limb).Position) / self.dt
+	Debris:AddItem(model, Config.LooseCubeLifetime)
+end
+
 -- The body shakes under a blow. yaw: where it pushes, seen from the body (0 = backwards, positive = to the left).
 function Character.flinch(self: Character, yaw: number, power: number)
 	self.now = table.clone(self.now)
@@ -274,7 +286,7 @@ function Character.act(self: Character, action: Pose.Action?, options: SwingOpti
 		local weapon = Weapons.get(action.weapon)
 		local limb = action.limb
 		self.attack = Attack.held({
-			id = action.id, move = weapon.moves[action.move :: string], boxes = weapon.boxes,
+			id = action.id, move = weapon.moves[action.move :: string], boxes = Weapons.boxes(weapon, action.move),
 			gripAt = function(alpha: number)
 				return self:gripAt(alpha, limb)
 			end,
@@ -322,6 +334,7 @@ function Character.refresh(self: Character): Attack.Attack?
 			end
 		end
 	end
+	local before = self.now.missing
 	self.now = table.clone(self.now)
 	self.now.missing = missing
 	self.now.supports = Pose.supports(self.rig, s.bones, s.grid.voxelSize, function(bone)
@@ -330,16 +343,27 @@ function Character.refresh(self: Character): Attack.Attack?
 	local running = self.attack
 	local action = self.now.action
 	local dead = s.status ~= nil and not s.status.alive
-	if self.now.weapon and (released or dead or not self:holding()) then
+	local weapon = self.now.weapon
+	local other = if weapon and not released and not dead and Weapons.get(weapon).dual then self:handFor(weapon) else nil
+	if other then
+		for _, limb in Weapons.get(weapon :: string).limbs do
+			if missing[limb] and not before[limb] then
+				self:dropBlade(limb)
+				self.now.hand = other
+			end
+		end
+	end
+	if weapon and (released or dead or not self:holding()) then
 		self:dropWeapon()
 	end
+	local wielded = action and Weapons.all[action.weapon]
 	if released then
 		self.active = false -- World let the body go: it is physics now
 	elseif dead then
 		if action and action.kind == "Death" then
 			return nil
 		end
-	elseif not action or action.kind == "Stagger" or not (missing[action.limb] or (action.weapon ~= "Kick" and self.now.weapon == nil)) then
+	elseif not action or action.kind == "Stagger" or not (missing[action.limb] or (wielded and wielded.hands > 0 and self.now.weapon == nil)) then
 		return nil
 	end
 	self:act(nil)
@@ -401,14 +425,15 @@ function Character.destroy(self: Character)
 	self.active = false
 end
 
--- Commits finished swings, then the swings that this cut short, until nothing changes. Every swing is committed once.
-function Character.commit(world: World.World, characters: { Character }, finished: { Attack.Attack }): { World.Report }
+-- Commits finished swings and what running ones have left behind, then the swings that this cut short, until nothing
+-- changes. Every swing ends once.
+function Character.commit(world: World.World, characters: { Character }, finished: { Attack.Attack }, running: { Attack.Attack }?): { World.Report }
 	local reports = {}
-	while #finished > 0 do
-		for _, r in world:commitAll(finished) do
+	while #finished > 0 or running do
+		for _, r in world:commitAll(finished, running) do
 			table.insert(reports, r)
 		end
-		finished = {}
+		finished, running = {}, nil
 		for _, c in characters do
 			local ended = c:refresh()
 			if ended then
@@ -440,6 +465,7 @@ function Character.updateAll(world: World.World, characters: { Character }, dt: 
 	debug.profileend()
 	debug.profilebegin("VoxelSweep")
 	finished = {}
+	local passing = {}
 	for _, c in characters do
 		local attack = c.attack
 		if attack then
@@ -447,6 +473,8 @@ function Character.updateAll(world: World.World, characters: { Character }, dt: 
 			world:sweep(attack, segments)
 			if done then
 				table.insert(finished, attack)
+			elseif world:landed(attack) then
+				table.insert(passing, attack)
 			end
 			if attack:phase() == "Idle" then
 				c:act(nil)
@@ -454,7 +482,7 @@ function Character.updateAll(world: World.World, characters: { Character }, dt: 
 		end
 	end
 	debug.profileend()
-	for _, r in Character.commit(world, characters, finished) do
+	for _, r in Character.commit(world, characters, finished, passing) do
 		table.insert(reports, r)
 	end
 	return reports

@@ -62,6 +62,20 @@ function SwingPose.angle(move: Weapons.Move, startup: number, t: number): number
 	return arc.to + way * on * (1 - math.exp(-speed * (after - move.active) / on))
 end
 
+-- A stab at action time t: where the weapon points, which way its edge lies, and how far along that line the grip is
+-- from the shoulder (studs): drawn back until the active window, driven out in it, pulled back afterwards.
+function SwingPose.thrust(move: Weapons.Move, pitch: number, startup: number, t: number, side: number): (Vector3, Vector3, number)
+	local dir, edge = SwingPose.at(move.arc, pitch, 0, side)
+	local way = move.thrust :: Weapons.Thrust
+	local after = t - startup
+	local out = Weapons.progress(move, after / move.active)
+	if after > move.active then
+		local s = math.min(1, (after - move.active) / (0.6 * move.recovery))
+		out = 1 - s * s * (3 - 2 * s)
+	end
+	return dir, edge, way.from + (way.to - way.from) * out
+end
+
 -- Orientation whose -Z is `dir` and whose X (the cutting edge) is as close to `edge` as that allows.
 function SwingPose.frame(dir: Vector3, edge: Vector3): CFrame
 	local z = -dir.Unit
@@ -85,6 +99,16 @@ function SwingPose.solve(root: Vector3, mid: Vector3, tip: Vector3, bend: number
 	local rest = SwingPose.frame(v0, Vector3.zAxis:Cross(v0))
 	local upper = parent.Rotation:Inverse() * SwingPose.frame(dir, edge) * rest:Inverse()
 	return upper, lower, lower:Inverse() * rest
+end
+
+-- The bend at which the tip of such a limb is `distance` from its root, or as near to that as it can get.
+function SwingPose.bendFor(root: Vector3, mid: Vector3, tip: Vector3, distance: number): number
+	local u, v = mid - root, tip - mid
+	local cos = u.Y * v.Y + u.Z * v.Z -- |u + X(bend) * v|^2, written out; the limb hangs, so the sine part is small
+	local sin = u.Z * v.Y - u.Y * v.Z
+	local want = (distance * distance - u:Dot(u) - v:Dot(v) - 2 * u.X * v.X) / 2
+	local size = math.sqrt(cos * cos + sin * sin)
+	return math.atan2(sin, cos) + math.acos(math.clamp(want / size, -1, 1))
 end
 
 -- Upper and lower rotations that only point the limb at `dir` (the other hand reaching for a two-handed grip).

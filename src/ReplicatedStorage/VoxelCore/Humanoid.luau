@@ -222,6 +222,12 @@ local function strike(base: Posture, action: Pose.Action, u: number): Posture
 	local l = Humanoid.limbs[action.limb]
 	local bones, grip = table.clone(base.bones), table.clone(base.grip)
 	local d, t = SwingPose.direction(move.arc, action.pitch, u, l.side)
+	local bend = w.bend
+	if move.thrust then
+		local along: number
+		d, t, along = SwingPose.thrust(move, action.pitch, 0, u * move.active, l.side)
+		bend = SwingPose.bendFor(l.root, l.mid, l.tip, along / Config.BaseVoxelSize)
+	end
 	local parent = CFrame.identity
 	bones[B.Pelvis] = CFrame.identity
 	if l.kind == "Arm" then
@@ -233,7 +239,7 @@ local function strike(base: Posture, action: Pose.Action, u: number): Posture
 		bones[B.Torso] = X(0.15)
 		bones[B.Neck] = X(-0.1)
 	end
-	local upper, lower, hold = SwingPose.solve(l.root, l.mid, l.tip, w.bend, parent, d, t)
+	local upper, lower, hold = SwingPose.solve(l.root, l.mid, l.tip, bend, parent, d, t)
 	bones[l.upper], bones[l.lower] = upper, lower
 	grip[action.limb] = hold
 	if w.hands == 2 then

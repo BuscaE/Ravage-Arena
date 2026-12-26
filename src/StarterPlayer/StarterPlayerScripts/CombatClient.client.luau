@@ -17,6 +17,7 @@ local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
 local CombatSound = require(script.Parent.CombatSound)
 local Mover = require(script.Parent.Mover)
+local Pieces = require(script.Parent.Pieces)
 
 local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
 local intentRemote = net:WaitForChild("Intent") :: RemoteEvent
@@ -66,8 +67,12 @@ workspace.ChildAdded:Connect(guardAgainst)
 
 local shown = CombatEffects.new(particles)
 
+local mover: Mover.Mover
 local world = ClientWorld.new({
 	parent = bodies,
+	shove = function(velocity: Vector3)
+		mover:shove(velocity)
+	end,
 	pose = Pose,
 	kit = Kit.get,
 	weapons = Weapons,
@@ -78,6 +83,16 @@ local world = ClientWorld.new({
 	end,
 })
 
+task.spawn(function()
+	local folder: Instance = workspace
+	for _, name in Protocol.PIECES do
+		folder = folder:WaitForChild(name)
+	end
+	Pieces(folder, function(stamp: number, of: number?, by: number?): number
+		return world:wait(stamp, of, by, workspace:GetServerTimeNow())
+	end)
+end)
+
 local feel = CombatFeel.new(world, shown, CombatSound.new(particles))
 
 local function ownHumanoid(): Humanoid?
@@ -85,7 +100,7 @@ local function ownHumanoid(): Humanoid?
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
-local mover = Mover.new(function(): Mover.Self?
+mover = Mover.new(function(): Mover.Self?
 	local own = world.fighters[world.yourId]
 	if not own then
 		return nil
@@ -107,10 +122,6 @@ worldRemote.OnClientEvent:Connect(function(payload: unknown)
 	local message = Protocol.decode(payload)
 	if not message then
 		warn("unreadable message from the server")
-		return
-	end
-	if message.type == "shove" then
-		mover:shove(message.velocity)
 		return
 	end
 	world:receive(message)
@@ -172,8 +183,10 @@ local function nextSequence(): number
 	sequence = (sequence + 1) % 65536
 	return sequence
 end
-local function send(kind: Protocol.IntentKind, move: number)
-	intentRemote:FireServer(Protocol.encodeIntent({ seq = nextSequence(), kind = kind, move = move, pitch = aim() }))
+local function send(kind: Protocol.IntentKind, move: number): number
+	local seq = nextSequence()
+	intentRemote:FireServer(Protocol.encodeIntent({ seq = seq, kind = kind, move = move, pitch = aim() }))
+	return seq
 end
 
 local function attack(move: string)
@@ -181,9 +194,18 @@ local function attack(move: string)
 	if not index then
 		return
 	end
-	send("Attack", index)
+	local seq = send("Attack", index)
 	-- Kicks are not predicted: only the held weapon's moves are.
-	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow())
+	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow(), seq)
+end
+
+local function roll()
+	if not world:canRoll() then
+		return
+	end
+	local seq, yaw = nextSequence(), mover:rollYaw()
+	intentRemote:FireServer(Protocol.encodeIntent({ seq = seq, kind = "Roll", move = 0, pitch = 0, yaw = yaw }))
+	world:roll(yaw, workspace:GetServerTimeNow(), seq)
 end
 
 local place = 1 -- of the loadout, last asked for
@@ -219,6 +241,14 @@ local actions = {
 	end,
 	pickup = function()
 		send("Pickup", 0)
+	end,
+	roll = roll,
+	ultimate = function()
+		local own = world.fighters[world.yourId]
+		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
+		if weapon and weapon.ultimate then
+			attack(weapon.ultimate)
+		end
 	end,
 }
 CombatInput(actions)

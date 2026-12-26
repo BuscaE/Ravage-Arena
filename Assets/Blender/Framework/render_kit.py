@@ -25,7 +25,7 @@ def read_kit(path):
     voxel = float(re.search(r"voxel = ([\d.]+)", text).group(1))
     size = [int(v) for v in re.search(r"size = \{ (\d+), (\d+), (\d+) \}", text).groups()]
     palette = [(int(r), int(g), int(b), m) for r, g, b, m in
-               re.findall(r'\{ (\d+), (\d+), (\d+), "(\w+)" \}', text)]
+               re.findall(r'\{ (\d+), (\d+), (\d+), "(\w+)"(?:, \d+)?(?:, "\w+")? \}', text)]
     bones = [m for m in re.findall(r'\{ "(\w+)", "\w*", ([\d.-]+), ([\d.-]+), ([\d.-]+) \}', text)]
     runs = [int(v) for v in re.search(r'cells = "([^"]*)"', text).group(1).split()]
     cells, index = {}, 0

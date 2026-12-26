@@ -4,13 +4,17 @@ return {
 	-- Mannequin. Height stays 5.4 studs; resolution multiplies voxel density.
 	BaseVoxelSize = 0.3, -- studs, at resolution 1
 	Resolution = 1, -- 1 = 342 voxels, 2 = 2736, 3 = 9234
-	VoxelDurability = 100, -- blades destroy whatever they cross, blunt weapons take it away in parts
+	VoxelDurability = 100, -- of flesh; armour has more (toughness of its paint). Blades destroy flesh they cross, blunt weapons take it away in parts
 
 	-- Sword sweep
 	SweepTickRate = 240, -- Hz; weapon path is sampled on this fixed clock, independent of frame rate
 	RotationTolerance = 0.05, -- voxels; max blade-tip error from treating a substep as pure translation
 	ContactEpsilon = 1e-3, -- voxels; overlap must exceed this, so exact face contact is a miss
 	MaxSubstepsPerTick = 64,
+
+	-- A blade against armour, by the amount met and not by single voxels: it runs past a stray one.
+	BladeJam = 0.16, -- square studs of armour that hold a cut: 4 voxels of 0.2, never fewer than 2
+	BladeBite = 0.01, -- seconds in which the edge still cracks armour after it was held; it no longer reaches flesh
 
 	-- Structure
 	-- A one-voxel bridge snaps when the lighter side holds more than BridgeStrength / voxelSize voxels.

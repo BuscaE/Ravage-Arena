@@ -23,7 +23,7 @@ local LOADOUT = { "Longsword", "Katana", "Hammer" }
 Players.CharacterAutoLoads = false
 
 local folder = Instance.new("Folder")
-folder.Name = "Combat"
+folder.Name = Protocol.PIECES[1]
 folder.Parent = workspace
 local floor = Instance.new("Part")
 floor.Name = "Floor"
@@ -33,7 +33,7 @@ floor.Color = Color3.fromRGB(75, 80, 90)
 floor.Anchored = true
 floor.Parent = folder
 local structures = Instance.new("Folder")
-structures.Name = "Structures"
+structures.Name = Protocol.PIECES[2]
 structures.Parent = folder
 -- Standing bodies exist as parts on the server only: the engine does not replicate what is inside a server-made Camera.
 -- Clients draw their own (and warn if that ever changes).
@@ -116,11 +116,17 @@ arena.listener = {
 	removed = function(f: any)
 		replicator:removed(f)
 	end,
-	damaged = function(f: any, cells: { number }, velocity: Vector3)
-		replicator:damaged(f, cells, velocity)
+	damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?)
+		replicator:damaged(f, cells, velocity, by)
 	end,
 	shove = function(f: any, velocity: Vector3)
 		binding:shove(f, velocity)
+	end,
+	impact = function(e: any)
+		replicator:impact(e)
+	end,
+	vitals = function(f: any)
+		replicator:vitals(f)
 	end,
 }
 
@@ -191,7 +197,11 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if not intent or not fighter then
 		return
 	end
-	arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	-- Only what a client shows before it is told needs a no.
+	if not ok and (intent.kind == "Attack" or intent.kind == "Roll") then
+		replicator:refused(player, intent.seq, why or "")
+	end
 end)
 helloRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if Protocol.decodeHello(payload) == Protocol.VERSION then
@@ -239,5 +249,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 	end
 	arena:step(dt)
 	binding:step(now)
+	replicator:mark(structures)
 	replicator:step(dt)
 end)

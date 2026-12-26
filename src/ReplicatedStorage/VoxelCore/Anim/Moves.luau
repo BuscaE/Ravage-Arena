@@ -92,6 +92,19 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 	end)
 end
 
+-- A stab: the weapon lies on the line of aim and the hand travels along it.
+local function stab(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, t: number, weight: number)
+	local k = scene.k
+	local arm = k.arms[if action.limb == "LeftArm" then 2 else 1]
+	local dir, edge, along = SwingPose.thrust(move, action.pitch, action.startup, t, arm.side)
+	local trunk = Skeleton.trunk(k, p)
+	local origin = k.pelvis + k.torso + arm.shoulder
+	Skeleton.place(arm, p, trunk, Skeleton.hand(arm, p, trunk):Lerp(origin + dir * math.min(along, k.arm), weight))
+	Skeleton.point(arm, p, trunk, weight, function(): CFrame
+		return SwingPose.frame(dir, edge)
+	end)
+end
+
 -- The foot of a kick travels along the arc; the clip says how far the leg is stretched.
 local function thrust(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, th: number, weight: number)
 	local k = scene.k
@@ -261,6 +274,8 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		end
 		if kicking then
 			thrust(scene, out, action, move, th, weight)
+		elseif move.thrust then
+			stab(scene, out, action, move, at, weight)
 		else
 			follow(scene, out, action, move, th, weight)
 		end

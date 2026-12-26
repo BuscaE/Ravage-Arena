@@ -22,7 +22,8 @@ export type Blade = {
 }
 -- hits maps cell index -> blade velocity at first contact (studs/s, grid-local axes). at holds the attack time of that
 -- contact when the caller passes `time`, so "first contacted" can be decided across bones and boxes.
-export type Hits = { map: { [number]: Vector3 }, at: { [number]: number }, order: { number }, duplicates: number }
+-- due: World asks again at this attack time whether the weapon has left the body.
+export type Hits = { map: { [number]: Vector3 }, at: { [number]: number }, order: { number }, duplicates: number, due: number? }
 export type Stats = { substeps: number, candidates: number, tests: number, capped: boolean }
 
 local BladeSweep = {}
