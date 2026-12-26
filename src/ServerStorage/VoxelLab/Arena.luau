@@ -25,6 +25,7 @@ local Obstacles = require(script.Parent.Obstacles)
 local Impacts = require(script.Parent.Impacts)
 local Ultimates = require(script.Parent.Ultimates)
 local Lead = require(script.Parent.Lead)
+local Harm = require(script.Parent.Harm)
 
 export type Fighter = {
 	id: number, kitName: string,
@@ -44,6 +45,7 @@ export type Fighter = {
 	safe: boolean?, -- no fighter can harm it
 	rolled: number?, -- when it was last in the middle of a roll
 	wronged: { by: Fighter, at: number }?, -- whose blow, quake or parry it felt last, see culprit
+	fell: { by: Fighter?, what: string? }?, -- what killed it
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll",
@@ -59,9 +61,12 @@ export type Listener = {
 	impact: ((Impacts.Impact) -> ())?, -- at most one per swing, body and kind; a touch is told in the step it happens
 	vitals: ((Fighter) -> ())?, -- stamina was spent or a meter moved; regeneration is not told
 	dropped: ((Fighter, model: Model) -> ())?,
-	died: ((Fighter, cause: string, by: Fighter?) -> ())?, -- by: see culprit
+	-- by: see culprit; else who set off the danger that did it. what: the weapon or the kind of danger.
+	died: ((Fighter, cause: string, by: Fighter?, what: string?) -> ())?,
 }
 export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number?, side: string?, safe: boolean? }
+-- A danger of the arena under way, see Harm. by: who set it off, if anybody did.
+type Danger = { attack: Attack.Attack, by: Fighter?, over: boolean, met: ((Fighter, voxels: number) -> ())? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
 
 type Burst = {
@@ -77,6 +82,8 @@ type Fields = {
 	group: string?, walls: { Instance }, -- never treated as walls
 	waves: { { by: Fighter, wave: Ultimates.Wave } }, -- in the air
 	bursts: { Burst }, -- struck by a giant; whoever dies of it bursts
+	-- Solid dangers on their way, and what shapes took since the last step; danger: id of the last one, below 0 as no swing has.
+	dangers: { Danger }, touches: { Danger }, danger: number,
 }
 export type Arena = typeof(setmetatable({} :: Fields, Arena))
 
@@ -110,6 +117,7 @@ function Arena.new(folder: Folder, options: (World.Options & { resolution: numbe
 	end
 	return setmetatable({
 		world = World.new(folder, "Greedy", o), fighters = {}, listener = {}, clock = 0, nextId = 1, waves = {}, bursts = {},
+		dangers = {}, touches = {}, danger = 0,
 		resolution = o.resolution or Config.Resolution, group = o.collisionGroup, walls = ignore,
 	} :: Fields, Arena)
 end
@@ -249,7 +257,35 @@ function Arena.clear(self: Arena)
 	for i = #self.fighters, 1, -1 do
 		self:remove(self.fighters[i])
 	end
+	self.dangers, self.touches = {}, {}
 	self.world:clear()
+end
+
+-- A solid danger goes its way through everybody from the next step on, which is its second 0, and harms each body at most once.
+-- Whoever is untouchable while it reaches them may still meet it after that. Returns what ends it early.
+function Arena.strike(self: Arena, spec: Harm.Solid): () -> ()
+	self.danger -= 1
+	local d: Danger = { attack = Harm.launch(self.danger, spec), by = spec.by, over = false, met = spec.met }
+	table.insert(self.dangers, d)
+	return function()
+		d.over = true
+	end
+end
+
+-- Takes from one body what a shape holds of it now; committed with the next step, together with everything else that ends
+-- there. Returns how many voxels; 0 for a body that is not in it, is dead or is just rolling out of it.
+function Arena.harm(self: Arena, f: Fighter, spec: Harm.Shape): number
+	local c = f.character
+	if not f.status.alive or not c.active or CombatState.evading(c.now.action, c.now.actionT) then
+		return 0
+	end
+	local attack = Harm.touch(self.danger - 1, spec.what, spec.profile)
+	local count = self.world:take(attack, c.structure, spec.inside, spec.most or math.huge, spec.velocity or Vector3.zero, spec.skin, spec.bounds)
+	if count > 0 then
+		self.danger -= 1
+		table.insert(self.touches, { attack = attack, by = spec.by, over = true, met = nil })
+	end
+	return count
 end
 
 local function pickup(self: Arena, f: Fighter): (boolean, string?)
@@ -502,8 +538,8 @@ local function earn(self: Arena, by: Fighter?, attack: Attack.Attack?, volume: n
 	end
 end
 
--- Tells what a swing met, once per body and kind.
-local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter?, touch: Impacts.Touch)
+-- Tells what a swing met, once per body and kind. by is nil for a danger of the arena, whoever set it off.
+local function tell(self: Arena, by: Fighter?, attack: Attack.Attack, on: Fighter?, touch: Impacts.Touch)
 	local impact = self.listener.impact
 	local body = if on then on.id else LOOSE
 	local told = attack.told[body] or {}
@@ -513,8 +549,9 @@ local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter
 	end
 	told[touch.kind] = true
 	impact({
-		kind = touch.kind, point = touch.point, direction = touch.direction, power = touch.power, by = by.id, on = if on then on.id else nil,
-		weapon = attack.weapon, swing = math.floor(attack.id % SWINGS), -- a wave belongs to the swing that sent it
+		kind = touch.kind, point = touch.point, direction = touch.direction, power = touch.power, by = if by then by.id else nil, on = if on then on.id else nil,
+		weapon = attack.weapon or attack.danger,
+		swing = if by then math.floor(attack.id % SWINGS) else nil, -- a wave belongs to the swing that sent it
 	})
 end
 
@@ -576,7 +613,7 @@ local function breakBlows(self: Arena, owners: { [number]: Fighter }, bodies: { 
 end
 
 -- What this weapon touched, told in the step it did. holds: what held it, if something did.
-local function touched(self: Arena, by: Fighter, attack: Attack.Attack, bodies: { [World.Structure]: Fighter }, holds: string?)
+local function touched(self: Arena, by: Fighter?, attack: Attack.Attack, bodies: { [World.Structure]: Fighter }, holds: string?)
 	for body, hits in if self.listener.impact then self.world.contacts[attack] or {} else {} do
 		local on = bodies[body]
 		local first = if attack.told[if on then on.id else LOOSE] then nil else Impacts.first(body, hits, attack.profile)
@@ -785,6 +822,30 @@ local function flyWaves(self: Arena, dt: number, bodies: { [World.Structure]: Fi
 	end
 end
 
+-- Every solid danger goes on, as the waves do.
+local function runDangers(self: Arena, dt: number, bodies: { [World.Structure]: Fighter }, finished: { Attack.Attack }, passing: { Attack.Attack })
+	local world = self.world
+	for i = #self.dangers, 1, -1 do
+		local d = self.dangers[i]
+		local attack = d.attack
+		if not d.over then
+			local segments, done = attack:advance(dt)
+			for _, e in world:sweep(attack, segments) or {} do
+				tell(self, nil, attack, bodies[e.structure], Impacts.missed(e))
+			end
+			world:hold(attack)
+			touched(self, nil, attack, bodies)
+			d.over = done
+		end
+		if d.over then
+			table.insert(finished, attack)
+			table.remove(self.dangers, i)
+		elseif world:landed(attack) then
+			table.insert(passing, attack)
+		end
+	end
+end
+
 -- Everybody on the ground around the place where a blow came down loses their footing, whether it hit them or not. Being in
 -- the air saves, and having rolled; having walked away does not.
 local function shake(self: Arena, by: Fighter, attack: Attack.Attack, at: Vector3, quake: Weapons.Quake)
@@ -819,6 +880,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	end
 	local owners: { [number]: Fighter } = {} -- attack id -> attacker
 	local attacks: { [number]: Attack.Attack } = {}
+	local dangers: { [number]: Danger } = {} -- those without a hand; they have no owner
 
 	-- Commits swings and everything that follows from it: bodies are read again, struck fighters stagger, and swings cut
 	-- short by either are committed too. Every swing ends once, so this ends. running: swings that go on after they have
@@ -842,7 +904,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				table.insert(reports, r)
 				local victim = victims[r.structure]
 				for _, m in if listener.impact then r.marks else {} do
-					if owners[m.attack] then
+					if attacks[m.attack] then
 						tell(self, owners[m.attack], attacks[m.attack], victim, Impacts.marked(m))
 					end
 				end
@@ -857,8 +919,13 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				local damaged = listener.damaged
 				local striker = owners[r.attacks[1]]
 				blame(self, victim, striker)
+				local danger, first = dangers[r.attacks[1]], attacks[r.attacks[1]]
+				local by = striker or (if danger then self:culprit(victim) or danger.by else nil)
+				if lived[victim] and not victim.status.alive then
+					victim.fell = { by = by, what = if first then first.weapon or first.danger else nil }
+				end
 				if damaged and r.destroyed + r.cracked > 0 then
-					damaged(victim, r.cells, r.velocity, if striker then striker.id else nil)
+					damaged(victim, r.cells, r.velocity, if by then by.id else nil)
 				end
 				if striker and victim.status.alive and breakable(self, victim) then
 					for name, worked in had[victim] do
@@ -878,18 +945,22 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					c:flinch(yawOf(victim, r.velocity), math.min(1, 0.3 + (r.destroyed + r.cracked / 2) / (HEAVY * c.voxels)))
 				end
 				for _, id in r.attacks do
-					local attacker, attack = owners[id], attacks[id]
-					if not attacker or not victim.character.active or not victim.status.alive then
+					local attacker, attack, d = owners[id], attacks[id], dangers[id]
+					if d and d.met then
+						d.met(victim, r.destroyed)
+					end
+					if not (attacker or d) or not victim.character.active or not victim.status.alive then
 						continue
 					end
 					local profile = attack.profile
+					local way = if attacker then attacker.character.now.frame.LookVector else Harm.away(attack, victim.character.now.frame, r.velocity)
 					if profile.shove > 0 then
-						push(self, victim, attacker.character.now.frame.LookVector * profile.shove)
+						push(self, victim, way * profile.shove)
 					end
 					local stagger = staggerOf(victim, profile.stagger)
 					if stagger > 0 then
 						CombatState.interrupt(victim.machine, {
-							kind = "Hit", duration = stagger, yaw = yawOf(victim, attacker.character.now.frame.LookVector),
+							kind = "Hit", duration = stagger, yaw = yawOf(victim, way),
 						}, self.clock)
 						local ended = sync(self, victim)
 						if ended then
@@ -917,6 +988,14 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	for _, w in self.waves do
 		owners[w.wave.attack.id], attacks[w.wave.attack.id] = w.by, w.wave.attack
 	end
+	for _, d in self.dangers do
+		dangers[d.attack.id], attacks[d.attack.id] = d, d.attack
+	end
+	for _, d in self.touches do
+		dangers[d.attack.id], attacks[d.attack.id] = d, d.attack
+		table.insert(early, d.attack)
+	end
+	self.touches = {}
 	for _, f in self.fighters do
 		local ended = f.character:refresh() -- something outside the arena may have cut the body
 		f.status = f.character.structure.status or f.status
@@ -1040,6 +1119,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		owners[w.wave.attack.id], attacks[w.wave.attack.id] = w.by, w.wave.attack -- some have only just left their blade
 	end
 	flyWaves(self, dt, bodies, finished, passing)
+	runDangers(self, dt, bodies, finished, passing)
 	local broken = breakBlows(self, owners, bodies)
 	for _, s in swings do
 		touched(self, s.fighter, s.attack, bodies, s.holds) -- without what does not count
@@ -1113,7 +1193,8 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		if not f.status.alive and not f.reported then
 			f.reported = true
 			if listener.died then
-				listener.died(f, f.status.cause or "Unknown", self:culprit(f))
+				local fell = f.fell or {} :: { by: Fighter?, what: string? }
+				listener.died(f, f.status.cause or "Unknown", self:culprit(f) or fell.by, fell.what)
 			end
 		end
 	end
