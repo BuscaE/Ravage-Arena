@@ -124,8 +124,8 @@ function HudModel.pointer(eye: CFrame, fov: number, viewport: Vector2, at: Vecto
 	local inner = half - Vector2.one * margin
 	if p.Z < -0.1 then
 		local on = Vector2.new(p.X, -p.Y) * (focal / -p.Z)
-		if math.abs(on.X) <= inner.X and math.abs(on.Y) <= inner.Y then
-			return half + on, 90, true
+		if math.abs(on.X) <= inner.X then -- a camera that looks down may have its top above the picture
+			return half + Vector2.new(on.X, math.clamp(on.Y, -inner.Y, inner.Y)), 90, true
 		end
 	end
 	-- to the side by which one gets there turning, not up or down: a gate is never overhead

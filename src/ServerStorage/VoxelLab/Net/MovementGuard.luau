@@ -26,7 +26,9 @@ MovementGuard.STRIKES = 3 -- consecutive rejections before the root is put back
 MovementGuard.LIMIT = 10000 -- studs from the origin
 MovementGuard.ROOT_HEIGHT = 3 -- root centre above the ground
 MovementGuard.CRAWL = 1.5 -- studs/s a one-legged body may travel without leaving the ground
-MovementGuard.CRAWL_MARGIN = 4 -- studs; a whole hop (3.1) can arrive between two samples in a lag burst
+-- Studs; a whole hop (3.1) can arrive between two samples in a lag burst, and another before the allowance is full again. With
+-- 4, one in twenty honest runs of 30 s on a line that stalls for 0.45 s was put back; with 4.5 none of 450.
+MovementGuard.CRAWL_MARGIN = 4.5
 MovementGuard.HOP_PACE = 5.4 -- studs/s of hopping along, time on the ground included
 MovementGuard.STALL = 0.1 -- seconds without any movement from which on the connection may be stalled
 MovementGuard.AIRBORNE = 0.12 -- studs above the ground from which the foot counts as off it

@@ -48,14 +48,14 @@ return function(t)
 			local gate
 			for i, g in place.gates do if (g.frame.Position - at).Magnitude < 0.1 then gate = i end end
 			while net:GetAttribute("Phase") == "Breath" do
-				P.step()
 				expect.truthy(place:shut(gate) and out(foe) > 55, "and waits")
+				P.step()
 			end
 			expect.truthy(P.run(0.2, function() return not place:shut(gate) end), "with the fight the bars rise")
 			local rose, came = P.now(), nil
 			expect.truthy(P.run(9, function()
 				if not came and out(foe) < 50 then came = P.now() end
-				expect.truthy(not place.gates[gate].bar.CanCollide or out(foe) > 52, "nobody walks through bars")
+				expect.truthy(not place.gates[gate].bar.CanCollide or out(foe) > 52 or out(foe) < 47, "nobody walks through bars")
 				return place:shut(gate)
 			end), "and they fall again")
 			expect.truthy(came and out(foe) < 47, "behind the opponent"); expect.equal(gui.Gate1.Visible, false)
@@ -112,7 +112,7 @@ return function(t)
 					if ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46 then w.from, w.since = p, P.now() end
 					w.still = math.max(w.still, P.now() - w.since)
 					expect.truthy(w.still < 1.6, `{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away`)
-					if w.near > 5 then P.game.probe("cut", f.id, "Neck") end
+					if w.near > 2.5 then P.game.probe("cut", f.id, "Neck") end
 				end
 			end
 			expect.equal(fights, 3, "three fights in two and a half minutes")

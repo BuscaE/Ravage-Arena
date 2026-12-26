@@ -3,6 +3,8 @@
 -- things. For tests outside Studio (`here` = t.here of the local runner). The capsule exists twice, as in the engine: the
 -- client moves its own, and the server sees where that was, handed on as Roblox does it, a moment later than a message.
 
+local Shoulder = require(game:GetService("ReplicatedStorage").VoxelNet.Shoulder)
+
 local Game = {}
 
 local FRAME = 1 / 60
@@ -99,7 +101,7 @@ function Game.new(here, link)
 		hand()
 		C.changed(); back.arrive()
 		if not C.character then return end
-		C.camera.CFrame = CFrame.new(Game.CENTRE + Vector3.new(0, 6, 0)) * CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-12), 0, 0)
+		C.camera.CFrame = CFrame.new(Game.CENTRE + Vector3.new(0, 6, 0)) * CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
 		C.frame(FRAME, P.wish)
 		if frames % REPORT == 0 and part(C.character) then
 			local model, frame, at, then_ = known, part(C.character).CFrame, clock, era

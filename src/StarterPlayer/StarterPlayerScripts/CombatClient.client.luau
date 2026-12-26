@@ -119,7 +119,7 @@ end)
 local sound = CombatSound.new(particles)
 feel = CombatFeel.new(world, shown, sound)
 waves = CombatWaves.new(world, particles)
-local scenery = ArenaView.new()
+local scenery = ArenaView.new(shown, sound)
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
