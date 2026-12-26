@@ -6,6 +6,7 @@
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+local Contact = require(ReplicatedStorage.VoxelNet.Contact)
 local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
@@ -19,6 +20,8 @@ local EARSHOT = 90 -- studs; farther blows are neither heard nor drawn
 local SHAKE, SHAKE_FADE, SHAKE_REACH = 16, 2.4, 45 -- radians/s^2 of a full quake, lost per second, studs it is felt over
 local BACK, ABOVE, WIDEN = 13, 6, 5 -- studs the camera goes back and up while the own weapon is a giant's, and per second how fast
 local GUESSED = 0.6 -- power of a contact the server has not measured yet
+local WAIT = 0.12 -- seconds a weapon hangs at what will most likely stop it, unless the server's word is here before
+local HEAVY = 0.5 -- heft from which on a blade does not just cut but falls in
 
 type Track = { -- what has already been shown of a fighter's current action
 	start: number, swung: boolean, touched: { [number]: boolean }, tip: Vector3?, heavy: number,
@@ -80,8 +83,14 @@ local function fleshOf(f: any): Color3?
 	return look and look.palette[look.flesh].color
 end
 
--- One blow, by its recipe.
-local function show(self: CombatFeel, kind: string, blow: { point: Vector3, direction: Vector3, power: number, by: number?, on: number?, weapon: string? }, repeated: boolean?)
+-- What lies about gives way: a blade that goes through it is heard and seen, but neither hangs nor jolts anybody, or a blow
+-- that missed the man and met his arm on the ground would feel like a hit.
+local BODIES = { Flesh = true, Heavy = true, Crush = true, Armor = true, ArmorBreak = true, Shield = true, Sever = true, Stuck = true }
+local LOOSE = 0.5 -- of the volume
+
+-- One blow, by its recipe. after: what of it your screen has shown already, see Feedback.scaled. waits: it is a guess, and
+-- the weapon will most likely come no further.
+local function show(self: CombatFeel, kind: string, blow: { point: Vector3, direction: Vector3, power: number, by: number?, on: number?, weapon: string? }, after: string?, waits: boolean?)
 	local camera = workspace.CurrentCamera
 	local away = if camera then (camera.CFrame.Position - blow.point).Magnitude else 0
 	if away > EARSHOT then
@@ -89,9 +98,11 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 	end
 	local world, effects, point, direction = self.world, self.effects, blow.point, blow.direction
 	local weapon = blow.weapon and Weapons.all[blow.weapon]
-	local r = Feedback.scaled(kind, blow.power, if weapon then weapon.heft or 0.5 else 0.5, repeated)
+	local heft = if weapon then weapon.heft or 0.5 else 0.5
+	local r = if blow.weapon and not weapon and not blow.by then Feedback.harmed(kind, blow.power, blow.weapon) else Feedback.scaled(kind, blow.power, heft, after)
+	local loose = blow.by ~= nil and blow.on == nil and BODIES[kind]
 	for _, voice in r.sounds do
-		self.sound:play(voice.name, point, voice.volume, voice.speed)
+		self.sound:play(voice.name, point, voice.volume * (if loose then LOOSE else 1), voice.speed)
 	end
 	effects:burst("sparks", point, if r.back then -direction else direction, r.sparks)
 	effects:burst("chips", point, direction, r.chips, if kind == "ArmorBreak" then CombatEffects.IRON else fleshOf(blow.on and world.fighters[blow.on]) or CombatEffects.IRON)
@@ -99,12 +110,22 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 	effects:ring(point, r.ring, r.flat)
 	effects:flash(point, r.flash)
 	local yours = world.yourId
-	if r.hold > 0 then
-		if blow.by then
-			world:hold(blow.by, r.hold)
-		end
-		if r.both and blow.on then
-			world:hold(blow.on, r.hold)
+	if loose then
+		return
+	end
+	-- What was shown before the server spoke hangs already, and does so as long as the truth asks for. If it has gone on since,
+	-- only a limb that comes off catches the blade again.
+	local by, hang = blow.by, Feedback.hang(kind, heft)
+	if by and hang > 0 and not (after and world:settle(by, hang)) and (not after or kind == "Sever") then
+		world:hold(by, if waits then math.max(hang, WAIT) else r.hold)
+	end
+	if r.both and blow.on then
+		world:hold(blow.on, hang)
+	end
+	if blow.on then
+		world:sway(blow.on, direction, r.sway)
+		if r.both and blow.by then
+			world:sway(blow.by, -direction, r.sway)
 		end
 	end
 	if blow.by == yours then
@@ -116,20 +137,24 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 end
 
 -- The server's word on what a blow did, at the moment it is due on this screen.
+local STOPS = { Armor = true, Shield = true, Blocked = true, Clash = true, Crush = true }
 function CombatFeel.blow(self: CombatFeel, e: Protocol.Impact)
-	local news = if e.by == self.world.yourId then self.seen:fact(e.swing, e.on, e.kind) else "New"
+	local news, shown = "New", nil :: string?
+	if e.by == self.world.yourId then
+		news, shown = self.seen:fact(e.swing, e.on, e.kind)
+	end
 	if news ~= "Known" then
-		show(self, e.kind, e :: any, news == "Rest")
+		show(self, e.kind, e :: any, if news == "Rest" then shown else nil)
+	elseif STOPS[e.kind] then -- as guessed: it need not wait any longer
+		local weapon = Weapons.all[e.weapon or ""]
+		self.world:settle(self.world.yourId, Feedback.hang(e.kind, if weapon then weapon.heft or 0.5 else 0.5))
 	end
 end
 
 -- What your own weapon has probably met, going by what is on screen.
-local function guess(f: any, struck: any, iron: boolean, move: any, heft: number): string
-	local a = struck.state.action
-	if a and a.kind == "Guard" and struck.state.frame.LookVector:Dot(f.state.frame.LookVector) < -0.3 then
-		return "Blocked"
-	end
-	return if iron then "Armor" elseif move.profile.kind == "Blunt" then "Crush" elseif heft >= 0.7 then "Heavy" else "Flesh"
+local MET: { [Contact.What]: string } = { Armor = "Armor", Shield = "Shield", Guard = "Blocked", Blade = "Clash" }
+local function guess(what: Contact.What, move: any, heft: number): string
+	return MET[what] or (if move.profile.kind == "Blunt" then "Crush" elseif heft >= HEAVY then "Heavy" else "Flesh")
 end
 
 local function steps(self: CombatFeel, f: any, t: Track)
@@ -200,12 +225,12 @@ local function follow(self: CombatFeel, id: number, f: any)
 			local path = if t.tip then tip - t.tip else s.frame.LookVector
 			t.tip = tip
 			if live and since >= 0 then
-				local point, struck, iron = self.world:contact(f, t.touched)
-				if point and struck then
-					t.touched[struck.id] = true
-					local kind = guess(f, struck, iron, move, heft)
-					if self.seen:guess(struck.id, kind) then
-						show(self, kind, { point = point, direction = path, power = GUESSED, by = id, on = struck.id, weapon = a.weapon })
+				local met = self.world:contact(f, t.touched)
+				if met then
+					t.touched[met.with.id] = true
+					local kind = guess(met.what, move, heft)
+					if self.seen:guess(met.with.id, kind) then
+						show(self, kind, { point = met.point, direction = path, power = GUESSED, by = id, on = met.with.id, weapon = a.weapon }, nil, met.stops)
 					end
 				end
 			end

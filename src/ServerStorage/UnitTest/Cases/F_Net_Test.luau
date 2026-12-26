@@ -683,17 +683,17 @@ return function(t)
 				local tip = world:gripOf(own, "RightArm") * CFrame.new(0, 0, -2)
 				local chest = other.corner * other.poses[1] * other.grid:center(other.grid:occupied()[1])
 				other.corner = other.corner + (tip.Position - chest)
-				local point, struck, iron = world:contact(own, skip)
-				if point then return struck, iron end
+				local met = world:contact(own, skip)
+				if met then return met.with, met.what end
 			end
-			return nil, false
+			return nil, nil
 		end
 		local struck, iron = found(nil)
-		expect.truthy(struck == other, "touched"); expect.equal(iron, false)
+		expect.truthy(struck == other, "touched"); expect.equal(iron, "Flesh")
 		expect.equal(found({ [2] = true }), nil, "already counted")
 		for _, idx in other.grid:occupied() do buffer.writeu8(other.grid.tough, idx, 200) end
 		local _, armoured = found(nil)
-		expect.equal(armoured, true)
+		expect.equal(armoured, "Armor")
 	end)
 
 	t.test("own vitals: stamina runs on between messages, a roll is taken off at once and exactly once", function()
@@ -767,10 +767,10 @@ return function(t)
 				local f = world.fighters[S.fighters[1].id]
 				local action = f.state.action
 				if action and f.state.actionT >= action.startup and f.state.actionT <= action.startup + 0.16 then
-					local point, struck = world:contact(f)
-					if point then
+					local met = world:contact(f)
+					if met then
 						seen, at = true, at or f.state.actionT - action.startup
-						expect.equal(struck.id, S.fighters[2].id)
+						expect.equal(met.with.id, S.fighters[2].id)
 					end
 				end
 				cut = cut or S.arena.world.destroyedTotal > 0
