@@ -34,7 +34,7 @@ local function heldOf(id: string): Skeleton.Held
 	local h = held[id]
 	if not h then
 		local w = Weapons.get(id)
-		h = { reach = 0, edge = 0, back = 0, across = 0, behind = w.offhand }
+		h = { reach = 0, edge = 0, back = 0, across = 0, behind = w.offhand, heavy = (w.heft or 0) > 0.9 } :: Skeleton.Held
 		for _, box in w.boxes do
 			local far = box.size.Z / 2 - box.offset.Position.Z
 			if far > h.reach then

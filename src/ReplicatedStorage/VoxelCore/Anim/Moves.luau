@@ -39,6 +39,12 @@ local function smooth(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
+-- Where the line of aim starts: the shoulder of an upright body. A blow from above comes down in front of the body's middle,
+-- not of the shoulder.
+local function aimed(k: Skeleton.Skeleton, arm: Skeleton.Arm, upright: number): Vector3
+	return k.pelvis + k.torso + arm.shoulder * Vector3.new(1 - 0.45 * upright, 1, 1)
+end
+
 -- Points the weapon along the arc at angle th and brings the hand to where the arc, aimed up or down, needs it.
 -- path: where the grip has to be instead (rest space), as far as `held` says; from: the hand that is to be aimed from then.
 local function follow(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, th: number, weight: number, path: Vector3?, held: number?, from: Vector3?)
@@ -67,11 +73,10 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 		p[5] -= 0.12 * down
 		p[8] += 0.22 * action.pitch * weight
 	end
-	-- The line of aim starts at the shoulder of an upright body. However deep the body is in its step, the hand comes most of
-	-- the way to the plane of the arc; for the rest the weapon is tilted so that in front it meets the point aimed at.
-	-- A blow from above comes down in front of the body's middle, not of the shoulder.
+	-- However deep the body is in its step, the hand comes most of the way to the plane of the arc; for the rest the weapon is
+	-- tilted so that in front it meets the point aimed at.
 	local trunk = Skeleton.trunk(k, p)
-	local origin = k.pelvis + k.torso + arm.shoulder * Vector3.new(1 - 0.45 * upright, 1, 1)
+	local origin = aimed(k, arm, upright)
 	local ahead = math.max(0, math.cos(th)) ^ 2
 	local normal = dir:Cross(edge)
 	local hand = Skeleton.hand(arm, p, trunk)
@@ -292,7 +297,13 @@ local function strike(scene: Scene, action: Action, move: Weapons.Move, s: numbe
 	follow(own, struck, action, move, th, 1)
 	local arm, trunk = k.arms[if action.limb == "LeftArm" then 2 else 1], Skeleton.trunk(k, struck)
 	local hand = Skeleton.hand(arm, struck, trunk)
-	return hand + Skeleton.beside(arm, struck, trunk), held, hand
+	local path, line = hand + Skeleton.beside(arm, struck, trunk), clip.info.Line
+	if line then
+		-- straight down in one plane, this many studs beside the middle of the body: nothing is left to tilt
+		path = Vector3.new(k.pelvis.X + line * arm.side, path.Y, path.Z)
+		hand = Vector3.new(aimed(k, arm, math.sin(move.arc.roll) ^ 2).X, hand.Y, hand.Z)
+	end
+	return path, held, hand
 end
 
 local function attack(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
