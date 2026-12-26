@@ -163,7 +163,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			end
 			local t = track[f.id] or {}
 			track[f.id] = t
-			table.insert(t, { t = now, p = f.character.now.frame.Position })
+			table.insert(t, { t = now, p = f.character.now.frame.Position, clock = workspace:GetServerTimeNow() })
 			if #t > 1200 then
 				table.remove(t, 1)
 			end
@@ -482,8 +482,11 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 				local reply = await(rider, "ride", 8)
 				local samples: { Checks.Sample } = {}
 				for _, s in track[f.id] or {} do
-					-- from the last moment of standing on
-					if s.t >= asked and (#samples > 0 or (s.p - from.Position).Magnitude > 0.05) then
+					-- from the last moment of standing on: by the first one in motion a dash may have gone two studs
+					if s.t >= asked then
+						if #samples == 1 and (s.p - samples[1].p).Magnitude < 0.05 then
+							table.clear(samples)
+						end
 						table.insert(samples, s)
 					end
 				end
@@ -497,8 +500,10 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 				local far, time, back = Checks.ride(samples)
 				local capsuleFar, capsuleTime, capsuleBack = Checks.ride(reply.capsules)
 				local shownFar, shownTime, shownBack = Checks.ride(reply.shown)
-				note(string.format("%s %d: server %.1f studs, most of it in %.2f s, %.1f back; capsule %.1f in %.2f s, %.1f back; own screen %.1f in %.2f s, %.1f back; %d voxels cut",
-					what, i, far, time, back, capsuleFar, capsuleTime, capsuleBack, shownFar, shownTime, shownBack, destroyed - cut))
+				local behind, rest = Checks.behind(samples, reply.shown, 1)
+				note(string.format("%s %d: server %.1f studs, most of it in %.2f s, %.1f back; capsule %.1f in %.2f s, %.1f back; own screen %.1f in %.2f s, %.1f back; %d voxels cut; server within a stud of the screen %.2f s after it arrived there, %.2f apart at the end; longest frame %.0f ms",
+					what, i, far, time, back, capsuleFar, capsuleTime, capsuleBack, shownFar, shownTime, shownBack, destroyed - cut, behind, rest, (reply.slowest or 0) * 1000))
+				check(`{what} {i}: the server ends where the player does`, rest < 0.5, string.format("%.2f studs apart", rest))
 				check(`{what} {i}: goes {distance} studs on the server`, math.abs(far - distance) < 0.6, string.format("%.1f", far))
 				check(`{what} {i}: goes {distance} studs for the player`, math.abs(capsuleFar - distance) < 1, string.format("%.1f", capsuleFar))
 				check(`{what} {i}: nobody is pulled back`, back < 1 and shownBack < 1, string.format("server %.1f, own screen %.1f", back, shownBack))
