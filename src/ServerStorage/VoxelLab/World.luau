@@ -40,7 +40,7 @@ export type Structure = {
 	place: ((alpha: number, rewind: number?) -> Vector3)?,
 	reach: number,
 	stepDt: number, -- duration of the current step, for pose velocities
-	-- With sample: whether nothing can hit it at that instant (it rolls out of the way). A weapon that would have touched it
+	-- With sample: whether nothing can hit it at that instant or, with rewind, that long before (it rolls out of the way). A weapon that would have touched it
 	-- then has missed it for good.
 	evades: ((alpha: number, rewind: number?) -> boolean)?,
 	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
