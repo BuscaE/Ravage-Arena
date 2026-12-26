@@ -12,6 +12,6 @@ local Ravager: BodyPlan.Anatomy = table.clone(Biped)
 Ravager.name = "Ravager"
 Ravager.regions = regions
 Ravager.gaits = { [2] = "Normal", [1] = "Limp" }
-Ravager.natural = { "RavagerFists" }
+Ravager.natural = { "RavagerFists", "Kick" } -- the kick is what is left to it without arms
 Ravager.radius, Ravager.weight, Ravager.clings = 2.4, 3, 1
 return Ravager

@@ -9,7 +9,7 @@ export type DamageProfile = {
 	minSpeed: number, -- studs/s of blade relative to the voxel; slower contact does nothing
 	mass: number, impulse: number, -- striking mass and the 0..1 share of momentum passed to loose bodies
 	stagger: number, -- seconds the struck fighter is staggered; 0 = only the damage matters
-	maxCells: number?, -- blunt: break at most this many, first contacted first
+	maxCells: number?, -- break at most this many, first contacted first
 	shove: number, -- studs/s pushed into a standing victim
 	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
 	impact: Impact?, -- a blunt weapon's head: resolved by VoxelCore.Impact instead of per contact

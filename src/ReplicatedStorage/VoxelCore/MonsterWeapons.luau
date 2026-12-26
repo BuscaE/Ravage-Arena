@@ -39,10 +39,12 @@ local SLAM = {
 	id = "Slam", kind = "Blunt", damage = 100, minSpeed = 9, mass = 22, impulse = 1, stagger = 0.8, shove = 10, stops = true, unblockable = true,
 	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2 },
 }
-local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4 }
+-- What announces itself only briefly, claw and bite, tears off an arm, a leg or a piece, and rarely kills a whole man at once.
+-- maxCells: enough for the claws to come through an arm or a leg; in a trunk they leave furrows.
+local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
 	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
-	impact = { window = 0.05, core = 0.45, reach = 0.8, cost = 4000, most = 0.9 },
+	impact = { window = 0.025, core = 0.45, reach = 0.8, cost = 4000, most = 0.9 }, -- what is between the teeth first
 }
 local SWEEP = {
 	id = "GiantSweep", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 34, stops = true, unblockable = true,
