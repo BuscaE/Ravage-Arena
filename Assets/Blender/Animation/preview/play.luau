@@ -26,6 +26,7 @@ local velocity, turn = Vector3.zero, 0
 local lost = {}
 local death
 local rolling
+local alone = false -- nobody to fight in sight
 local pushed: Vector3?
 
 local function lose(limb)
@@ -59,6 +60,8 @@ local function apply(e, now)
 	elseif kind == "Flinch" then
 		state = table.clone(state)
 		state.flinch = { at = state.time, yaw = e.yaw or 0, power = e.power or 0.5 }
+	elseif kind == "Alone" then
+		alone = true
 	elseif kind == "Turn" then
 		machine.action = table.clone(machine.action)
 		machine.action.yaw = e.yaw
@@ -107,6 +110,9 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 			mode = if lost.LeftLeg or lost.RightLeg then "Hop" else "Normal", action = state.action, actionT = state.actionT + dt,
 		}, dt)
 		state = Pose.advance(state, kit, CFrame.new(state.frame.Position + moved) * CFrame.Angles(0, legs.yaw, 0), dt, legs.air)
+		if alone then
+			state.rested = Pose.rested(state, dt, not machine.action and state.walk <= 0.02 and state.air == 0)
+		end
 	end
 	state.action = machine.action
 	state.actionT = if machine.action then now - machine.since else 0

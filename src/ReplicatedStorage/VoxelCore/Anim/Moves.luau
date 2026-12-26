@@ -589,7 +589,7 @@ local function roll(scene: Scene, action: Action, t: number, out: Posture.Postur
 	local front = (1 + math.cos(ahead)) / 2
 	local from = 0.12 * front
 	local u = math.clamp((s - from) / (LANDED - from), 0, 1)
-	u += (smooth(u) - u) * (0.35 + 0.45 * front)
+	u += (smooth(u) - u) * (0.35 + 0.38 * front)
 	-- more than half over is the same as less than half before
 	local over = wrapped(TAU * u)
 	out[39], out[40] = math.cos(way) * over, math.sin(way) * over
@@ -598,11 +598,12 @@ local function roll(scene: Scene, action: Action, t: number, out: Posture.Postur
 	out[38] = scene.base[38] * smooth((s - 0.5) / 0.5) -- one hand is enough while it is a ball; the other arm tucks in
 	if scene.state.weapon then
 		-- along the line about which the body turns over: there the ground never comes near it. Of its two ends the one
-		-- towards the opponent, or else to the side of the hand.
+		-- towards the opponent, or for a heavy one that trails behind the one away from them, or else to the side of the hand.
 		local k = scene.k
 		local arm = k.arms[if scene.state.hand == "LeftArm" then 2 else 1]
 		local axis = Vector3.new(math.cos(way), 0, math.sin(way))
-		if axis:Dot(Vector3.new(0.6 * arm.side, 0, -1)) < 0 then
+		local heavy = (Weapons.get(scene.state.weapon).heft or 0) > 0.9
+		if axis:Dot(Vector3.new(0.6 * arm.side, 0, if heavy then 1 else -1)) < 0 then
 			axis = -axis
 		end
 		axis = CFrame.Angles(0, -shoulder, 0) * axis

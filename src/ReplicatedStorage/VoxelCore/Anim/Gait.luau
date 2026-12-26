@@ -196,6 +196,23 @@ local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Pos
 	return on
 end
 
+-- Nobody near: some weapons are put down. The feet go to their places one after the other.
+local function ease(s: State, mirror: boolean, p: Posture.Posture)
+	if not s.weapon or not Library.has(`{s.weapon}_Rest`) or s.missing.LeftLeg or s.missing.RightLeg then
+		return
+	end
+	local rest = Library.get(`{s.weapon}_Rest`, mirror)
+	Clip.sample(rest, s.time / rest.length, walk)
+	local u = math.min(1, ((s.rested or 0) - Pose.EASE) / (Pose.EASED - Pose.EASE))
+	Posture.blend(p, walk, smooth(u), p, 1, 26)
+	Posture.blend(p, walk, smooth(u), p, 37, 38)
+	for i = 0, 1 do
+		local c, own = Posture.RightLeg + 5 * i, math.clamp((u - 0.35 * i) / 0.65, 0, 1)
+		Posture.blend(p, walk, smooth(own), p, c, c + 4)
+		p[c + 1] += 0.06 * (4 * own * (1 - own)) ^ 2
+	end
+end
+
 -- Fills in the posture of a body that only stands or goes; vel: what its legs have to walk. Returns the share of it that the legs need for that and
 -- that an action must leave alone. tuned: hips and feet of the body that decides where a blow goes, see Library.tuned.
 function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture, tuned: boolean?): number
@@ -203,6 +220,9 @@ function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: 
 	local mirror = if s.weapon then s.hand == "LeftArm" else s.missing.LeftArm == true and not s.missing.RightArm
 	local idle = clipOf(s, "Idle", mirror, tuned)
 	Clip.sample(idle, s.time / idle.length, p)
+	if s.rested and s.rested > Pose.EASE and not tuned then
+		ease(s, mirror, p)
+	end
 	if s.missing.LeftLeg or s.missing.RightLeg then
 		return hop(k, s, s.missing.RightLeg == true, p)
 	end

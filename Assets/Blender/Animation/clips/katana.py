@@ -97,11 +97,11 @@ CLIPS = [
         (0.55, dict(R=(-0.18, 0.06, 0.46), RE=52, RB=(-172, 69, "F"), hips=(-0.020, -0.13, 0.02), hips_r=(-9, 5, 1), chest=(-10, 7, 1))),
         (0.80, dict(R=(-0.18, 0.09, 0.46), RE=52, RB=(-172, 74, "F"), hips=(-0.014, -0.115, 0.02))),
     ]),
-    # low and leaning, drawn back beside the hip, the blade trailing level behind
+    # low and leaning, drawn back beside the hip, the blade trailing level behind, the other hand on the scabbard
     carried("Katana_Run", RUN, RUN_KEYS, IDLE, [
-        (0.04, dict(R=(0.20, -0.64, -0.16), RE=30, RB=(-146, 10, "D"), both=0)),
+        (0.04, dict(R=(0.20, -0.64, -0.16), RE=30, RB=(-146, 10, "D"), both=0, L=(-0.02, -0.66, 0.26), LE=52)),
         (0.24, dict(R=(0.17, -0.70, 0.00), RE=30, RB=(-140, 18, "D"))),
-        (0.54, dict(R=(0.13, -0.64, 0.16), RE=30, RB=(-130, 12, "D"))),
+        (0.54, dict(R=(0.13, -0.64, 0.16), RE=30, RB=(-130, 12, "D"), L=(0.06, -0.70, 0.06), LE=58)),
         (0.74, dict(R=(0.17, -0.70, 0.00), RE=30, RB=(-140, 18, "D"))),
     ], hips=(0, -0.035, 0.02), hips_r=(0, 4, 0), chest=(0, 7, 0), head=(0, 3, 0)),
     Clip("Katana_Guard", (2.4,), breathing(GUARD, 2.4, 1.4, 0.008), loop=True),
