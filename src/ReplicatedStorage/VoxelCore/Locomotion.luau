@@ -25,6 +25,7 @@ export type Input = {
 	wish: Vector3, -- world, planar, length 0..1, for a body that runs up to run / walk
 	face: number?, -- yaw to turn to; nil: stay
 	mode: Mode,
+	pace: number?, -- two legs: times its speed; nil: 1
 	action: Pose.Action?, actionT: number?, -- what the fighter is doing: slows, lunges, hop kicks
 }
 export type State = {
@@ -40,7 +41,7 @@ export type State = {
 	heading: Vector3, -- unit direction of the last take-off, zero if none
 	kick: number, -- id of the last kick a hop was started for
 	-- a roll or a dash under way: its action time so far (nil: none) and the studs of it already travelled
-	rideT: number?, ride: number,
+	rideT: number?, ride: number, rideOf: string?,
 }
 
 local Locomotion = {}
@@ -68,9 +69,9 @@ Locomotion.ROLL = table.freeze({ time = 0.55, distance = 7, evadeFrom = 0.06, ev
 -- Its speed: full after PUSH_OFF seconds, held until OVER (the body is over its shoulder), then eased down to RISING studs/s,
 -- the pace at which the feet take over, so that a roll runs on into a walk instead of stopping dead.
 local PUSH_OFF, OVER, RISING = 0.05, 0.26, 3
-local CATCH_UP = 0.1 -- seconds of a ride that somebody who hears of it late makes good at once
+local CATCH_UP = 0.3 -- seconds of a ride that somebody who hears of it late, or whose machine hung as it began, makes good at once
 local AIMED = 0.18 -- seconds before a dash from which its direction stands: by then everybody else knows it as well
-local NEW_RIDE = 0.1 -- seconds its action time must fall back to be another ride, not a clock put right
+local NEW_RIDE = 0.35 -- seconds its action time must fall back to be another ride of the same kind: more than a frame of any length
 local ROLL_REST = Locomotion.ROLL.time - OVER
 local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER - PUSH_OFF / 2 + ROLL_REST / 2)
 
@@ -121,7 +122,7 @@ function Locomotion.new(yaw: number?): State
 	return {
 		mode = "Normal", stage = "Stand", clock = 0, yaw = yaw or 0, velocity = Vector3.zero, knock = Vector3.zero, air = 0,
 		load = 0, flight = 0, land = 0, height = 0, forced = false, launch = Vector3.zero, momentum = 0, heading = Vector3.zero, kick = -1,
-		rideT = nil, ride = 0,
+		rideT = nil, ride = 0, rideOf = nil,
 	}
 end
 
@@ -332,12 +333,17 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 			face = nil
 		end
 		-- What has been travelled is remembered, so the distance is exact whatever the caller's clock does between steps.
-		if not s.rideT or t + h < s.rideT - NEW_RIDE then
+		local of = action.move or action.kind
+		if s.rideT and (s.rideOf ~= of or t + h < s.rideT - NEW_RIDE) then
+			s.rideT = nil
+		end
+		s.rideOf = of
+		if not s.rideT then
 			s.ride = Locomotion.carried(action, t - CATCH_UP)
 		end
 		-- Frames are not as long as the clock says they are, so a step may begin before the last one ended. The ride does not go
 		-- back for that: the feet would take over at the speed of its middle once more, and coast for a stud.
-		local reaches = if s.rideT and t + h > s.rideT - NEW_RIDE then math.max(t + h, s.rideT) else t + h
+		local reaches = math.max(t + h, s.rideT or -math.huge)
 		s.rideT = reaches
 		local reached, speed, carrying = Locomotion.carried(action, reaches)
 		if carrying or reached > s.ride then
@@ -354,7 +360,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 	turnTo(s, face, p.turn, h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
-		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1))
+		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1) * (input.pace or 1))
 	end
 	target += Locomotion.facing(s.yaw) * lunge
 	local braking = target.Magnitude < s.velocity.Magnitude or target:Dot(s.velocity) < 0
