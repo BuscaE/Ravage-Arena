@@ -136,6 +136,81 @@ return function(t)
 		return `{#parts} parts a wave, at most {seen} of images`
 	end)
 
+	t.test("client: a giant hammer is large at its head only, leaves its wielder in sight and strikes where it is drawn", function()
+		local Giant = require(ReplicatedStorage.VoxelNet.Giant)
+		local WeaponModel = require(ReplicatedStorage.VoxelCore.WeaponModel)
+		local Ultimates = require(game:GetService("ServerStorage").VoxelLab.Ultimates)
+		local hammer = Weapons.all.Hammer
+		local what = hammer.moves.Titan.ultimate
+		local model = WeaponModel.build("Hammer")
+		-- length along the weapon, and thickness across it, of every part, in grip space
+		local function measure()
+			local out = {}
+			for _, d in model:GetDescendants() do
+				if d:IsA("Weld") then
+					local size, at = d.Part1.Size, d.C0
+					local function across(axis) local v = at.Rotation:Inverse() * axis; return (math.abs(v.X) * size.X + math.abs(v.Y) * size.Y + math.abs(v.Z) * size.Z) / 2 end
+					local z, half = -at.Position.Z, across(Vector3.zAxis)
+					local side = math.max(math.abs(at.Position.X) + across(Vector3.xAxis), math.abs(at.Position.Y) + across(Vector3.yAxis))
+					table.insert(out, { from = z - half, to = z + half, side = side })
+				end
+			end
+			return out
+		end
+		local before = measure()
+		local giant = Giant.new(model, "Hammer")
+		local haft = 0.15
+		for _, grown in { 0.3, 1 } do
+			local scale, shaft = Weapons.scale(what, grown), Weapons.shaft(what, grown)
+			giant:set(scale, shaft)
+			local boxes, theirs = Giant.boxes(hammer.boxes, scale, shaft), Ultimates.scaled(hammer.boxes, scale, shaft)
+			for i, box in theirs do
+				expect.truthy((boxes[i].size - box.size).Magnitude < 1e-6 and (boxes[i].offset.Position - box.offset.Position).Magnitude < 1e-6, "the server strikes with the same boxes")
+			end
+			local neck = -boxes[1].offset.Position.Z - boxes[1].size.Z / 2
+			local covered, last, behind, tip = 0, 0, 0, 0
+			local parts = measure()
+			table.sort(parts, function(a, b) return a.from < b.from end)
+			for _, p in parts do
+				behind, tip = math.min(behind, p.from), math.max(tip, p.to)
+				if p.from < 3 and p.to < neck then expect.truthy(p.side <= 0.6, `{p.side} studs thick beside the wielder`) end
+				if p.to < neck - 0.1 then expect.truthy(p.side <= haft * shaft * 1.6, `the haft is {p.side} thick`) end
+				if p.from <= last + 0.02 then last = math.max(last, p.to) end
+			end
+			expect.truthy(last >= tip - 0.1, `in one piece as far as {last} of {tip}`)
+			expect.near(behind, -2.11, 0.05, "behind the hands it is as long as ever")
+			if grown == 1 then expect.near(tip, 41.6, 1) end
+		end
+		giant:set(1, 1)
+		local after = measure()
+		expect.equal(#after, #before)
+		for i, p in before do expect.near(after[i].from, p.from, 1e-4); expect.near(after[i].to, p.to, 1e-4); expect.near(after[i].side, p.side, 1e-4) end
+		model:Destroy()
+	end)
+
+	t.test("client: the camera stands back from your giant hammer, never into a wall", function()
+		local world, feel = scene()
+		world:render(10)
+		local own = world.fighters[1]
+		local at = CFrame.lookAt(Vector3.new(3, 8, 12), Vector3.new(3, 5, 0))
+		local function view(free) return at * feel:view(at, function() return free end) end
+		feel:frame(0.1); expect.truthy((view(1).Position - at.Position).Magnitude < 1e-6)
+		own.state.grown = 1
+		local last = 0
+		for _ = 1, 90 do
+			feel:frame(1 / 60)
+			local away = (view(1).Position - at.Position).Magnitude
+			expect.truthy(away >= last and away - last < 1.5, "smoothly"); last = away
+		end
+		expect.truthy(last > 13 and view(1).Position.Y > at.Position.Y + 6, `{last} studs back`)
+		expect.truthy(view(1).LookVector:Dot(at.LookVector) > 0.999, "it looks where it did, so the aim is the same")
+		expect.near((view(0.25).Position - at.Position).Magnitude, last / 4, 1e-3)
+		own.state.grown = nil
+		for _ = 1, 120 do feel:frame(1 / 60) end
+		expect.truthy((view(1).Position - at.Position).Magnitude < 0.02)
+		return string.format("%.1f studs back", last)
+	end)
+
 	t.test("client: your hammer grows with your blow, shrinks when the server says so, and its blows are aimed as the server aims them", function()
 		local world = scene()
 		local TITAN = Weapons.all.Hammer.moves.Titan

@@ -9,6 +9,7 @@
 
 local Protocol = require(script.Parent.Protocol)
 local Remains = require(script.Parent.Remains)
+local Giant = require(script.Parent.Giant)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
 local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
 local Locomotion = require(script.Parent.Parent.VoxelCore.Locomotion)
@@ -59,7 +60,8 @@ type Fighter = {
 	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
 	weaponId: string?, weapon: Model?,
 	off: Model?, -- the second of a pair of blades
-	growth: Protocol.Growth?, scale: number, -- of the weapon drawn
+	growth: Protocol.Growth?, scale: number, shaft: number, -- of the weapon drawn: its head, the thickness of the rest
+	giant: Giant.Giant?, -- while it is larger than its own size
 	guessed: { start: number, untilTime: number? }?, -- your own weapon grew with the action that began at `start`, before the
 	-- server said so; what it does not confirm by untilTime is given up
 	corner: CFrame, poses: any, grips: { [string]: CFrame }?, -- all three from the last solve
@@ -101,7 +103,7 @@ local function destroyWeapon(f: Fighter)
 			model:Destroy()
 		end
 	end
-	f.weapon, f.off, f.scale = nil, nil, 1
+	f.weapon, f.off, f.scale, f.shaft, f.giant = nil, nil, 1, 1, nil
 end
 
 local function sampleOf(time: number, m: any): Sample
@@ -159,7 +161,7 @@ local function spawn(self: ClientWorld, m: any)
 		},
 		samples = { sampleOf(m.time, mo) },
 		actions = {}, changes = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
-		off = nil, growth = m.grown, scale = 1,
+		off = nil, growth = m.grown, scale = 1, shaft = 1, giant = nil,
 		corner = CFrame.identity, poses = {},
 	}
 	self.fighters[m.id] = f
@@ -547,16 +549,16 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 		f.off:Destroy()
 		f.off = nil
 	end
-	local scale = if s.grown and f.growth then weapons.scale(ultimateOf(self, f.growth.weapon, f.growth.move), s.grown) else 1
+	local what = if s.grown and f.growth then ultimateOf(self, f.growth.weapon, f.growth.move) else nil
+	local scale = if what then weapons.scale(what, s.grown) else 1
 	local rescale = math.abs(scale - f.scale) > 0.01 or (scale == 1 and f.scale ~= 1) -- not for every hair's breadth
-	f.scale = if rescale then scale else f.scale
+	if rescale then
+		f.scale, f.shaft = scale, if what then weapons.shaft(what, s.grown) else 1
+	end
 	local function place(model: Model?, limb: string): Model
 		local placed = model or WeaponModel.build(s.weapon)
 		if not model then
 			placed.Parent = self.options.parent
-		end
-		if rescale then
-			placed:ScaleTo(scale)
 		end
 		local handle = placed.PrimaryPart
 		if handle then
@@ -565,6 +567,11 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 		return placed
 	end
 	f.weapon = place(f.weapon, hand)
+	if rescale then
+		local giant = f.giant or Giant.new(f.weapon :: Model, s.weapon)
+		giant:set(f.scale, f.shaft)
+		f.giant = if scale == 1 then nil else giant
+	end
 	if other then
 		f.off = place(f.off, other)
 	end
@@ -612,7 +619,7 @@ local function overrun(self: ClientWorld, f: Fighter, grip: CFrame, boxes: { any
 		end
 		local foot, height, radius = other.state.frame.Position, other.grid.sy * other.grid.voxelSize, other.kit.radius or Locomotion.RADIUS
 		for _, box in boxes do
-			local frame, half = grip * (box.offset.Rotation + box.offset.Position * f.scale), box.size * f.scale / 2
+			local frame, half = grip * box.offset, box.size / 2
 			for y = radius, height, radius do
 				local p = foot + Vector3.yAxis * y
 				local at = frame:PointToObjectSpace(p)
@@ -633,7 +640,7 @@ function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: an
 	end
 	local grip = self:gripOf(f, a.limb)
 	if f.scale > GIANT then
-		return overrun(self, f, grip, weapon.boxes, skip)
+		return overrun(self, f, grip, Giant.boxes(weapon.boxes, f.scale, f.shaft), skip)
 	end
 	local flat = Vector3.new(1, 0, 1)
 	for _, box in weapon.boxes do

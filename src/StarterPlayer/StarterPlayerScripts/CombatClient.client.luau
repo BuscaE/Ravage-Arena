@@ -201,6 +201,16 @@ local function watch(turn: number, now: number): BasePart?
 	return eye
 end
 
+-- The share of a way that the camera can go before it stands in a wall.
+local function room(from: Vector3, way: Vector3): number
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { root, player.Character :: any }
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(from, way, params)
+	return if hit then math.max(0, hit.Distance - 0.5) / way.Magnitude else 1
+end
+
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
 RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 	local now = workspace:GetServerTimeNow()
@@ -233,7 +243,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
 	if camera then
 		level = camera.CFrame
-		camera.CFrame = level * feel:view()
+		camera.CFrame = level * feel:view(level, room)
 		tilted = camera.CFrame
 	end
 end)
