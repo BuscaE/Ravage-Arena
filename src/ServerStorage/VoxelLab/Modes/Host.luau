@@ -261,7 +261,7 @@ end
 function Host.returns(self: Host, fallen: number, player: Player): boolean
 	return self.session:returns(player.UserId, fallen)
 end
-function Host.stance(self: Host, player: Player): (string?, boolean)
+function Host.stance(self: Host, player: Player): (string?, boolean, boolean)
 	return self.session:stance(player.UserId)
 end
 

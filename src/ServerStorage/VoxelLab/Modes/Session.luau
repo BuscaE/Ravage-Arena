@@ -517,12 +517,15 @@ function Session.returns(self: Session, id: number, fallen: number): boolean
 	return (self.stage == "Hall" or self.stage == "Gather") and fallen >= RETURN
 end
 
--- Side and safety of a body (Arena.spares). Outside a match nobody can be harmed.
-function Session.stance(self: Session, id: number): (string?, boolean)
+-- Side and safety of a body (Arena.spares), and whether it has to stay where it is (SessionModel.still). Outside a match
+-- nobody can be harmed.
+function Session.stance(self: Session, id: number): (string?, boolean, boolean)
 	if self.stage == "Match" then
-		return (self.course :: Course.Course):stance(id)
+		local course = self.course :: Course.Course
+		local side, safe = course:stance(id)
+		return side, safe, course.state.phase == SessionModel.STILL
 	end
-	return nil, true
+	return nil, true, false
 end
 
 -- This one has struck.

@@ -169,7 +169,7 @@ binding = PlayerBinding.new({
 	returns = if host then function(fallen: number, player: Player): boolean
 		return (host :: Host.Host):returns(fallen, player)
 	end else nil,
-	stance = if host then function(player: Player): (string?, boolean)
+	stance = if host then function(player: Player): (string?, boolean, boolean)
 		return (host :: Host.Host):stance(player)
 	end else nil,
 })
@@ -218,6 +218,7 @@ arena.listener = {
 }
 
 -- Remotes ------------------------------------------------------------------------------------------------------
+local MOVES = { Attack = true, Roll = true, Pickup = true } -- what takes a body from its place, or is no use there
 local guard = RequestGuard.new()
 intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	local intent = guard:accept(player, payload, os.clock())
@@ -228,7 +229,10 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if intent.facing then
 		binding:turned(player, intent.facing, os.clock())
 	end
-	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	local ok, why = false, "still" :: string?
+	if not (MOVES[intent.kind] and binding:still(player)) then
+		ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	end
 	if ok and intent.kind == "Attack" then
 		binding:struck(player, os.clock())
 		if host then
