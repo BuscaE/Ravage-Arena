@@ -1,5 +1,6 @@
-"""Gladiator: the honest first opponent. An athlete in worn arena gear: bare chest, one tall shoulder guard, a brimmed
-bronze helmet with a half-disc crest worn from ear to ear. Everything but helmet, guard and one greave is soft.
+"""Gladiator: the honest first opponent. An athlete in worn arena gear: one great shoulder guard, a bronze helmet under a
+crest that runs from the brow down behind the neck. His chest is bare: it says where he is soft, and so is
+everything but helmet, guard and one greave.
 
   blender --background --factory-startup --python-exit-code 1 --python build_gladiator.py
 
@@ -32,13 +33,13 @@ def main():
     b.paint("cloth", (26, 112, 116), "Fabric")
     b.paint("linen", (230, 214, 178), "Fabric")
     b.paint("bronze", BRONZE, "Metal")
-    b.paint("eye", (196, 255, 84), "Neon")
+    b.paint("eye", (255, 184, 64), "Neon")
     b.paint("shade", (38, 26, 28))
     for plate in ("Helmet", "LeftShoulder", "LeftShin"):
         b.paint("bronze" + plate, BRONZE, "Metal", 200, plate)
         b.paint("dark" + plate, DARK, "Metal", 200, plate)
     b.paint("crest", (26, 112, 116), "Fabric", 100, "Helmet")
-    b.paint("crestRoot", (230, 214, 178), "Fabric", 100, "Helmet")
+    b.paint("crestTip", (230, 214, 178), "Fabric", 100, "Helmet")
 
     legs(b)
     trunk(b)
@@ -75,9 +76,6 @@ def trunk(b):
     b.box(cols(-3, 3), (-2, 2), (17, 18), "Torso", "skin", layer=FLESH)
     b.box(cols(-4, 4), (-2, 2), (18, 21), "Torso", "skin", layer=FLESH)
     b.box(cols(-3, 3), (-3, -2), (18, 21), "Torso", "skin", layer=FLESH)
-    # The strap that carries the shoulder guard, front and back, painted on so that the chest stays calm.
-    for k, z in zip(range(4, -4, -1), (20, 19, 19, 18, 17, 17, 16, 15)):
-        b.decal(cols(k), (-3, 2), (z, min(z + 2, 21)), "linen", "Torso")
 
 
 def arms(b):
@@ -91,32 +89,33 @@ def arms(b):
     b.box((-8.5, -5.5), (-2, 1), (11, 12), "RightForearm", "leather", layer=FLESH + 2)
     b.box((-8.5, -5.5), (-2, 1), (17, 18), "RightUpperArm", "bronze", layer=FLESH + 1)
     b.box((5.5, 8.5), (-2, 1), (10, 13), "LeftForearm", "leather", layer=FLESH + 1)
-    # The guard: a cap over the shoulder with a wall that rises beside the head.
-    b.box((5.5, 9.5), (-3, 2), (18, 21), "LeftUpperArm", "bronzeLeftShoulder")
-    b.box((5.5, 9.5), (-3, 2), (18, 19), "LeftUpperArm", "darkLeftShoulder", layer=1)
+    # The guard: a cap over the shoulder with a flared dark rim, and a wall that rises beside the head.
+    b.box((5.5, 9.5), (-3, 2), (19, 21), "LeftUpperArm", "bronzeLeftShoulder")
+    b.box((5.5, 10.5), (-4, 3), (18, 19), "LeftUpperArm", "darkLeftShoulder", layer=1)
     b.box((4.5, 9.5), (-3, 2), (21, 22), "LeftUpperArm", "bronzeLeftShoulder")
-    b.box((4.5, 5.5), (-3, 2), (22, 24), "LeftUpperArm", "bronzeLeftShoulder")
-    b.box((4.5, 5.5), (-2, 1), (24, 25), "LeftUpperArm", "darkLeftShoulder")
+    b.box((4.5, 5.5), (-3, 2), (22, 25), "LeftUpperArm", "bronzeLeftShoulder")
+    b.box((4.5, 5.5), (-3, 2), (25, 26), "LeftUpperArm", "darkLeftShoulder")
+    b.box((6.5, 8.5), (-2, 1), (22, 23), "LeftUpperArm", "darkLeftShoulder")
 
 
 def head(b):
     b.box(cols(-1, 1), (-2, 1), (21, 22), "Neck", "skin", layer=FLESH)
     b.box(cols(-2, 2), (-3, 2), (22, 26), "Head", "skin", layer=FLESH)
     b.box(cols(-2, 2), (-3, -2), (24, 25), "Head", "shade", layer=FLESH + 1)
-    b.decal(cols(1, 2), (-3, -2), (24, 25), "eye", "Head", mirror=True)
-    # Bowl, neck guard, cheek plates and a brim that keeps the sun off.
+    b.decal(cols(1), (-3, -2), (24, 25), "eye", "Head", mirror=True)
+    # Bowl, neck guard, cheek plates and a heavy brow.
     b.box(cols(-3, 3), (-3, 3), (25, 27), "Head", "bronzeHelmet", layer=FLESH + 2)
     b.box((2.5, 3.5), (-2, 3), (23, 25), "Head", "bronzeHelmet", mirror=True)
     b.box(cols(-3, 3), (2, 3), (22, 25), "Head", "bronzeHelmet")
     b.box((1.5, 3.5), (-4, -2), (22, 24), "Head", "bronzeHelmet", mirror=True)
-    b.box(cols(-3, 3), (-5, -3), (25, 26), "Head", "darkHelmet", layer=1)
-    b.box(cols(-3, 3), (-4, -3), (26, 27), "Head", "bronzeHelmet", layer=1)
-    # The crest: a half disc from ear to ear, pale at the root.
-    b.box(cols(-5, 5), (0, 1), (26, 28), "Head", "crest")
-    b.box(cols(-4, 4), (0, 1), (28, 29), "Head", "crest")
-    b.box(cols(-3, 3), (0, 1), (29, 30), "Head", "crest")
-    b.box((3.5, 4.5), (0, 1), (25, 27), "Head", "crestRoot", layer=1, mirror=True)
-    b.box(cols(-3, 3), (0, 1), (27, 28), "Head", "crestRoot", layer=1)
+    b.box(cols(-3, 3), (-4, -3), (25, 26), "Head", "darkHelmet", layer=1)
+    # The crest: highest over the brow, falling down the back of the neck; three cells wide, one at the ridge.
+    b.box(cols(-1, 1), (-4, 4), (27, 29), "Head", "crest")
+    b.box(cols(0), (-5, 3), (28, 30), "Head", "crest")
+    b.box(cols(-1, 1), (3, 5), (22, 28), "Head", "crest")
+    b.box(cols(-1, 1), (4, 6), (19, 24), "Head", "crest")
+    b.box(cols(-1, 1), (4, 6), (19, 20), "Head", "crestTip", layer=1)
+    b.box(cols(-1, 1), (-4, -3), (27, 28), "Head", "crestTip", layer=1)
 
 
 main()

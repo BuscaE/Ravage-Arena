@@ -19,14 +19,14 @@ sys.path.insert(0, HERE)
 import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 import render_kit  # noqa: E402
-from charkit import render, voxparts  # noqa: E402
+from charkit import render  # noqa: E402
 
 CORE = os.path.normpath(os.path.join(HERE, "..", "..", "..", "src", "ReplicatedStorage", "VoxelCore"))
 SWAP = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))  # Blender <-> Roblox, its own inverse
 # bone -> degrees about Blender's X (negative = forwards) and Z, joint by joint
 READY = {"RightUpperArm": (-25, 10), "RightForearm": (-65, 0), "LeftUpperArm": (-15, -8), "LeftForearm": (-55, 0),
          "LeftThigh": (-18, 0), "LeftShin": (14, 0), "RightThigh": (14, 0), "RightShin": (8, 0)}
-SHIELD = {"LeftUpperArm": (-38, 70), "LeftForearm": (-105, 0)}
+SHIELD = {"LeftUpperArm": (-40, -70), "LeftForearm": (-125, 0)}  # the forearm upright, its outer side to the enemy
 
 
 def pivots(path, kit):
@@ -64,7 +64,7 @@ def weapon_objects(name, matrix):
             faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata([SWAP @ Vector(p) for p in verts], [], faces)
-        mesh.materials.append(voxparts.material(f"W_{r}_{g}_{b}_{material}", (int(r), int(g), int(b)), material))
+        render_kit.dress(mesh, [(int(r), int(g), int(b), material)] * len(faces))
         ob = bpy.data.objects.new(name, mesh)
         bpy.context.scene.collection.objects.link(ob)
         rot = Matrix((c[3:6], c[6:9], c[9:12]))
@@ -139,15 +139,7 @@ def main():
     rows.append(far)
     cam.type, cam.sensor_fit = "ORTHO", "AUTO"
 
-    black = bpy.data.materials.new("Black")
-    if not black.node_tree:
-        black.use_nodes = True
-    bsdf = next(n for n in black.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (0, 0, 0, 1)
-    bpy.context.view_layer.material_override = black
-    for light in (o for o in col.objects if o.type == "LIGHT"):
-        light.hide_render = True
-    next(o for o in col.objects if o.name.startswith("Review_Floor")).hide_render = True
+    render.silhouettes(col)
     rows.append(os.path.join(tmp, "shape.png"))
     render.shot(rows[-1], 25, (middle, 0, tall * 0.5), frame, 8, (wide, high))
     render_kit.stack(rows, os.path.abspath(args.out))

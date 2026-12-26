@@ -3,8 +3,8 @@
  "budget": 3200,
  "result": {
   "voxel": 0.2,
-  "occupied": 3185,
-  "exposed": 1888,
+  "occupied": 3191,
+  "exposed": 1887,
   "carved_for_gaps": {
    "trunk-rarm": 14,
    "trunk-larm": 11
@@ -21,7 +21,7 @@
   },
   "cells_per_bone": {
    "Pelvis": 197,
-   "Torso": 1240,
+   "Torso": 1246,
    "Neck": 18,
    "Head": 258,
    "LeftUpperArm": 316,
@@ -38,7 +38,6 @@
    "RightFoot": 60
   },
   "broken": [],
-  "plates": {},
   "joint_cores": {
    "LeftForearm": 18,
    "RightForearm": 18,
@@ -47,20 +46,26 @@
    "LeftThigh": 6,
    "RightThigh": 6
   },
+  "plates": {
+   "Chest": 28,
+   "Helmet": 124,
+   "LeftShoulder": 150,
+   "RightShoulder": 37
+  },
   "grid": [
    25,
    36,
    12
   ],
-  "palette": 9,
-  "parts": 159,
+  "palette": 20,
+  "parts": 172,
   "height_studs": 7.2
  },
  "other_sizes": [
   {
    "voxel": 0.25,
    "occupied": 1705,
-   "exposed": 1116,
+   "exposed": 1115,
    "carved_for_gaps": {
     "larm-lleg": 8,
     "trunk-rarm": 6,
@@ -95,8 +100,10 @@
     "RightShin": 32,
     "RightFoot": 40
    },
-   "broken": [],
-   "plates": {},
+   "broken": [
+    "plate Helmet is [44, 8] separate patches",
+    "plate LeftShoulder is [48, 3, 3] separate patches"
+   ],
    "joint_cores": {
     "LeftForearm": 8,
     "RightForearm": 8,
@@ -104,12 +111,18 @@
     "RightShin": 4,
     "LeftThigh": 3,
     "RightThigh": 6
+   },
+   "plates": {
+    "Chest": 16,
+    "Helmet": 52,
+    "LeftShoulder": 54,
+    "RightShoulder": 18
    }
   },
   {
    "voxel": 0.15,
-   "occupied": 7789,
-   "exposed": 3712,
+   "occupied": 7801,
+   "exposed": 3710,
    "carved_for_gaps": {
     "trunk-rarm": 17,
     "trunk-larm": 17
@@ -126,11 +139,11 @@
    },
    "cells_per_bone": {
     "Pelvis": 503,
-    "Torso": 3102,
+    "Torso": 3114,
     "Neck": 32,
     "Head": 606,
-    "LeftUpperArm": 750,
-    "LeftForearm": 342,
+    "LeftUpperArm": 740,
+    "LeftForearm": 352,
     "LeftHand": 308,
     "RightUpperArm": 527,
     "RightForearm": 296,
@@ -143,14 +156,19 @@
     "RightFoot": 144
    },
    "broken": [],
-   "plates": {},
    "joint_cores": {
-    "LeftForearm": 50,
+    "LeftForearm": 40,
     "RightForearm": 40,
     "LeftShin": 30,
     "RightShin": 30,
     "LeftThigh": 20,
     "RightThigh": 16
+   },
+   "plates": {
+    "Chest": 46,
+    "Helmet": 259,
+    "LeftShoulder": 350,
+    "RightShoulder": 85
    }
   }
  ]

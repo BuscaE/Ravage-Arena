@@ -41,11 +41,35 @@ def read_kit(path):
             "cells": cells, "flesh": flesh}
 
 
+def dress(mesh, looks):
+    """Colours a mesh, one (r, g, b, Enum.Material name) per polygon. The colour is a mesh attribute and there are only
+    three materials: a shader per colour would take minutes to compile."""
+    kinds = ("Metal", "Neon", "Plain")
+    for kind in kinds:
+        mat = bpy.data.materials.get("Review" + kind)
+        if not mat:
+            mat = voxparts.material("Review" + kind, (255, 255, 255), kind)
+            tree = mat.node_tree
+            bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+            node = tree.nodes.new("ShaderNodeAttribute")
+            node.attribute_name = "paint"
+            tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+            if kind == "Neon":
+                tree.links.new(node.outputs["Color"], bsdf.inputs["Emission Color"])
+        mesh.materials.append(mat)
+    mesh.polygons.foreach_set("material_index", [kinds.index(k) if k in kinds else 2 for _, _, _, k in looks])
+    values = []
+    for polygon, (r, g, b, _) in zip(mesh.polygons, looks):
+        values += [*(voxparts.srgb_to_linear(c) for c in (r, g, b)), 1.0] * polygon.loop_total
+    mesh.color_attributes.new("paint", "FLOAT_COLOR", "CORNER").data.foreach_set("color", values)
+    mesh.color_attributes.active_color_index = 0
+
+
 def kit_object(kit, label, offset=0.0, hide=(), ember=True):
     """Exposed faces in Blender axes: blender = (-x, z, y) of Roblox. `hide` bones are left out to show a cut."""
     s, (sx, _, sz) = kit["voxel"], kit["size"]
     cells = {k: v for k, v in kit["cells"].items() if kit["bones"][v[0] - 1] not in hide}
-    verts, faces, mats = [], [], []
+    verts, faces, looks = [], [], []
     for k, (bone, paint) in cells.items():
         for d in NEIGHBOUR:
             n = tuple(a + b for a, b in zip(k, d))
@@ -66,12 +90,10 @@ def kit_object(kit, label, offset=0.0, hide=(), ember=True):
             quad.reverse()
             faces.append(range(len(verts), len(verts) + 4))
             verts += quad
-            mats.append((kit["flesh"] if ember and n in kit["cells"] else paint) - 1)
+            looks.append(kit["palette"][(kit["flesh"] if ember and n in kit["cells"] else paint) - 1])
     mesh = bpy.data.meshes.new(label)
     mesh.from_pydata(verts, [], faces)
-    for r, g, b, material in kit["palette"]:
-        mesh.materials.append(voxparts.material(f"K_{r}_{g}_{b}_{material}", (r, g, b), material))
-    mesh.polygons.foreach_set("material_index", mats)
+    dress(mesh, looks)
     ob = bpy.data.objects.new(label, mesh)
     bpy.context.scene.collection.objects.link(ob)
     return ob

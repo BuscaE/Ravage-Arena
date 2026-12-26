@@ -422,7 +422,8 @@ def plug_joints(cells, pos, ground, size):
     """Give the inner cells just below a hinge or ball joint to the upper bone.
 
     Cells follow one bone rigidly, so a bent joint opens a wedge on its outer side. This core stays with the upper
-    bone and fills it from inside; at rest nothing changes, and no surface cell moves.
+    bone and fills it from inside; at rest nothing changes, and no surface cell moves. Only cells right below the upper
+    bone's count: a shield beside the forearm has inner cells at that height as well, and must not lose them.
     """
     parents = dict(BONES)
     moved = {}
@@ -434,7 +435,9 @@ def plug_joints(cells, pos, ground, size):
         for z in (top - 1,) if "Thigh" in child else (top - 1, top - 2):
             core = []
             for x, y, _ in (k for k in mine if k[2] == z):
-                if all((x + dx, y + dy, z) in mine for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                above = cells.get((x, y, z + 1))
+                if above and NAMES[above[0]] == parent and all(
+                        (x + dx, y + dy, z) in mine for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                     core.append((x, y, z))
             for k in core:
                 cells[k][0] = INDEX[parent]
@@ -556,9 +559,9 @@ def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2
     def build(cell):
         cells, ground = voxelize(solids, decals, heads, rot, pos, cell, hidden)
         result = check(cells, pos, ground, cell)
+        result["joint_cores"] = plug_joints(cells, pos, ground, cell) if cores else {}
         broken, result["plates"] = check_plates(cells)
         result["broken"] += broken
-        result["joint_cores"] = plug_joints(cells, pos, ground, cell) if cores else {}
         late = enforce_gaps(dict(cells), pos, ground, cell)
         if late:
             result["broken"].append(f"joint cores join limbs where they may not: {late}")

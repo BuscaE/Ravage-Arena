@@ -19,6 +19,9 @@ return function(t)
 		{ name = "Brute", budget = 3200, low = 7, high = 7.8 },
 		{ name = "Gladiator", budget = 1600, low = 5.5, high = 6 },
 		{ name = "Assassin", budget = 1200, low = 5.3, high = 5.8 },
+		{ name = "Sentinel", budget = 2000, low = 6, high = 6.3 },
+		{ name = "Executioner", budget = 3200, low = 6.5, high = 7 },
+		{ name = "Champion", budget = 2000, low = 6, high = 6.5 },
 	}
 	local JOINT_REACH = 0.45 -- studs below a shoulder or hip pivot where the limb may still touch the trunk
 
