@@ -24,6 +24,9 @@ VoxelGrid.WOUND = 1 -- a neighbour was removed: this is a cut surface
 VoxelGrid.CRACKED = 2 -- a blow took some of its durability
 VoxelGrid.WEAK = 4 -- half of its own toughness or more: it holds on, but bears nothing (always together with CRACKED)
 
+VoxelGrid.FLESH = 100 -- toughness of a voxel whose paint names none
+VoxelGrid.ARMOR = 130 -- whatever is tougher than this is armour: no blade takes it at once
+
 VoxelGrid.Region = { Head = 1, Torso = 2, LeftArm = 3, RightArm = 4, LeftLeg = 5, RightLeg = 6 }
 VoxelGrid.RegionCount = 6
 
@@ -36,6 +39,7 @@ type Fields = {
 	state: buffer, region: buffer, durability: buffer, bone: buffer,
 	paint: buffer, mark: buffer, -- palette entry, and WOUND or CRACKED bits
 	tough: buffer, -- durability of the cell when sound: armour takes more than flesh
+	hardest: number, -- the greatest toughness in the grid when it was filled
 	look: Look?, -- nil: coloured by region, and wounds are not marked
 	offsets: { number },
 	count: number,
@@ -61,6 +65,7 @@ function VoxelGrid.new(sx: number, sy: number, sz: number, voxelSize: number, ox
 		paint = buffer.create(cells),
 		mark = buffer.create(cells),
 		tough = buffer.create(cells),
+		hardest = 0,
 		look = nil,
 		offsets = { 1, -1, px, -px, px * py, -px * py },
 		count = 0,
@@ -99,10 +104,20 @@ function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region
 	buffer.writeu8(self.bone, idx, bone or 0)
 	buffer.writeu8(self.paint, idx, paint or 0)
 	buffer.writeu8(self.tough, idx, durability)
+	self.hardest = math.max(self.hardest, durability)
 end
 
 function VoxelGrid.isOccupied(self: VoxelGrid, idx: number): boolean
 	return buffer.readu8(self.state, idx) == 1
+end
+
+-- Whether a voxel is there and would still be there after that much damage.
+function VoxelGrid.endures(self: VoxelGrid, idx: number, amount: number): boolean
+	return buffer.readu8(self.state, idx) == 1 and buffer.readu8(self.durability, idx) > amount
+end
+
+function VoxelGrid.armored(self: VoxelGrid, idx: number): boolean
+	return buffer.readu8(self.tough, idx) > VoxelGrid.ARMOR
 end
 
 -- Applies damage once. Returns true only when this call destroyed the voxel.
@@ -210,7 +225,7 @@ function VoxelGrid.extract(self: VoxelGrid, list: { number }): (VoxelGrid, numbe
 		buffer.writeu8(self.state, idx, 3)
 	end
 	self.count -= #list
-	out.look = self.look
+	out.look, out.hardest = self.look, self.hardest
 	return out, x0, y0, z0
 end
 

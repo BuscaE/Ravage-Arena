@@ -28,7 +28,7 @@ local REGIONS: { [string]: number } = {
 }
 local LINK_KEEP, LIMB_KEEP, TIP_KEEP = 1 / 3, 1 / 3, 0.4 -- shares that must remain, as for the first humanoid
 
-local FLESH = 100 -- toughness of a voxel whose paint names none
+local FLESH = VoxelGrid.FLESH
 
 local Kit = {}
 
