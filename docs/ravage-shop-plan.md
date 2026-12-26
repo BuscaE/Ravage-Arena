@@ -1,0 +1,264 @@
+# Ravage Arena: shop, skins, emotes. Audit and plan
+
+The user's mission of 2026-12-26 (word for word: `backups/mission-shop-and-cosmetics.md` in the main checkout), planned on `ra/shop` from `71ef976`. Nothing of it is built.
+`ravage-modes-plan.md` 8.2 says "no currency"; the mission is the later word and counts. Facts about Roblox were looked up on 2026-12-27; [1] to [9] name the sources at the end.
+
+**In short.** The body that can be hit stays the same, cell for cell. A skin repaints it and hangs ornaments on it that only the screens draw; an ornament goes as soon as a cell under it is
+wounded. Weapons already keep model and hit boxes apart. No large change to body or network code is needed: `Kit.get` gets a second argument, the network two short fields. A purchase exists
+only once the data store has it, so there is nothing to roll back.
+
+## 1. What is there
+| part | where | for the shop |
+|---|---|---|
+| body: cells painted from a palette | `VoxelCore/Kit`, `Kits/Player` (1493 cells, 134 boxes) | can be repainted. Toughness and plates sit in the palette: a skin's paints may have neither |
+| drawing: merged boxes on one carrier for each bone, named `V_x_y_z` after their cells | `VoxelView`, `ClientWorld` | ornaments hang on the same carriers; the names say which cells a severed piece holds |
+| severed pieces, corpses, dropped weapons | server parts, replicated by the engine; `Replicator.mark`, `Pieces` | coloured from the server's grid, so the server needs the skin's paint too |
+| spawning | `Arena.spawn` takes a finished `kit`; `PlayerBinding` has one `loadout` for all | loadout and skin become functions of the player |
+| weapon | look: `WeaponModels/*`, 12 to 30 parts. Hits: `Weapons.boxes` | **checked: apart.** `I_Weapons_Test` keeps the boxes inside the visible blade. `VoxelNet/Giant` tells the parts of the growing hammer apart by where they lie: every hammer skin keeps head, collar, hand and one haft |
+| trail, sparks, ring, wave, dash | constants in `CombatFeel.trailFor`, `CombatEffects`, `CombatWaves`; pooled, client only | read from a table by look |
+| menu; what somebody did; saving | `MenuModel` (pure) + `CombatMenu`, `Look`; `Tally`, `Session.finish`; `Modes/Records` (`UpdateAsync` on top of what is there, retries, stand-in for tests) | same split for the shop; coins are worked out there; pattern for the account. Saving was never tried on a real server |
+| Blender to data modules | `charkit/voxparts`, `export_kit.py`, `weaponkit.py`, `export_weapon.py`; nothing uploaded | ornaments have the form of weapon parts |
+
+Not there: currency, account, inventory, shop, skins, emotes, products, `ProcessReceipt`. Roblox's own emotes are switched off (`CombatClient`), its own shop is not: it lists passes and
+listed products in the game's menu by default [6].
+
+**"Every existing weapon"** is the seven with a model that a hand holds. Longsword, Katana, Hammer first (9 skins). Gladius, TwinBlades, Spear, Cleaver (12 more) are opponents' weapons:
+guard numbers borrowed, no ultimate, the Cleaver does 200 damage. Each comes into the shop together with its skins once it is fit for a player (part 5).
+
+## 2. How skins work
+### Decision
+1. **Cells stay.** Same cells, bones, regions, toughness as `Kits/Player`; every cell may get another paint. Cut flesh has one colour for all.
+2. **Ornaments are parts, not cells.** Block, Wedge or Cylinder in the space of the kit (I-pose), one bone each, with the list `on` of the body cells they lie on (an ornament on an ornament
+   takes over its cells). Only clients build them, without collision, touch or query.
+3. **An ornament goes as soon as one cell under it is gone, wounded or cracked**: the list of changed cells that `ClientWorld.body` hands to the view anyway. It flies off as a small client
+   piece (at most 6 at once, 1.5 s) or bursts into chips. No wound is ever covered, and a skin comes apart like armour in a fight. None covers more than about 4 x 4 cells, or one blow would
+   strip a whole chest.
+4. `kit.name` stays `"Player"`: movement, HUD and watching ask for it.
+
+**Why not** real extra cells: more to hit, blows land earlier, blades stick, more server pieces; a worse body for money. A kit of its own for each skin: ten different bodies to hit, and to
+balance. Ornament cells drawn by the client: merging costs more than parts, no slopes or rounds, a finer second grid is about 1 MB a body. MeshParts on the bones: uploads to the user's
+account, cannot come apart, breaks "the data module is the import".
+### Rules for ornaments (checked by the exporter and a test)
+- A blade can pass through a crest and hit nothing: that is the price. So they stay near the body. Beyond its cells: arms, legs, trunk 1 cell (0.2 studs); hands and forearms half a cell,
+  because wind-ups are read there; shoulders 2, never above the chin; above the head 4; cloth behind 2 deep, not below the knee, not wider than the shoulders. An Epic may have **one** sign
+  that stands out 4, up or back, behind the line of the shoulders, so that it covers neither arms nor face.
+- Colour: at least 20 from the wound (CIEDE2000, `Arena/measure_wounds.py`, worst light of all four arenas), Neon at least 30. Today's player is no model: skin 14, scarf 13. Copper, tan
+  leather and glowing red fail (7 to 15); dark leather, steel, violet, cyan, sulphur pass.
+- Neon only on Epics, at most 12 small parts. Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
+  ivory and gold with half a cape.
+- **It must be recognised from behind.** The camera stands there; a skin that is only good from the front is not worth owning.
+### Format (generated, never edited by hand)
+```lua
+-- VoxelCore/Looks/IronVanguard.luau; for weapons VoxelCore/WeaponLooks/<Id>.luau = { id, weapon = "Hammer", parts = as in WeaponModels }
+return { id = "IronVanguard", kit = "Player",
+	palette = { { 136, 142, 150, "Metal" }, ... }, -- four fields only
+	paint = { 12, 1, 5, 3, ... }, -- count, paint: over the filled cells of the kit in its order
+	dress = { { name = "Crest1", bone = "Head", shape = "Wedge", size = { ... }, cf = { ... }, color = { ... }, material = "Fabric", on = { 5021, 3, ... } }, ... } } -- on: first cell, count
+```
+`VoxelCore/Dress` (pure) turns it into `Kit.get("Player", skin)`: the same kit with other paint, kept once made. An unknown id gives the plain body, never an error.
+`StarterPlayerScripts/Adorn` builds, removes and re-hangs ornaments, inside the view's model, so that `CombatVeil` fades them along with the own body.
+### How the screens learn of it
+`Protocol` goes from 7 to 8: `Spawn` gets `skin` and `look` (of the weapon in hand), `Equipped` gets `look`; one byte each, ids are added to `WORDS` (117 of 254 used). A look belongs to a
+**place** of the loadout: whoever picks up a foreign Longsword carries it as it looks.
+| case | what happens |
+|---|---|
+| lost arm, corpse | the server's piece has the right colours by itself, and one more attribute, `Skin`. Once it is complete (`Pieces` waits for that) the client reads its `V_` names and hangs those ornaments on it whose cells are all in it. They sit in a folder of their own, never inside the piece (its parts are counted), and go with it. Until it arrives `Remains` draws the cells without ornaments |
+| dropped weapon, death, spectating | nothing special: built by the server with its look; the same fighters, the same pieces |
+| coming back, new round, `mend` between waves; joining late | a new body takes what is worn now, whole again; `Spawn` has the cells that are left, so what should be gone is not built |
+| change of skin | in hall and lobby at once (a new body, at most every 2 s); in a match with the next body, and the shop says so |
+
+**Not proven:** client parts welded to pieces that the server simulates. If they jitter, they follow by CFrame for the nearest six pieces; if that fails too, ornaments fly off at the cut.
+The first skin decides it.
+### Budgets
+Repainted whole body at most 160 boxes. Ornaments: Basic 30, Epic 60. So 190 and 220 parts (the Brute has 228 today). Emitters: Basic none, Epic two with 12 particles a second, off beyond 60
+studs, as are ornaments if it is needed. Eight Epics in Free For All are 1760 parts instead of 1070. Frame times of clients have never been measured on a quiet machine: that is done with the
+first skin eight times, **before** the others are made.
+### Epic effects
+One table `VoxelNet/Styles`, by look: `trail` (two colours, life), `hit` (one extra burst for a heavy contact, from the pools), `wave`, `ghost`, `giant` (colours and small extras for
+AirSlash, FlashDash, Titan), read by `CombatFeel`, `CombatEffects`, `CombatWaves` instead of their constants. Path, size, duration and moment stay as `Waves` and `Weapons` give them: who is
+attacked must see the same wave, as wide as it is. A weapon look keeps the outline of blade or head to 0.1 studs; it is free at guard, grip, pommel and haft.
+
+## 3. The data
+**Catalogue** `VoxelNet/Catalogue.luau`, shared, the only place with items and prices: `IronVanguard = { kind = "Body", tier = "Basic", currency = "Arena", price = 900, title = ..., about =
+..., ready = true }`. Kinds: Body, Look (with `weapon`), Weapon, Emote. `free = true`: everybody has it for ever. `ready = false`: shown to nobody. Currencies and packs are tables beside it:
+a third currency is one more line, and accounts keep coins by name. A pack with `product = 0` is "coming soon".
+
+**Account** in the store `Accounts` (`AccountsStudio` in Studio; where nothing can be saved it lasts as long as the server, and the shop says so), key `User_<UserId>`, apart from `Records`:
+```lua
+{ version = 1, coins = { Arena = 640, Premium = 0 }, owned = { IronVanguard = <when> },
+  worn = { body = "IronVanguard", looks = { Longsword = "Daybreak" }, loadout = { "Longsword", "Katana", "Hammer" }, emotes = { "Salute" } },
+  receipts = { [PurchaseId] = { pack = "P600", at = <when> } }, done = { <ids of the last 60 changes> },
+  day = { date = 20814, versus = 120, tasks = { ... } }, marks = { ["Normal:5"] = true } }
+```
+What must change together is under one key [4]. It never holds the id of another user, so Roblox's deletion by `User_{UserId}` finds everything [8]. Unknown fields are kept, an older version
+is raised when read, a newer one is not written to.
+
+**Changes, not copies.** The server never writes back its picture of an account. It sends a change (`earn`, `buy`, `receipt`, `wear`) that is applied inside `UpdateAsync` to whatever stands
+there, by the pure function `Shop/Account.apply` that also keeps the copy for the screen. So **no session lock is needed**: the lock in Roblox's sample [3] protects a whole picture that is
+written back late, and we have none. Changes from two servers both count, and nobody waits at the door because a server crashed. For that each change has an id and is applied once, because a
+call that failed may have been written all the same [4]. (`Records` lacks this, so a deed can count twice there; the same `done` list repairs it.)
+
+One queue for each player, in order; retries after 2, 4, 8, 16, 30 s with chance in them [4]; coins are gathered for 6 s; at closing up to 25 of the 30 s. Two reads at joining and two writes
+a match, with `Records`; a server may do 60 + 40 a player each minute, the game 300 + 20 a player for writes [2].
+| something fails | what happens |
+|---|---|
+| the store does not answer at joining | they play with the free things; the shop shows no balance and sells nothing. Defaults are never written |
+| at "buy" | nothing taken, nothing given: "The shop cannot write right now." Item and coins change in the same write or not at all |
+| coins of a match | kept and tried again while the server runs; at its end they can be lost, and that is logged |
+
+**Receipts** in `Shop/Till`, the only place with `ProcessReceipt`. (`BindReceiptHandler` is the newer way [1] and one line away; the documented promises, and Roblox's check for sales outside
+the game, speak of `ProcessReceipt`.) Product unknown: `NotProcessedYet` and a warning. Else one `UpdateAsync`: if `PurchaseId` is in `receipts` it is done; if not, coins and receipt are
+entered in the same write. Only after it `PurchaseGranted`, and only then are the coins shown. So a receipt that comes again, or on two servers, adds nothing, and whoever leaves in the
+middle still gets it.
+- **The write fails right after paying:** tried again for two minutes (the callback may take its time [1]), then `NotProcessedYet`. Nothing was given, so nothing is taken back. Roblox asks
+  again at the next purchase or the next joining, and what is not settled is not lost [1]. The player reads: "Paid. Your coins come as soon as the store answers."
+- **Without a `ProcessReceipt` a purchase counts as settled and the coins are lost [1].** So products are made only after the version with the till has been published, and unlisted at first
+  [6].
+- Robux buys coins only: nothing random, no gifts, no trade. That keeps us clear of the rules on odds [7] and on price differences between regions [5]. Refunds: for products Roblox takes
+  nothing back; since September 2026 it can tell a web address of our own [9]. Not built now; `receipts` keeps what is needed.
+
+## 4. What a client may ask
+A `RemoteEvent` `Shop` in `CombatNet` with its own bucket (2 a second, 5 at once), charged before anything is read. Asking for nothing but the account is always allowed. The answer goes to
+the asker alone: the own account (coins, owned, worn) or a reason. Others see of somebody only what is in `Spawn`. The client never says what it gets.
+| ask | the server checks |
+|---|---|
+| `buy item, seen` | a string of at most 32 letters in the catalogue; ready, not free, not owned; `seen` is today's price (else "The price has changed"); no other purchase under way; coins, inside the write |
+| `wear slot, item` | the slot exists; the item is owned or free and of that kind; a look belongs to that weapon; `""` takes it off |
+| `loadout three` | exactly three different weapons, each owned, free or open in this mode; not in a match |
+| `emote place` | worn there; nobody can hurt anybody now; stands, has both arms, does nothing else; every 2 s |
+
+For a pack the client itself calls `PromptProductPurchase`; the till believes only the receipt. We never write a Robux price: `GetProductInfoAsync` on the client says what this player pays
+(30 to 100 % of the base price, by region [5]). Trying on is local and asks nobody.
+
+## 5. Arena Coins, and weapons that are for sale
+**What a run yields today** (`tools/ai/runs.luau` at `71ef976`, average stand-in, waves 1 to 9, only 4 seeds each, so rough): 21 to 27 s of fighting a wave. That hand clears about 5 waves on
+Easy, 3 on Normal, 2 on Hard, and a run with rests, menu and loading (these estimated) takes 5, 3 and 2.5 minutes. **Aim: about 10 coins a minute for an average hand,** whatever is played,
+and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 to somebody who clears 15 waves.
+| source | coins |
+|---|---|
+| Endless, each wave cleared, for everybody in the run | 8 + wave (9, 10, 11 ... at most 28), 10 more for a great opponent; Easy x 0.8, Hard x 1.5 |
+| Duel, played to its end | 12 each, the winner 8 more |
+| Free For All | 4 a kill, 2 for help, the winner 10 more |
+| three tasks a day, the same for all, counted by `Tally` ("take ten limbs", "parry eight blows", "clear wave 6") | 50 each, 50 for all three |
+| marks, once: best wave 5, 10, 15, 20 for each difficulty | 50, 100, 200, 300 |
+| first time in the game | 150 |
+
+**Against farming** (pure `Shop/Rewards`, numbers in one table):
+- A wave pays only whoever felled or helped to fell somebody in it (`Tally` counts by wave for this). Standing still pays nothing.
+- A match against players pays at most 10 a minute of fighting, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays nothing.
+- In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
+  (remembered by the server, not saved). At most 600 a day from matches against players.
+
+An hour gives about 600, with the day's tasks 800: the first weapon skin in the first half hour, the first character soon after the first hour, all 11 Basic skins after about 10 hours, the
+four weapons 7 more.
+
+**Weapons.** Longsword, Katana and Hammer stay free for everybody. So that a bought weapon is another one and not a better one:
+1. Everybody carries exactly three. A bought one takes a place, it never adds one.
+2. For sale only when bouts of equal hands (`tools/ai/bouts`) give it 45 to 55 % against each free one, for all styles of play, and it beats the best free one in nothing (reach, damage,
+   speed, stamina) without a cost elsewhere. Its guard is fitted like the first three. Damage 200 goes. Whether it gets an ultimate is decided with each. It can be tried in the hall before
+   it is paid for.
+3. Recommended: in Duel and Free For All **every** weapon on sale is open to everybody. Owning one counts in Endless only. Then money cannot win.
+
+## 6. The collection
+Names in brackets are the brief's. Their accent colours were measured against the wound: 21 and more, those that glow 30 and more. Effects read only what clients know anyway: kills in the
+session, actions, the own meter.
+### Basic characters (Arena Coins)
+| id | home | what it is |
+|---|---|---|
+| IronVanguard | Colosseum | weathered steel, dark leather, off-white cloth. A crest from ear to ear in black and white that is seen from far behind; straps over the thighs. The soldier who came first |
+| ArenaVeteran | Underground | nothing fits: one bandaged eye, a piece of a broken shield as a shoulder, an olive sash, tips of broken blades along the belt, one for every fight. The cheapest, and proud of it |
+| DuneStrider (Desert Raider) | Wasteland | sand cloth and an indigo cowl with goggles, blanket and water skins on the back, wrapped forearms. Tells of a long way |
+| NexusWarden (Royal Guard) | Nexus | white-grey ceramic, a visor in one piece with a thin dark line, two upright fins at the shoulders. Cold and orderly, the guard of a place without a king |
+| Gaoler (Executioner) | Underground | a dark iron cage around the head, a ring of large keys at the hip, chains crossed on the back. Renamed: the Executioner already is an opponent |
+### Epic characters (Premium Coins)
+| id | home | what it is | effect |
+|---|---|---|---|
+| BrimstoneTyrant (Infernal Warlord) | Wasteland | a crater that walks: basalt columns like a broken crown around the shoulders, ash-grey skin, sulphur-yellow cracks. No orange anywhere | thin yellow smoke from the crown; the cracks of a part go dark when it breaks off |
+| EclipseRegent (Celestial Knight) | Nexus | midnight enamel with silver edges, a thin ring behind the head with three small moons. Not ivory: that is the Champion | the moons go round, and stand in line when the ultimate is ready (seen by its owner only) |
+| HollowReaper (Void Reaper) | Nexus | a bone mask broken into shards that float before a dark head, strips of cloth down the back, violet light from inside | the shards close up while guarding; the strips leave short violet wisps in a roll |
+| BloodSovereign | Colosseum | a fan of sword blades behind the neck like a peacock's tail, dark garnet and gunmetal, seven empty settings across the back | with every kill of the match a stone lights up in pale rose: everybody sees who is dangerous |
+| Stormforged | Underground | white ceramic insulators rising from the shoulders, dark coils, green copper on the edges | every few seconds a cyan arc jumps between them; at a parry at once |
+### Weapon skins, first the player's three
+| weapon | Basic | Basic | Epic and its effect |
+|---|---|---|---|
+| Longsword | ForgedSteel: dark hammered steel, straight black guard | WornWarrior: rag-bound grip, one quillon broken off, dull edge | **Daybreak** (Solar Executioner): a blade split along its middle by pale gold light, a guard of eight rays. Trail from white to pale gold, a short crown of rays at a heavy hit; AirSlash is a rising sun's edge |
+| Katana | Traditional: black lacquer, white ray skin, a pale line along the edge | CrimsonEdge: dark red lacquer, pale edge | **PhantomEdge**: a blade like smoke in glass. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
+| Hammer | Ironbreaker: an anvil, a chain round the haft | Stonecrusher: a hewn pale block in iron bands | **Worldbreaker**: a dark globe in four claws, green light in its cracks. With Titan the cracks open and small stones circle it; its blow leaves shining cracks in the ground for a second |
+
+Later, each with its weapon: Gladius (LegionIssue, BoneGrip, **Laurels**: gold leaves fly where it hits), TwinBlades (RopeBound, Jade, **TwoMoons**: one dark, one pale, two crescents as
+trails), Spear (Pennant, Harpoon, **LightningRod**: an arc runs along it at a thrust), Cleaver (Butcher, ShipIron, **LastWord**: a falling blade in its frame, one white line downwards).
+
+## 7. Prices: a proposal, the user decides
+| | price | thinking |
+|---|---|---|
+| Basic weapon skin; emote | 300 to 400; 200 to 300 Arena | half an hour of play or less |
+| Basic character | Veteran 500, the others 800 to 1000 Arena | an hour to an hour and a half |
+| standard weapon | 1000 Arena | later than the first skins, and never needed |
+| Epic weapon skin, Epic character | 300, 600 Premium | exactly the first and the second pack: nobody has to buy more than they need |
+| Premium packs | 300 = 299 Robux, 600 = 549, 1300 = 1099, 2800 = 2199 | about one Robux a coin, up to a fifth less in the large ones |
+| Arena packs | 600 = 99 Robux, 1500 = 229, 4000 = 549 | a Basic skin for about 145 Robux: saves time, buys nothing that cannot be earned |
+
+One price and one currency for each item, no countdowns, no rotating offers. Single cosmetics straight for Robux: not at the start (each would be a product of its own, or a pass, which
+Roblox's shop always lists [6]).
+
+## 8. Emotes
+First five, on a small wheel for keys, pad and touch: **Salute** (blade before the brow; free), **Bow**, **PlantBlade** (weapon in the ground, hands on it),
+**ComeOn** (beckons), **Triumph** (weapon up, turns to the stands).
+- Our own clips like all movement (`Assets/Blender/Animation/clips/emote.py`, a set `Emote`), nothing uploaded. 1.5 to 3 s, one version for Longsword and Katana, one for the Hammer, one for
+  empty hands. Refused with a lost arm or leg.
+- **Only when nobody can be hurt**: hall, lobby, rest between waves (away from traps), before "Fight", after the end. The server poses the body that is hit; a gesture that only the screens
+  know would leave it standing elsewhere. `Pose.rested` already works this way. Any step, blow or guard ends it at once. Wire: one small message `emote` (who, which, when). In a fight only
+  later, as an action of `CombatState`.
+
+## 9. Order of work
+| step | what | who |
+|---|---|---|
+| 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests | shop |
+| 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
+| 1c | **Daybreak** for the Longsword; `Styles` with trail, hit and AirSlash | modeller; shop |
+| **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
+| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, `Rewards`, `Counter` (the asks), all against stand-ins | shop |
+| 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
+| 4 | the other 4 Basic characters and 6 Basic weapon skins | modeller |
+| 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |
+| 6 | five emotes | animation; shop |
+| 7 | products, one real purchase, saving across servers | user, lead |
+| 8 | the other weapons, each with guard, balance and three skins | combat, animation, modeller |
+
+**The stage to try on** stands in the world before the camera, drawn by a second `ClientWorld` with its own folder: the same code as in a fight, so the preview cannot lie. It turns, strikes
+and shows the ultimate. Not a `ViewportFrame`: no post-processing, and Neon at its lowest quality [6]; small ones only for pictures on the cards. Steps 4 to 6 begin only when the core of the
+game is solid (the lead says so); the gate does not wait for that. Every step ends with a commit, an entry in `ravage-progress.md`, and a place saved by the lead.
+
+**What the modeller needs to begin (1b):** `Kits/Player.luau` as a base that must not change, and from part 2 the rules, budgets and format. IronVanguard has everything that has to be
+proven: a crest of 5 to 7 parts on different cells of the head, both shoulders, forearm guards (on the arm that is lost), straps over the thighs (they move), a short cloth behind. At most 30
+ornaments and 160 boxes. Delivered: `Characters/Player/Skins/IronVanguard/build.py`, the `.blend`, the module, a report (boxes, ornaments, cells under each, smallest colour distance),
+pictures from the front, from behind, from 40 studs, and beside all opponents.
+
+## 10. Tests, and what only the user can do
+**Tests** (local, with stand-ins for `MarketplaceService` and the data store; `V_*_Test`)
+- Skins: cells, bones, regions, toughness as in the kit; the same twenty blows leave the same cells, status and pieces; no ornament without cells, beyond its limit or too near to the wound
+  colour; it is gone after a wound in any one of its cells; outline of weapons, structure of hammers; an unknown id gives the plain body; the wire both ways.
+- Account: the same change twice; two servers at once; a write that arrived although it failed; too few coins; the same item twice; odd data; a newer version.
+- Till: the same receipt twice, on two servers, while the store fails, while the player leaves, with an unknown product. Nothing paid may stay away, nothing may come twice. Asks: wrong
+  types, NaN, endless strings, foreign items, forbidden moments, a flood. Rewards: standing still gives 0; two friends farming get no more than play gives.
+- Studio, two clients: the other's skin, the lost arm, the weapon on the ground, joining late, leaving and coming back; roll, block, parry, clash, ultimates and the loss of each limb with an
+  Epic.
+
+**Questions for the user**
+1. In Duel and Free For All every weapon is open to everybody, and owning one counts only in Endless. Agreed?
+2. Are the prices of part 7 right, above all what a pack costs in Robux? They can be changed any day.
+3. Robux buys coins only, no single skins directly, at the start. Agreed?
+4. May names of the brief change where they clash (Executioner to Gaoler, Solar Executioner to Daybreak)?
+
+**What only the user can do, and not before step 7**
+1. Publish the place with the till in it, then make the seven products (Creator Hub, or give us a key for it), unlisted, and tell us their numbers. Decide on regional prices: new products
+   have them switched on [5].
+2. Allow data stores in Studio, for a **separate test copy** of the game, not for the real one [2].
+3. Buy one pack with real Robux in the published game, once: Studio only plays purchases.
+4. Enter `User_{UserId}` of `Records` and `Accounts` for automatic deletion (Creator Hub, Data Stores Manager) [8].
+
+## Sources (create.roblox.com/docs unless named otherwise)
+[1] reference/engine/classes/MarketplaceService (ProcessReceipt, BindReceiptHandler), production/monetization/developer-products. [2] cloud-services/data-stores, and there
+error-codes-and-limits. [3] data-stores/player-data-purchasing. [4] data-stores/best-practices. [5] production/monetization/regional-pricing, managed-pricing. [6]
+production/monetization/shop, reference/engine/classes/ViewportFrame. [7] production/monetization/paid-random-items. [8] data-stores/right-to-be-forgotten. [9]
+cloud/webhooks/webhook-notifications (Transaction Refunded); Developer Forum, 23 September 2026.
