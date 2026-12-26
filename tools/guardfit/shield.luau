@@ -100,40 +100,33 @@ return function(here)
 			if math.abs(o.X) < 0.9 and math.abs(o.Y) < 1.2 and o.Z < 0.3 then through += 1 / #shoulder end
 		end
 		local parts = {}
-		for bone in flesh do parts[bone] = (corner * poses[bone]):Inverse() end
+		for bone, cells in flesh do
+			local q = { (corner * poses[bone]):Inverse():GetComponents() }
+			q.cells = cells
+			table.insert(parts, q)
+		end
 		return at, through, parts
 	end
 	local function inside(o, room) return math.abs(o.X) < half.X + room and math.abs(o.Y) < half.Y + room and math.abs(o.Z) < half.Z + room end
 	-- ticks by which the shield is met before him, or before the arm that carries it; negative: after that, or never
+	local floor, abs = math.floor, math.abs
 	local function margin(at, blow, parts)
 		local x, y, z, a, b, c, d, e, f, g, h, i = at:Inverse():GetComponents()
 		local X, Y, Z = half.X + 0.03, half.Y + 0.03, half.Z + 0.03
-		local met, end_ = nil, #blow.path
+		local met
 		for t, now in blow.path do
+			local hurt = false
 			for j = 1, #now, 3 do
 				local px, py, pz = now[j], now[j + 1], now[j + 2]
-				if not met and math.abs(x + a * px + b * py + c * pz) < X and math.abs(y + d * px + e * py + f * pz) < Y and math.abs(z + g * px + h * py + i * pz) < Z then met = t end
-				if end_ == #blow.path then
-					local p = Vector3.new(px, py, pz)
-					for bone, inverse in parts do
-						if flesh[bone][key(inverse * p)] then end_ = t break end
-					end
+				if not met and abs(x + a * px + b * py + c * pz) < X and abs(y + d * px + e * py + f * pz) < Y and abs(z + g * px + h * py + i * pz) < Z then met = t end
+				for _, q in parts do
+					local lx, ly, lz = q[1] + q[4] * px + q[5] * py + q[6] * pz, q[2] + q[7] * px + q[8] * py + q[9] * pz, q[3] + q[10] * px + q[11] * py + q[12] * pz
+					if q.cells[floor(lx / CELL + 0.5) * 1000003 + floor(ly / CELL + 0.5) * 1009 + floor(lz / CELL + 0.5)] then hurt = true break end
 				end
 			end
-			if met or end_ <= t then break end
+			if hurt then return if met then t - met else -1 end
 		end
-		if not met then return -1 end
-		-- how long it would have gone on without it
-		for t = met, end_ do
-			local now = blow.path[t]
-			for j = 1, #now, 3 do
-				local p = Vector3.new(now[j], now[j + 1], now[j + 2])
-				for bone, inverse in parts do
-					if flesh[bone][key(inverse * p)] then return t - met end
-				end
-			end
-		end
-		return end_ - met
+		return if met then #blow.path - met else -1
 	end
 	local FACING = 0.85 -- how much it looks to the front at least
 	local rng = Random.new(7)
@@ -152,7 +145,7 @@ return function(here)
 		for _, b in list do
 			local m = margin(at, b, parts)
 			if b.open then lets += 1; let += if m < 0 then 1 else 0
-			else holds += b.weight; held += b.weight * (if m >= 2 then 1 elseif m >= 0 then 0.4 else 0) end
+			else holds += b.weight; held += b.weight * (if m >= 1 then 1 elseif m == 0 then 0.85 else 0) end
 		end
 		return v + 4 * held / math.max(1, holds) + 4 * let / math.max(1, lets), at, held / math.max(1, holds), let / math.max(1, lets), own, through, parts
 	end
@@ -163,7 +156,7 @@ return function(here)
 		end
 		local best, bv = nil, -math.huge
 		local above = near and near.over
-		for n = 1, 600 do
+		for n = 1, 400 do
 			local k = {}
 			for j = 1, 5 do
 				k[j] = if near and n % 2 == 0 then math.clamp(near[j] + rng:NextNumber(-0.4, 0.4), LOW[j], HIGH[j]) else rng:NextNumber(LOW[j], HIGH[j])
@@ -183,17 +176,16 @@ return function(here)
 			name, PITCHES[i], best[1], best[2], best[3], best[4], best[5], held * 100, let * 100, #list, p.X, p.Y, p.Z, n.X, n.Y, n.Z, up.X, up.Y, up.Z, own, through * 100))
 		local wrong = {}
 		for _, b in list do
-			if (margin(at, b, parts) >= (if b.open then 0 else 2)) == b.open then table.insert(wrong, string.format("%s %.1f from %.1f", b.name, b.pitch, b.yaw)) end
+			if (margin(at, b, parts) >= 0) == b.open then table.insert(wrong, string.format("%s %.1f from %.1f", b.name, b.pitch, b.yaw)) end
 		end
 		print("      wrong: " .. table.concat(wrong, " | "))
 		best.over = above
 		return best
 	end
-	local mid = fit("Front", "Front", 3, { 1.05, -0.85, -0.3, 0, 2 })
-	mid = fit("Front", "Front", 3, mid)
+	local mid = fit("Front", "Front", 3, { 1.1, -0.87, -0.1, 0, 2.15 })
 	fit("Front", "Front", 1, fit("Front", "Front", 2, mid))
 	fit("Front", "Front", 5, fit("Front", "Front", 4, mid))
-	local over = fit("High", "High", 3, { mid[1], mid[2] + 0.6, mid[3], 0.6, 2.2, over = true })
+	local over = fit("High", "High", 3, { 0.6, 0.1, 0.1, 0.65, 2.1, over = true })
 	fit("High", "High", 1, fit("High", "High", 2, over))
 	fit("High", "High", 5, fit("High", "High", 4, over))
 end
