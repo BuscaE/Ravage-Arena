@@ -48,7 +48,7 @@ export type Mind = {
 	-- defence
 	guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number,
 	changeAt: number, nodded: { [any]: boolean }, -- when it thinks about another weapon; who has been shown that they are read
-	braceAt: number, rollAt: number?, rollFrom: any?, -- when the next approach is judged; a roll that is due, and out of whose blow
+	braceAt: number, rollAt: number?, rollFrom: any?, rollAside: boolean, -- when the next approach is judged; a roll that is due, and out of whose blow
 	held: string?, counterUntil: number, -- the last swing it felt on its own guard, and how long it may strike back out of it
 	-- ground
 	side: number, sideAt: number, retreatUntil: number, probeAt: number, probeUntil: number,
@@ -87,7 +87,7 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
 		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,
 		changeAt = 0, nodded = {},
-		braceAt = 0, rollAt = nil, rollFrom = nil, held = nil, counterUntil = 0,
+		braceAt = 0, rollAt = nil, rollFrom = nil, rollAside = false, held = nil, counterUntil = 0,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0, retreatUntil = 0, probeAt = 0, probeUntil = 0,
 		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil,
 	}

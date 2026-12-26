@@ -14,11 +14,17 @@ local COMING = 3 -- studs/s towards it from which somebody is on their way in
 local AGAIN = 1.4 -- seconds until the next approach is judged
 local TIME = 0.42 -- until they can strike: later there is no time for an answer, earlier no need for one
 
--- Is there a blow that would come round just as they arrive?
+-- Is there a blow that would come round just as they arrive, and before the quickest of theirs? A steady body does not ask
+-- who is first.
 local function timely(self: Mind.Mind, view: Mind.View, coming: number): boolean
+	local weapon = Weapons.get(view.seen.weapon :: string)
+	local _, theirs = Weapons.reach(weapon, 2.5)
+	local first = if self.fighter.steady >= 1 then math.huge
+		else math.max(view.distance - theirs, 0) / coming + weapon.moves[weapon.openers[1]].startup
 	for _, s in self.archetype.strikes[view.weapon :: string] or {} do
-		local arrival = view.distance - coming * (Offence.windup(self, view.weapon :: string, s.move) + 0.06)
-		if not s.shin and arrival >= s.near - 0.4 and arrival <= s.far then
+		local windup = Offence.windup(self, view.weapon :: string, s.move)
+		local arrival = view.distance - coming * (windup + 0.06)
+		if not s.shin and windup < first and arrival >= s.near - 0.4 and arrival <= s.far then
 			return true
 		end
 	end

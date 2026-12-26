@@ -10,6 +10,7 @@ export type Seen = {
 	arms: number, legs: number,
 	action: string?, actionId: number, move: string?, actionWeapon: string?, pitch: number,
 	t: number, startup: number, stopped: boolean, lowered: boolean,
+	grown: number, -- how many times its own size the weapon is
 }
 export type Track = {
 	fighter: any, history: { Seen },
@@ -26,6 +27,7 @@ local Perception = {}
 
 local FLAT = Vector3.new(1, 0, 1)
 local LOUD = 1.6 -- a fighter who is swinging is heard this much farther
+local GROWN = 8 -- times as far as before a grown weapon reaches, near enough
 local HISTORY = 0.7 -- seconds kept
 
 local function heightOf(f: any): number
@@ -50,6 +52,7 @@ function Perception.look(f: any, now: number): Seen
 		pitch = if action then action.pitch else 0, t = state.actionT,
 		startup = if action then action.startup else 0,
 		stopped = action ~= nil and action.stopAt ~= nil, lowered = action ~= nil and action.releasedAt ~= nil,
+		grown = if f.growth then GROWN else 1,
 	}
 end
 
