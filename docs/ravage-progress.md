@@ -2,6 +2,22 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Phases 1 and 2, first half (2026-12-26, merges `def530e`, `0b70cc8`, `65d1388`)
+| what | where | result |
+|---|---|---|
+| first touch to cut, mean / worst (138 strikes, 60 fps) | local, `P_Landing_Test` | 88 / 173 ms before, 50 / 145 ms now |
+| leaving the body to cut, mean / worst | local | 53 / 173 ms before, 16 / 64 ms now |
+| all tests at `0b70cc8` | local | 393 of 394, the known guard test fails |
+| one Slash through a Raider and a Brute | Studio, solo play | each cut once, the Raider beheaded; client and server agree on all bodies; no errors |
+| roll from standing | Studio, solo play | 7.2 studs in 0.53 s, stamina taken and shown |
+| new models beside the old ones | Studio, Edit | Gladiator and Assassin are told apart from the others at 40 studs |
+
+Not good yet:
+- The roll is shown with a stand-in pose: the body ducks and slides. Animation makes the real one.
+- Nobody has judged the feel of hits by hand or ear yet; frame times were not measured on a quiet machine.
+- Two equal blades rarely clash, usually both fighters are cut. Combat measures and changes that after the ultimates.
+- Opponents are too weak at a player's real speed: in simulated bouts the Raider loses 39 of 40, the Brute 35 of 40. Targets are set, AI works on it.
+
 ## Phase 0: baseline (2026-12-26, commit `9003fd4`)
 | check | where | result |
 |---|---|---|
@@ -25,8 +41,8 @@ Known before the work started:
 | 0 audit, contracts, baseline | done |
 | 1 hits, impact events, toughness | in work |
 | 2 roll, stamina, riposte, knockdown, thrusts, HUD | in work |
-| 3 ultimates | not started |
+| 3 ultimates | in work |
 | 4 humanoids, personalities, adaptation | in work (models, personalities) |
-| 5 monsters | not started |
+| 5 monsters | in work (anatomies) |
 | 6 arena, encounters, balance, multiplayer, performance | not started |
 | 7 improvement loop | not started |

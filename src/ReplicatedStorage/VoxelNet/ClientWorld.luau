@@ -555,6 +555,7 @@ end
 -- Where the weapon a fighter is swinging is inside somebody else, in the poses on screen. The server's sweep decides
 -- what is hit; this is only for showing it in the instant it is seen. skip: ids of bodies that do not count any more.
 -- The third result: whether it met armour.
+local WIDE = 0.6 -- studs
 local CONTACT_REACH, CONTACT_STEP = 4, 0.3 -- studs from a body's axis; between tested points along a weapon
 function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: any }?): (Vector3?, Fighter?, boolean)
 	local a = f.state.action
@@ -566,8 +567,10 @@ function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: an
 	local flat = Vector3.new(1, 0, 1)
 	for _, box in weapon.boxes do
 		local count = math.ceil(box.size.Z / CONTACT_STEP)
-		for i = 0, count do
-			local p = grip * (box.offset * Vector3.new(0, 0, (i / count - 0.5) * box.size.Z))
+		local rows = if box.size.X > WIDE then 3 else 1 -- a hammer's head strikes with its ends, a blade is a line
+		for n = 0, (count + 1) * rows - 1 do
+			local i, side = n // rows, if rows == 1 then 0 else n % rows / 2 - 0.5
+			local p = grip * (box.offset * Vector3.new(side * box.size.X, 0, (i / count - 0.5) * box.size.Z))
 			for _, other in self.fighters do
 				if other == f or not other.view or (skip and skip[other.id]) or ((other.state.frame.Position - p) * flat).Magnitude > CONTACT_REACH then
 					continue

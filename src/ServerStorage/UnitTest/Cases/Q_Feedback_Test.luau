@@ -59,6 +59,10 @@ return function(t)
 		-- slower than the swing: the contact is on screen before the action has an id
 		seen:swing(12, 0); seen:guess(2, "Crush")
 		expect.equal(seen:fact(99, 2, "Crush"), "Known")
+		-- faster than the eye: the answer is here before the weapon is seen to touch
+		seen:swing(12.5, 520)
+		expect.equal(seen:fact(520 % 256, 2, "Crush"), "New"); expect.equal(seen:guess(2, "Crush"), false, "not a second time")
+		expect.equal(seen:fact(520 % 256, 2, "Sever"), "Rest")
 		for i = 13, 40 do seen:swing(i, 600 + i) end
 		expect.equal(#seen.swings, 3)
 	end)

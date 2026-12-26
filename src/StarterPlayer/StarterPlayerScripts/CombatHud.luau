@@ -35,7 +35,7 @@ type Fields = {
 	lower: Frame, stamina: Frame, spent: Frame, slots: { SlotView },
 	figure: Frame, limbs: { [string]: { frame: Frame, edge: UIStroke } },
 	foe: Frame, title: TextLabel, parts: { PartView },
-	shown: number, ghost: number, shaking: { [string]: number }, small: boolean,
+	shown: number, ghost: number, shaking: { [string]: number }, small: boolean, middle: number, -- of the lower edge's bar
 }
 local CombatHud = {}
 CombatHud.__index = CombatHud
@@ -64,16 +64,16 @@ local function text(parent: Instance, name: string, position: UDim2, size: UDim2
 	return l
 end
 
-local function layout(self: CombatHud)
-	local camera = workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+-- Puts everything where it belongs on a screen of this size.
+function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 	local scale = HudModel.scale(viewport)
 	for _, s in self.scales do
 		s.Scale = scale
 	end
 	self.small = math.min(viewport.X, viewport.Y) < 500
+	self.middle = HudModel.middle(viewport, BAR.X * scale, touch)
+	self.lower.Position = UDim2.new(0, self.middle, 1, -18)
 	-- the left thumb steers where the silhouette would stand
-	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	self.figure.AnchorPoint = if touch then Vector2.zero else Vector2.new(0, 1)
 	self.figure.Position = if touch then UDim2.fromOffset(12, 8) else UDim2.new(0, 22, 1, -22)
 end
@@ -135,10 +135,11 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	gui.Parent = parent
 	local self: CombatHud = setmetatable({
 		model = HudModel.new(), controls = controls, gui = gui, scales = scales, lower = lower, stamina = stamina, spent = spent, slots = slots,
-		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts, shown = 1, ghost = 1, shaking = {}, small = false,
+		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts, shown = 1, ghost = 1, shaking = {}, small = false, middle = 640,
 	} :: Fields, CombatHud)
 	local function follow()
-		layout(self)
+		local camera = workspace.CurrentCamera
+		self:layout(if camera then camera.ViewportSize else Vector2.new(1280, 720), UserInputService.PreferredInput == Enum.PreferredInput.Touch)
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(follow)
 	local watching: RBXScriptConnection? = nil
@@ -192,7 +193,7 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 		self.stamina.Size, self.spent.Size = UDim2.fromScale(self.shown, 1), UDim2.fromScale(self.ghost, 1)
 		local short = not input.vitals:affords(input.cost, input.now)
 		self.stamina.BackgroundColor3 = if short then EMBER else BONE
-		self.lower.Position = UDim2.new(0.5, shake(self, "stamina", dt), 1, -18)
+		self.lower.Position = UDim2.new(0, self.middle + shake(self, "stamina", dt), 1, -18)
 
 		local pulse = 0.5 + 0.5 * math.sin(input.now * 7 % (2 * math.pi))
 		local jolt = shake(self, "meter", dt)
