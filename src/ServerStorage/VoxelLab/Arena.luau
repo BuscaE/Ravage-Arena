@@ -63,6 +63,7 @@ type Fields = {
 	world: World.World, fighters: { Fighter }, listener: Listener, clock: number, nextId: number, resolution: number,
 	group: string?, walls: { Instance }, -- never treated as walls
 	waves: { { by: Fighter, wave: Ultimates.Wave } }, -- in the air
+	bursts: { { by: Fighter, on: Fighter, at: Vector3, velocity: Vector3 } }, -- struck by a giant; whoever dies of it bursts
 }
 export type Arena = typeof(setmetatable({} :: Fields, Arena))
 
@@ -71,9 +72,9 @@ local FLAT = Vector3.new(1, 0, 1)
 local PLACES = 4 -- weapons a fighter can carry
 local LOOSE = 0 -- stands for everything that is no fighter where kinds of impact are counted per body
 local SWINGS = 1048576 -- actions a fighter can have before the ids of its swings would run into another's
--- Whoever strikes first wins: a wound of this many cubic studs breaks the blow that the struck fighter is winding up or
--- swinging, for so many seconds, unless that blow touched the other less than so many seconds later.
-local BREAKS, BROKEN, TOGETHER = 0.25, 0.25, 0.02
+-- Whoever strikes first wins: a wound breaks the blow that the struck fighter is winding up or swinging, for so many seconds,
+-- unless that blow touched the other less than so many seconds later. How large a wound that takes is up to the body.
+local BROKEN, TOGETHER = 0.25, 0.02
 local CLASH_ROOM = 0.4 -- studs between the flanks of two blades that count as met, see ClashSweep
 local BARELY = 0.12 -- seconds; a stagger shorter than that is none
 local GIANT = 2 -- weight of a body that no quake throws to the ground
@@ -86,7 +87,7 @@ function Arena.new(folder: Folder, options: (World.Options & { resolution: numbe
 		table.insert(ignore, o.hidden)
 	end
 	return setmetatable({
-		world = World.new(folder, "Greedy", o), fighters = {}, listener = {}, clock = 0, nextId = 1, waves = {},
+		world = World.new(folder, "Greedy", o), fighters = {}, listener = {}, clock = 0, nextId = 1, waves = {}, bursts = {},
 		resolution = o.resolution or Config.Resolution, group = o.collisionGroup, walls = ignore,
 	} :: Fields, Arena)
 end
@@ -460,12 +461,21 @@ local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter
 	})
 end
 
--- Whether a touch of `attack` on the body of `on` came clearly later than a touch of theirs on `by`.
-local function tooLate(by: Fighter, attack: Attack.Attack, on: Fighter, body: World.Structure): boolean
-	local other = on.character.attack
-	local theirs = other and other.touchedAt[by.character.structure]
-	local own = attack.touchedAt[body]
-	return theirs ~= nil and own ~= nil and own > theirs + TOGETHER and staggerOf(by, BROKEN) > 0
+-- Whether a wound can break a blow of this fighter now.
+local function breakable(self: Arena, f: Fighter): boolean
+	return staggerOf(f, BROKEN) > 0 and CombatState.breakable(f.machine, self.clock)
+end
+
+-- A wound breaks the blow that the fighter winds up or swings. False if there is none (any more).
+local function breakBlow(self: Arena, f: Fighter, by: Fighter): boolean
+	local action, attack = f.machine.action, f.character.attack
+	if attack and action and action.kind == "Attack" and not action.stopAt and attack.elapsed < attack.startup + attack.active then
+		CombatState.interrupt(f.machine, {
+			kind = "Broken", duration = staggerOf(f, BROKEN), yaw = yawOf(f, by.character.now.frame.LookVector),
+		}, self.clock)
+		return true
+	end
+	return false
 end
 
 local function noteTouches(self: Arena, attack: Attack.Attack)
@@ -491,11 +501,11 @@ local function breakBlows(self: Arena, owners: { [number]: Fighter }, bodies: { 
 			local victim = bodies[body]
 			local blow = victim and victim.character.attack
 			local at = attack.touchedAt[body]
-			if not victim or not blow or not by or not at or staggerOf(victim, BROKEN) == 0 then
+			if not victim or not blow or not by or not at or not breakable(self, victim) then
 				continue
 			end
 			local back = blow.touchedAt[by.character.structure]
-			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= BREAKS then
+			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= (victim.character.kit.steady or CombatState.STEADY) then
 				table.insert(broken, { victim = victim, by = by, blow = blow })
 			end
 		end
@@ -512,9 +522,6 @@ end
 local function touched(self: Arena, by: Fighter, attack: Attack.Attack, bodies: { [World.Structure]: Fighter }, holds: string?)
 	for body, hits in if self.listener.impact then self.world.contacts[attack] or {} else {} do
 		local on = bodies[body]
-		if on and tooLate(by, attack, on, body) then
-			continue -- it may not count; if it does, that is told with the wound
-		end
 		local first = if attack.told[if on then on.id else LOOSE] then nil else Impacts.first(body, hits, attack.profile)
 		local held = if holds == "Armor" then Impacts.held(body, hits, attack.profile) else nil
 		for _, touch in { first or held, held } do
@@ -590,9 +597,33 @@ local function overrun(self: Arena, f: Fighter, attack: Attack.Attack, segments:
 			local stands = other.character.now.frame.Position -- the voxels are where the body is now
 			local middle, crater = Ultimates.crater(point - foot + stands, stands, height)
 			self.world:crush(attack, s, middle, crater, Ultimates.MOST, velocity)
+			table.insert(self.bursts, { by = f, on = other, at = middle, velocity = velocity })
 			break
 		end
 	end
+end
+
+-- What a giant has killed bursts into chunks. That is much work, so it is done one step after the blow and for one body in a
+-- step; nobody sees the difference. Call before anything else is swept.
+local function burst(self: Arena): World.Report?
+	for i = #self.bursts, 1, -1 do
+		if self.bursts[i].on.status.alive then
+			table.remove(self.bursts, i)
+		end
+	end
+	while #self.bursts > 0 do
+		local b = table.remove(self.bursts, 1) :: any
+		local c = b.on.character
+		local report = self.world:shatter(c.structure, b.at, b.velocity)
+		if report.components > 0 then -- it is still there
+			c:refresh()
+			if self.listener.damaged then
+				self.listener.damaged(b.on, report.cells, b.velocity, b.by.id)
+			end
+			return report
+		end
+	end
+	return nil
 end
 
 -- Every wave flies on. Adds those that ended to `finished` and those that have left a body to `passing`.
@@ -671,10 +702,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			local batch = world:commitAll(finished, running)
 			finished, running = {}, nil
 			local victims: { [number]: Fighter } = {}
-			local lived: { [Fighter]: boolean } = {}
+			local lived: { [Fighter]: boolean }, had: { [Fighter]: { [string]: boolean } } = {}, {}
 			for _, f in self.fighters do
 				victims[f.character.structure.id] = f
-				lived[f] = f.status.alive
+				lived[f], had[f] = f.status.alive, f.status.limbs
 				local ended = f.character:refresh()
 				if ended then
 					table.insert(finished, ended)
@@ -701,6 +732,17 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				local striker = owners[r.attacks[1]]
 				if damaged and r.destroyed + r.cracked > 0 then
 					damaged(victim, r.cells, r.velocity, if striker then striker.id else nil)
+				end
+				if striker and victim.status.alive and breakable(self, victim) then
+					for name, worked in had[victim] do
+						if worked and not victim.status.limbs[name] then -- however small the wound was
+							local ended = if breakBlow(self, victim, striker) then sync(self, victim) else nil
+							if ended then
+								table.insert(finished, ended)
+							end
+							break
+						end
+					end
 				end
 				local c = victim.character
 				if c:dying() and (not c.now.action or c.now.action.kind ~= "Death") then
@@ -730,6 +772,11 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				end
 			end
 		until #finished == 0
+	end
+
+	local shattered = burst(self)
+	if shattered then
+		table.insert(reports, shattered)
 	end
 
 	-- 1. Time-driven transitions.
@@ -856,13 +903,14 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			table.insert(passing, s.attack)
 		end
 	end
-	for _, s in swings do
-		touched(self, s.fighter, s.attack, bodies, s.holds) -- when it is known who touched whom first
-	end
 	for _, w in self.waves do
 		owners[w.wave.attack.id], attacks[w.wave.attack.id] = w.by, w.wave.attack -- some have only just left their blade
 	end
 	flyWaves(self, dt, bodies, finished, passing)
+	local broken = breakBlows(self, owners, bodies)
+	for _, s in swings do
+		touched(self, s.fighter, s.attack, bodies, s.holds) -- without what does not count
+	end
 	-- Where weapons met weapons and walls, while everybody still holds theirs as they did then.
 	local met: { { a: Fighter, b: Fighter?, attack: Attack.Attack, touch: Impacts.Touch } } = {}
 	for _, e in if listener.impact or listener.clash then events else {} do
@@ -876,17 +924,12 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		end
 	end
 	debug.profileend()
-	local broken = breakBlows(self, owners, bodies)
 	if #finished + #passing > 0 then
 		commit(finished, passing)
 	end
 	for _, b in broken do
-		local action = b.victim.machine.action
-		if b.victim.character.attack == b.blow and action and action.kind == "Attack" and not action.stopAt
-			and b.blow.elapsed < b.blow.startup + b.blow.active then
-			CombatState.interrupt(b.victim.machine, {
-				kind = "Hit", duration = staggerOf(b.victim, BROKEN), yaw = yawOf(b.victim, b.by.character.now.frame.LookVector),
-			}, self.clock)
+		if b.victim.character.attack == b.blow then
+			breakBlow(self, b.victim, b.by)
 		end
 	end
 

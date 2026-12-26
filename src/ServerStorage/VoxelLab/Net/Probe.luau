@@ -5,6 +5,8 @@
 -- the server's. Does nothing until required, and refuses to run outside Studio.
 --     return game.ServerStorage.CombatProbe:Invoke("cut", <fighter id>, "RightThigh")
 -- cuts a fighter through the middle of a bone and answers with everybody's condition; without a bone it only answers.
+--     return game.ServerStorage.CombatProbe:Invoke("charge", <fighter id>)
+-- fills the ultimate meters of a fighter, or of everybody without an id, so that ultimates can be looked at.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +14,7 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Census = require(ReplicatedStorage.VoxelNet.Census)
+local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 
 local Probe = {}
 
@@ -55,6 +58,25 @@ local function catchUp(probe: RemoteEvent, players: { Player }): { string }
 			.. (if age and age >= 0 then string.format("%.0f ms behind", age * 1000) else "no motion received"))
 	end
 	return lines
+end
+
+function Probe.charge(arena: any, id: number?): string
+	local tell: ((fighter: any) -> ())? = arena.listener.vitals
+	local names = {}
+	for _, f in arena.fighters do
+		if id == nil or f.id == id then
+			for name, weapon in Weapons.all do
+				if weapon.ultimate then
+					f.vitals.meters[name] = 1
+				end
+			end
+			if tell then
+				tell(f)
+			end
+			table.insert(names, `{f.id} {f.character.kit.name}`)
+		end
+	end
+	return `charged: {table.concat(names, ", ")}`
 end
 
 function Probe.run(arena: any, seconds: number?): string

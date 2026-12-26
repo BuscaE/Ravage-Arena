@@ -27,7 +27,8 @@ export type Intent = {
 	advance: number?, -- latency compensation: the action starts this far in
 }
 export type Event = {
-	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown",
+	-- Broken: a wound has broken its blow.
+	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown" | "Broken",
 	at: number?, -- action time of the stop (Attack.stoppedAt)
 	duration: number?, -- recoil or stagger length
 	yaw: number?, -- Hit, Knockdown: where the blow pushes, as Action.yaw
@@ -43,6 +44,8 @@ export type Machine = {
 	weapon: string?, -- and which weapon that was
 	riposte: number?, -- until then the next attack is a riposte
 	steady: number?, -- until then it cannot be knocked down (again)
+	firm: number?, -- until then no wound breaks a blow of it (again)
+	owed: number?, -- and until then its next blow is struck, however slow it is; nil once it has begun
 }
 
 -- An attacker as the defender could see them: pass their frame and action from that moment, not the newest.
@@ -61,6 +64,7 @@ local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
 local RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
 local STEADY = 1 -- seconds on its feet before a body can be knocked down again
+local FIRM, OWED = 1, 3 -- seconds after its stagger before a blow of a fighter can be broken again; to begin the one that cannot be
 local STAGGERS = 0.4 -- what a knockdown is to a body that is steady
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
@@ -71,6 +75,7 @@ local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to t
 
 local CombatState = {}
 CombatState.RIPOSTE = 0.6 -- seconds after a parry in which an attack is a riposte
+CombatState.STEADY = 0.25 -- cubic studs of wound that break the blow of most bodies (Pose.Kit.steady)
 CombatState.KNOCKDOWN = 1.3 -- seconds from falling to standing again
 
 function CombatState.new(): Machine
@@ -235,6 +240,10 @@ end
 local function attack(m: Machine, now: number, w: Weapons.Weapon, move: Weapons.Move, limb: string, pitch: number, startup: number, advance: number, from: Pose.Action?, fromT: number?)
 	local duration = startup + move.active + move.recovery
 	m.advance = advance
+	if m.firm and m.owed then
+		m.firm = if now < m.owed then math.max(m.firm, now - advance + startup + move.active) else m.firm
+		m.owed = nil
+	end
 	m.readyAt[`{w.id}/{move.id}`] = now - advance + duration + move.cooldown
 	m.buffered = nil
 	set(m, {
@@ -559,6 +568,12 @@ function CombatState.parried(m: Machine, now: number)
 	m.riposte = now + CombatState.RIPOSTE
 end
 
+-- Whether a wound can break its blow. Not twice in a row: whoever is hit first must not be kept from striking by somebody who
+-- never stops.
+function CombatState.breakable(m: Machine, now: number): boolean
+	return not m.firm or now >= m.firm
+end
+
 -- Something done to the fighter. Call between steps.
 function CombatState.interrupt(m: Machine, event: Event, now: number)
 	local a = m.action
@@ -575,6 +590,11 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 			return
 		end
 		kind, given = "Hit", STAGGERS
+	end
+	if kind == "Broken" then
+		local free = now + (given or 0)
+		m.firm, m.owed = free + FIRM, free + OWED
+		kind = "Hit"
 	end
 	if kind == "Hit" or kind == "WeaponLost" then
 		local duration = given or (if kind == "WeaponLost" then LOST_TIME else 0)
