@@ -72,7 +72,7 @@ Limb names of monsters: Ravager as bipeds; Stalker `FrontLeftLeg, FrontRightLeg,
 
 Clip names stay `<Weapon>_<Move>`; new sets start as `Library.LIKE` of the nearest existing one so that the game always loads.
 
-**Protocol** is version 3. `MOVES` is append only.
+**Protocol** is version 4 (impacts, vitals, pieces drawn by the client until the engine has them). `MOVES` is append only.
 
 ## The roster, and what each one asks of the player
 | fighter | the question it asks | the answer |
