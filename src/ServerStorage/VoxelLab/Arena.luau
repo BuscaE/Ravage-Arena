@@ -68,6 +68,8 @@ local FLAT = Vector3.new(1, 0, 1)
 local PLACES = 4 -- weapons a fighter can carry
 local LOOSE = 0 -- stands for everything that is no fighter where kinds of impact are counted per body
 local SWINGS = 1048576 -- actions a fighter can have before the ids of its swings would run into another's
+local BARELY = 0.12 -- seconds; a stagger shorter than that is none
+local GIANT = 2 -- weight of a body that no quake throws to the ground
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
@@ -379,7 +381,21 @@ local function wallHits(self: Arena, swings: { Swing }): { ClashSweep.Wall }
 	return walls
 end
 
-local function push(self: Arena, f: Fighter, velocity: Vector3)
+-- Where a blow pushes a body, seen from it: 0 = backwards, positive = to its left.
+local function yawOf(f: Fighter, velocity: Vector3): number
+	local v = f.character.now.frame:VectorToObjectSpace(velocity)
+	return if (v * FLAT).Magnitude > 1e-3 then math.atan2(-v.X, v.Z) else 0
+end
+
+-- A heavy body is thrown off its balance for less long, a giant not at all: it has to be taken apart. Losing a limb staggers
+-- everybody.
+local function staggerOf(f: Fighter, duration: number): number
+	local time = duration / (f.character.kit.weight or 1)
+	return if time < BARELY then 0 else time
+end
+
+local function push(self: Arena, f: Fighter, blow: Vector3)
+	local velocity = blow / (f.character.kit.weight or 1)
 	f.character.push += velocity
 	if self.listener.shove then
 		self.listener.shove(f, velocity)
@@ -400,7 +416,7 @@ local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter
 	local body = if on then on.id else LOOSE
 	local told = attack.told[body] or {}
 	attack.told[body] = told
-	if not impact or told[touch.kind] or (not on and touch.kind ~= "Wall" and next(told)) then
+	if not impact or told[touch.kind] or (not on and touch.kind ~= "Wall" and touch.kind ~= "Quake" and next(told)) then
 		return
 	end
 	told[touch.kind] = true
@@ -408,6 +424,30 @@ local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter
 		kind = touch.kind, point = touch.point, direction = touch.direction, power = touch.power, by = by.id, on = if on then on.id else nil,
 		weapon = attack.weapon, swing = attack.id % SWINGS,
 	})
+end
+
+-- Everybody on the ground around the place where a blow came down loses their footing, whether it hit them or not. Being in
+-- the air or in the window of a roll at that moment saves.
+local function shake(self: Arena, by: Fighter, attack: Attack.Attack, at: Vector3, quake: Weapons.Quake)
+	tell(self, by, attack, nil, { kind = "Quake", point = at, direction = Vector3.yAxis, power = math.clamp(quake.radius / 10, 0.3, 1) })
+	for _, f in self.fighters do
+		local kit, now = f.character.kit, f.character.now
+		local away = now.frame.Position - at
+		local distance = (away * FLAT).Magnitude
+		if f == by or not f.status.alive or not f.character.active or distance > quake.radius + (kit.radius or 1)
+			or math.abs(away.Y) > quake.radius or now.air > 0 or CombatState.evading(now.action, now.actionT) then
+			continue
+		end
+		local direction = if distance > 0.1 then (away * FLAT).Unit else by.character.now.frame.LookVector
+		push(self, f, direction * (quake.shove * (1 - 0.5 * math.min(1, distance / quake.radius))))
+		local yaw = yawOf(f, direction)
+		local stagger = staggerOf(f, quake.stagger)
+		if quake.knockdown and (kit.weight or 1) < GIANT then
+			CombatState.interrupt(f.machine, { kind = "Knockdown", yaw = yaw }, self.clock)
+		elseif stagger > 0 then
+			CombatState.interrupt(f.machine, { kind = "Hit", duration = stagger, yaw = yaw }, self.clock)
+		end
+	end
 end
 
 function Arena.step(self: Arena, delta: number): { World.Report }
@@ -419,12 +459,6 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	end
 	local owners: { [number]: Fighter } = {} -- attack id -> attacker
 	local attacks: { [number]: Attack.Attack } = {}
-
-	-- Where a blow pushes a body, seen from it: 0 = backwards, positive = to its left.
-	local function yawOf(f: Fighter, velocity: Vector3): number
-		local v = f.character.now.frame:VectorToObjectSpace(velocity)
-		return if (v * FLAT).Magnitude > 1e-3 then math.atan2(-v.X, v.Z) else 0
-	end
 
 	-- Commits swings and everything that follows from it: bodies are read again, struck fighters stagger, and swings cut
 	-- short by either are committed too. Every swing ends once, so this ends. running: swings that go on after they have
@@ -480,9 +514,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					if profile.shove > 0 then
 						push(self, victim, attacker.character.now.frame.LookVector * profile.shove)
 					end
-					if profile.stagger > 0 then
+					local stagger = staggerOf(victim, profile.stagger)
+					if stagger > 0 then
 						CombatState.interrupt(victim.machine, {
-							kind = "Hit", duration = profile.stagger, yaw = yawOf(victim, attacker.character.now.frame.LookVector),
+							kind = "Hit", duration = stagger, yaw = yawOf(victim, attacker.character.now.frame.LookVector),
 						}, self.clock)
 						local ended = sync(self, victim)
 						if ended then
@@ -566,6 +601,8 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	local events, stops = ClashSweep.resolve(participants(self, swings, dt), wallHits(self, swings))
 	debug.profileend()
 
+	local quakes: { { by: Fighter, attack: Attack.Attack, at: Vector3, quake: Weapons.Quake } } = {}
+
 	-- 4. Sweep, then commit everything that ended.
 	debug.profilebegin("VoxelSweep")
 	local finished, passing = {}, {}
@@ -597,6 +634,13 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			s.attack.stoppedAt = spent -- in the body it struck, or on armour: before anything else could stop it
 			stops[s.fighter.id] = { alpha = 1, reason = "Wall" }
 		end
+		local quake = s.attack.quake
+		if quake and (spent or s.done or stop) and not (stop and stop.other) then
+			-- Where the weapon came down, on the ground its wielder stands on. Another weapon in its way holds it up.
+			local alpha = if stop then stop.alpha elseif #segments > 0 then segments[#segments].alpha1 else 1
+			local at = ((s.attack.gripAt :: (number) -> CFrame)(alpha) * s.attack.boxes[1].offset).Position
+			table.insert(quakes, { by = s.fighter, attack = s.attack, at = Vector3.new(at.X, s.fighter.character.now.frame.Position.Y, at.Z), quake = quake })
+		end
 		if stop or spent or s.done then
 			table.insert(finished, s.attack)
 		elseif world:landed(s.attack) then
@@ -620,7 +664,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		commit(finished, passing)
 	end
 
-	-- 5. Stopped swings recoil; a parried one leaves its owner open.
+	-- 5. The ground shakes, stopped swings recoil; a parried one leaves its owner open and lets the other strike back.
+	for _, q in quakes do
+		shake(self, q.by, q.attack, q.at, q.quake)
+	end
 	for _, s in swings do
 		local f, stop = s.fighter, stops[s.fighter.id]
 		if stop and f.character.active then
@@ -629,6 +676,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				local guard = byId[stop.other].character.now.action
 				local weapon = guard and Weapons.all[guard.weapon]
 				duration = if weapon and weapon.guard then weapon.guard.parryStagger else nil
+				CombatState.parried(byId[stop.other].machine, self.clock)
 			elseif stop.other then
 				local own, other = wielded[f.id], wielded[stop.other]
 				duration = if own and other then Weapons.recoil(Weapons.get(own), Weapons.get(other)) else nil

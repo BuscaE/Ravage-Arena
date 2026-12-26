@@ -71,8 +71,8 @@ export type Kit = {
 	CORE_REGION: number,
 	shift: number?, -- studs by which `animate` moves bones besides turning them, in all
 	-- Of a kit made from an anatomy: its name, the studs around its middle that belong to it, the height of its eyes at rest
-	-- (studs), and the weapons that are part of the body.
-	anatomy: string?, radius: number?, eye: number?, natural: { string }?,
+	-- (studs), how hard it is to push (1 = a human), and the weapons that are part of the body.
+	anatomy: string?, radius: number?, weight: number?, eye: number?, natural: { string }?,
 }
 
 local Pose = {}

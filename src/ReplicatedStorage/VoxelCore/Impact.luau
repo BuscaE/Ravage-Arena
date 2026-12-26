@@ -11,6 +11,9 @@
 --
 -- Armour turns an edge, not a weight: a blow harms it ARMOR times as much as flesh for the same energy and goes on into
 -- what lies behind it.
+--
+-- A large body is made of larger voxels. The profiles are measured on bodies of up to FINE studs a voxel; on a coarser one
+-- a blow reaches and crushes as many voxels as on those, so that a giant is worn down in blows and not in minutes.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 local BladeSweep = require(script.Parent.BladeSweep)
@@ -22,11 +25,12 @@ local FULL = 100 -- durability of a sound voxel
 local MAX_CRACK, MIN_CRACK = 75, 10 -- so that one blow never finishes a sound voxel outside the crushed ones
 local DEPTH = 1.5 -- how much further the blow reaches along its direction than across it
 local CRUSH_SHARE = 0.55
-local ARMOR = 2 -- 200: iron goes at once where it is crushed, and hangs by a thread where it is only cracked
+local FINE = 0.25 -- studs
+local ARMOR = 2.55 -- what is crushed is gone, be it iron or stone (255); what is only cracked hangs by a thread
 
 export type Blow = {
 	idx: number,
-	damage: number, -- 1 .. 100 on flesh, 100 crushes a sound voxel; up to 200 on armour
+	damage: number, -- 1 .. 100 on flesh, 100 crushes a sound voxel; up to 255 on armour
 	velocity: Vector3, -- of the contact the damage came from, grid-local, studs/s
 }
 
@@ -58,6 +62,8 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 	speed /= #patch
 	local direction = if sum.Magnitude > 1e-6 then sum.Unit else Vector3.zero
 	local energy = 0.5 * profile.mass * speed * speed
+	local coarse = math.max(1, grid.voxelSize / FINE)
+	local core, reach = spec.core * coarse, spec.reach * coarse
 
 	local function distance(source: number, idx: number): number
 		local d = grid:center(idx) - grid:center(source)
@@ -84,7 +90,7 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 				continue
 			end
 			local at = distance(source[idx], n)
-			if at <= spec.reach and (not away[n] or at < away[n] - 1e-9) then
+			if at <= reach and (not away[n] or at < away[n] - 1e-9) then
 				away[n], source[n] = at, source[idx]
 				table.insert(queue, n)
 			end
@@ -99,14 +105,14 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 		return away[a] < away[b] or (away[a] == away[b] and a < b)
 	end)
 
-	local budget = energy / spec.cost -- cubic studs crushed
-	local crush = math.min(budget * CRUSH_SHARE, spec.most)
+	local budget = energy / spec.cost * coarse ^ 3 -- cubic studs crushed
+	local crush = math.min(budget * CRUSH_SHARE, spec.most * coarse ^ 3)
 	local volume = grid.voxelSize ^ 3
 	for _, idx in found do
 		local amount = FULL
 		local d = away[idx]
-		if d > spec.core or crush < volume - 1e-9 then
-			local fade = 1 - math.max(0, d - spec.core) / math.max(spec.reach - spec.core, 1e-6)
+		if d > core or crush < volume - 1e-9 then
+			local fade = 1 - math.max(0, d - core) / math.max(reach - core, 1e-6)
 			amount = math.clamp(math.ceil(MAX_CRACK * fade - 1e-6), MIN_CRACK, MAX_CRACK)
 		else
 			crush -= volume
@@ -118,7 +124,7 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 		budget -= cost
 		if grid:armored(idx) then
 			local crushed = amount == FULL
-			amount *= ARMOR
+			amount = math.round(amount * ARMOR)
 			if not crushed then
 				amount = math.min(amount, buffer.readu8(grid.tough, idx) - 1)
 			end
