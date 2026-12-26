@@ -19,6 +19,7 @@ local Encounters = require(Lab.Encounters.Encounters)
 local Hazards = require(Lab.Hazards.Hazards)
 local Gates = require(Lab.Encounters.Gates)
 local Places = require(Lab.Encounters.Places)
+local Guide = require(Lab.Arenas.Guide)
 local Schema = require(Lab.Arenas.Schema)
 
 export type Options = {
@@ -146,9 +147,16 @@ local function settle(self: Scene, built: Built)
 		end
 		return out
 	end
-	local hazards = built.hazards;
-	(d :: any).danger = function(position: Vector3, radius: number, seconds: number): any
+	local hazards = built.hazards
+	d.danger = function(position: Vector3, radius: number, seconds: number): any
 		return hazards:danger(position, radius, seconds)
+	end
+	-- Its own for each arena, so that nobody follows a way of the last one.
+	local guide = Guide.new(function(from: Vector3, to: Vector3, radius: number, heavy: boolean): (Vector3?, boolean)
+		return place:way(from, to, radius, heavy)
+	end)
+	d.guide = function(f: any, wish: Vector3, to: Vector3, now: number): Vector3
+		return guide:turn(f, wish, to, now)
 	end
 	if self.options.light ~= false then
 		place:shine(if type(self.options.light) == "string" then self.options.light else nil)

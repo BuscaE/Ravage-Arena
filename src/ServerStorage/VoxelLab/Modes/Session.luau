@@ -34,7 +34,7 @@ type Fields = {
 	io: Io, auto: SessionModel.Ask?, stage: SessionModel.Stage, ends: number, since: number,
 	people: { Someone }, seats: { [number]: Seat }, joined: number, -- counts who joins, for the order
 	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, tally: Tally.Tally,
-	done: { [number]: { best: number, record: boolean } }, -- for whom the match has ended
+	done: { [number]: { best: number, record: boolean, wave: number } }, -- for whom the match has ended
 	results: SessionModel.Results?, dirty: boolean, nextTell: number,
 }
 
@@ -222,18 +222,19 @@ local function finish(self: Session, id: number, won: boolean)
 	if match and entry and course and not self.done[id] then
 		local best, record = 0, false
 		if self.io.record then
-			best, record = self.io.record(match, entry, course.state.wave, won)
+			best, record = self.io.record(match, entry, course.state.counts or course.state.wave, won)
 		end
-		self.done[id] = { best = best, record = record }
+		self.done[id] = { best = best, record = record, wave = course.state.wave }
 	end
 end
 
 local function linesOf(self: Session, winner: number): { SessionModel.Line }
 	local lines: { SessionModel.Line } = {}
 	for _, id in self.tally.order do
-		local e, d = self.tally.entries[id], self.done[id] or { best = 0, record = false }
+		local e, d = self.tally.entries[id], self.done[id] or { best = 0, record = false, wave = 0 }
 		table.insert(lines, {
 			id = id, name = e.name, kills = e.kills, monsters = e.monsters, helped = e.helped, falls = e.falls, rounds = e.rounds, best = d.best, record = d.record,
+			limbs = e.limbs, parries = e.parries, wave = d.wave,
 		})
 	end
 	table.sort(lines, function(a: SessionModel.Line, b: SessionModel.Line): boolean
@@ -535,6 +536,16 @@ end
 function Session.wounded(self: Session, body: any, by: number)
 	if self.stage == "Match" then
 		self.tally:wounded(body, by)
+	end
+end
+function Session.maimed(self: Session, by: number, limbs: number)
+	if self.stage == "Match" then
+		self.tally:maimed(by, limbs)
+	end
+end
+function Session.parried(self: Session, by: number)
+	if self.stage == "Match" then
+		self.tally:parried(by)
 	end
 end
 function Session.fell(self: Session, body: any, fall: Course.Fall)

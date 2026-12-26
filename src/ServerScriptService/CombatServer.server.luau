@@ -207,6 +207,9 @@ arena.listener = {
 	impact = function(e: any)
 		replicator:impact(e)
 		scene:struck(e)
+		if host then
+			host:impact(e)
+		end
 	end,
 	vitals = function(f: any)
 		replicator:vitals(f)

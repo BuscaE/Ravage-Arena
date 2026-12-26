@@ -142,6 +142,9 @@ return function(t)
 		G.untilPhase("Fight"); G.run(2)
 		for _, o in G.there do o.mood = "Lost" end
 		G.run(Encounters.GONE + 1); expect.equal(G.game.phase, "Won")
+		-- neither was earned: whoever stands and waits goes on to harder waves, and has reached none of them
+		expect.equal(G.game:counted(), 1); G.untilPhase("Fight"); expect.equal(G.state.fight.wave, 3); expect.equal(G.game:counted(), 1)
+		G.run(1); G.strike(); G.run(0.1); G.untilPhase("Fight"); expect.equal(G.state.fight.wave, 4); expect.equal(G.game:counted(), 2, "the third was")
 	end)
 
 	t.test("encounters: nobody gets rid of a wave by running away from it, and who fights is never taken out", function()

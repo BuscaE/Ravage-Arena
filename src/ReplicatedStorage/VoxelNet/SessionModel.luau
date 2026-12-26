@@ -46,8 +46,10 @@ export type Match = {
 export type Choice = { arena: string, title: string, votes: number }
 -- One of those who took part, best first. best: the best wave of this player at this difficulty with this run counted, 0 where
 -- there is none. record: this run set it. monsters: how many of the kills were monsters. helped: wounded what another felled.
+-- limbs: of opponents, made useless. wave: reached by this one, who may have gone before the others.
 export type Line = {
 	id: number, name: string, kills: number, monsters: number, helped: number, falls: number, rounds: number, best: number, record: boolean,
+	limbs: number, parries: number, wave: number,
 }
 -- why: Fallen (all of them), Left (nobody stayed), Goal (kills or rounds reached), Time, Last (one still stands), Draw.
 export type Results = { why: string, wave: number, seconds: number, winner: number, lines: { Line } } -- winner: UserId, 0: nobody
@@ -338,8 +340,8 @@ end
 
 local PERSON = { "id", "name", "role", "loaded", "ready", "vote", "fighter", "alive", "kills", "falls", "rounds" }
 local PERSON_LIKE = { id = 0, name = "", role = "", loaded = true, ready = true, vote = "", fighter = 0, alive = true, kills = 0, falls = 0, rounds = 0 }
-local LINE = { "id", "name", "kills", "monsters", "helped", "falls", "rounds", "best", "record" }
-local LINE_LIKE = { id = 0, name = "", kills = 0, monsters = 0, helped = 0, falls = 0, rounds = 0, best = 0, record = true }
+local LINE = { "id", "name", "kills", "monsters", "helped", "falls", "rounds", "best", "record", "limbs", "parries", "wave" }
+local LINE_LIKE = { id = 0, name = "", kills = 0, monsters = 0, helped = 0, falls = 0, rounds = 0, best = 0, record = true, limbs = 0, parries = 0, wave = 0 }
 local CHOICE = { "arena", "title", "votes" }
 local CHOICE_LIKE = { arena = "", title = "", votes = 0 }
 

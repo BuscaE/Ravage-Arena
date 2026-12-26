@@ -5,7 +5,8 @@
 --
 -- A wave cannot hang. Whoever has had nothing to do with any player for ASTRAY seconds comes in again by another way. Is that
 -- because the player keeps running, it goes on like that; does the player stay and it does not come all the same, it is taken
--- out after GONE seconds, the wave is counted without it, and it is written down, because then something is wrong.
+-- out after GONE seconds, the wave is over without it, and it is written down, because then something is wrong. Such a wave
+-- has not been earned (counted): nobody gets a best wave by standing where no opponent finds them.
 
 export type Comer = { kind: string, personality: string?, skill: number?, elite: boolean?, [string]: any }
 export type Fight = {
@@ -52,6 +53,7 @@ type Fields = {
 	io: Io, rest: number, wave: number, fight: Fight, phase: Phase, clock: number, ends: number?,
 	coming: { Comer }, opponents: { Entered }, nextEntry: number, left: number,
 	called: boolean, -- those who come are there already
+	given: boolean, unearned: number, -- somebody of this wave was taken out; how many of the waves before were won like that
 	why: string?, -- once it is over: Fallen (all of them), or Left (nobody stayed)
 }
 
@@ -73,7 +75,7 @@ Encounters.RETURN = 1.5 -- seconds a fallen player lies there at least, when a b
 function Encounters.new(io: Io, breath: number?): Encounters
 	return setmetatable({
 		io = io, rest = breath or Encounters.BREATH, wave = 1, fight = nil :: any, phase = "Empty", clock = 0, ends = nil,
-		coming = {}, opponents = {}, nextEntry = 0, left = 0, called = false, why = nil,
+		coming = {}, opponents = {}, nextEntry = 0, left = 0, called = false, given = false, unearned = 0, why = nil,
 	} :: Fields, Encounters)
 end
 
@@ -148,6 +150,7 @@ local function minded(self: Encounters, o: Entered, dt: number): boolean
 		if io.report then
 			io.report(o.it, "has not come near anybody and is taken out")
 		end
+		self.given = true
 		io.leave(o.it)
 		return false
 	elseif o.idle >= Encounters.ASTRAY * (o.brought + 1) and io.bring then
@@ -204,6 +207,8 @@ local function onward(self: Encounters, players: number)
 	local changes = self.fight.last and io.move and self.phase == "Won"
 	if self.phase == "Won" then
 		self.wave += 1
+		self.unearned += if self.given then 1 else 0
+		self.given = false
 	end
 	if changes then
 		sendAway(self)
@@ -249,6 +254,11 @@ function Encounters.step(self: Encounters, dt: number)
 	elseif over and self.phase == "Lost" then
 		finish(self, "Fallen")
 	end
+end
+
+-- The wave this run has earned: the one it is in, without those that ended because somebody was taken out.
+function Encounters.counted(self: Encounters): number
+	return self.wave - self.unearned
 end
 
 -- Whether a player who is not in the fight, or fell so many seconds ago, may have a whole body now.
