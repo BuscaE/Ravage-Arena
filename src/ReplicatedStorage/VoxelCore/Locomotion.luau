@@ -190,6 +190,32 @@ local function dashing(action: Pose.Action): (Weapons.Move?, number, number)
 	return nil, 0, 0
 end
 
+local function smooth(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+-- Up a wall and down from it, at time t of a blow: how far the body has turned to the wall, how far it is on it (both 0..1), and
+-- how high, as a share of the climb. Shares of the windup: it turns, goes up, and waits there; in the active window it lets go,
+-- turns back in the air and comes down as whatever falls does.
+function Locomotion.climbed(action: Pose.Action, t: number): (number, number, number)
+	local move = dashing(action)
+	if not move or not move.rush or not move.rush.climb or t <= 0 then
+		return 0, 0, 0
+	end
+	local stop = action.stopAt or math.huge
+	local at = math.min(t, stop)
+	local u, v = at / action.startup, (at - action.startup) / move.active
+	local turned, on = smooth((u - 0.05) / 0.16), smooth(u / 0.2) -- it rears up first, else its nose is in the wall
+	local high = smooth((u - 0.08) / 0.5)
+	if v > 0 then
+		turned, on = 1 - smooth(v / 0.5), 1 - smooth(v / 0.42)
+		high = math.max(0, 1 - v * v)
+	end
+	local left = 1 - smooth((t - at) / 0.2)
+	return turned * left, on * left, high
+end
+
 -- Height of the feet at action time t of such a fall or of a leap, studs; 0 for every other action. In an arc, and straight down
 -- from where something stopped it (stopAt). Dropped: its duration says from how high.
 function Locomotion.lifted(action: Pose.Action?, t: number): number
@@ -201,6 +227,11 @@ function Locomotion.lifted(action: Pose.Action?, t: number): number
 	local at = math.min(t, stop)
 	if not Locomotion.airborne(action) then
 		local move, _, lift = dashing(action)
+		local climb = move and move.rush and move.rush.climb
+		if climb then
+			local _, _, high = Locomotion.climbed(action, at)
+			return math.max(0, climb.height * high - GRAVITY / 2 * (t - at) ^ 2)
+		end
 		local u = if move and lift > 0 then math.clamp((at - action.startup) / move.active, 0, 1) else 0
 		return if u > 0 then math.max(0, 4 * lift * u * (1 - u) - GRAVITY / 2 * (t - at) ^ 2) else 0
 	elseif action.move == "Dropped" then
@@ -258,6 +289,9 @@ function Locomotion.combat(action: Pose.Action?, actionT: number): (number, numb
 	local move = weapon and weapon.moves[action.move :: string]
 	if not weapon or not move then
 		return 1, 0
+	end
+	if move.rush and move.rush.climb and actionT < action.startup then
+		return 0, 0 -- it hangs on a wall
 	end
 	local factor, lunge = 0, 0
 	local strike = action.startup + move.active

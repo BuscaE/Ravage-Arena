@@ -52,7 +52,8 @@ function Gauge.new(kit, missing, gait)
 end
 
 function Gauge:ask(kind, move, pitch)
-	local ok, why = CombatState.request(self.machine, { kind = kind, move = move, pitch = pitch or 0 }, self.now, self.caps)
+	-- yaw: for a blow that goes up a wall there is one behind it
+	local ok, why = CombatState.request(self.machine, { kind = kind, move = move, pitch = pitch or 0, yaw = if kind == "Attack" then math.pi else nil }, self.now, self.caps)
 	if not ok then self.refused += 1; self.why = why end
 	return ok
 end
