@@ -458,7 +458,8 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	local k = scene.k
 	local w = Weapons.get(action.weapon)
 	local g = w.guard :: Weapons.Guard
-	local clip = Library.get(`{action.weapon}_Guard`, action.limb == "LeftArm")
+	local strapped = w.strapped ~= nil -- a shield: it goes with the forearm, and the other hand has a weapon of its own
+	local clip = Library.get(`{action.weapon}_Guard`, action.limb == "LeftArm" and not strapped)
 	Clip.sample(clip, scene.state.time / clip.length, out)
 	ground(scene, out, if hopping(scene) then 1 else scene.legs)
 	-- The weapon is where the guard line puts it, whatever the body does behind it.
@@ -467,10 +468,14 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	local far = math.sqrt(arm.a * arm.a + arm.b * arm.b + 2 * arm.a * arm.b * math.cos(bend))
 	local trunk = Skeleton.trunk(k, out)
 	Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
-	Skeleton.point(arm, out, trunk, 1, function(): CFrame
-		return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
-	end)
-	local trailing = Library.get(`{action.weapon}_Idle`).info.Trails ~= nil -- its stance has it low behind the body
+	if strapped then
+		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch))
+	else
+		Skeleton.point(arm, out, trunk, 1, function(): CFrame
+			return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
+		end)
+	end
+	local trailing = not strapped and Library.get(`{action.weapon}_Idle`).info.Trails ~= nil -- its stance has it low behind the body
 	local released = action.releasedAt
 	local up = math.min(t, released or math.huge) / g.raise
 	if up < 1 then

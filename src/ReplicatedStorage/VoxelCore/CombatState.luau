@@ -140,6 +140,30 @@ function CombatState.heavy(w: Weapons.Weapon, move: Weapons.Move): boolean
 		or (slots ~= nil and slots.Heavy == move.id and move.startup > w.moves[slots.Primary].startup * HEAVY_WINDUP)
 end
 
+-- What a body guards with, and the limb that does it: with a shield as long as it has one and the arm to raise it, else with
+-- the weapon in its hand. nil: with nothing.
+function CombatState.guards(caps: Caps): (Weapons.Weapon?, string?)
+	for _, name in caps.natural or KICK do
+		local w = Weapons.all[name]
+		local limb = w.limbs[1]
+		-- an arm that has to hold the weapon as well is not free for it
+		if w.guard and caps.limbs[limb] and limb ~= caps.hand then
+			return w, limb
+		end
+	end
+	local w = if caps.weapon then Weapons.all[caps.weapon] else nil
+	local hand = caps.hand
+	if w and w.guard and hand and caps.limbs[hand] and working(w, caps) >= w.hands then
+		return w, hand
+	end
+	return nil, nil
+end
+
+-- Whether a guard stops this blow where the two meet. Nothing holds a kick, and a shield no heavy blow: that goes into it.
+function CombatState.holds(guard: Weapons.Weapon, by: Weapons.Weapon, move: Weapons.Move): boolean
+	return not move.profile.unblockable and not (guard.strapped ~= nil and CombatState.heavy(by, move))
+end
+
 -- Seconds a blow is wound up; `chained`: it follows another without a pause.
 function CombatState.windup(w: Weapons.Weapon, move: Weapons.Move, chained: boolean, tempo: number?, tells: Tells?): number
 	local time = (if chained then move.chainStartup else move.startup) * (tempo or 1)
@@ -565,9 +589,8 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 		stagger(m, now, FEINT_TIME, "Feint")
 		return true, nil
 	end
-	local w = if caps.weapon then Weapons.all[caps.weapon] else nil
-	local hand = caps.hand
-	if not w or not w.guard or not hand or not caps.limbs[hand] or working(w, caps) < w.hands then
+	local w, hand = CombatState.guards(caps)
+	if not w or not hand then
 		return false, "cannot guard"
 	end
 	-- A move name asks for the line that meets it; a line name asks for that line.

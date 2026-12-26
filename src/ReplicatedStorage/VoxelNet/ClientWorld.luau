@@ -697,7 +697,9 @@ end
 function ClientWorld.gripOf(self: ClientWorld, f: Fighter, name: string): CFrame
 	local limb = f.kit.limbs[name]
 	local tip = CFrame.new(limb.tip * (f.kit.unit or self.options.baseVoxelSize))
-	return f.corner * (f.poses[limb.tail or limb.lower] or CFrame.identity) * tip * (f.grips :: { [string]: CFrame })[name]
+	local strap = self.options.weapons and self.options.weapons.strap(f.state.action, name)
+	local bone = if strap then limb.lower else limb.tail or limb.lower
+	return f.corner * (f.poses[bone] or CFrame.identity) * tip * (strap or (f.grips :: { [string]: CFrame })[name])
 end
 
 local function ultimateOf(self: ClientWorld, weapon: string, move: string): any
