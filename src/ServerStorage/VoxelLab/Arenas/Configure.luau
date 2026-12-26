@@ -1,9 +1,22 @@
 --!strict
--- From an arena to what is played in it. Pure.
+-- From an arena to what is played in it: one of its layouts, some of the traps of one of its sets, one of its groups of entrances. The
+-- same seed, history and wish always give the same one. Pure.
 
+local Check = require(script.Parent.Check)
+local Grid = require(script.Parent.Grid)
 local Schema = require(script.Parent.Schema)
 
+-- attempts: how often it was drawn. plain: nothing drawn could be played, so it is the layout as it was made by hand. faults: of all that was
+-- thrown away.
+export type Report = { attempts: number, plain: boolean, faults: { Check.Fault } }
+
 local Configure = {}
+
+local TRIES = 20
+local MIRROR = 0.5 -- studs, as in Check
+-- What can be walked on is the same for every choice of a layout, so it is reckoned once. Only to be read.
+local grids: { [Schema.Layout]: Grid.Grid } = {}
+local BIG = 2 -- radius from which a body needs a waiting place for the large
 
 type Choice = { seed: number, danger: number, traps: { Schema.Trap }, trapSet: string, entrances: { string } }
 
@@ -61,6 +74,205 @@ function Configure.of(definition: Schema.Definition, name: string?): Schema.Conf
 	local layout = layoutOf(definition, name)
 	local set = layout.traps[1]
 	return made(definition, layout, { seed = 0, danger = set.danger, traps = set.of, trapSet = set.name, entrances = layout.entrances[1] })
+end
+
+-- How many choices ago something was last taken: 0: the last time; more than all: never.
+local function since(history: { Schema.Played }, is: (Schema.Played) -> boolean): number
+	for i = #history, 1, -1 do
+		if is(history[i]) then
+			return #history - i
+		end
+	end
+	return #history + 1
+end
+
+-- One of them by chance, those with more worth more likely.
+local function drawn<T>(random: Random, list: { T }, worth: (T) -> number): T
+	local sum, sums = 0, {}
+	for i, item in list do
+		sum += math.max(1e-3, worth(item))
+		sums[i] = sum
+	end
+	local at = random:NextNumber() * sum
+	for i, item in list do
+		if at < sums[i] then
+			return item
+		end
+	end
+	return list[#list]
+end
+
+-- Traps as they are taken: singly, or for two duellists together with the like on the other side.
+local function units(set: Schema.TrapSet, duel: boolean): { { Schema.Trap } }
+	local out: { { Schema.Trap } } = {}
+	local used: { [string]: boolean } = {}
+	for _, trap in set.of do
+		if used[trap.id] then
+			continue
+		end
+		used[trap.id] = true
+		local unit = { trap }
+		if duel then
+			local want = (CFrame.Angles(0, math.pi, 0) * trap.at).Position
+			local found = (want - trap.at.Position).Magnitude <= MIRROR
+			for _, other in set.of do
+				if not found and not used[other.id] and other.kind == trap.kind and (other.at.Position - want).Magnitude <= MIRROR then
+					used[other.id] = true
+					table.insert(unit, other)
+					found = true
+				end
+			end
+			if not found then
+				continue
+			end
+		end
+		table.insert(out, unit)
+	end
+	return out
+end
+
+-- The danger of so many traps of a set.
+local function dangerOf(set: Schema.TrapSet, count: number): number
+	return if set.most > 0 then set.danger * count / set.most else set.danger
+end
+
+local function trapsFrom(random: Random, set: Schema.TrapSet, wish: Schema.Wish): { Schema.Trap }?
+	local list = units(set, wish.duel == true)
+	local most = 0
+	for n = set.least, math.min(set.most, #set.of) do
+		if dangerOf(set, n) <= wish.danger + 1e-6 then
+			most = n
+		end
+	end
+	if most < set.least then
+		return nil
+	end
+	local want = random:NextInteger(set.least, most)
+	local out: { Schema.Trap } = {}
+	while #out < want and #list > 0 do
+		local unit = table.remove(list, random:NextInteger(1, #list)) :: { Schema.Trap }
+		if #out + #unit <= most then
+			table.move(unit, 1, #unit, #out + 1, out)
+		end
+	end
+	return if #out >= set.least then out else nil
+end
+
+local function groupsFor(definition: Schema.Definition, layout: Schema.Layout, wish: Schema.Wish): { { string } }
+	local fit: { { string } } = {}
+	for _, group in layout.entrances do
+		local large = wish.largest < BIG
+		for _, e in definition.entrances do
+			if table.find(group, e.id) then
+				for _, w in e.waiting do
+					large = large or w.large
+				end
+			end
+		end
+		if large then
+			table.insert(fit, group)
+		end
+	end
+	local out: { { string } } = {}
+	for _, group in fit do
+		if #group >= wish.entrances then
+			table.insert(out, group)
+		end
+	end
+	if #out == 0 then -- none has as many: those with the most
+		local most = 0
+		for _, group in fit do
+			most = math.max(most, #group)
+		end
+		for _, group in fit do
+			if #group == most then
+				table.insert(out, group)
+			end
+		end
+	end
+	return if #out > 0 then out else layout.entrances
+end
+
+local function same(a: { string }, b: { string }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for _, id in a do
+		if not table.find(b, id) then
+			return false
+		end
+	end
+	return true
+end
+
+-- history: newest last (Rotation.note). kind: as in Check.
+function Configure.pick(
+	definition: Schema.Definition, seed: number, history: { Schema.Played }, wish: Schema.Wish, kind: ((string) -> { when: string, rolled: boolean? }?)?
+): (Schema.Configuration, Report)
+	local random = Random.new(seed)
+	local here: { Schema.Played } = {}
+	for _, played in history do
+		if played.arena == definition.name then
+			table.insert(here, played)
+		end
+	end
+	local function age(is: (Schema.Played) -> boolean): number
+		return since(here, is)
+	end
+
+	local layouts: { Schema.Layout } = {}
+	for _, layout in definition.layouts do
+		if (layout.duel or not wish.duel) and (wish.layout or layout.name) == layout.name then
+			table.insert(layouts, layout)
+		end
+	end
+	assert(layouts[1], `{definition.name} has no layout {wish.layout or "for two"}`)
+	local fresh: { Schema.Layout } = {}
+	for _, layout in layouts do
+		if age(function(p) return p.layout == layout.name end) > 0 then
+			table.insert(fresh, layout)
+		end
+	end
+	local layout = drawn(random, if #fresh > 0 then fresh else layouts, function(l: Schema.Layout)
+		return age(function(p) return p.layout == l.name end)
+	end)
+
+	local grid = grids[layout] or Grid.new(Configure.of(definition, layout.name))
+	grids[layout] = grid
+	local report: Report = { attempts = 0, plain = false, faults = {} }
+	local groups = groupsFor(definition, layout, wish)
+	local sets: { Schema.TrapSet } = {} -- those of which the fewest traps are not more than is wished
+	for _, set in layout.traps do
+		if dangerOf(set, set.least) <= wish.danger + 1e-6 then
+			table.insert(sets, set)
+		end
+	end
+	for _ = 1, if #sets > 0 then TRIES else 0 do
+		report.attempts += 1
+		local set = drawn(random, sets, function(s: Schema.TrapSet)
+			local near = 1 - math.abs(wish.danger - s.danger) -- as dangerous as it may be, more often than not
+			return near * near * age(function(p) return p.layout == layout.name and p.trapSet == s.name end)
+		end)
+		local group = drawn(random, groups, function(g: { string })
+			return age(function(p) return p.layout == layout.name and same(p.entrances, g) end) ^ 2
+		end)
+		local traps = trapsFrom(random, set, wish)
+		if not traps then
+			continue
+		end
+		local configuration = made(definition, layout, {
+			seed = seed, danger = dangerOf(set, #traps), traps = traps, trapSet = set.name, entrances = group,
+		})
+		local faults = Check.faults(configuration, wish, { grid = grid, kind = kind })
+		if #faults == 0 then
+			return configuration, report
+		end
+		table.move(faults, 1, #faults, #report.faults + 1, report.faults)
+	end
+	report.plain = true
+	local plain = Configure.of(definition, layout.name)
+	plain.seed = seed
+	return plain, report
 end
 
 return Configure

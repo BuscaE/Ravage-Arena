@@ -355,8 +355,9 @@ function Grid.straight(self: Grid, from: Vector3, to: Vector3, body: Body): bool
 	return open(self, from.X, from.Y, from.Z, to.X, to.Y, to.Z, body)
 end
 
--- Every node that this body can come to from any of these.
-function Grid.reach(self: Grid, starts: { number }, body: Body): ({ [number]: boolean }, number)
+-- Every node that this body can come to from any of these; back: from which it can come to one of these.
+function Grid.reach(self: Grid, starts: { number }, body: Body, back: boolean?): ({ [number]: boolean }, number)
+	local steps = if back then self.from else self.to
 	local seen: { [number]: boolean }, queue: { number } = {}, {}
 	for _, n in starts do
 		if not seen[n] and self:free(n, body) then
@@ -368,7 +369,7 @@ function Grid.reach(self: Grid, starts: { number }, body: Body): ({ [number]: bo
 	while queue[i] do
 		local base = (queue[i] - 1) * 8
 		for turn = 1, 8 do
-			local m = self.to[base + turn]
+			local m = steps[base + turn]
 			if m ~= 0 and not seen[m] and self:free(m, body) then
 				seen[m] = true
 				table.insert(queue, m)
