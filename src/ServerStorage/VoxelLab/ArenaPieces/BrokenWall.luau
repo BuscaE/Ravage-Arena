@@ -6,10 +6,10 @@ return {
 	},
 	body = { size = { 13, 7, 3.2 }, offset = { 0, 3.5, 0 } },
 	parts = {
-		{ name = "Low", shape = "Block", size = { 13, 4.4, 3 }, cf = { 0, 2.2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 128, 122, 122 }, material = "Slate" },
-		{ name = "High", shape = "Block", size = { 7, 3.8, 3 }, cf = { -2.8, 6.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 128, 122, 122 }, material = "Slate" },
-		{ name = "Foot", shape = "Block", size = { 13.6, 1.2, 3.8 }, cf = { 0, 0.6, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 88, 82, 86 }, material = "Slate" },
-		{ name = "Slip", shape = "Block", size = { 3, 2.4, 2.8 }, cf = { 3.2, 5, 0.1, 0.95106, -0.30902, 0, 0.30902, 0.95106, 0, 0, 0, 1 }, color = { 128, 122, 122 }, material = "Slate" },
-		{ name = "Fallen", shape = "Block", size = { 2.6, 1.8, 2.2 }, cf = { 5, 0.8, -2.4, 0.86603, 0, 0.5, 0, 1, 0, -0.5, 0, 0.86603 }, color = { 128, 122, 122 }, material = "Slate" },
+		{ name = "Low", shape = "Block", size = { 13, 4.4, 3 }, cf = { 0, 2.2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate" },
+		{ name = "High", shape = "Block", size = { 7, 3.8, 3 }, cf = { -2.8, 6.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate" },
+		{ name = "Foot", shape = "Block", size = { 13.6, 1.2, 3.8 }, cf = { 0, 0.6, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 56, 48, 48 }, material = "Slate" },
+		{ name = "Slip", shape = "Block", size = { 3, 2.4, 2.8 }, cf = { 3.2, 5, 0.1, 0.95106, -0.30902, 0, 0.30902, 0.95106, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate" },
+		{ name = "Fallen", shape = "Block", size = { 2.6, 1.8, 2.2 }, cf = { 5, 0.8, -2.4, 0.86603, 0, 0.5, 0, 1, 0, -0.5, 0, 0.86603 }, color = { 164, 148, 126 }, material = "Slate" },
 	},
 }

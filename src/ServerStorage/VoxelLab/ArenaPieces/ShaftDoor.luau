@@ -8,11 +8,11 @@ return {
 		Leaf = { by = { 0, 8.8, 0 } },
 	},
 	parts = {
-		{ name = "JambLeft", shape = "Block", size = { 1, 9.8, 1.4 }, cf = { -3.4, 4.9, -0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
-		{ name = "JambRight", shape = "Block", size = { 1, 9.8, 1.4 }, cf = { 3.4, 4.9, -0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
-		{ name = "Head", shape = "Block", size = { 7.8, 1.2, 1.5 }, cf = { 0, 9.6, -0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
-		{ name = "Sill", shape = "Block", size = { 6, 0.2, 4 }, cf = { 0, -0.04, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 78, 78, 84 }, material = "Metal", shadow = false },
-		{ name = "Leaf", shape = "Block", size = { 6, 9, 0.7 }, cf = { 0, 4.5, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 78, 78, 84 }, material = "Metal", group = "Leaf" },
+		{ name = "JambLeft", shape = "Block", size = { 1, 9.8, 1.4 }, cf = { -3.4, 4.9, -0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },
+		{ name = "JambRight", shape = "Block", size = { 1, 9.8, 1.4 }, cf = { 3.4, 4.9, -0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },
+		{ name = "Head", shape = "Block", size = { 7.8, 1.2, 1.5 }, cf = { 0, 9.6, -0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },
+		{ name = "Sill", shape = "Block", size = { 6, 0.2, 4 }, cf = { 0, -0.04, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 98, 98, 103 }, material = "Metal", shadow = false },
+		{ name = "Leaf", shape = "Block", size = { 6, 9, 0.7 }, cf = { 0, 4.5, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 98, 98, 103 }, material = "Metal", group = "Leaf" },
 		{ name = "LeafGlass", shape = "Block", size = { 1, 4.6, 0.8 }, cf = { 0, 5.3, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 132, 150, 146 }, material = "Glass", group = "Leaf" },
 	},
 }

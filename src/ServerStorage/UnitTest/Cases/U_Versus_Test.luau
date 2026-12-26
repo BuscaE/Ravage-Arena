@@ -48,6 +48,40 @@ return function(t)
 		return W
 	end
 
+	t.test("spread: of eight in any layout no two begin nearer than twenty studs, on ground from which one gets everywhere", function()
+		local Lab = Modes.Parent
+		local Configure, Grid, Spread, Within = require(Lab.Arenas.Configure), require(Lab.Arenas.Grid), require(Modes.Spread), require(Lab.Arenas.Within)
+		local least, few = math.huge, math.huge
+		for _, definition in require(Modes.Venue).ARENAS do
+			for _, layout in definition.layouts do
+				local c = Configure.of(definition, layout.name)
+				local grid = Grid.new(c)
+				local spots = Spread.spots(c, grid)
+				few = math.min(few, #spots)
+				for _, spot in spots do
+					expect.truthy(Within.has(c.within, spot), layout.name)
+				end
+				for seed = 1, 20 do
+					local random, taken = Random.new(seed), {}
+					for _ = 1, 8 do
+						local spot = Spread.choose(spots, taken, random)
+						for _, other in taken do
+							local away = ((spot - other) * Vector3.new(1, 0, 1)).Magnitude
+							least = math.min(least, away); expect.truthy(away >= 19.5, `{layout.name}: {away} studs`)
+						end
+						table.insert(taken, spot)
+					end
+				end
+			end
+		end
+		-- the same place is not taken every time, so nobody can wait there for the next one
+		local spots, seen, n = {}, {}, 0
+		for i = 1, 100 do spots[i] = Vector3.new(i, 0, 0) end
+		for seed = 1, 50 do local at = Spread.choose(spots, { Vector3.zero }, Random.new(seed)).X; expect.truthy(at >= 85); n += if seen[at] then 0 else 1; seen[at] = true end
+		expect.truthy(n >= 8, `{n} different ones`); expect.equal(Spread.choose({}, {}, Random.new(1)), nil)
+		return string.format("%.0f studs, %d spots at least", least, few)
+	end)
+
 	t.test("free for all: a look round, then everybody against everybody, first to ten", function()
 		local W = match("FreeForAll", "Kills", 3)
 		W.run(1); expect.equal(W.course.state.phase, "Ready"); expect.equal(W.safe(1), true); expect.equal(W.awake, false); expect.equal(W.course.state.goal, 10)

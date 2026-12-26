@@ -617,7 +617,9 @@ return function(t)
 			expect.truthy(blows >= 5 and blows <= 10, `{blows} blows of a sword`)
 			expect.equal(place.solids, solids, "the same table"); expect.equal(table.find(solids, s), nil)
 			local loose = parts(place.loose)
-			expect.equal(#loose, 25)
+			local whole: any = require(Lab.ArenaPiece).build("Barricade", CFrame.identity)
+			expect.equal(#loose, #whole.Breaks:GetChildren(), "every part of it flies")
+			whole:Destroy()
 			for _, p in loose do expect.truthy(not p.Anchored and p.CanCollide and p.AssemblyLinearVelocity.Magnitude > 2 and p.AssemblyLinearVelocity.Magnitude < 40, p.Name) end
 			for _ = 1, 8 * 10 do place:step(0.1, {}) end
 			expect.equal(#parts(place.loose), 0, "splinters lie about for ever"); expect.equal(standing(place), all - 1, "it stands again by itself")

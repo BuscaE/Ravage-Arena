@@ -8,8 +8,8 @@ return function(t)
 	local Endless, Session, Tally = require(Modes.Endless), require(Modes.Session), require(Modes.Tally)
 	local DT = 1 / 20
 
-	-- W.lost: nobody finds the way to the players any more. auto: as Session.new takes it. W.last: the wave after which the arena changes.
-	local function world(auto)
+	-- W.lost: nobody finds the way to the players any more. auto: as Session.new takes it. other: makes another course. W.last: the wave after which the arena changes.
+	local function world(auto, other)
 		local W = { clock = 1000, people = {}, there = {}, built = true, builds = 0, cleans = 0, saved = {}, warnings = {}, choices = {}, bodies = 0, moves = 0, ground = {} }
 		local S
 		local ground = {
@@ -30,7 +30,7 @@ return function(t)
 			choices = function() return table.clone(W.choices) end,
 			build = function(match, arena) W.builds += 1; W.arena = arena; W.match = match end, built = function() return W.built end,
 			arena = function() return "Colosseum", "The Old Ring" end,
-			course = function(_, io) return Endless.new(io, ground, 10) end,
+			course = function(_, io) return if other then other(io) else Endless.new(io, ground, 10) end,
 			clean = function() W.cleans += 1; table.clear(W.there) end,
 			record = function(_, entry, wave) table.insert(W.saved, `{entry.id}:{wave}`); return wave, true end,
 			warn = function(text) table.insert(W.warnings, text) end,
@@ -291,6 +291,25 @@ return function(t)
 			table.clear(W.people); W.run(2); expect.equal(W.state.stage, "Hall"); expect.equal(#W.there, 0)
 		end
 		for _, stage in { "Hall", "Gather", "Loading", "Match", "Results" } do expect.truthy((stages[stage] or 0) > 5, stage) end
+	end)
+
+	t.test("session: nobody leaves their place in the phase before a fight against others, and the client goes by the same rule", function()
+		local course = { state = { phase = "Ready", title = "", wave = 0, left = 0, kinds = {}, boss = false, returns = 0, round = 1, goal = 2, won = 0 } }
+		function course:step() end
+		function course:admits() return true end
+		function course:stance() return nil, true end
+		function course:left() end
+		local W = world(nil, function() return course end)
+		local a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		local function still(p)
+			local server, client = select(3, W.session:stance(p.id)), SessionModel.still(W.state, p.id)
+			if p ~= c then expect.equal(server, client, "one rule") end
+			return client
+		end
+		expect.equal(still(a), false, "in the hall"); W.ask(a, { kind = "open", mode = "Duel" }); W.run(0.1); W.ask(b, { kind = "join" }); W.run(0.1); expect.equal(still(a), false)
+		W.ask(a, { kind = "start" }); W.stage("Match"); W.run(0.2); expect.equal(still(a), true); expect.equal(still(b), true); expect.equal(still(c), false, "watches")
+		course.state.phase = "Fight"; W.run(0.2); expect.equal(still(a), false); expect.equal(still(b), false)
+		course.state.phase = "Round"; W.run(0.2); expect.equal(still(a), false)
 	end)
 
 	t.test("session: a wave that ended because somebody was taken out is played on from, but is nobody's best; each line says how far that one came", function()

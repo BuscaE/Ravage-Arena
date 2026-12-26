@@ -207,7 +207,7 @@ local function raise(self: Scene, configuration: Schema.Configuration, site: num
 	})
 	hazards:start(place :: any)
 	hazards:sleep()
-	local spots = Spread.spots(configuration, place.grid)
+	local spots = Spread.spots(configuration, place.grid, if budget then ArenaPlace.pacer(budget) else nil)
 	for i, spot in spots do
 		spots[i] = place.center:PointToWorldSpace(spot)
 	end

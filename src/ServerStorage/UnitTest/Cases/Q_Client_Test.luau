@@ -55,6 +55,54 @@ return function(t)
 		return `{emitters} emitters, {#here.played} sounds in the last frames`
 	end)
 
+	t.test("client: a step is heard once each time a limb comes down, and a giant's shakes the ground", function()
+		local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
+		local Pose = require(ReplicatedStorage.VoxelCore.Pose)
+		local world, feel, folder = scene()
+		local grid = require(ReplicatedStorage.VoxelCore.Kit).get("Ravager").build(1, 0.3, 100)
+		world:receive({ type = "spawn", id = 3, rev = 0, kit = "Ravager", resolution = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid),
+			supports = {}, missing = {}, alive = true, hand = nil, weapon = nil, time = 10, startTime = 10,
+			motion = { id = 3, pos = Vector3.new(6, 0, -6), yaw = 0, phase = 0, walk = 0, time = 10, vel = Vector3.zero, turn = 0, air = 0 } })
+		workspace.CurrentCamera.CFrame = CFrame.lookAt(Vector3.new(0, 7, 4), Vector3.new(6, 3, -6))
+		world:render(10); feel:frame(1 / 60)
+		local counts, shaking = {}, 0
+		for _, id in { 1, 3 } do
+			local f = world.fighters[id]
+			local cycles = 0
+			table.clear(here.played); feel.shaking = 0
+			for i = 1, 240 do
+				local s = table.clone(f.state)
+				s.walk, s.vel, s.air = 1, Vector3.new(0, 0, -9), 0
+				local turn = f.kit.gait(s, Vector3.zero, 0, 1 / 60)
+				s.phase = (s.phase + turn) % (2 * math.pi); cycles += turn / (2 * math.pi)
+				f.state = s
+				f.corner, f.poses, f.grips = Pose.solve(f.kit, f.rig, f.center, s)
+				-- only this one: what the world would do with it is another matter
+				local all = world.fighters
+				world.fighters = { [id] = f }
+				feel:frame(1 / 60)
+				world.fighters = all
+				if id == 3 then shaking = math.max(shaking, feel.shaking) end
+			end
+			counts[id] = { heard = #here.played, cycles = cycles }
+		end
+		for id, limbs in { [1] = 2, [3] = 4 } do -- give or take what is under way at the start and at the end
+			local c = counts[id]
+			expect.truthy(math.abs(c.heard - limbs * c.cycles) <= limbs, `{c.heard} steps in {c.cycles} cycles of {limbs} limbs`)
+		end
+		expect.truthy(shaking > 0.15 and shaking <= Feedback.step(1, 1).shake, `shaken by {shaking}`)
+		-- a beat that wavers is one beat, one that comes round again is the next
+		local heard, was = 0, nil
+		for _, at in { 0.9, 0.97, 0.02, 0.98, 0.01, 0.3, 0.6, 0.95, 0.05 } do
+			local landed
+			landed, was = Feedback.landed(was, at)
+			if landed then heard += 1 end
+		end
+		expect.equal(heard, 2)
+		folder:Destroy()
+		return string.format("%d steps in %.1f cycles, %d in %.1f, shaken by %.2f", counts[1].heard, counts[1].cycles, counts[3].heard, counts[3].cycles, shaking)
+	end)
+
 	t.test("client: your swing's contact is shown at once, and the server's word on it changes nothing", function()
 		local world, feel = scene()
 		world:motion({ seq = 1, time = 10, records = {} }, 10)

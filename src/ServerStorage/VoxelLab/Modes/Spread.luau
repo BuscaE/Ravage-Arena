@@ -14,7 +14,8 @@ local GOOD = 0.85 -- share of the best distance that is as good: so nobody can w
 local FLAT = Vector3.new(1, 0, 1)
 
 -- Every spot of a configuration, seen from its middle: level ground all round, from which one gets to the start places and back.
-function Spread.spots(c: Schema.Configuration, grid: Grid.Grid): { Vector3 }
+-- breathe: called now and then, for whoever wants to spread the work over frames.
+function Spread.spots(c: Schema.Configuration, grid: Grid.Grid, breathe: (() -> ())?): { Vector3 }
 	local from: { number } = {}
 	for _, start in c.starts do
 		local n = grid:nearest(start.Position, MAN, Grid.ROOM)
@@ -22,10 +23,17 @@ function Spread.spots(c: Schema.Configuration, grid: Grid.Grid): { Vector3 }
 			table.insert(from, n)
 		end
 	end
-	local there, back = grid:reach(from, MAN), grid:reach(from, MAN, true)
+	local there = grid:reach(from, MAN)
+	if breathe then
+		breathe()
+	end
+	local back = grid:reach(from, MAN, true)
 	local out: { Vector3 } = {}
 	local taken: { [string]: boolean } = {}
 	for n = 1, grid.count do
+		if breathe and n % 200 == 0 then
+			breathe()
+		end
 		if not there[n] or not back[n] or grid.room[n] < Spread.ROOM then
 			continue
 		end
