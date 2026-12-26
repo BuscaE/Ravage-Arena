@@ -55,7 +55,7 @@ export type Move = {
 	next: { string },
 	arc: Arc,
 	profile: DamageProfile,
-	lunge: number?, -- studs the attacker steps forward, from late windup to the end of the active window
+	lunge: number?, -- studs the attacker steps forward (< 0: back), from late windup to the end of the active window
 	ease: number?, -- above 1 the blade starts the active window slower and ends it faster (Weapons.progress)
 	windup: number?, -- radians the blade is drawn back beyond arc.from during the windup; back at arc.from when active starts
 	follow: number?, -- radians it carries on past arc.to in recovery, unless the swing was stopped
@@ -770,7 +770,7 @@ function Weapons.validate(w: Weapon)
 		end
 		positive(m.profile.damage, name)
 		positive(m.ease or 1, name)
-		assert((m.lunge or 0) >= 0, `{name}: lunge`)
+		assert(math.abs(m.lunge or 0) <= 4, `{name}: lunge`) -- < 0: a step back
 		assert((m.windup or 0) >= 0 and (m.follow or 0) >= 0, `{name}: windup or follow`)
 		local impact = m.profile.impact
 		if impact then
