@@ -22,6 +22,7 @@ export type Impact = {
 	reach: number, -- cracked, less and less, out to this distance
 	cost: number, -- energy (0.5 * mass * speed^2) per cubic stud crushed; it bounds the whole blow
 	most: number, -- cubic studs crushed at most: a head cannot displace more than its own volume
+	limit: number?, -- cubic studs the whole blow is worth at most, cracks included; nil: whatever its energy pays for
 }
 export type Arc = {
 	roll: number, -- swing plane: 0 = level (constant elevation), pi/2 = vertical
@@ -309,9 +310,11 @@ local HAMMER_SWING: DamageProfile = {
 	id = "HammerSwing", kind = "Blunt", damage = 100, minSpeed = 10, mass = 9, impulse = 1, stagger = 0.6, shove = 18,
 	impact = { window = 0.03, core = 0.45, reach = 1.15, cost = 9500, most = HAMMER_HEAD }, stops = true,
 }
+-- It comes down on the head early in its arc and, on anybody near, with the haft: at 27 studs/s, where the Swing has 40. So it
+-- has to crush more for the same energy, or the slower blow would be the weaker one; what it does at full speed was enough.
 local HAMMER_SMASH: DamageProfile = {
 	id = "HammerSmash", kind = "Blunt", damage = 100, minSpeed = 10, mass = 10, impulse = 1, stagger = 0.8, shove = 8,
-	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 6400, most = HAMMER_HEAD }, stops = true,
+	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 2700, most = HAMMER_HEAD, limit = 2 }, stops = true,
 }
 
 local GLADIUS_CUT: DamageProfile = { id = "GladiusCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.75, stagger = 0, shove = 0 }
@@ -741,7 +744,7 @@ function Weapons.validate(w: Weapon)
 		assert((m.windup or 0) >= 0 and (m.follow or 0) >= 0, `{name}: windup or follow`)
 		local impact = m.profile.impact
 		if impact then
-			positive(impact.window, name); positive(impact.core, name); positive(impact.cost, name)
+			positive(impact.window, name); positive(impact.core, name); positive(impact.cost, name); positive(impact.limit or 1, name)
 			assert(impact.reach >= impact.core, `{name}: the cracked zone must reach beyond the crushed one`)
 		end
 		for _, follow in m.next do

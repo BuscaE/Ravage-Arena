@@ -359,6 +359,51 @@ return function(t)
 		return `at most {worst} voxels of a body, slowest step {math.round(slowest * 1000)} ms here`
 	end)
 
+	t.test("titan: whoever it kills bursts, one body in a step; a giant that lives through it does not", function()
+		local Monsters = require(game:GetService("ServerStorage").UnitTest.Monsters)
+		-- Three so close together that the head crosses two of them in the same step.
+		local s = stage("Hammer", { { -2, -20 }, { 0, -20 }, { 2, -20 } })
+		local giant = s.arena:spawn({ kit = Kit.load(Monsters.Colossus()), frame = CFrame.lookAt(Vector3.new(14, 0, -16), Vector3.zero) })
+		assert(use(s, "Titan"))
+		s.run(TITAN.startup + 0.5)
+		local world, step = s.arena.world, 0
+		local burst, killed, by, reported = {}, {}, {}, 0
+		local shatter = world.shatter
+		world.shatter = function(...)
+			local report = shatter(...)
+			table.insert(burst, { step = step, id = report.structure, chunks = report.components })
+			return report
+		end
+		s.arena.listener.damaged = function(f, cells, _, from)
+			if #cells == 0 then by[f] = from end
+		end
+		s.arena.listener.died = function(f) killed[f] = step end
+		assert(use(s, "Swing"))
+		for i = 1, 90 do
+			step = i
+			for _, report in s.arena:step(DT) do reported += if report.components > 6 and report.destroyed == 0 then 1 else 0 end
+		end
+		local together = false
+		for i, b in burst do
+			expect.truthy(b.chunks > 1, "into chunks")
+			if i > 1 then expect.truthy(b.step > burst[i - 1].step, "one in a step") end
+		end
+		for i = 2, 4 do
+			local f = s.f[i]
+			expect.truthy(killed[f], `{i} is dead`)
+			for j = 2, i - 1 do together = together or killed[f] == killed[s.f[j]] end
+			local n, late = 0, 0
+			for _, b in burst do
+				if b.id == f.character.structure.id then n += 1; late = b.step - killed[f] end
+			end
+			expect.equal(n, 1, `{i} bursts once`); expect.truthy(late >= 1 and late <= 3, `{late} steps later`)
+			expect.equal(by[f], s.f[1].id, "and it is known who did it")
+		end
+		expect.truthy(together, "two were killed in one step"); expect.equal(#burst, 3); expect.equal(reported, 3, "every burst is in the reports")
+		expect.truthy((s.count("Crush", giant) + s.count("Heavy", giant)) > 0 and giant.status.alive, "the giant is struck and lives")
+		s.done()
+	end)
+
 	t.test("titan: a roll and something solid save, a guard does not, and a normal blow follows when it is over", function()
 		solid(nil, function(_, to) return to.X < 6 end, function()
 			local s = stage("Hammer", { { 0, -14, "Player", "Longsword" }, { -5, -14 }, { 9, -12 } })
