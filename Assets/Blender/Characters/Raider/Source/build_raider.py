@@ -27,6 +27,7 @@ def main():
     b.paint("black", (38, 34, 46), "Fabric")
     b.paint("leather", (88, 56, 40), "Fabric")
     b.paint("crimson", (148, 34, 40), "Fabric")
+    b.paint("cloak", (112, 28, 36), "Fabric")
     b.paint("iron", (112, 116, 130), "Metal")
     b.paint("wrap", (190, 164, 122), "Fabric")
     b.paint("skin", (168, 138, 122))
@@ -77,6 +78,9 @@ def trunk(b):
     for k, z in zip(range(-3, 4), (16, 18, 15, 17, 14, 17, 16)):
         b.box(cols(k), (2, 3), (max(z, 16), 23), "Torso", "crimson", layer=3)
     b.box(cols(-3, 3), (-3, 3), (22, 23), "Torso", "crimson", layer=4)
+    # A torn cloak, wider than his hips: its fringe is what tells his outline from the Player's.
+    for k, z in zip(range(-5, 6), (11, 13, 10, 14, 12, 15, 13, 15, 11, 14, 9)):
+        b.box(cols(k), (3, 4), (z, 21 if abs(k) == 5 else 22), "Torso", "cloak", layer=3)
 
 
 def arms(b):

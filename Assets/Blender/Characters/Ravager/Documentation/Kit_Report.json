@@ -49,13 +49,18 @@
    "LeftThigh": 6,
    "RightThigh": 6
   },
-  "plates": {},
+  "plates": {
+   "Dagger": 7,
+   "Pike": 5,
+   "Spear": 5,
+   "Sword": 7
+  },
   "grid": [
    27,
    28,
    24
   ],
-  "palette": 13,
+  "palette": 19,
   "parts": 205,
   "height_studs": 11.2
  },

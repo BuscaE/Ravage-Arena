@@ -18,11 +18,13 @@ local CombatState = require(Core.CombatState)
 local Integrity = require(Core.Integrity)
 local Vitals = require(Core.Vitals)
 local Kit = require(Core.Kit)
+local Locomotion = require(Core.Locomotion)
 local World = require(script.Parent.World)
 local Character = require(script.Parent.Character)
 local Obstacles = require(script.Parent.Obstacles)
 local Impacts = require(script.Parent.Impacts)
 local Ultimates = require(script.Parent.Ultimates)
+local Lead = require(script.Parent.Lead)
 
 export type Fighter = {
 	id: number, kitName: string,
@@ -31,7 +33,8 @@ export type Fighter = {
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
 	reported: boolean, -- death has been announced
 	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
-	tempo: number, -- see CombatState.Caps
+	tempo: number, tells: CombatState.Tells?, -- see CombatState.Caps
+	steady: number, -- cubic studs of wound that break its blow
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
@@ -53,7 +56,7 @@ export type Listener = {
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, resolution: number? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
 
 local Arena = {}
@@ -78,6 +81,9 @@ local BROKEN, TOGETHER = 0.25, 0.02
 local CLASH_ROOM = 0.4 -- studs between the flanks of two blades that count as met, see ClashSweep
 local BARELY = 0.12 -- seconds; a stagger shorter than that is none
 local GIANT = 2 -- weight of a body that no quake throws to the ground
+-- Where a striking player may be guessed to be: at no more than this multiple of the walking speed (as MovementGuard.SLACK);
+-- walls are felt for at this height, and ground may lie so many studs lower before it is an edge.
+local PACE, CHEST, EDGE = 1.2, 3, 2
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
@@ -96,7 +102,7 @@ local function capsOf(f: Fighter): CombatState.Caps
 	local now = f.character.now
 	local v = now.vel
 	return {
-		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo,
+		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo, tells = f.tells,
 		natural = Weapons.natural(f.character.kit.natural, f.status.plates), winded = not Vitals.affords(f.vitals, Vitals.ROLL),
 		charged = now.weapon ~= nil and Vitals.full(f.vitals, now.weapon),
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
@@ -139,7 +145,7 @@ local function sync(self: Arena, f: Fighter): Attack.Attack?
 	c:act(action, {
 		elapsed = elapsed, rewind = rewind,
 		visible = function(point: Vector3): boolean
-			return Obstacles.visible(c.now.frame.Position + shoulder, point, self.walls, self.group)
+			return Obstacles.visible(c:led(1, c.now.frame).Position + shoulder, point, self.walls, self.group)
 		end,
 	})
 	local attack = c.attack
@@ -155,7 +161,8 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	local character = Character.new(self.world, options.kit or Kit.get(options.kitName or "Humanoid"), options.frame, options.resolution or self.resolution, options.weapon)
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
-		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1,
+		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1, tells = options.tells,
+		steady = options.steady or character.kit.steady or CombatState.STEADY,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
 		vitals = Vitals.new(), paid = 0, growth = nil,
 	}
@@ -505,7 +512,7 @@ local function breakBlows(self: Arena, owners: { [number]: Fighter }, bodies: { 
 				continue
 			end
 			local back = blow.touchedAt[by.character.structure]
-			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= (victim.character.kit.steady or CombatState.STEADY) then
+			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= victim.steady then
 				table.insert(broken, { victim = victim, by = by, blow = blow })
 			end
 		end
@@ -530,6 +537,44 @@ local function touched(self: Arena, by: Fighter, attack: Attack.Attack, bodies: 
 	end
 end
 
+-- How far the body of a player who strikes is ahead of what has arrived of it, see Lead. Nothing while something else than its
+-- legs moves it, or has moved it a moment ago: a dash and a roll have their path from the server.
+local function anticipate(self: Arena, f: Fighter, dt: number)
+	local c, attack, before = f.character, f.character.attack, f.character.lead
+	c.lead = nil
+	if f.rtt == 0 or not attack or (attack.ultimate and attack.ultimate.kind == "Dash") then
+		return
+	end
+	local seen: { Lead.Seen } = {}
+	for i = 0, 2 do
+		local state = c:stateAt(1, i * Lead.SPAN)
+		local action = state.action
+		if action and (action.kind == "Stagger" or action.kind == "Held" or select(3, Locomotion.carried(action, state.actionT))) then
+			return
+		end
+		seen[i + 1] = { at = state.frame.Position, yaw = Locomotion.yawOf(state.frame.LookVector, 0) }
+	end
+	local pace = PACE * (if f.status.locomotion == "Normal" then Config.WalkSpeed else Config.HopSpeed)
+	local lead = Lead.guess(seen[1], seen[2], seen[3], Lead.time(f.machine.advance), pace)
+	local far = lead.offset.Magnitude
+	if far > 0.01 then
+		-- Not into a wall, and not over an edge.
+		local chest, way = seen[1].at + Vector3.yAxis * CHEST, lead.offset / far
+		local room = c.kit.radius or Locomotion.RADIUS
+		local wall = Obstacles.hit(chest, chest + way * (far + room), self.walls, self.group)
+		if wall then
+			far = math.clamp((wall - chest).Magnitude - room, 0, far)
+		end
+		local there, down = chest + way * far, Vector3.yAxis * -(CHEST + EDGE)
+		if Obstacles.hit(chest, chest + down, self.walls, self.group) and not Obstacles.hit(there, there + down, self.walls, self.group) then
+			far = 0
+		end
+		lead.offset = way * far
+	end
+	-- Before the blade cuts nobody minds where it is; from then on it goes there step by step.
+	c.lead = if attack.live and before then { from = before.to, to = Lead.ease(before.to, lead, dt) } else { from = lead, to = lead }
+end
+
 -- The active window of a swing begins, at a fraction of this step.
 local function goLive(self: Arena, f: Fighter, attack: Attack.Attack, alpha: number, dt: number)
 	attack.live = true
@@ -544,6 +589,7 @@ local function goLive(self: Arena, f: Fighter, attack: Attack.Attack, alpha: num
 	local action = c.now.action :: Pose.Action
 	local from = Weapons.muzzle(c:stateAt(alpha).frame, c.structure.grid.sy * c.structure.grid.voxelSize, action.pitch)
 	if what.kind == "Wave" then
+		from = c:led(alpha, from)
 		table.insert(self.waves, { by = f, wave = Ultimates.launch(attack, what, from, alpha * dt) })
 	elseif what.kind == "Grow" then
 		f.growth = Ultimates.grow(attack.weapon :: string, action.move :: string, self.clock)
@@ -834,6 +880,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	for _, f in self.fighters do
 		growOn(self, f)
 		f.character:step(dt)
+		anticipate(self, f, dt)
 		Vitals.step(f.vitals, dt)
 	end
 	debug.profileend()

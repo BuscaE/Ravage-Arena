@@ -1,6 +1,6 @@
 """Sentinel: a gatehouse that walks. Tall and upright, plate in front and quilted cloth behind, a closed helm crowned with
 battlements, and a shield of voxels on the left forearm that carries a tower. The answer to him is his back: no plate
-covers it, nor the backs of his legs, the neck or the elbows.
+covers it, nor the backs of his legs and neck, nor the elbows.
 
   blender --background --factory-startup --python-exit-code 1 --python build_sentinel.py
 
@@ -36,7 +36,7 @@ def main():
     b.paint("steel", STEEL, "Metal")
     b.paint("black", (24, 26, 32), "Fabric")
     b.paint("eye", (120, 255, 176), "Neon")
-    for plate in ("Helmet", "Chest", "LeftShoulder", "RightShoulder", "LeftShin", "RightShin", "Shield"):
+    for plate in ("Helmet", "Collar", "Chest", "LeftShoulder", "RightShoulder", "LeftShin", "RightShin", "Shield"):
         b.paint("steel" + plate, STEEL, "Metal", 200, plate)
         b.paint("dark" + plate, DARK, "Metal", 200, plate)
     b.paint("greenShield", GREEN, "Metal", 200, "Shield")
@@ -93,6 +93,9 @@ def arms(b):
 
 def head(b):
     b.box(cols(-1, 1), (-2, 1), (24, 25), "Neck", "mail", layer=FLESH)
+    # A collar closes the gap between helm and breastplate, but not behind.
+    b.box(cols(-2, 2), (-3, -2), (24, 25), "Neck", "darkCollar")
+    b.box(cols(2), (-2, 1), (24, 25), "Neck", "darkCollar", mirror=True)
     b.box(cols(-2, 2), (-3, 2), (25, 29), "Head", "black", layer=FLESH)
     # A tower: square walls, one unbroken slit, a grille below it, and battlements.
     b.box(cols(-3, 3), (-4, 3), (25, 30), "Head", "steelHelmet")

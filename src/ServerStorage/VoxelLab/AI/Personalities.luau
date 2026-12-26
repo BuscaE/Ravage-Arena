@@ -25,6 +25,7 @@ export type Temper = {
 	backstep: number, -- chance to answer a swing, or somebody coming in, by stepping out of it
 	roll: number, -- chance to answer a swing by rolling out of it, as long as it has the breath
 	wary: number, -- chance to open the distance after an own blow that met nothing
+	leave: number, -- and after any other attack: strike and be gone
 	-- being hurt
 	flinch: number, -- chance to give ground when hit
 	shaken: Range, -- and for how long
@@ -46,7 +47,7 @@ local Personalities = {}
 local CHANCES: { [string]: boolean } = {
 	bold = true, yield = true,
 	aggression = true, meet = true, punish = true, chain = true, feint = true, heavy = true, mistake = true, kick = true,
-	guard = true, ward = true, brace = true, backstep = true, roll = true, wary = true, flinch = true, probe = true, walk = true, circle = true,
+	guard = true, ward = true, brace = true, backstep = true, roll = true, wary = true, leave = true, flinch = true, probe = true, walk = true, circle = true,
 }
 local LIMB = 0.4 -- how much one lost limb counts, against losing WHOLE of all voxels
 local WHOLE = 0.35 -- share of its voxels without which a body is as hurt as it can be
@@ -58,7 +59,7 @@ Personalities.all = {
 		calm = {
 			times = {
 				aggression = 2.2, cooldown = 0.5, patience = 0.45, greet = 0.35, chain = 1.4, feint = 0.6, punish = 1.3,
-				guard = 0.5, ward = 0.25, brace = 0.4, backstep = 0.3, roll = 0.6, wary = 0.2, flinch = 0.3, walk = 1.25, probe = 0.4,
+				guard = 0.5, ward = 0.25, brace = 0.4, backstep = 0.3, roll = 0.6, wary = 0.2, leave = 0.4, flinch = 0.3, walk = 1.25, probe = 0.4,
 			},
 			plus = { preferred = -0.7, meet = 0.25 },
 		},
@@ -87,18 +88,18 @@ Personalities.all = {
 				aggression = 0.3, cooldown = 1.5, patience = 2, greet = 2, chain = 0.3, heavy = 0.3, meet = 0.3, probe = 0.5,
 				shaken = 2.5, circle = 1.3, bold = 0.12,
 			},
-			plus = { backstep = 0.3, roll = 0.2, wary = 0.6, flinch = 0.5, preferred = 2.8, walk = 0.1, yield = 0.3 },
+			plus = { backstep = 0.3, roll = 0.2, wary = 0.6, leave = 0.5, flinch = 0.5, preferred = 2.8, walk = 0.1, yield = 0.3 },
 		},
 		hurt = { times = { aggression = 0.6, cooldown = 1.3, shaken = 1.4 }, plus = { backstep = 0.2, preferred = 1.5 } },
 	},
 	-- Every wound makes it care less. It still uses only what its body can do.
 	Berserker = {
 		calm = {
-			times = { aggression = 1.4, cooldown = 0.8, patience = 0.7, greet = 0.6, guard = 0.6, ward = 0.4, brace = 0.5, backstep = 0.3, roll = 0.5, wary = 0.4, flinch = 0.4, feint = 0.6 },
+			times = { aggression = 1.4, cooldown = 0.8, patience = 0.7, greet = 0.6, guard = 0.6, ward = 0.4, brace = 0.5, backstep = 0.3, roll = 0.5, wary = 0.4, leave = 0.5, flinch = 0.4, feint = 0.6 },
 			plus = { preferred = -0.3 },
 		},
 		hurt = {
-			times = { aggression = 2.5, cooldown = 0.25, patience = 0.25, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, flinch = 0, feint = 0, probe = 0, walk = 1.4 },
+			times = { aggression = 2.5, cooldown = 0.25, patience = 0.25, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0, flinch = 0, feint = 0, probe = 0, walk = 1.4 },
 			plus = { chain = 0.4, meet = 0.4, punish = 0.4, heavy = 0.15, kick = 0.3, preferred = -0.7 },
 		},
 	},

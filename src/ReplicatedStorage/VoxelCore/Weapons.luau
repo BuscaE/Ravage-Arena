@@ -88,6 +88,7 @@ export type Weapon = {
 	slots: { Primary: string, Secondary: string, Heavy: string }?, -- the move each attack input starts
 	offhand: number?, -- studs behind the main grip where a free second hand holds the handle
 	dual: boolean?, -- one in each hand: a lost arm takes its own blade with it and the other fights on
+	strapped: CFrame?, -- fixed to the limb: its grip in the rest space of the limb's lower bone, whatever the wrist does
 	needs: string?, -- a plate of the body (Integrity.Status.plates) it is made of: a shield that has fallen off strikes nobody
 	ultimate: string?, -- the move a full meter allows
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
@@ -463,7 +464,7 @@ Weapons.all = {
 		},
 		moves = {
 			Swing = styled(move("Swing", 0.52, 0.22, 0.62, 0.3, 0.42, { "Smash" }, arc(0, 95, -75, 1.4), HAMMER_SWING), 0.7, 1.8, 45, 40, 0.2),
-			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0, nil, nil, 15), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
+			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
 		},
 		openers = { "Swing", "Smash" },
 		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
@@ -539,7 +540,10 @@ end
 -- The arm behind a shield pushes with it. The box is a stand-in until the shield is modelled.
 Weapons.all.Shield = {
 	id = "Shield", version = 1, hands = 0, limbs = { "LeftArm" }, bend = 0.6, needs = "Shield",
+	-- A stand-in until there is a clip that turns the outer side of the arm to the front. The Sentinel's shield is then
+	-- { size = Vector3.new(1.8, 2.4, 0.6), offset = CFrame.new(0, 0.7, -0.6) }.
 	boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } },
+	strapped = CFrame.fromMatrix(Vector3.zero, -Vector3.zAxis, Vector3.yAxis, Vector3.xAxis), -- -Z: the outer side of the arm, +Y: the elbow
 	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
 	openers = { "Bash" },
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,

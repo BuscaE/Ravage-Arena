@@ -1,7 +1,9 @@
 --!strict
 -- Its own blows: noticing a chance, choosing the blow, starting it, feinting, going on with a combo, and ending it.
 
-local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local CombatState = require(Core.CombatState)
+local Weapons = require(Core.Weapons)
 local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Body = require(script.Parent.Body)
@@ -14,6 +16,8 @@ local Offence = {}
 local FLAT = Mind.FLAT
 local AIMED = 0.45 -- rad off the target within which a blow is started
 local EXACT = 0.2 -- the same for a blow that is meant for one limb; one that has to be quick is turned during its windup
+local UNAWARE = 0.3 -- cosine of the angle between somebody's look and it from which they do not see it coming
+local TOO_NEAR = 4 -- studs within which nothing is feinted
 local STRIDE = 0.6 -- share of its walk that is left while it draws a weapon back, all in all
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
@@ -24,6 +28,7 @@ function Offence.finish(self: Mind.Mind, now: number)
 		return
 	end
 	self.swing, self.daring = nil, false
+	self.careful = self.rng:NextNumber() < (self.archetype.care or 0)
 	if self.memory then
 		Adaptation.learn(self.memory, swing.target, "Answer", swing.met, now)
 	end
@@ -33,18 +38,34 @@ function Offence.finish(self: Mind.Mind, now: number)
 	local landed = flinch ~= nil and flinch.at > swing.flinch
 	self.nextAttack = now + Mind.draw(self.rng, temper.cooldown)
 	self.breathUntil = now + temper.cooldown[1] * 0.5 -- no opening cuts this short
+	local owed = self.fighter.machine.owed
+	if owed and now < owed and self.rng:NextNumber() < temper.punish then
+		-- its blow has been broken, and the next one cannot be: it strikes straight back
+		self.nextAttack, self.breathUntil, self.stillUntil, self.retreatUntil = now, now, now, now
+		self.punishUntil = now + 1.2
+		return
+	end
 	if swing.stopped and self.rng:NextNumber() < temper.flinch then
 		self.retreatUntil = now + self.rng:NextNumber(0.3, 0.7) -- a weapon knocked back: give ground
 	end
 	self.stillUntil = now + Mind.draw(self.rng, if landed then a.recover else a.whiff)
 	if not landed and not swing.stopped and self.rng:NextNumber() < temper.wary then
 		self.retreatUntil = self.stillUntil + self.rng:NextNumber(0.3, 0.6) -- struck at nothing: out of there before the answer comes
+	elseif self.rng:NextNumber() < temper.leave then
+		self.retreatUntil = self.stillUntil + self.rng:NextNumber(0.4, 0.8)
 	end
+end
+
+-- Seconds into a blow until which it can be broken off (CombatState): the longer it is shown, the better it deceives.
+local function feintable(action: any): number
+	local move = Weapons.get(action.weapon).moves[action.move]
+	return math.min(move.cancelUntil * math.max(1, action.startup / move.startup), action.startup * 0.6)
 end
 
 -- quick: an answer to something that will not last, and so never a feint.
 local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: number, now: number, quick: boolean, yaw: number?, gap: number?): boolean
-	local weapon = if plan[1] == "Kick" then "Kick" else self.fighter.character.now.weapon :: string
+	local natural = plan[1] == "Kick" or plan[1] == "Bash"
+	local weapon = if plan[1] == "Kick" then "Kick" elseif natural then "Shield" else self.fighter.character.now.weapon :: string
 	if not self.io.ready(weapon, plan[1]) then
 		return false
 	end
@@ -59,7 +80,7 @@ local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: numb
 		Adaptation.expects(self.memory, target, "Answer", "Guard", now), Adaptation.expects(self.memory, target, "Answer", "Roll", now)))
 	self.swing = {
 		id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, yaw = yaw or 0, stopped = false, met = "Stand", gap = gap,
-		feintAt = if not quick and plan[1] ~= "Kick" and self.rng:NextNumber() < feints then now + 0.05 else nil,
+		feintAt = if not quick and not natural and self.rng:NextNumber() < feints then now + feintable(action) * self.rng:NextNumber(0.6, 0.9) else nil,
 	}
 	self.heldBack, self.intent = nil, nil
 	self.sloppy = if self.rng:NextNumber() < self.temper.mistake then self.rng:NextNumber(0.6, 1.6) else 0
@@ -67,12 +88,15 @@ local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: numb
 end
 
 -- Breaks a started blow off while it still can, and comes again.
-local function feint(self: Mind.Mind, now: number): boolean
+local function feint(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local swing = self.swing
 	if not swing or not swing.feintAt or now < swing.feintAt then
 		return false
 	end
 	swing.feintAt = nil
+	if view.distance < TOO_NEAR then
+		return false -- whoever stands empty-handed here is struck
+	end
 	if not self.io.request({ kind = "Feint" }) then
 		return false
 	end
@@ -132,7 +156,7 @@ end
 
 -- While its own blow is under way.
 function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
-	if feint(self, now) then
+	if feint(self, view, now) then
 		self.state, self.move = "Recover", Vector3.zero
 		return
 	end
@@ -147,13 +171,17 @@ function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
 	if swing and swing.gap then
 		local off = view.distance - swing.gap
 		local drawn = now - self.fighter.machine.since < action.startup
-		self.move = if drawn and math.abs(off) > 0.25 then view.direction * math.clamp(off / 0.7, -1, 1) else Vector3.zero
+		self.move = if drawn and math.abs(off) > 0.25 then view.direction * math.clamp(off / 0.7, if self.archetype.relentless then 0 else -1, 1) else Vector3.zero
 	else
 		self.move = if view.distance > view.reach - 1.2 then view.direction * 0.5 else Vector3.zero
 	end
 	-- it sees at once what its own blow has just cut off, and does not go on into the rest
 	if view.target.status.arms + view.target.status.legs >= view.whole then
 		followUp(self, view, Tactics.finishable(view.seen), now)
+	end
+	local move = Weapons.get(action.weapon).moves[action.move]
+	if move and now - self.fighter.machine.since > action.startup + move.active + (if swing and swing.plan[swing.step + 1] and not action.stopAt then move.chainAt + 0.1 else 0) then
+		self.io.release() -- nothing more comes of it: the next one may get ready while it recovers
 	end
 end
 
@@ -175,7 +203,11 @@ end
 function Offence.chances(self: Mind.Mind, view: Mind.View, now: number)
 	local temper, rng = self.temper, self.rng
 	local seen, distance = view.seen, view.distance
-	local opening = Tactics.opening(seen)
+	local quickest = if view.weapon then Offence.windup(self, view.weapon, Weapons.get(view.weapon).openers[1]) else math.huge
+	local opening = Tactics.opening(seen, quickest, now - seen.at)
+	if not opening and self.archetype.flank and seen.look:Dot(-view.direction) < UNAWARE then
+		opening = "unaware" -- it is looking elsewhere
+	end
 	if opening and now >= self.punishUntil and distance < view.reach + 2.5 then
 		local key = `{seen.actionId}:{opening}`
 		if self.opened[view.target] ~= key then
@@ -214,24 +246,40 @@ function Offence.intend(self: Mind.Mind, view: Mind.View, turn: boolean, now: nu
 	end
 end
 
+-- Makes room with what the body itself strikes with: the shield as long as it has one, else a foot.
 local function kick(self: Mind.Mind, view: Mind.View, now: number): boolean
+	if self.fighter.status.plates.Shield and self.fighter.status.limbs.LeftArm then
+		return begin(self, view.target, { "Bash" }, -0.1, now, true)
+	end
 	return begin(self, view.target, { "Kick" }, Tactics.pitch(view.hip, view.distance, view.seen.height, 0.5), now, true)
+end
+
+-- Seconds from the first motion of one of its blows until it is live.
+function Offence.windup(self: Mind.Mind, weapon: string, move: string): number
+	local w = Weapons.get(weapon)
+	return CombatState.windup(w, w.moves[move], false, self.archetype.tempo, self.archetype.tells)
+end
+
+local function combo(self: Mind.Mind, weapon: string, first: string?): { string }
+	return Tactics.combo(weapon, first, self.archetype.blows, self.temper.chain, self.rng, function(move)
+		return Body.able(self, weapon, move)
+	end)
 end
 
 -- The blow it has in mind, or one that fits better, if the distance is right for it.
 local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Strike }, intent: Archetypes.Strike, urgent: boolean, now: number): boolean
-	local a, rng = self.archetype, self.rng
+	local rng = self.rng
 	local seen, distance = view.seen, view.distance
 	local closing = math.max(-seen.velocity:Dot(view.direction), 0)
 	local moves = Weapons.get(view.weapon :: string).moves
 	local function fits(s: Archetypes.Strike): boolean
-		local windup, active = moves[s.move].startup * a.tempo, moves[s.move].active
+		local windup, active = Offence.windup(self, view.weapon :: string, s.move), moves[s.move].active
 		-- where the other will be when the blow arrives, if it keeps coming; and how much nearer it can get itself
 		local arrival = distance - closing * (windup + ARRIVES * active)
 		local stride = view.pace * STRIDE * windup
 		-- somebody already close is struck with the close blows, however fast they are still coming
 		local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival
-		if s.shin and (closing > 2 or arrival < 5.1) then
+		if not Body.able(self, view.weapon :: string, s.move) or (s.shin and (closing > 2 or arrival < 5.1)) then
 			return false
 		end
 		-- beyond that the same blow goes through the middle
@@ -247,11 +295,7 @@ local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Str
 	if not chosen then
 		return false
 	end
-	local plan = { chosen.move }
-	local next = moves[chosen.move].next
-	if #next > 0 and rng:NextNumber() < self.temper.chain then
-		table.insert(plan, next[rng:NextInteger(1, #next)])
-	end
+	local plan = combo(self, view.weapon :: string, chosen.move)
 	local pitch = chosen.pitch + rng:NextNumber(-0.03, 0.03)
 	return begin(self, view.target, plan, pitch, now, urgent, Body.handed(self, chosen), (chosen.near + chosen.far) / 2)
 end
@@ -271,10 +315,20 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 		self.heldBack = now
 	end
 	local impatient = self.heldBack ~= nil and now - self.heldBack > temper.patience
-	local urgent = punishing or impatient
+	local ready = not seen.action and seen.weapon ~= nil
+	local urgent = (punishing and not (self.careful and ready)) or impatient
 	local aimed = self.heading:Dot(line) >= math.cos(if intent and not urgent then EXACT else AIMED)
 	if not aimed or not clear or inTheWay(self, view.direction, range) then
 		return false
+	end
+	if self.careful and not urgent then
+		if now < self.threatAt then
+			return false -- something is coming, and would be there first
+		elseif ready and distance < select(2, Weapons.reach(Weapons.get(seen.weapon :: string), 2.5)) - 0.4 then
+			self.retreatUntil = now + rng:NextNumber(0.25, 0.45)
+			self.nextAttack = self.retreatUntil
+			return false
+		end
 	end
 	local eager = temper.aggression * (if view.hopping then 0.6 else 1)
 	local kicks = if guarded then Adaptation.towards(temper.kick, Adaptation.expects(self.memory, view.target, "Answer", "Guard", now)) else temper.kick
@@ -289,9 +343,9 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 			return true
 		end
 	elseif not strikes and weapon and distance <= view.reach + self.sloppy and (urgent or rng:NextNumber() < eager) then
-		local share = Tactics.part(a.aim, rng, seen.legs < 2)
-		local pitch = Tactics.pitch(view.shoulder, distance, seen.height, share) + rng:NextNumber(-a.aim.error, a.aim.error)
-		if begin(self, view.target, Tactics.combo(a, weapon, temper.chain, rng), pitch, now, urgent) then
+		local pitch = Tactics.pitch(view.shoulder, distance, seen.height, Tactics.part(rng, seen.legs < 2)) + rng:NextNumber(-0.08, 0.08)
+		local plan = combo(self, weapon)
+		if #plan > 0 and begin(self, view.target, plan, pitch, now, urgent) then
 			self.state = if punishing then "Punish" else "Attack"
 			return true
 		end

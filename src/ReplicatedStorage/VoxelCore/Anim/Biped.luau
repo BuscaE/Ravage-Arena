@@ -34,7 +34,7 @@ local function heldOf(id: string): Skeleton.Held
 	local h = held[id]
 	if not h then
 		local w = Weapons.get(id)
-		h = { reach = 0, edge = 0, back = 0, across = 0, behind = w.offhand }
+		h = { reach = 0, edge = 0, back = 0, across = 0, behind = w.offhand, heavy = (w.heft or 0) > 0.9 } :: Skeleton.Held
 		for _, box in w.boxes do
 			local far = box.size.Z / 2 - box.offset.Position.Z
 			if far > h.reach then
@@ -55,9 +55,14 @@ function Biped.new(spec: Spec): Animator
 
 	local function animate(s: State): (Rig.Poses, number?, { [string]: CFrame }?)
 		local action = s.action
-		local vel = s.vel
+		local vel, carried = s.vel, Vector3.zero
 		if action then
-			vel += Vector3.new(0, 0, Moves.lunge(action, accel, s.actionT))
+			-- of that only what really moves the body: a wall or an opponent may hold it
+			carried = Moves.carried(action, accel, s.actionT)
+			local speed = carried.Magnitude
+			if speed > 1e-6 then
+				vel -= carried * (math.clamp(vel:Dot(carried) / speed, 0, speed) / speed)
+			end
 		end
 		local pace = Gait.pace(k.leg, vel, s.turn)
 		Strain.of(s, pace, strain)
@@ -66,7 +71,7 @@ function Biped.new(spec: Spec): Animator
 		local p = base
 		if action then
 			p = now
-			Moves.pose({ k = k, state = s, base = base, strain = strain, vel = vel, pace = pace, legs = legs }, action, s.actionT, p)
+			Moves.pose({ k = k, state = s, base = base, strain = strain, vel = vel, pace = pace, legs = legs, carried = carried }, action, s.actionT, p)
 		end
 		local locals, grips, low = Skeleton.pose(k, p, s.hand, s.weapon and heldOf(s.weapon), s.missing)
 		-- Pose.solve lowers the body onto its lowest foot. Feet are placed over the ground here already.

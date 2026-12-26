@@ -25,11 +25,13 @@ for _, seed in ("__seeds__"):split(",") do
 				if a and a.releasedAt and not was.released then table.insert(line, "lowers") end
 				if flinch ~= was.flinch and flinch then table.insert(line, "IS HIT") end
 				if body ~= was.body and was.body then table.insert(line, body) end
+				local weapon = who.character.now.weapon or "bare hands"
+				if weapon ~= was.weapon and was.weapon then table.insert(line, weapon) end
 				if not who.status.alive and was.alive then table.insert(line, "DIES") end
 				if #line > 0 then
 					print(string.format("%5.2f %s gap %4.1f %-10s %s", clock, name, gap, if who == e then opponent.brain.state else (person.answer or ""), table.concat(line, ", ")))
 				end
-				last[name] = { id = a and a.id, move = a and a.move, stop = a and a.stopAt, released = a and a.releasedAt, flinch = flinch, body = body, alive = who.status.alive }
+				last[name] = { id = a and a.id, move = a and a.move, stop = a and a.stopAt, released = a and a.releasedAt, flinch = flinch, body = body, weapon = weapon, alive = who.status.alive }
 			end
 		end })
 	print(`-- {if r.won then "AI wins" elseif r.lost then "man wins" else "time"} after {math.floor(r.time * 10) / 10} s`)

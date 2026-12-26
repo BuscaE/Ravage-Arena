@@ -44,7 +44,7 @@
    "RightThigh": 15
   },
   "plates": {
-   "Chest": 98,
+   "Chest": 250,
    "Helmet": 297,
    "LeftShoulder": 164,
    "RightShoulder": 164
@@ -54,8 +54,8 @@
    35,
    10
   ],
-  "palette": 16,
-  "parts": 144,
+  "palette": 17,
+  "parts": 159,
   "height_studs": 7.0
  },
  "other_sizes": [
@@ -94,7 +94,9 @@
     "RightShin": 44,
     "RightFoot": 30
    },
-   "broken": [],
+   "broken": [
+    "plate Chest is [84, 6, 6] separate patches"
+   ],
    "joint_cores": {
     "LeftForearm": 8,
     "RightForearm": 4,
@@ -104,7 +106,7 @@
     "RightThigh": 5
    },
    "plates": {
-    "Chest": 62,
+    "Chest": 96,
     "Helmet": 95,
     "LeftShoulder": 70,
     "RightShoulder": 68
@@ -153,7 +155,7 @@
     "RightThigh": 28
    },
    "plates": {
-    "Chest": 228,
+    "Chest": 526,
     "Helmet": 607,
     "LeftShoulder": 348,
     "RightShoulder": 354

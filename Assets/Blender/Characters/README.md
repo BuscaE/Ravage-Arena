@@ -1,18 +1,24 @@
 # Characters
 
 Every folder is a voxel kit: the game reads `src/ReplicatedStorage/VoxelCore/Kits/<Name>.luau`, not a mesh.
-Format: `docs/asset-contract.md`. Tools: `../Framework` (see its README). All fighters side by side with their weapons: `Roster.jpg`.
+Format: `docs/asset-contract.md`. Tools: `../Framework` (see its README). All fighters side by side with their weapons: `Roster.jpg`; the monsters: `Monsters.jpg`.
 
 | Kit | Studs | Cells (budget) | Told apart by | Iron plates (toughness) | Where he is open |
 |---|---|---|---|---|---|
 | Player | 6.0 | 1493 (1600) | blue and steel, bare head | none | |
-| Raider | 6.4 | 1453 (1600) | crimson hood, bone spikes | none | everywhere |
+| Raider | 6.4 | 1554 (1600) | crimson hood, torn cloak, bone spikes | none | everywhere |
 | Gladiator | 6.0 | 1377 (1600) | bronze and teal, crest from brow to neck, one great guard | Helmet, LeftShoulder, LeftShin (200) | the bare chest |
 | Assassin | 5.6 | 837 (1200) | black, pale beaked mask, yellow scarf | none | everywhere, if you hit him |
-| Sentinel | 6.2 | 1773 (2000) | steel and green, tower helm, tower shield | Helmet, Chest, both shoulders, both shins, Shield (200) | his back, elbows, backs of the legs |
-| Champion | 6.4 | 1777 (2000) | ivory and gold, half a purple cape, one wing | Helmet, Chest, RightShoulder, both shins (200) | waist, thighs, elbows, the caped arm |
-| Executioner | 7.0 | 2936 (3200) | black, an iron bell with one red eye, apron of dried blood | Helmet, Chest, both shoulders (210) | arms, belly, back |
-| Brute | 7.2 | 3191 (3200) | olive hide, horns, rust | Helmet, Chest, both shoulders (200) | elbows, neck, gut, legs |
+| Sentinel | 6.2 | 1784 (2000) | steel and green, tower helm, tower shield | Helmet, Collar, Chest, both shoulders, both shins, Shield (200) | his back, elbows, backs of the legs |
+| Champion | 6.4 | 1788 (2000) | ivory and gold, half a purple cape, one wing | Helmet, Collar, Chest, RightShoulder, both shins (200) | waist, thighs, elbows, the caped arm |
+| Executioner | 7.0 | 2936 (3200) | black, an iron bell with one red eye, apron of dried blood | Helmet, Chest (around front and sides), both shoulders (210) | arms, legs, back |
+| Brute | 7.2 | 3168 (3200) | olive hide, horns, rust | Helmet, Chest (around front and sides), both shoulders (200) | back, elbows, sides of the neck, legs |
+| Ravager | 11.2 | 2598 (2600) | plum hide, arms to the ground, tusks, weapons left in its back | none (Sword, Spear, Pike, Dagger only stick in it) | arms: they are its strength |
+| Stalker | 5.0, 10 long | 1724 (2600) | dark slate hide, bones growing out, six ice-blue eyes, wide haunches | none | legs: they are its speed |
+| Colossus | 17.0 | 3198 (3200) | pale stone on dark flesh, menhirs on its back, a stone club for a left arm, a glowing crack | Chest, Back, both shoulders, thighs and shins (255) | backs of the legs, waist, elbows, then the core behind the crack |
+
+**No bare layer between two plates** on front and sides, or one level slash goes through the body there. Measured on the Brute: 1 to 3 slashes with an iron
+square on the chest, 6 to 8 with a cuirass around front and sides. The back is what stays open.
 
 ## Rebuild one (run from `<Name>/Source`)
 

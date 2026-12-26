@@ -16,6 +16,7 @@ local Weapons = require(Core.Weapons)
 local Integrity = require(Core.Integrity)
 local WeaponModel = require(Core.WeaponModel)
 local World = require(script.Parent.World)
+local Lead = require(script.Parent.Lead)
 
 type State = Pose.State
 type Solved = { corner: CFrame, poses: Rig.Poses, grips: { [string]: CFrame }? }
@@ -41,6 +42,7 @@ type Fields = {
 	-- Frame on the ground for the next step, and how high the feet are above it; replaces speed and turn.
 	drive: ((dt: number) -> (CFrame, number?))?,
 	attack: Attack.Attack?, nextAction: number,
+	lead: { from: Lead.Lead, to: Lead.Lead }?, -- a player's: how far its body is ahead of `now`, at the start and end of the step
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
 	model: Model?, -- the held weapon, unless the world hides its standing bodies: clients draw it themselves
 	grown: number?, -- how far its weapon has grown (Pose.State), for the next step
@@ -169,6 +171,13 @@ function Character.gripAt(self: Character, alpha: number, limb: string?, rewind:
 	local held = (self.kit.limbs :: { [string]: Pose.Limb })[name :: string]
 	local grip = (at.grips :: { [string]: CFrame })[name :: string]
 	return at.corner * at.poses[held.tail or held.lower] * (CFrame.new(held.tip * (self.kit.unit or Config.BaseVoxelSize)) * grip)
+end
+
+-- What belongs to the body, `thing` in the world, where the body's own player has it at that instant of the step. For what it
+-- strikes with.
+function Character.led(self: Character, alpha: number, thing: CFrame): CFrame
+	local lead = self.lead
+	return if lead then Lead.shift(self:stateAt(alpha).frame, Lead.mix(lead.from, lead.to, math.clamp(alpha, 0, 1))) * thing else thing
 end
 
 local function works(self: Character, limb: string): boolean
@@ -301,7 +310,7 @@ function Character.act(self: Character, action: Pose.Action?, options: SwingOpti
 		local limb = action.limb
 		local move = weapon.moves[action.move :: string]
 		local gripAt = function(alpha: number): CFrame
-			return self:gripAt(alpha, limb)
+			return self:led(alpha, self:gripAt(alpha, limb))
 		end
 		if move.ultimate and move.ultimate.kind == "Dash" then
 			-- The blade of a dash goes with the body, level, where the aim would meet somebody just ahead.
