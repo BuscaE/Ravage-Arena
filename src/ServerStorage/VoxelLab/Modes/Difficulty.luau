@@ -40,7 +40,7 @@ Difficulty.all = {
 		title = "Easy", about = "They come one by one and forgive mistakes. For a while.",
 		breath = 14, rotate = 5,
 		purse = rises(2, 0.5, 10), skill = rises(-0.12, 0.024, 0.8), elite = rises(-0.36, 0.02, 0.3),
-		together = rises(1, 0.15, 4), attackers = turns(1, 1, 1), danger = rises(0.05, 0.04, 0.5),
+		together = rises(1, 0.12, 4), attackers = turns(1, 1, 1), danger = rises(0.05, 0.04, 0.5),
 		unlock = { Gladiator = 1, Raider = 4, Assassin = 8, Brute = 9, Sentinel = 14, Executioner = 16, Champion = 22, Ravager = 15, Stalker = 20, Colossus = 30 },
 		tempers = { Balanced = { 5, 2 }, Cowardly = { 2, 0.5 }, Defensive = { 2, 1 }, Aggressive = { 0, 1 }, Tactical = { 0, 1 }, Berserker = { 0, 1 } },
 	},
