@@ -228,6 +228,9 @@ if RunService:IsStudio() then
 			end
 			return `opponents {if calm then "stand still" else "fight"}`
 		end
+		if what == "charge" then
+			return Probe.charge(arena, id)
+		end
 		return if what == "cut" then Probe.cut(arena, id, bone) else Probe.run(arena, what)
 	end
 	probe.Parent = ServerStorage

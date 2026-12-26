@@ -51,19 +51,22 @@ def number(n):
     return "0" if text in ("", "-0") else text
 
 
+def part_line(obj, more=""):
+    """One part as a line of Luau; `more` is added behind its material."""
+    shape, size = check(obj)
+    position = SWAP @ obj.matrix_world.translation
+    rot = SWAP @ obj.matrix_world.to_3x3() @ SWAP
+    cf = [*position, *rot[0], *rot[1], *rot[2]]
+    color = ", ".join(str(int(c)) for c in obj["color"])
+    return (f'\t\t{{ name = "{obj.name}", shape = "{shape}", size = {{ {", ".join(map(number, size))} }}, '
+            f'cf = {{ {", ".join(map(number, cf))} }}, color = {{ {color} }}, material = "{obj["material"]}"{more} }},')
+
+
 def export(name):
     bpy.ops.wm.open_mainfile(filepath=os.path.join(HERE, name, "Source", f"{name}.blend"))
     lines = []
     for obj in sorted(bpy.context.scene.collection.all_objects, key=lambda o: o.get("order", 0)):
-        shape, size = check(obj)
-        position = SWAP @ obj.matrix_world.translation
-        rot = SWAP @ obj.matrix_world.to_3x3() @ SWAP
-        cf = [*position, *rot[0], *rot[1], *rot[2]]
-        color = ", ".join(str(int(c)) for c in obj["color"])
-        lines.append(
-            f'\t\t{{ name = "{obj.name}", shape = "{shape}", size = {{ {", ".join(map(number, size))} }}, '
-            f'cf = {{ {", ".join(map(number, cf))} }}, color = {{ {color} }}, material = "{obj["material"]}" }},'
-        )
+        lines.append(part_line(obj))
     assert 12 <= len(lines) <= 30, f"{name}: {len(lines)} parts; the budget is 12 to 30"
     os.makedirs(OUT, exist_ok=True)
     path = os.path.normpath(os.path.join(OUT, f"{name}.luau"))
@@ -74,5 +77,6 @@ def export(name):
     print(f"exported {path}: {len(lines)} parts")
 
 
-for weapon in sys.argv[sys.argv.index("--") + 1:]:
-    export(weapon)
+if __name__ == "__main__":
+    for weapon in sys.argv[sys.argv.index("--") + 1:]:
+        export(weapon)

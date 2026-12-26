@@ -2,6 +2,25 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Ultimates, armour, roster models (2026-12-26, `d7a711e`, probe command `42b7355`)
+| what | where | result |
+|---|---|---|
+| all tests at `dc3b6f9` | local | 455 of 467; nine failures were tests that asked for an ultimate without a full meter or lacked a field, corrected in `5dbaca0` |
+| the six test files concerned, again at `d7a711e` | local | three failures left: the known guard test (740 of 1665 poses), and twice a bursting Brute of 419 parts instead of 400 at most |
+| types | local | the 5 known findings in `GuardClearance.luau` |
+| AirSlash | Studio, solo play | one wave split the Brute, beheaded a Raider, wounded a second one; no errors. The wave itself is not drawn yet |
+| FlashDash | Studio, solo play | **does not work**: 4 of 4 dashes went through a standing Raider without a cut. The capsule's motion reaches the server late and smeared over a second, the blade is live for 0.18 s |
+| Titan | Studio, solo play | destroyed a Raider about 10 studs away; no errors; the shaft hides the player |
+
+Not good yet:
+- FlashDash, see above; the server has to compute its path. One dash went 13.3 studs instead of 9.
+- A body that is split vanishes for about 0.2 s before its pieces appear.
+- Opponents strike before a player who has just joined can move.
+- `World:shatter` is used by nothing but the benchmark yet; a Brute in iron exceeds its limit of parts.
+- The new animations (`ra/animation`) are not merged: they move the path of the blades in the active window and break four tests.
+- A blow that lands first breaks the other's, also the long windups of heavy opponents. Combat adds a limit per kit.
+- Dodging on sight is hardly possible: 60 to 100 ms are left to react to a Longsword's Slash. Opponents get windups of 0.45 s and more.
+
 ## Phases 1 and 2, first half (2026-12-26, merges `def530e`, `0b70cc8`, `65d1388`)
 | what | where | result |
 |---|---|---|
@@ -13,7 +32,7 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | new models beside the old ones | Studio, Edit | Gladiator and Assassin are told apart from the others at 40 studs |
 
 Not good yet:
-- The roll is shown with a stand-in pose: the body ducks and slides. Animation makes the real one.
+- The roll is shown with a stand-in pose: the body ducks and slides. The real one exists on `ra/animation`, not merged.
 - Nobody has judged the feel of hits by hand or ear yet; frame times were not measured on a quiet machine.
 - Two equal blades rarely clash, usually both fighters are cut. Combat measures and changes that after the ultimates.
 - Opponents are too weak at a player's real speed: in simulated bouts the Raider loses 39 of 40, the Brute 35 of 40. Targets are set, AI works on it.
@@ -42,7 +61,7 @@ Known before the work started:
 | 1 hits, impact events, toughness | in work |
 | 2 roll, stamina, riposte, knockdown, thrusts, HUD | in work |
 | 3 ultimates | in work |
-| 4 humanoids, personalities, adaptation | in work (models, personalities) |
-| 5 monsters | in work (anatomies) |
+| 4 humanoids, personalities, adaptation | in work (all models built, gaps in the armour; personalities) |
+| 5 monsters | in work (anatomies, model of the Ravager) |
 | 6 arena, encounters, balance, multiplayer, performance | not started |
 | 7 improvement loop | not started |
