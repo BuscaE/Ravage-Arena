@@ -14,6 +14,7 @@ local VoxelGrid = require(Core.VoxelGrid)
 local VoxelView = require(Core.VoxelView)
 local BladeSweep = require(Core.BladeSweep)
 local Connectivity = require(Core.Connectivity)
+local Shatter = require(Core.Shatter)
 local Attack = require(Core.Attack)
 local Integrity = require(Core.Integrity)
 local Weapons = require(Core.Weapons)
@@ -40,7 +41,7 @@ export type Structure = {
 	place: ((alpha: number, rewind: number?) -> Vector3)?,
 	reach: number,
 	stepDt: number, -- duration of the current step, for pose velocities
-	-- With sample: whether nothing can hit it at that instant (it rolls out of the way). A weapon that would have touched it
+	-- With sample: whether nothing can hit it at that instant or, with rewind, that long before (it rolls out of the way). A weapon that would have touched it
 	-- then has missed it for good.
 	evades: ((alpha: number, rewind: number?) -> boolean)?,
 	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
@@ -78,6 +79,7 @@ export type Evasion = { structure: Structure, point: Vector3, velocity: Vector3 
 export type Drop = { model: Model, weapon: string, at: number }
 
 local FLAT = Vector3.new(1, 0, 1)
+local SPIN = 8 -- rad/s, the most that a burst turns a chunk
 local MARGIN = 0.25 -- studs, for the bend of a path between two samples
 local AHEAD, AHEAD_STEPS = 0.05, 5 -- seconds a weapon is followed beyond its last contact, and in how many pieces
 local AHEAD_ROOM = 0.12 -- studs by which it is taken for thicker then: what it does next is a guess
@@ -157,15 +159,19 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 	local parent = if standing and self.hidden then self.hidden else self.folder
 	-- Nobody sees or touches the server's hidden standing bodies as parts, so they have none.
 	local mode: VoxelView.Mode = if parent == self.hidden then "Bare" else self.mode
-	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, mode, standing, if isFragment then parent else nil, poses, self.options.collisionGroup)
+	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, mode, standing, nil, poses, self.options.collisionGroup)
 	local proofs = if body then table.clone(body.proofs) else nil
+	if body then
+		grid.thin = table.clone(body.thin)
+		table.clear(grid.changed)
+	end
 	local s: Structure = {
 		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
 		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true, born = os.clock(),
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
 		sample = nil, place = nil, reach = 0, stepDt = 1 / 60,
 	}
-	if not isFragment then
+	if not isFragment then -- else resolve gives it its parts and puts it into the world
 		view:cover(grid, grid:occupied())
 		view.model.Parent = parent
 	end
@@ -277,7 +283,7 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 	local most = attack.profile.maxCells or math.huge
 	local left = self.left[attack]
 	for _, s in self.structures do
-		if s == attack.owner or (left and left[s] ~= nil) then
+		if s == attack.owner or (left and left[s] ~= nil) or (attack.spares and s.isFragment) then
 			continue
 		end
 		local hits = contacts[s] or BladeSweep.newHits()
@@ -372,6 +378,98 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 	return evasions
 end
 
+-- For an attack that may harm only so many bodies: those it met first, whichever were tested first. Ask after every sweep.
+-- True when it has harmed as many as it may and has left them all.
+function World.limit(self: World, attack: Attack.Attack): boolean
+	local most = attack.most
+	if not most then
+		return false
+	end
+	local contacts, left = self.contacts[attack] or {}, self.left[attack] or {}
+	local met = attack.met or {}
+	local count = 0
+	for _ in met do
+		count += 1
+	end
+	type Met = { s: Structure, at: number }
+	local new: { Met } = {}
+	for s, hits in contacts do
+		if not met[s] and #hits.order > 0 then
+			local first = math.huge
+			for _, idx in hits.order do
+				first = math.min(first, hits.at[idx] or 0)
+			end
+			table.insert(new, { s = s, at = first })
+		end
+	end
+	table.sort(new, function(a: Met, b: Met): boolean
+		return a.at < b.at or (a.at == b.at and a.s.id < b.s.id)
+	end)
+	for _, n in new do
+		if count < most then
+			met[n.s] = true
+			count += 1
+		else
+			contacts[n.s], left[n.s] = nil :: any, true
+		end
+	end
+	attack.met, self.left[attack] = met, left
+	if count < most then
+		return false
+	end
+	for s in met do
+		if left[s] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- A blow too large for its voxels to be looked at one by one: it takes those of a ball, the nearest to its middle first and
+-- never more than `most`. Committed like the contacts of a weapon that has left the body.
+function World.crush(self: World, attack: Attack.Attack, s: Structure, middle: Vector3, radius: number, most: number, velocity: Vector3)
+	local grid, corner, poses = s.grid, s.view.root.CFrame, s.view.poses
+	type Near = { idx: number, d: number }
+	local near: { Near } = {}
+	for _, idx in grid:occupied() do
+		local d = (posed(corner, poses, buffer.readu8(grid.bone, idx)) * grid:center(idx) - middle).Magnitude
+		if d <= radius then
+			table.insert(near, { idx = idx, d = d })
+		end
+	end
+	table.sort(near, function(a: Near, b: Near): boolean
+		return a.d < b.d or (a.d == b.d and a.idx < b.idx)
+	end)
+	local hits = BladeSweep.newHits()
+	for i = 1, math.min(#near, most) do
+		local idx = near[i].idx
+		hits.order[i] = idx
+		hits.map[idx] = posed(corner, poses, buffer.readu8(grid.bone, idx)):VectorToObjectSpace(velocity)
+		hits.at[idx] = attack.elapsed
+	end
+	local contacts, left = self.contacts[attack] or {}, self.left[attack] or {}
+	self.contacts[attack], self.left[attack] = contacts, left
+	contacts[s], left[s] = hits, false
+end
+
+-- Cubic studs of flesh among what a weapon has touched of a body and not yet harmed.
+function World.wound(_: World, s: Structure, hits: BladeSweep.Hits): number
+	local n = 0
+	for _, idx in hits.order do
+		n += if s.grid:isOccupied(idx) and not s.grid:plateAt(idx) and not s.grid:armored(idx) then 1 else 0
+	end
+	return n * s.grid.voxelSize ^ 3
+end
+
+-- This attack has nothing to do with that body any more, whatever it has touched of it.
+function World.pass(self: World, attack: Attack.Attack, s: Structure)
+	local contacts, left = self.contacts[attack], self.left[attack] or {}
+	if contacts then
+		contacts[s] = nil :: any
+	end
+	left[s], self.left[attack] = true, left
+end
+
 -- Whether the weapon has left a body whose cut has not been committed yet.
 function World.landed(self: World, attack: Attack.Attack): boolean
 	for _, committed in self.left[attack] or {} do
@@ -437,11 +535,17 @@ local function rigidMotion(s: Structure, cells: { number }): (Vector3, Vector3)
 		return Vector3.zero, Vector3.zero -- nothing is moving it
 	end
 	local com, vel = Vector3.zero, Vector3.zero
-	local points: { Vector3 }, speeds: { Vector3 } = {}, {}
+	local points: { Vector3 }, speeds: { Vector3 } = table.create(#cells, Vector3.zero), table.create(#cells, Vector3.zero)
+	local starts: { [number]: CFrame }, ends: { [number]: CFrame } = {}, {} -- of the bones
 	for i, idx in cells do
 		local bone, center = buffer.readu8(grid.bone, idx), grid:center(idx)
-		local p = posed(c1, p1, bone) * center
-		local v = (p - posed(c0, p0, bone) * center) / s.stepDt
+		local at = ends[bone]
+		if not at then
+			at = posed(c1, p1, bone)
+			starts[bone], ends[bone] = posed(c0, p0, bone), at
+		end
+		local p = at * center
+		local v = (p - starts[bone] * center) / s.stepDt
 		points[i], speeds[i] = p, v
 		com += p
 		vel += v
@@ -555,6 +659,57 @@ local function plateOf(grid: VoxelGrid.VoxelGrid, c: Connectivity.Component): st
 	return if region >= VoxelGrid.PLATE and c.regions[region] == c.count then grid:plateAt(first) else nil
 end
 
+-- Makes a structure of its own of some cells of another one. corner: frame of that one's root. whole: every box of its view
+-- lies within these cells or outside of them.
+local function takeOff(self: World, s: Structure, corner: CFrame, cells: { number }, whole: boolean): Piece
+	local grid, view = s.grid, s.view
+	local fragGrid, dx, dy, dz = grid:extract(cells)
+	-- The fragment keeps the pose it was cut in. Its frame is rebased onto one of its own bones, so its root
+	-- stays next to its material: pose' = shift^-1 * base^-1 * pose * shift.
+	local shift = CFrame.new(Vector3.new(dx, dy, dz) * grid.voxelSize)
+	local base = view:pose(buffer.readu8(grid.bone, cells[1]))
+	local toFrag = (base * shift):Inverse()
+	local poses: VoxelView.Poses = {}
+	for bone, pose in view.poses do
+		poses[bone] = toFrag * pose * shift
+	end
+	local frag = self:spawn(fragGrid, corner * base * shift, false, true, poses, s.coreRegion)
+	frag.source = s.source
+	if not whole then
+		frag.view:cover(fragGrid, fragGrid:occupied())
+	else
+		-- New parts are cheaper to make outside the world, parts that are in it already are cheaper to hand over inside.
+		if view.mode ~= "Bare" then
+			frag.view.model.Parent = self.folder
+		end
+		view:transfer(grid, cells, frag.view, fragGrid, dx, dy, dz)
+	end
+	frag.view.model.Parent = self.folder
+	return { s = frag, dx = dx, dy = dy, dz = dz }
+end
+
+-- Fragment budget: crumbs, then the oldest; counted, and never a piece that was just cut off.
+local function makeRoom(self: World, s: Structure, fresh: { [Structure]: boolean })
+	local fragments, crumbs, others = 0, {}, {}
+	for _, other in self.structures do
+		if other.isFragment then
+			fragments += 1
+			if other ~= s and not fresh[other] then
+				table.insert(if crumb(other) then crumbs else others, other)
+			end
+		end
+	end
+	for _, list in { crumbs, others } do
+		for _, other in list do
+			if fragments <= Config.MaxFragments then
+				break
+			end
+			cull(self, other)
+			fragments -= 1
+		end
+	end
+end
+
 -- Resolves one mutation batch on one structure: everything that all attacks ending now did to it.
 function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local grid, view = s.grid, s.view
@@ -659,13 +814,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			apart = loose
 			result = Connectivity.label(grid, apart)
 		end
-		local worst: number?, worstLoad = nil, 0
-		for _, c in result.components do
-			local idx, load = Connectivity.worstBridge(grid, c, limit, if apart then result.labels else nil)
-			if load > worstLoad then
-				worst, worstLoad = idx, load
-			end
-		end
+		local worst, worstLoad = Connectivity.weakest(grid, result, limit, apart ~= nil)
 		if pass == 1 then
 			report.largestBridgeLoad = worstLoad
 		end
@@ -802,19 +951,8 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 				f.count += c.count
 				fallen[plate] = f
 			end
-			local fragGrid, dx, dy, dz = grid:extract(c.cells)
-			-- The fragment keeps the pose it was cut in. Its frame is rebased onto one of its own bones, so its root
-			-- stays next to its material: pose' = shift^-1 * base^-1 * pose * shift.
-			local shift = CFrame.new(Vector3.new(dx, dy, dz) * grid.voxelSize)
-			local base = view:pose(buffer.readu8(grid.bone, c.cells[1]))
-			local toFrag = (base * shift):Inverse()
-			local poses: VoxelView.Poses = {}
-			for bone, pose in view.poses do
-				poses[bone] = toFrag * pose * shift
-			end
-			local frag = self:spawn(fragGrid, corner * base * shift, false, true, poses, s.coreRegion)
-			frag.source = s.source
-			view:transfer(grid, c.cells, frag.view, fragGrid, dx, dy, dz)
+			local piece = takeOff(self, s, corner, c.cells, true)
+			local frag = piece.s
 			local root = frag.view.root
 			root:SetNetworkOwner(nil)
 			if wasAnchored then
@@ -829,7 +967,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			if c.count > (if largest then largest.count else Config.CrumbVoxels) and not plate then
 				largest = c
 			end
-			pieces[c.label] = { s = frag, dx = dx, dy = dy, dz = dz }
+			pieces[c.label] = piece
 			fresh[frag] = true
 		end
 	end
@@ -852,7 +990,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local stands = body.grounded
 	if s.standing and s.body then
 		local before = s.status
-		local status = Integrity.evaluate(s.body, grid, s.proofs)
+		local status = Integrity.evaluate(s.body, grid, s.proofs, body.regions)
 		s.status = status
 		for _, part in s.body.plan.parts do
 			local name = part.name
@@ -886,32 +1024,138 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 		push(view.root, body.label)
 	end
 
-	s.bones = grid:boneBounds() -- shrink the sweep bounds to what is left
+	-- Shrink the sweep bounds to what is left.
+	local lost: { [number]: boolean } = {}
+	for _, idx in destroyed do
+		lost[buffer.readu8(grid.bone, idx)] = true
+	end
+	for _, c in components do
+		if c ~= body then
+			for _, idx in c.cells do
+				lost[buffer.readu8(grid.bone, idx)] = true
+			end
+		end
+	end
+	s.bones = grid:shrunk(s.bones, lost, body.cells)
 
-	-- 7. Fragment budget: crumbs, then the oldest; counted, and never a piece that was just cut off.
-	local fragments, crumbs, others = 0, {}, {}
-	for _, other in self.structures do
-		if other.isFragment then
-			fragments += 1
-			if other ~= s and not fresh[other] then
-				table.insert(if crumb(other) then crumbs else others, other)
-			end
-		end
-	end
-	for _, list in { crumbs, others } do
-		for _, other in list do
-			if fragments <= Config.MaxFragments then
-				break
-			end
-			cull(self, other)
-			fragments -= 1
-		end
-	end
+	makeRoom(self, s, fresh)
 
 	debug.profileend()
 	local t5 = os.clock()
 	report.ms.split = (t5 - t4) * 1000
 	report.ms.total = (t5 - t0) * 1000
+	return report
+end
+
+-- Bursts a body, whatever is left of it, into at most `pieces` rigid chunks (Config.ShatterPieces), small ones near `point`
+-- and larger ones further away; nothing is destroyed. A living body dies of it. velocity: of the blow, world, studs/s. The
+-- chunks fly along it and away from the point, the faster the nearer, never faster than Config.ShatterSpeed.
+-- For the clients this is one change of the body like any cut, and the chunks are ordinary fragments.
+function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vector3, pieces: number?): Report
+	local grid, view = s.grid, s.view
+	local t0 = os.clock()
+	if not table.find(self.structures, s) then -- the blow that bursts it may have destroyed it already
+		return {
+			structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, cracked = 0, snapped = 0, stale = 0,
+			components = 0, detached = 0, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = velocity, marks = {},
+			ms = { mutate = 0, connect = 0, bridge = 0, view = 0, split = 0, total = 0 },
+		}
+	end
+	debug.profilebegin("VoxelShatter")
+	local all = grid:occupied()
+	local corner = view.root.CFrame
+	local struck, nearest = all[1], math.huge
+	local frames: { [number]: CFrame } = {}
+	for _, idx in all do
+		local bone = buffer.readu8(grid.bone, idx)
+		local at = frames[bone]
+		if not at then
+			at = posed(corner, view.poses, bone)
+			frames[bone] = at
+		end
+		local away = (at * grid:center(idx) - point).Magnitude
+		if away < nearest then
+			struck, nearest = idx, away
+		end
+	end
+	local result = Shatter.chunks(grid, struck, math.clamp(math.floor(pieces or Config.ShatterPieces), 1, Config.MaxFragments))
+	local components, labels = result.components, result.labels
+	local body = Connectivity.body(components, s.coreRegion) :: Connectivity.Component
+	grid.revision += 1
+	local report: Report = {
+		structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, cracked = 0, snapped = 0, stale = 0,
+		components = #components, detached = #components - 1, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = velocity, marks = {},
+		ms = { mutate = 0, connect = (os.clock() - t0) * 1000, bridge = 0, view = 0, split = 0, total = 0 },
+	}
+	local redraw: { number } = {} -- of a body that has parts
+	if grid.look then
+		for _, idx in all do -- the faces along which it broke are cut surfaces
+			local own, mark = buffer.readu16(labels, idx * 2), buffer.readu8(grid.mark, idx)
+			if mark % 2 == 0 then
+				for _, off in grid.offsets do
+					local other = buffer.readu16(labels, (idx + off) * 2)
+					if other > 0 and other ~= own then
+						buffer.writeu8(grid.mark, idx, mark + VoxelGrid.WOUND)
+						table.insert(redraw, idx)
+						break
+					end
+				end
+			end
+		end
+	end
+
+	-- What every chunk has from the motion of the body, before anything about the body changes.
+	local anchored, com = view.root.Anchored, view.root.AssemblyCenterOfMass
+	local vel, ang = view.root.AssemblyLinearVelocity, view.root.AssemblyAngularVelocity
+	local linear: { Vector3 }, angular: { Vector3 } = {}, {}
+	for i, c in components do
+		if anchored then
+			linear[i], angular[i] = rigidMotion(s, c.cells)
+		end
+	end
+	local size = (Vector3.new(grid.sx, grid.sy, grid.sz) * grid.voxelSize).Magnitude / 2
+	local along = if velocity.Magnitude > 1e-6 then velocity.Unit else Vector3.zero
+	local function burst(i: number, root: Part)
+		local own, spin = linear[i], angular[i]
+		if not anchored then
+			own, spin = vel + ang:Cross(root.AssemblyCenterOfMass - com), ang
+		end
+		local away = root.AssemblyCenterOfMass - point
+		local out = if away.Magnitude > 1e-3 then away.Unit else along
+		local way = along + out * 0.8 + Vector3.yAxis * 0.3
+		local speed = math.min(velocity.Magnitude * Config.ImpulseTransfer, Config.ShatterSpeed) / (1 + away.Magnitude / size)
+		local push = way.Unit * speed
+		local turn = out:Cross(push) / math.max(1, size / 2)
+		root.AssemblyLinearVelocity = own + push
+		root.AssemblyAngularVelocity = spin + (if turn.Magnitude > SPIN then turn.Unit * SPIN else turn)
+	end
+
+	local taken: { [number]: Piece }, fresh: { [Structure]: boolean } = {}, {}
+	for i, c in components do
+		if c ~= body then
+			local piece = takeOff(self, s, corner, c.cells, view.mode == "Bare")
+			piece.s.view.root:SetNetworkOwner(nil)
+			burst(i, piece.s.view.root)
+			taken[c.label], fresh[piece.s] = piece, true
+			if view.mode ~= "Bare" then
+				table.move(c.cells, 1, #c.cells, #redraw + 1, redraw)
+			end
+		end
+	end
+	view:refresh(grid, redraw)
+	followContacts(self, s, labels, taken)
+	if s.body then
+		local status = Integrity.evaluate(s.body, grid, s.proofs, body.regions)
+		status.alive, status.cause, status.locomotion, status.canKick = false, status.cause or "Shattered", "Dead", false
+		s.status = status
+	end
+	self:release(s)
+	burst(body.label, view.root)
+	s.bones = grid:boneBounds()
+	makeRoom(self, s, fresh)
+	debug.profileend()
+	report.ms.total = (os.clock() - t0) * 1000
+	report.ms.split = report.ms.total - report.ms.connect
 	return report
 end
 

@@ -16,13 +16,13 @@ export type Options = {
 type Fields = {
 	character: Character.Character, options: Options, params: Locomotion.Params, state: Locomotion.State,
 	wish: Vector3, face: number?,
+	radius: number, -- studs it keeps between its middle and a wall
 }
 
 local Legs = {}
 Legs.__index = Legs
 export type Legs = typeof(setmetatable({} :: Fields, Legs))
 
-local RADIUS = 1.1 -- studs a body keeps between its middle and a wall
 local WAIST = 2 -- studs above the ground at which walls are looked for
 local STEP_UP, STEP_DOWN = 1.5, 2.5
 
@@ -40,7 +40,7 @@ end
 
 local function open(self: Legs, from: Vector3, move: Vector3): boolean
 	local waist = from + Vector3.yAxis * WAIST
-	return Obstacles.visible(waist, waist + move + move.Unit * RADIUS, self.options.exclude or {}, self.options.group)
+	return Obstacles.visible(waist, waist + move + move.Unit * self.radius, self.options.exclude or {}, self.options.group)
 end
 
 -- What is left of a move next to the other living bodies.
@@ -49,15 +49,16 @@ local function apart(self: Legs, from: Vector3, move: Vector3, dt: number): Vect
 	if not others then
 		return move
 	end
-	local at: { Vector3 } = {}
+	local at: { Vector3 }, gaps: { number } = {}, {}
 	for _, other in others() do
 		local status = other.structure.status
 		if other ~= self.character and other.active and not (status and not status.alive) then
 			table.insert(at, other.now.frame.Position)
+			table.insert(gaps, self.radius + (other.kit.radius or Locomotion.RADIUS))
 		end
 	end
 	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
-	return Locomotion.separate(from, move, at, dt, not planted, -Locomotion.facing(self.state.yaw))
+	return Locomotion.separate(from, move, at, dt, not planted, -Locomotion.facing(self.state.yaw), gaps)
 end
 
 -- What is left of a wanted move: walls stop it or turn it along them, drops stop it.
@@ -115,7 +116,7 @@ function Legs.new(character: Character.Character, options: Options?): Legs
 	local self: Legs = setmetatable({
 		character = character, options = o, params = o.params or Locomotion.params(character.kit.name),
 		state = Locomotion.new(Locomotion.yawOf(character.now.frame.LookVector, 0)),
-		wish = Vector3.zero, face = nil,
+		wish = Vector3.zero, face = nil, radius = character.kit.radius or Locomotion.RADIUS,
 	} :: Fields, Legs)
 	character.drive = function(dt: number)
 		return drive(self, dt)

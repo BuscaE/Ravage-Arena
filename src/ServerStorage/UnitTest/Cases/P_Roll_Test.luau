@@ -116,34 +116,63 @@ return function(t)
 		return s
 	end
 
+	-- One blow at a body that rolls `wait` steps after it began, without moving away: only the roll can save it.
+	--   x: it was hit   o: a contact did not count, and nothing is lost   +: hit, and the rest of the blow did not count
+	--   .: no contact at all, the blow went over a body that is down
+	local function rolled(move: string, pitch: number, wait: number, rtt: number): string
+		local s = duel(3.3)
+		local function attack() assert(s.arena:request(s.a, { kind = "Attack", move = move, pitch = pitch }, rtt)) end
+		local function roll() s.arena:request(s.v, { kind = "Roll", yaw = 0 }) end -- refused when the blade was faster
+		if wait < 0 then roll() else attack() end
+		s.run(math.abs(wait))
+		if wait < 0 then attack() else roll() end
+		for _ = 1, 45 do
+			local blow = s.a.character.attack
+			if blow and blow.elapsed > blow.startup + blow.active + 2 * DT then break end
+			s.run(1)
+		end
+		expect.truthy(s.evaded <= 1, "told once")
+		expect.equal(s.lost > 0, s.touched > 0, "what is told and what is lost")
+		s.done()
+		return if s.lost > 0 then (if s.evaded > 0 then "+" else "x") elseif s.evaded > 0 then "o" else "."
+	end
+
+	-- A chop comes down through every height, so it meets a body however low its roll takes it.
 	t.test("roll: a blade that arrives inside its window misses for good, before and after it cuts", function()
 		local out = {}
-		for rtt, first in { [0] = -2, [0.16] = -14 } do -- a distant attacker sees the past, so there one has to roll earlier
+		-- round trip, the first wait to try, and how far back the attacker's targets are posed (capped by Config.MaxRewind)
+		for _, case in { { 0, 0, 0 }, { 0.08, -6, 0.11 }, { 0.16, -9, 0.15 } } do
+			local rtt, first, rewind = case[1], case[2], case[3]
 			local windows = {}
-			-- the victim stays where it is, so only the window can save it
 			local row = {}
-			for wait = first, first + 21 do
-				local s = duel(3.3)
-				local function attack() assert(s.arena:request(s.a, { kind = "Attack", move = "Slash", pitch = -0.1 }, rtt)) end
-				local function roll() s.arena:request(s.v, { kind = "Roll", yaw = 0 }) end -- refused when the blade was faster
-				if wait < 0 then roll() else attack() end
-				s.run(math.abs(wait))
-				if wait < 0 then attack() else roll() end
-				s.run(40)
-				expect.truthy(s.evaded <= 1, "told once")
-				expect.equal(s.lost > 0, s.touched > 0)
-				table.insert(row, if s.evaded > 0 and s.lost == 0 then "o" elseif s.evaded > 0 then "+" else "x")
-				if s.evaded > 0 and s.lost == 0 then table.insert(windows, wait) end
-				s.done()
+			for wait = first, first + 20 + math.ceil(rewind / DT) do
+				local what = rolled("Chop", 0, wait, rtt)
+				table.insert(row, what)
+				if what == "o" then table.insert(windows, wait) end
 				if wait % 8 == 0 then task.wait() end
 			end
 			local size = #windows * DT
-			-- the blade's touch is one moment: every start from evadeTo to evadeFrom before it saves the body
-			expect.near(size, ROLL.evadeTo - ROLL.evadeFrom, 0.035, `rtt {rtt}: {table.concat(row)}`)
+			-- The blade's touch is one moment in each of the two views: a roll saves the body when it was in its window in
+			-- either, and in no other case. Up to four starts fewer: the body is not equally high in both, so the views do not
+			-- quite join.
+			local most = ROLL.evadeTo - ROLL.evadeFrom + rewind
+			expect.truthy(size <= most + DT and size >= most - 4 * DT, `rtt {rtt}: {size} s of {most}: {table.concat(row)}`)
+			expect.truthy(row[1] ~= "o" and row[#row] ~= "o", `rtt {rtt}: too early and too late are hit: {table.concat(row)}`)
 			expect.equal(windows[#windows] - windows[1] + 1, #windows, "without holes")
 			table.insert(out, `rtt {rtt}: {table.concat(row)}`)
 		end
 		return table.concat(out, ", ")
+	end)
+
+	-- A level blade may also pass over it. That saves too, and says nothing of an evasion.
+	t.test("roll: under a level blade it is safe whenever its window or its height says so, and hit when it is late", function()
+		local row = {}
+		for wait = 0, 24, 2 do
+			table.insert(row, rolled("Slash", -0.1, wait, 0))
+		end
+		local line = table.concat(row)
+		expect.truthy(string.find(line, "[o.][o.][o.][o.]"), line); expect.truthy(string.find(line, "[x+]$"), `the last start is too late: {line}`)
+		return line
 	end)
 
 	t.test("roll: with legs it carries the body its distance, where it was asked to go", function()

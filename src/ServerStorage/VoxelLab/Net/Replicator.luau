@@ -81,7 +81,7 @@ local function sendVitals(self: Replicator, sent: Sent)
 	local client = self.owner[f.id]
 	if client ~= nil and f.vitals and table.find(self.clients, client) then
 		sent.vitals = false
-		self.transport.send(client, Protocol.encode({ type = "vitals", stamina = f.vitals.stamina, rest = f.vitals.rest, meters = f.vitals.meters }))
+		self.transport.send(client, Protocol.encode({ type = "vitals", stamp = Protocol.stamp(self.clock()), stamina = f.vitals.stamina, rest = f.vitals.rest, meters = f.vitals.meters }))
 	end
 end
 
@@ -329,7 +329,7 @@ function Replicator.flush(self: Replicator)
 		-- How large a grown weapon is at any moment follows from when it began to grow.
 		if f.growth ~= sent.growth then
 			sent.growth = f.growth
-			sent.grown = if f.growth then { startTime = now, weapon = f.growth.weapon, move = f.growth.move } else nil
+			sent.grown = if f.growth then { startTime = now - f.growth.t, weapon = f.growth.weapon, move = f.growth.move } else nil
 			broadcast(self, { type = "grown", id = f.id, growth = sent.grown })
 		end
 		if sent.vitals then
