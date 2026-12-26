@@ -555,7 +555,10 @@ Weapons.all.Shield = {
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
 }
 Weapons.all.Shield.moves.Bash.limb = "LeftArm"
--- Slow and very long. It goes through armour at once, and there is time to be inside it.
+-- Slow and very long. It goes through armour at once, and there is time to be inside it: the blade begins 3.3 studs in front of
+-- its wielder. Execute and Reap make room for it, a step back as they come round, and kill whoever stands from 3.5 studs on;
+-- Cleave comes forward and maims. Execute falls slanting, from the shoulder to the other hip: straight down it splits a body
+-- into halves that live on unless it meets the very middle.
 Weapons.all.Cleaver = {
 	id = "Cleaver", version = 1, hands = 2, limbs = ARMS, bend = 0.15,
 	boxes = {
@@ -564,8 +567,8 @@ Weapons.all.Cleaver = {
 		{ size = Vector3.new(0.52, 0.1, 0.22), offset = CFrame.new(0.68, 0, -5.23) },
 	},
 	moves = {
-		Execute = styled(move("Execute", 0.82, 0.18, 0.95, 0.45, 0.6, {}, arc(math.pi / 2, 105, -68, 0, nil, nil, 15), CLEAVER_CUT), 1, 1.9, 40, 12, 0.3),
-		Reap = styled(move("Reap", 0.68, 0.24, 0.8, 0.38, 0.52, { "Cleave" }, arc(0, 95, -80, 1.4), CLEAVER_CUT), 0.7, 1.7, 42, 38, 0.26),
+		Execute = styled(move("Execute", 0.82, 0.18, 0.95, 0.45, 0.6, {}, arc(rad(75), 105, -68, 0), CLEAVER_CUT), -0.8, 1.9, 40, 12, 0.3),
+		Reap = styled(move("Reap", 0.68, 0.24, 0.8, 0.38, 0.52, { "Cleave" }, arc(0, 95, -80, 1.4), CLEAVER_CUT), -0.8, 1.7, 42, 38, 0.26),
 		Cleave = styled(move("Cleave", 0.7, 0.21, 0.84, 0.4, 0.55, { "Reap" }, arc(rad(42), 98, -74, 1.1, nil, nil, 15), CLEAVER_CUT), 0.8, 1.8, 40, 30, 0.28),
 	},
 	openers = { "Execute", "Reap", "Cleave" },
