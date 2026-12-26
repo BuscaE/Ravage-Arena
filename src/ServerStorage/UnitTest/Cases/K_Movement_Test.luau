@@ -347,6 +347,27 @@ return function(t)
 		end
 	end)
 
+	t.test("roll: its distance is exact when the clock and the frames disagree, when it is heard of late, and twice in a row", function()
+		local p = Locomotion.params("Player")
+		local function roll(late, wobble, s)
+			local travel, clock, frame = Vector3.zero, late, 0
+			while clock < Locomotion.ROLL.time do
+				frame += 1
+				clock += 1 / 60 + wobble * (if frame % 2 == 0 then 1 else -1) -- the clock the client reads, not the frame's length
+				travel += Locomotion.step(s, p, { wish = Vector3.zero, mode = "Normal", action = rolling(0, if frame > 6 then 9 else 0), actionT = clock }, 1 / 60)
+			end
+			return travel:Dot(-FORWARD)
+		end
+		for _, wobble in { 0, 0.003, 0.02 } do
+			expect.near(roll(0, wobble, Locomotion.new(0)), Locomotion.ROLL.distance, 0.12, `clock wobbling by {wobble} s`)
+		end
+		expect.near(roll(0.06, 0, Locomotion.new(0)), Locomotion.ROLL.distance, 0.12, "heard of 60 ms late")
+		expect.truthy(roll(0.3, 0, Locomotion.new(0)) < 4.5, "heard of far too late, the body is not thrown after it")
+		local s = Locomotion.new(0)
+		roll(0, 0, s)
+		expect.near(roll(0, 0, s), Locomotion.ROLL.distance, 0.12, "the second of two")
+	end)
+
 	t.test("dash: a move that dashes covers its distance in its active window, forward, and stops where it is stopped", function()
 		local Weapons = require(Core.Weapons)
 		local move = table.clone(Weapons.get("Katana").moves.Kesa)

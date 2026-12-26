@@ -38,6 +38,8 @@ export type State = {
 	momentum: number, -- 0..1, how much of the full flight speed the next hop takes over
 	heading: Vector3, -- unit direction of the last take-off, zero if none
 	kick: number, -- id of the last kick a hop was started for
+	-- a roll or a dash under way: its action time so far (nil: none) and the studs of it already travelled
+	rideT: number?, ride: number,
 }
 
 local Locomotion = {}
@@ -64,6 +66,8 @@ Locomotion.ROLL = table.freeze({ time = 0.55, distance = 7, evadeFrom = 0.06, ev
 -- Its speed: full after PUSH_OFF seconds, held until OVER (the body is over its shoulder), then eased down to RISING studs/s,
 -- the pace at which the feet take over, so that a roll runs on into a walk instead of stopping dead.
 local PUSH_OFF, OVER, RISING = 0.05, 0.26, 3
+local CATCH_UP = 0.1 -- seconds of a ride that somebody who hears of it late makes good at once
+local NEW_RIDE = 0.1 -- seconds its action time must fall back to be another ride, not a clock put right
 local ROLL_REST = Locomotion.ROLL.time - OVER
 local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER - PUSH_OFF / 2 + ROLL_REST / 2)
 
@@ -99,6 +103,7 @@ function Locomotion.new(yaw: number?): State
 	return {
 		mode = "Normal", stage = "Stand", clock = 0, yaw = yaw or 0, velocity = Vector3.zero, knock = Vector3.zero, air = 0,
 		load = 0, flight = 0, land = 0, height = 0, forced = false, launch = Vector3.zero, momentum = 0, heading = Vector3.zero, kick = -1,
+		rideT = nil, ride = 0,
 	}
 end
 
@@ -290,15 +295,35 @@ local function pushed(s: State, h: number): Vector3
 	return moved
 end
 
+-- Whether an action is one that Locomotion.carried knows a distance for.
+local function rides(action: Pose.Action): boolean
+	if action.kind ~= "Attack" then
+		return action.kind == "Roll"
+	end
+	local weapon = Weapons.all[action.weapon]
+	local move = weapon and weapon.moves[action.move :: string]
+	return move ~= nil and move.ultimate ~= nil and move.ultimate.kind == "Dash"
+end
+
 -- t: action time at the start of this slice; negative while the action has not begun.
 local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number, h: number): Vector3
 	local action = input.action
-	local covered = Locomotion.carried(action, t)
-	local reached, speed, carrying = Locomotion.carried(action, t + h)
-	if action and (carrying or reached > covered) then
-		local way = Locomotion.direction(s.yaw, if action.kind == "Roll" then action.yaw or 0 else math.pi)
-		s.velocity = way * (if carrying then math.min(speed, p.walk) else RISING) -- what the feet go on with
-		return way * (reached - covered) + pushed(s, h)
+	if action and rides(action) then
+		-- What has been travelled is remembered, so the distance is exact whatever the caller's clock does between steps.
+		if not s.rideT or t + h < s.rideT - NEW_RIDE then
+			s.ride = Locomotion.carried(action, t - CATCH_UP)
+		end
+		s.rideT = t + h
+		local reached, speed, carrying = Locomotion.carried(action, t + h)
+		if carrying or reached > s.ride then
+			local way = Locomotion.direction(s.yaw, if action.kind == "Roll" then action.yaw or 0 else math.pi)
+			local travel = math.max(0, reached - s.ride)
+			s.ride += travel
+			s.velocity = way * (if carrying then math.min(speed, p.walk) else RISING) -- what the feet go on with
+			return way * travel + pushed(s, h)
+		end
+	else
+		s.rideT = nil
 	end
 	local factor, lunge = Locomotion.combat(action, math.max(t, 0))
 	turnTo(s, input.face, p.turn, h)
