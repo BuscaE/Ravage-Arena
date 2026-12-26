@@ -158,7 +158,10 @@ take a second), so a ride is the server's own path. It leaves from where the bod
 bodies as an opponent's (`Legs:travel`), and blade and body are on it in the active window. At its end the body waits for the
 capsule (at most 1.2 s); what is left between the two is walked off at 8 studs/s, and more than 4 studs puts the capsule
 right. A dash's direction stands 0.18 s before it starts (`Locomotion`), so that client and server have the same one. The
-client steers its capsule to where the ride should be by now, not by speed alone (`Mover`).
+client steers its capsule to where the ride should be by now, not by speed alone (`Mover`). A roll's message brings the way
+the player looks (protocol 5), and the ride starts where the player is by then, as far as `Lead` can tell. Frames are not as
+long as the clock says, so a ride's time never goes back, and the capsule goes back to the Humanoid only in a step that holds
+nothing of the ride any more: either mistake was worth a stud and more on a busy machine.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
@@ -170,6 +173,22 @@ hands it the arena. The state goes to clients as attributes of the net folder (s
 enter with tagged parts: `PlayerSpawn` and `OpponentSpawn` (the foot of the part, looking along its front; attribute `Large`
 where a monster fits). Player and opponent places should be 25 studs or more apart. Without such parts two circles are used.
 Opponents go for a player 3 s after its client has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+
+**The arena and its gates.** `CombatServer` builds `ArenaPlace` at its `CENTER`; the workspace attribute `PlainFloor = true`
+(set before the start) or a test session gives a bare floor instead. `Gates` (pure) chooses who comes from where: the gate in
+view and 40 to 60 studs from the players, never the one behind a lone player as long as there is another; one gate in the first act,
+two in the second, three later. 3 s before a fight (`Encounters.CALL`) the opponents stand behind the bars and the clients
+are told which gates to point to (attributes `Gate1` to `Gate4` of the net folder); with the fight the bars rise. Whoever comes in runs to
+the nearest player and is itself from 25 studs on; only the very first opponent walks (`Director`, `Spawn.entrance`).
+Whoever loses sight of everybody hears after 1.5 s where the nearest player stands.
+
+**Ways round things.** `Route` turns the wish of somebody who walks (`Legs:steer` with `ahead`) by the least angle at which rays
+of the body's width pass, and keeps to that side. It needs no map, so barricades may break and stand up again. It does not
+find the way out of a maze: obstacles must bulge towards whoever comes. Giants go through barricades instead (`Options.through`).
+`Legs` slides along whatever it touches and keeps the speed that goes along it.
+
+**The player's camera** (`Shoulder`) looks over the left shoulder and 20 degrees down; that view strikes level. It is moved, never
+turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks.
 
 ### Opponents
 An opponent sends the same intents as a player to the same state machine and gets no information a player would not have: it
@@ -191,7 +210,8 @@ Measured reason: engine replication of posed bodies costs about 28 KB/s per body
 ### Latency
 `A = clamp(rtt/2, 0, 0.06)`: an attack starts A seconds in. `Rw = clamp(rtt - A + 0.07, 0, 0.15)`: the attacker's swing is
 tested against targets as they were Rw ago, using current voxels. Swing against swing is never rewound. A guard blocks if
-it was up in the attacker's view **or** is up now: losing a limb is permanent, so doubt favours the defender.
+it was up in the attacker's view **or** is up now: losing a limb is permanent, so doubt favours the defender. A guard counts
+as raised A seconds before its message arrived, as an attack does.
 The attacker's own body arrives `A + 0.06` seconds behind that swing (0.06: what the engine takes to hand on the motion of a
 capsule, measured). While a player strikes, the blade is therefore moved on with `Lead`: at the last speed and turn for that
 time, at most 0.15 s, 1.4 studs and 1.2 times the walking speed, less while either is changing, never into a wall or over an
