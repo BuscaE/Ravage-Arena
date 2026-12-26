@@ -14,6 +14,7 @@ return {
 
 	-- A blade against armour, by the amount met and not by single voxels: it runs past a stray one.
 	BladeJam = 0.16, -- square studs of armour that hold a cut: 4 voxels of 0.2, never fewer than 2
+	DangerCut = 0.1, -- seconds after which what a danger of the arena has touched of a body is taken, while it goes on in it
 	BladeBite = 0.01, -- seconds in which the edge still cracks armour after it was held; it no longer reaches flesh
 
 	-- Structure

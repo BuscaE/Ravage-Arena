@@ -726,6 +726,24 @@ return function(t)
 		return `ungranted rolls for {seconds} s: {math.round(free)} studs, walking {WALK * seconds}`
 	end)
 
+	t.test("movement guard: nobody gets out through an open gate, and whoever is out may come in", function()
+		local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		guard.holds = function(at) return at.X <= 5 end
+		local still = { hop = false, air = 0 }
+		local put = 0
+		for frame = 1, 240 do -- walks on and on, and rolls once
+			if frame == 20 then guard:grant(1, 7, SPAN, frame / 60) end
+			local verdict = guard:check(Vector3.new(math.min(frame * 0.2, guard.position.X + 1), ROOT, 0), frame / 60, WALK, still)
+			expect.truthy(verdict.position.X <= 5, `at {verdict.position.X}`)
+			if verdict.correct then put += 1; guard.strikes = 0 end
+		end
+		expect.truthy(put > 0, "its capsule is put back"); expect.truthy(string.find(guard.why, "beyond the fence"), guard.why)
+		guard:reset(Vector3.new(9, ROOT, 0), 5)
+		for frame = 1, 60 do guard:check(Vector3.new(9 - frame * 0.15, ROOT, 0), 5 + frame / 60, WALK, still) end
+		expect.near(guard.position.X, 0, 1e-6, "comes in")
+		expect.equal(guard:check(Vector3.new(5.1, ROOT, 0), 7, WALK, still).accepted, false)
+	end)
+
 	t.test("movement guard: the server knows how far each action may carry a player, and pins one who lies down", function()
 		local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
 		local studs, seconds = PlayerBinding.ride(rolling(0))

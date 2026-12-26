@@ -59,6 +59,7 @@ type Fighter = {
 	changes: { any }, -- body, status, equipped, grown and shove messages whose time has not come on this screen
 	predicted: Prediction?,
 	ownClock: boolean, -- the current action runs on this client's own start time
+	side: string?, safe: boolean?, -- whom blows go past, see CombatState.spares
 	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
 	weaponId: string?, weapon: Model?,
 	off: Model?, -- the second of a pair of blades
@@ -515,7 +516,7 @@ function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: n
 	local threats: { CombatState.Threat } = {}
 	for id, other in self.fighters do
 		local action = other.state.action
-		if id ~= self.yourId and other.alive and action and action.kind == "Attack" then
+		if id ~= self.yourId and other.alive and action and action.kind == "Attack" and not CombatState.spares(other, f) then
 			local limb = other.kit.limbs and other.kit.limbs[action.limb]
 			table.insert(threats, { frame = other.state.frame, action = action, t = other.state.actionT, side = if limb then limb.side else 1 })
 		end
@@ -683,7 +684,7 @@ end
 -- The same for a giant weapon: whom it runs over is told by the axis of the body, as on the server.
 local function overrun(self: ClientWorld, f: Fighter, grip: CFrame, boxes: { any }, skip: { [number]: any }?): (Vector3?, Fighter?, boolean)
 	for id, other in self.fighters do
-		if other == f or not other.view or (skip and skip[id]) then
+		if other == f or not other.view or (skip and skip[id]) or CombatState.spares(f, other) then
 			continue
 		end
 		local foot, height, radius = other.state.frame.Position, other.grid.sy * other.grid.voxelSize, other.kit.radius or Locomotion.RADIUS
@@ -719,7 +720,7 @@ function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: an
 			local i, side = n // rows, if rows == 1 then 0 else n % rows / 2 - 0.5
 			local p = grip * (box.offset * Vector3.new(side * box.size.X, 0, (i / count - 0.5) * box.size.Z))
 			for _, other in self.fighters do
-				if other == f or not other.view or (skip and skip[other.id]) or ((other.state.frame.Position - p) * flat).Magnitude > reachOf(other) then
+				if other == f or not other.view or (skip and skip[other.id]) or CombatState.spares(f, other) or ((other.state.frame.Position - p) * flat).Magnitude > reachOf(other) then
 					continue
 				end
 				local grid = other.grid

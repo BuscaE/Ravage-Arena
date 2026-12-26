@@ -165,6 +165,39 @@ return function(t)
 		assert(ok, why)
 	end)
 
+	t.test("quake: whoever has answered it with a roll, early or late, keeps their footing; whoever walked or rolled long ago does not", function()
+		for _, blow in {
+			{ kit = "Ravager", weapon = "RavagerFists", move = "Slam", x = -6.6, z = -5.5 }, { kit = "Colossus", weapon = "ColossusFists", move = "Crush", x = -8.5, z = -7 },
+			{ kit = "Colossus", weapon = "ColossusFists", move = "Stomp", x = 6, z = -4 }, { kit = "Player", weapon = "Hammer", move = "Titan", x = 5, z = -4 },
+		} do
+			local move = Weapons.get(blow.weapon).moves[blow.move]
+			-- how long before it lands they answer; the roll takes 0.55 s of it
+			for name, before in { early = math.min(0.85, move.startup), late = 0.3, walks = -1, ["long ago"] = 1.1 } do
+				local s = stage({ { blow.kit, if blow.kit == "Player" then "Hammer" else nil }, { "Player", nil, blow.x, blow.z } }) -- beside the blow
+				s.f[1].vitals.meters.Hammer = 1
+				local man, thrown = s.f[2], false
+				local lands, asked = 1.2 + move.startup + move.active, false
+				for i = 1, 180 do
+					if i == math.round(1.2 / DT) then assert(s.arena:request(s.f[1], { kind = "Attack", move = blow.move, pitch = 0 })) end
+					if before > 0 and not asked and i * DT >= lands - before then
+						asked = true
+						assert(s.arena:request(man, { kind = "Roll", yaw = 0 }))
+					end
+					if before < 0 and i * DT > 1.4 and not thrown then -- away from it, but not far enough
+						local at = man.character.now.frame
+						man.character.drive = function(dt) return at * CFrame.new(0, 0, 0.4 * dt), 0 end
+					end
+					s.arena:step(DT)
+					local a = man.machine.action
+					thrown = thrown or (a ~= nil and a.kind == "Stagger")
+				end
+				expect.equal(s.impacts.Quake, 1, blow.move); expect.equal(s.lost[man], nil, `{blow.move}, {name}: only the ground`)
+				expect.equal(not thrown, name == "early" or name == "late", `{blow.move}: {name}`)
+				s.done()
+			end
+		end
+	end)
+
 	t.test("poise: a heavy body staggers for less long, a giant not at all", function()
 		local out = {}
 		for i, weight in { 1, 3, 10 } do

@@ -163,7 +163,7 @@ end
 
 -- wish: world, planar, length 0..1 as a share of the walking speed, up to run / walk for a body that runs. face: yaw to turn
 -- to, nil to keep the current one. Both hold until the next call. ahead: it finds its way round what stands there, up to so
--- many studs away; nil: straight on. pace: times its speed; nil: 1.
+-- many studs away; nil: straight on. pace: for two legs, times the walking speed; nil: 1.
 function Legs.steer(self: Legs, wish: Vector3, face: number?, ahead: number?, pace: number?)
 	self.wish = if wish == wish then wish else Vector3.zero
 	self.face, self.ahead, self.pace = face, ahead, pace

@@ -15,7 +15,9 @@ return function(t)
 
 	local function played(run)
 		local P = Game.new(t.here, { up = 0.03, down = 0.03, arena = true, waves = true })
-		local ok, result = pcall(run, P, P.game.place, P.game.net)
+		local ok, result = xpcall(run, function(e) -- the place is lost with the next error()
+			return if tostring(e):find(": expected ", 1, true) then e else `{tostring(e):gsub("\nstack traceback.*", "")} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}`
+		end, P, P.game.place, P.game.net)
 		P.stop()
 		if not ok then error(result, 0) end
 		return result
@@ -121,7 +123,11 @@ return function(t)
 					-- still: neither at the player nor on its way, and not behind the bars
 					if ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46 then w.from, w.since = p, P.now() end
 					w.still = math.max(w.still, P.now() - w.since)
-					expect.truthy(w.still < 1.6, `{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away`)
+					if w.still > 1.6 then
+						local mind
+						for _, o in P.game.director.opponents do mind = if o.fighter == f then o.brain else mind end
+						error(`{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away: {mind and mind.state}, wants {mind and mind.move}, {f.status.locomotion}`)
+					end
 					if w.near > 2.5 then P.game.probe("cut", f.id, "Neck") end
 				end
 			end
