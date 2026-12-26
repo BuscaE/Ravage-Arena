@@ -49,6 +49,11 @@ local Locomotion = {}
 Locomotion.STEP = 1 / 240
 Locomotion.RADIUS = 1.1 -- studs around the middle of a man that are his; larger bodies say so (Kit.radius)
 Locomotion.APART = 2 * Locomotion.RADIUS -- studs between the middles of two living men
+-- Degrees per second that a body turns at most while its blade cuts, a player's and any other. The camera is as free as ever, the
+-- body comes after it. Without a limit a cut that is thrown round lands where only the own screen sees it: what the server knows
+-- of the turn is a tenth of a second old. To feel the difference: math.huge is as if there were none.
+Locomotion.CUT_TURN = 300
+local AFTER_CUT = 0.15 -- seconds in which a body gets back to its full speed of turning
 local PART_RATE, PART_SPEED = 4, 2 -- 1/s and studs/s at which two that overlap ease apart
 local KNOCK_DECAY = 6 -- 1/s, as for bodies that are not driven
 local AIR_CONTROL = 1.5 -- studs/s^2
@@ -381,12 +386,32 @@ local function switch(s: State, mode: Mode)
 	end
 end
 
+-- rad/s at which a body that turns with `rate` may do so at this time of its action.
+function Locomotion.turning(rate: number, action: Pose.Action?, t: number): number
+	if not action or action.kind ~= "Attack" or t < action.startup then
+		return rate
+	end
+	local weapon = Weapons.all[action.weapon]
+	local move = weapon and weapon.moves[action.move :: string]
+	local slow = math.rad(Locomotion.CUT_TURN)
+	if not move or slow >= rate then
+		return rate
+	end
+	local over = t - math.min(action.startup + move.active, action.stopAt or math.huge)
+	return slow + (rate - slow) * math.clamp(over / AFTER_CUT, 0, 1)
+end
+
+-- From one yaw towards another, by `most` rad at the farthest.
+function Locomotion.towards(yaw: number, face: number, most: number): number
+	return yaw + math.clamp((face - yaw + math.pi) % (2 * math.pi) - math.pi, -most, most)
+end
+
 local function turnTo(s: State, face: number?, rate: number, h: number): number
 	if not face then
 		return 0
 	end
 	local d = (face - s.yaw + math.pi) % (2 * math.pi) - math.pi
-	s.yaw += math.clamp(d, -rate * h, rate * h)
+	s.yaw = Locomotion.towards(s.yaw, face, rate * h)
 	return math.abs(d)
 end
 
@@ -436,7 +461,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 		s.rideT = nil
 	end
 	local factor, lunge = Locomotion.combat(action, math.max(t, 0))
-	turnTo(s, face, p.turn, h)
+	turnTo(s, face, Locomotion.turning(p.turn, action, t), h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
 		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1) * (input.pace or 1))
@@ -453,6 +478,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 	local action = input.action
 	local staggered = action ~= nil and action.kind == "Stagger" and action.move ~= "Draw" and action.move ~= "Feint"
 	local moving = wish ~= Vector3.zero and not staggered
+	local planted = Locomotion.turning(p.turnPlanted, action, t)
 
 	-- A kick on the only leg is a hop kick: the foot strikes at the top.
 	if action and action.kind == "Attack" and action.weapon == "Kick" and action.id ~= s.kick then
@@ -466,7 +492,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 	end
 
 	if s.stage == "Stand" then
-		local off = turnTo(s, input.face, p.turnPlanted, h)
+		local off = turnTo(s, input.face, planted, h)
 		s.velocity, s.air, s.momentum = Vector3.zero, math.min(0, s.air + STRAIGHTEN * h), 0
 		if moving then
 			hop(s, p.load, p.flight, p.height, p.land)
@@ -485,7 +511,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 	local moved = Vector3.zero
 
 	if s.stage == "Load" then
-		turnTo(s, input.face, p.turnPlanted, h)
+		turnTo(s, input.face, planted, h)
 		s.velocity, s.air = Vector3.zero, math.min(s.air, -p.crouch * u) -- never up again before take-off
 		if not s.forced and not moving then
 			s.momentum = 0
@@ -517,7 +543,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 			enter(s, "Land")
 		end
 	else
-		turnTo(s, input.face, p.turnPlanted, h)
+		turnTo(s, input.face, planted, h)
 		s.velocity, s.air = Vector3.zero, 0
 		if over then
 			if moving then

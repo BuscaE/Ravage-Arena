@@ -7,6 +7,7 @@
 -- The ride starts where the player is by then, not where the capsule still is: that much is made good on the way (Lead).
 -- Whoever is held is where the hand is (Grabs), and flies from there when it throws them. The capsule comes after, and what it
 -- does until it is there again is not asked.
+-- While its blade cuts it turns no faster than Locomotion.turning allows, whatever the capsule says: the client keeps to the same.
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
 local Locomotion = require(Core.Locomotion)
@@ -32,6 +33,7 @@ type Ride = {
 type Fields = { character: Character.Character, guard: MovementGuard.MovementGuard, legs: Legs.Legs, ride: Ride?,
 	hung: boolean, -- somebody held it until now
 	facing: { yaw: number, at: number }?, -- as the player last told it with a roll
+	behind: boolean, -- it has yet to turn to where the capsule looks
 }
 
 local Follow = {}
@@ -48,10 +50,11 @@ local HEARD = 0.6 -- seconds a facing that came with a roll holds; it may have w
 local AHEAD = 25 -- studs/s at which the start is made good, besides the ride itself
 local HIGH = 1 -- studs above the ground at which the capsule of somebody who fell is still in the air
 local EASE = 8 -- studs/s at which the two come together
+local TURNS = 1.2 -- multiple of the speed of turning that is tolerated: what arrives comes in steps
 
 -- legs: what holds the body up during a ride; they do not drive it.
 function Follow.new(character: Character.Character, guard: MovementGuard.MovementGuard, options: Legs.Options): Follow
-	return setmetatable({ character = character, guard = guard, legs = Legs.new(character, options), ride = nil, hung = false, facing = nil } :: Fields, Follow)
+	return setmetatable({ character = character, guard = guard, legs = Legs.new(character, options), ride = nil, hung = false, facing = nil, behind = false } :: Fields, Follow)
 end
 
 -- How far the player is ahead of what has arrived of the body. A swing's ride begins `advance` earlier than on the way.
@@ -143,6 +146,22 @@ local function meet(ride: Ride, frame: CFrame, dt: number, pace: number): (CFram
 	return if left > 0 or ride.over < WATCHED then body else nil, false
 end
 
+-- The body as the capsule has it, turned no farther than it may be by now. What arrives of the capsule is as old as Lead.time says
+-- when the swing is timed, so the first of it is still the windup, in which everybody turns as they like.
+local function turned(self: Follow, frame: CFrame, dt: number, advance: number): CFrame
+	local c = self.character
+	local state, params = c.now, Locomotion.params(c.kit.name)
+	local rate, t = params.turn, state.actionT - Lead.time(advance)
+	local slow = math.min(Locomotion.turning(rate, state.action, t), Locomotion.turning(rate, state.action, t + dt))
+	if slow >= rate and not self.behind then
+		return frame
+	end
+	local from, to = Locomotion.yawOf(state.frame.LookVector, 0), Locomotion.yawOf(frame.LookVector, 0)
+	local yaw = Locomotion.towards(from, to, TURNS * slow * dt)
+	self.behind = math.abs(Locomotion.towards(yaw, to, math.pi) - yaw) > 1e-3
+	return if self.behind then CFrame.new(frame.Position) * CFrame.Angles(0, yaw, 0) else frame
+end
+
 -- The ground frame of the body for this step, and how high its feet are above it.
 function Follow.step(self: Follow, dt: number, input: Input): (CFrame, number)
 	local root, c = input.root, self.character
@@ -165,6 +184,7 @@ function Follow.step(self: Follow, dt: number, input: Input): (CFrame, number)
 			}
 		end
 	end
+	frame = turned(self, frame, dt, input.advance or 0)
 	local carried, height = carry(self, input.now, input.advance or 0, frame.Position, dt)
 	if carried then
 		return carried, height
