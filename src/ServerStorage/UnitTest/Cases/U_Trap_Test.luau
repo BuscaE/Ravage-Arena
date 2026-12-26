@@ -143,6 +143,19 @@ return function(t)
 		expect.equal((HazardMotion.sign("Spikes", times, 3.2)), 0); expect.equal((HazardMotion.sign("Spikes", times, -1)), 0)
 	end)
 
+	t.test("motion: the plates of a sign cover all of its ground when it strikes, and never overlap", function()
+		local size = Vector3.new(6, 3, 10)
+		for _, wide in { 0.3, 1.5, 3 } do
+			local plates, area = HazardMotion.rim(size, wide), 0
+			for i, p in plates do
+				area += p.size.X * p.size.Z
+				local q = p.at.Position
+				expect.truthy(math.abs(q.X) + p.size.X / 2 <= 3.03 and math.abs(q.Z) + p.size.Z / 2 <= 5.03, `{wide}, plate {i}`)
+			end
+			expect.near(area, 60 - (6 - 2 * wide) * (10 - 2 * wide), 0.5, tostring(wide))
+		end
+	end)
+
 	t.test("motion: a group slides or turns about its edge", function()
 		expect.equal(HazardMotion.moved({ by = Vector3.new(0, 4, 0) }, 0.5).Position, Vector3.new(0, 2, 0))
 		local top = HazardMotion.moved({ about = Vector3.new(0, 0, -2), axis = -Vector3.xAxis, turn = 90 }, 1) * Vector3.new(0, 10, 0)
