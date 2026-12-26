@@ -95,7 +95,6 @@ def arms(b):
     b.box((4.5, 9.5), (-3, 2), (21, 22), "LeftUpperArm", "bronzeLeftShoulder")
     b.box((4.5, 5.5), (-3, 2), (22, 25), "LeftUpperArm", "bronzeLeftShoulder")
     b.box((4.5, 5.5), (-3, 2), (25, 26), "LeftUpperArm", "darkLeftShoulder")
-    b.box((6.5, 8.5), (-2, 1), (22, 23), "LeftUpperArm", "darkLeftShoulder")
 
 
 def head(b):

@@ -3,8 +3,8 @@
  "budget": 3200,
  "result": {
   "voxel": 0.2,
-  "occupied": 2952,
-  "exposed": 1763,
+  "occupied": 2936,
+  "exposed": 1747,
   "carved_for_gaps": {},
   "specks_removed": 0,
   "components": 1,
@@ -27,10 +27,10 @@
    "RightUpperArm": 316,
    "RightForearm": 96,
    "RightHand": 64,
-   "LeftThigh": 224,
+   "LeftThigh": 216,
    "LeftShin": 88,
    "LeftFoot": 48,
-   "RightThigh": 226,
+   "RightThigh": 218,
    "RightShin": 88,
    "RightFoot": 48
   },
@@ -61,8 +61,8 @@
  "other_sizes": [
   {
    "voxel": 0.25,
-   "occupied": 1464,
-   "exposed": 1029,
+   "occupied": 1452,
+   "exposed": 1021,
    "carved_for_gaps": {
     "larm-lleg": 20
    },
@@ -87,10 +87,10 @@
     "RightUpperArm": 156,
     "RightForearm": 56,
     "RightHand": 36,
-    "LeftThigh": 84,
+    "LeftThigh": 78,
     "LeftShin": 44,
     "LeftFoot": 30,
-    "RightThigh": 104,
+    "RightThigh": 98,
     "RightShin": 44,
     "RightFoot": 30
    },
@@ -112,8 +112,8 @@
   },
   {
    "voxel": 0.15,
-   "occupied": 7043,
-   "exposed": 3504,
+   "occupied": 7016,
+   "exposed": 3477,
    "carved_for_gaps": {},
    "specks_removed": 0,
    "components": 1,
@@ -136,10 +136,10 @@
     "RightUpperArm": 738,
     "RightForearm": 231,
     "RightHand": 180,
-    "LeftThigh": 535,
+    "LeftThigh": 523,
     "LeftShin": 256,
     "LeftFoot": 144,
-    "RightThigh": 502,
+    "RightThigh": 487,
     "RightShin": 216,
     "RightFoot": 120
    },

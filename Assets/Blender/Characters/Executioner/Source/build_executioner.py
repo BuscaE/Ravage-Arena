@@ -55,13 +55,13 @@ def legs(b):
     b.box((1.5, 5.5), (-2, 2), (8, 14), "LeftThigh", "black", layer=FLESH, **both)
     b.box((1.5, 5.5), (-2, 2), (2, 8), "LeftShin", "black", layer=FLESH, **both)
     b.box((1.5, 5.5), (-4, 2), (0, 2), "LeftFoot", "iron", layer=FLESH, **both)
-    # The apron hangs in two halves, each with its leg, clear of the shin; black cloth at the sides and behind.
-    b.box((0.5, 4.5), (-4, -3), (5, 14), "LeftThigh", "blood", **both)
+    # The apron hangs in two halves, each with its leg, ending at the knee so that it does not stand out when he lifts it; black cloth at the sides and behind.
+    b.box((0.5, 4.5), (-4, -3), (7, 14), "LeftThigh", "blood", **both)
     b.box((0.5, 5.5), (-3, -2), (9, 14), "LeftThigh", "blood", **both)
     b.box((5.5, 6.5), (-3, 2), (8, 14), "LeftThigh", "black", **both)
     b.box((0.5, 6.5), (2, 3), (7, 14), "LeftThigh", "black", **both)
-    b.box((-2.5, -0.5), (-4, -3), (3, 5), "RightThigh", "blood")
-    b.box((2.5, 4.5), (-4, -3), (4, 5), "LeftThigh", "blood")
+    b.box((-2.5, -0.5), (-4, -3), (5, 7), "RightThigh", "blood")
+    b.box((2.5, 4.5), (-4, -3), (6, 7), "LeftThigh", "blood")
 
 
 def trunk(b):

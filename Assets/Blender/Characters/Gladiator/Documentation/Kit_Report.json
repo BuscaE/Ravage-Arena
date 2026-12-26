@@ -3,7 +3,7 @@
  "budget": 1600,
  "result": {
   "voxel": 0.2,
-  "occupied": 1383,
+  "occupied": 1377,
   "exposed": 1007,
   "carved_for_gaps": {},
   "specks_removed": 0,
@@ -21,7 +21,7 @@
    "Torso": 197,
    "Neck": 9,
    "Head": 329,
-   "LeftUpperArm": 164,
+   "LeftUpperArm": 158,
    "LeftForearm": 43,
    "LeftHand": 27,
    "RightUpperArm": 65,
@@ -46,7 +46,7 @@
   "plates": {
    "Helmet": 254,
    "LeftShin": 15,
-   "LeftShoulder": 99
+   "LeftShoulder": 93
   },
   "grid": [
    21,
@@ -54,7 +54,7 @@
    12
   ],
   "palette": 16,
-  "parts": 107,
+  "parts": 106,
   "height_studs": 6.0
  },
  "other_sizes": [
@@ -110,8 +110,8 @@
   },
   {
    "voxel": 0.15,
-   "occupied": 3424,
-   "exposed": 2095,
+   "occupied": 3400,
+   "exposed": 2085,
    "carved_for_gaps": {},
    "specks_removed": 0,
    "components": 1,
@@ -128,7 +128,7 @@
     "Torso": 504,
     "Neck": 16,
     "Head": 798,
-    "LeftUpperArm": 420,
+    "LeftUpperArm": 396,
     "LeftForearm": 104,
     "LeftHand": 64,
     "RightUpperArm": 152,
@@ -153,7 +153,7 @@
    "plates": {
     "Helmet": 602,
     "LeftShin": 24,
-    "LeftShoulder": 252
+    "LeftShoulder": 228
    }
   }
  ]

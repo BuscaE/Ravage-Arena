@@ -9,6 +9,7 @@ never produce holes, and limbs still run along the grid.
 
 Source conventions, all optional, stored in the .blend:
   scene["kit_name"], scene["kit_budget"], scene["kit_flesh"] = [r, g, b] (a Neon paint)
+  scene["kit_anatomy"]  a skeleton of charkit/anatomies.py other than the fighters'; such a kit is modelled at rest
   scene["kit_centred"]  pad the grid in depth until its middle is the point between the hips
   scene["kit_spread_arm"], scene["kit_spread_leg"]   studs the limbs are moved outwards in the I-pose
   object["kit_layer"]   higher shells win where shells overlap (bone and paint)
@@ -34,16 +35,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 KITS = os.path.join(REPO, "src", "ReplicatedStorage", "VoxelCore", "Kits")
 
-BONES = (
-    ("Pelvis", None), ("Torso", "Pelvis"), ("Neck", "Torso"), ("Head", "Neck"),
-    ("LeftUpperArm", "Torso"), ("LeftForearm", "LeftUpperArm"), ("LeftHand", "LeftForearm"),
-    ("RightUpperArm", "Torso"), ("RightForearm", "RightUpperArm"), ("RightHand", "RightForearm"),
-    ("LeftThigh", "Pelvis"), ("LeftShin", "LeftThigh"), ("LeftFoot", "LeftShin"),
-    ("RightThigh", "Pelvis"), ("RightShin", "RightThigh"), ("RightFoot", "RightShin"),
-)
-NAMES = [b for b, _ in BONES]
-INDEX = {n: i for i, n in enumerate(NAMES)}
-CHILD = {p: c for c, p in BONES if p and ("arm" in p.lower() or "Thigh" in p or "Shin" in p)}
+sys.path.insert(0, HERE)
+from charkit.anatomies import ANATOMIES, other_side  # noqa: E402
+
+ANATOMY, NAMES, INDEX = None, [], {}
+
+
+def use(anatomy=""):
+    """Selects the skeleton that everything here works with; "" is the fighters' biped."""
+    global ANATOMY, NAMES, INDEX
+    ANATOMY = ANATOMIES[anatomy]
+    NAMES, INDEX = ANATOMY.names, ANATOMY.index
+    return ANATOMY
+
+
+use()
+CHILD = {p: c for c, p in ANATOMY.bones if p and ("arm" in p.lower() or "Thigh" in p or "Shin" in p)}
 
 FRAMEWORK = {"LowerTorso": "Pelvis", "Spine": "Torso", "UpperTorso": "Torso", "LeftClavicle": "Torso",
              "RightClavicle": "Torso", "Neck": "Neck", "Head": "Head"}
@@ -67,12 +74,7 @@ def runtime_bone(name):
 
 
 def group(bone):
-    if bone in ("Pelvis", "Torso"):
-        return "core"
-    if bone in ("Neck", "Head"):
-        return "head"
-    side = "l" if bone.startswith("Left") else "r"
-    return side + ("arm" if "arm" in bone.lower() or "Hand" in bone else "leg")
+    return ANATOMY.groups[bone]
 
 
 def linear_to_srgb(c):
@@ -214,9 +216,11 @@ def load_source():
 
 def i_pose(heads, tails, spread_arm, spread_leg):
     """Rigid transform per bone: rotation about its joint, and where that joint ends up."""
+    if ANATOMY is not ANATOMIES[""]:  # monsters are modelled in the pose they rest in
+        return {n: Matrix.Identity(3) for n in NAMES}, {n: heads[n].copy() for n in NAMES}
     down = Vector((0, 0, -1))
     rot, pos = {}, {}
-    for name, parent in BONES:
+    for name, parent in ANATOMY.bones:
         if name in CHILD:
             direction = heads[CHILD[name]] - heads[name]
         elif "Hand" in name:
@@ -294,8 +298,9 @@ def enforce_gaps(cells, pos, ground, size):
     def height(z):
         return ground + (z + 0.5) * size
 
-    shoulder = min(pos["LeftUpperArm"].z, pos["RightUpperArm"].z) - 0.45
-    hip = min(pos["LeftThigh"].z, pos["RightThigh"].z) - 0.45
+    # a limb may touch the trunk down to two and a quarter cells below its joint
+    reach = 2.25 * ANATOMY.cell
+    lowest = {g: min(pos[limb[0]].z, pos[other_side(limb[0])].z) - reach for g, limb in ANATOMY.limbs.items()}
     carved = {}
     order = sorted(cells, key=lambda k: (k[2], abs(k[0]), k[1], k[0]))
     for key in order:
@@ -313,8 +318,10 @@ def enforce_gaps(cells, pos, ground, size):
                 low = min(height(key[2]), height(other[2]))
                 if g == "head":
                     ok = bone == "Neck"
+                elif g == "tail":
+                    ok = bone == ANATOMY.limbs[g][0]
                 else:
-                    ok = low >= (shoulder if g.endswith("arm") else hip)
+                    ok = low >= lowest[g]
                 if not ok:
                     drop = [core]
                 pair = f"trunk-{g}"
@@ -372,20 +379,22 @@ def check_plates(cells):
                 f"{len(p)} cells ({NAMES[cells[p[0]][0]]} at {p[0]})" for p in rest[1:5]))
     flesh = {k: v for k, v in cells.items() if not plate_of(v[1])}
     for joint, n in cross_sections(flesh).items():
-        if n < 6:
-            broken.append(f"{joint} has {n} faces of flesh under the plates (need 6)")
+        if n < needed(joint):
+            broken.append(f"{joint} has {n} faces of flesh under the plates (need {needed(joint)})")
     return broken, {name: len(mine) for name, mine in sorted(plates.items())}
 
 
 def cross_sections(cells):
-    core = {"Pelvis", "Torso"}
-    out = {}
-    for side in ("Left", "Right"):
-        out[f"{side}Shoulder"] = contacts(cells, {side + n for n in ("UpperArm", "Forearm", "Hand")}, core)
-        out[f"{side}Hip"] = contacts(cells, {side + n for n in ("Thigh", "Shin", "Foot")}, core)
-    out["Neck"] = contacts(cells, {"Neck", "Head"}, core)
+    core = {n for n in NAMES if group(n) == "core"}
+    label = {"larm": "LeftShoulder", "lleg": "LeftHip", "rarm": "RightShoulder", "rleg": "RightHip", "head": "Neck"}
+    out = {label.get(g, g): contacts(cells, set(bones), core) for g, bones in sorted(ANATOMY.limbs.items(), key=lambda i: (
+        list(label).index(i[0]) if i[0] in label else 9))}
     out["HeadOnNeck"] = contacts(cells, {"Head"}, {"Neck"})
     return out
+
+
+def needed(joint):
+    return ANATOMY.neck if joint in ("Neck", "HeadOnNeck") else ANATOMY.faces
 
 
 def check(cells, pos, ground, size):
@@ -402,8 +411,8 @@ def check(cells, pos, ground, size):
                 del cells[k]
     sections = cross_sections(cells)
     for joint, n in sections.items():
-        if n < 6:
-            broken.append(f"{joint} cross-section is {n} faces (need 6)")
+        if n < needed(joint):
+            broken.append(f"{joint} cross-section is {n} faces (need {needed(joint)})")
     counts = [0] * len(NAMES)
     for bone, _ in cells.values():
         counts[bone] += 1
@@ -425,10 +434,9 @@ def plug_joints(cells, pos, ground, size):
     bone and fills it from inside; at rest nothing changes, and no surface cell moves. Only cells right below the upper
     bone's count: a shield beside the forearm has inner cells at that height as well, and must not lose them.
     """
-    parents = dict(BONES)
     moved = {}
-    for child in ("LeftForearm", "RightForearm", "LeftShin", "RightShin", "LeftThigh", "RightThigh"):
-        parent = parents[child]
+    for child in ANATOMY.hinges:
+        parent = ANATOMY.parent[child]
         top = math.floor((pos[child].z - ground) / size + 0.5)
         mine = {k for k, v in cells.items() if NAMES[v[0]] == child}
         # A hip core may only go as deep as a limb may touch the trunk (enforce_gaps).
@@ -451,7 +459,9 @@ def assemble(cells, pos, ground, size, flesh, centred=False):
     half = max(abs(k[0]) for k in cells)
     y0, y1 = min(k[1] for k in cells), max(k[1] for k in cells) + 1
     if centred:
-        middle = round(2 * pos["LeftThigh"].y / size)  # in half cells
+        # in half cells; an animal stands with its middle between its feet
+        feet = [ANATOMY.middle] if ANATOMY.middle else [n for n in NAMES if n.endswith("Paw")]
+        middle = round(2 * sum(pos[n].y for n in feet) / len(feet) / size)
         reach = max(middle - 2 * y0, 2 * y1 - middle)
         y0, y1 = (middle - reach) // 2, (middle + reach + 1) // 2
     dims = (2 * half + 1, max(k[2] for k in cells) + 1, y1 - y0)
@@ -473,14 +483,20 @@ def assemble(cells, pos, ground, size, flesh, centred=False):
     def point(p):
         return (round(half + 0.5 - p[0] / size, 2), round((p[2] - ground) / size, 2), round(p[1] / size - y0, 2))
 
-    bones = [(n, parent or "", point(pos[n])) for n, parent in BONES]
+    bones = [(n, parent or "", point(pos[n])) for n, parent in ANATOMY.bones]
     grips = {}
-    for hand in ("LeftHand", "RightHand"):
+    for hand in ANATOMY.fists:
         mine = [k for k, v in grid.items() if NAMES[v[0] - 1] == hand]
         # The fist is the lower part of the hand bone; bracers above it must not pull the grip up.
         floor = min(k[1] for k in mine)
         fist = [k for k in mine if k[1] < floor + max(2, round(0.7 / size))]
         grips[hand] = tuple(round(sum(k[i] for k in fist) / len(fist) + 0.5, 2) for i in range(3))
+    for paw in ANATOMY.paws:  # the claws: the front edge of the sole
+        mine = [k for k, v in grid.items() if NAMES[v[0] - 1] == paw]
+        grips[paw] = (round(sum(k[0] for k in mine) / len(mine) + 0.5, 2), 0.5, min(k[2] for k in mine))
+    for jaw in ANATOMY.jaws:  # between the front teeth
+        mine = [k for k, v in grid.items() if NAMES[v[0] - 1] == jaw]
+        grips[jaw] = (round(sum(k[0] for k in mine) / len(mine) + 0.5, 2), max(k[1] for k in mine) + 1, min(k[2] for k in mine) + 0.5)
     runs = []
     previous, count = None, 0
     for z in range(dims[2]):
@@ -532,9 +548,9 @@ def triple(v):
     return ", ".join(number(c) for c in v)
 
 
-def write_module(path, name, size, data):
+def write_module(path, name, size, data, anatomy=""):
     lines = ["-- Generated by Assets/Blender/Framework/export_kit.py. Do not edit by hand.", "return {",
-             f'\tname = "{name}", voxel = {size},', f"\tsize = {{ {triple(data['size'])} }},", "\tbones = {"]
+             f'\tname = "{name}", ' + (f'anatomy = "{anatomy}", ' if anatomy else "") + f"voxel = {size},", f"\tsize = {{ {triple(data['size'])} }},", "\tbones = {"]
     lines += [f'\t\t{{ "{n}", "{p}", {triple(c)} }},' for n, p, c in data["bones"]]
     lines += ["\t},", "\tgrips = {"]
     lines += [f"\t\t{hand} = {{ {triple(c)} }}," for hand, c in data["grips"].items()]
@@ -546,9 +562,13 @@ def write_module(path, name, size, data):
         fh.write("\n".join(lines))
 
 
-def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2, cores=True):
+def export(out=KITS, sizes=None, module=True, report_path=None, size=None, cores=True):
     """Export the currently open .blend."""
     scene = bpy.context.scene
+    anatomy = str(scene.get("kit_anatomy", ""))
+    size = size or use(anatomy).cell
+    if sizes is None:  # a fighter's rules have to hold on coarser and finer grids as well
+        sizes = () if anatomy else (0.25, 0.15)
     name, budget = scene["kit_name"], int(scene.get("kit_budget", 1600))
     flesh = (*[int(v) for v in scene.get("kit_flesh", [255, 92, 36])], "Neon")
     solids, decals, heads, tails = load_source()
@@ -597,7 +617,7 @@ def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2
     if result["broken"]:
         raise KitError("; ".join(result["broken"]))
     if module:
-        write_module(os.path.join(out, f"{name}.luau"), name, size, data)
+        write_module(os.path.join(out, f"{name}.luau"), name, size, data, anatomy)
         print("KIT_OK", os.path.join(out, f"{name}.luau"))
     return report, data
 
