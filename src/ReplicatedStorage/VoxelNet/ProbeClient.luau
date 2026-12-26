@@ -402,7 +402,7 @@ return function(probe: RemoteEvent, client: Client)
 			look(command.toward, 0)
 			task.wait(0.4)
 			local capsules, shown = {}, {}
-			local began = os.clock()
+			local began, slowest = os.clock(), 0
 			client.actions[command.what]()
 			repeat
 				local root = capsule()
@@ -411,11 +411,11 @@ return function(probe: RemoteEvent, client: Client)
 					table.insert(capsules, { t = os.clock() - began, p = root.Position })
 				end
 				if own then
-					table.insert(shown, { t = os.clock() - began, p = own.state.frame.Position })
+					table.insert(shown, { t = os.clock() - began, p = own.state.frame.Position, clock = workspace:GetServerTimeNow() })
 				end
-				RunService.Heartbeat:Wait()
+				slowest = math.max(slowest, RunService.Heartbeat:Wait())
 			until os.clock() - began > command.seconds
-			probe:FireServer({ kind = "ride", capsules = capsules, shown = shown })
+			probe:FireServer({ kind = "ride", capsules = capsules, shown = shown, slowest = slowest })
 		elseif command.cmd == "snapshot" then
 			snapshot(command.sabotage == true)
 		elseif command.cmd == "cheat" then
