@@ -277,7 +277,7 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 	local most = attack.profile.maxCells or math.huge
 	local left = self.left[attack]
 	for _, s in self.structures do
-		if s == attack.owner or (left and left[s] ~= nil) then
+		if s == attack.owner or (left and left[s] ~= nil) or (attack.spares and s.isFragment) then
 			continue
 		end
 		local hits = contacts[s] or BladeSweep.newHits()
@@ -370,6 +370,80 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		end
 	end
 	return evasions
+end
+
+-- For an attack that may harm only so many bodies: those it met first, whichever were tested first. Ask after every sweep.
+-- True when it has harmed as many as it may and has left them all.
+function World.limit(self: World, attack: Attack.Attack): boolean
+	local most = attack.most
+	if not most then
+		return false
+	end
+	local contacts, left = self.contacts[attack] or {}, self.left[attack] or {}
+	local met = attack.met or {}
+	local count = 0
+	for _ in met do
+		count += 1
+	end
+	type Met = { s: Structure, at: number }
+	local new: { Met } = {}
+	for s, hits in contacts do
+		if not met[s] and #hits.order > 0 then
+			local first = math.huge
+			for _, idx in hits.order do
+				first = math.min(first, hits.at[idx] or 0)
+			end
+			table.insert(new, { s = s, at = first })
+		end
+	end
+	table.sort(new, function(a: Met, b: Met): boolean
+		return a.at < b.at or (a.at == b.at and a.s.id < b.s.id)
+	end)
+	for _, n in new do
+		if count < most then
+			met[n.s] = true
+			count += 1
+		else
+			contacts[n.s], left[n.s] = nil :: any, true
+		end
+	end
+	attack.met, self.left[attack] = met, left
+	if count < most then
+		return false
+	end
+	for s in met do
+		if left[s] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- A blow too large for its voxels to be looked at one by one: it takes those of a ball, the nearest to its middle first and
+-- never more than `most`. Committed like the contacts of a weapon that has left the body.
+function World.crush(self: World, attack: Attack.Attack, s: Structure, middle: Vector3, radius: number, most: number, velocity: Vector3)
+	local grid, corner, poses = s.grid, s.view.root.CFrame, s.view.poses
+	type Near = { idx: number, d: number }
+	local near: { Near } = {}
+	for _, idx in grid:occupied() do
+		local d = (posed(corner, poses, buffer.readu8(grid.bone, idx)) * grid:center(idx) - middle).Magnitude
+		if d <= radius then
+			table.insert(near, { idx = idx, d = d })
+		end
+	end
+	table.sort(near, function(a: Near, b: Near): boolean
+		return a.d < b.d or (a.d == b.d and a.idx < b.idx)
+	end)
+	local hits = BladeSweep.newHits()
+	for i = 1, math.min(#near, most) do
+		local idx = near[i].idx
+		hits.order[i] = idx
+		hits.map[idx] = posed(corner, poses, buffer.readu8(grid.bone, idx)):VectorToObjectSpace(velocity)
+		hits.at[idx] = attack.elapsed
+	end
+	local contacts, left = self.contacts[attack] or {}, self.left[attack] or {}
+	self.contacts[attack], self.left[attack] = contacts, left
+	contacts[s], left[s] = hits, false
 end
 
 -- Whether the weapon has left a body whose cut has not been committed yet.

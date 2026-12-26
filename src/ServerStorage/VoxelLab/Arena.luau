@@ -22,6 +22,7 @@ local World = require(script.Parent.World)
 local Character = require(script.Parent.Character)
 local Obstacles = require(script.Parent.Obstacles)
 local Impacts = require(script.Parent.Impacts)
+local Ultimates = require(script.Parent.Ultimates)
 
 export type Fighter = {
 	id: number, kitName: string,
@@ -34,6 +35,7 @@ export type Fighter = {
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
+	growth: Ultimates.Growth?, -- while its weapon is larger than itself
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll",
@@ -60,6 +62,7 @@ Arena.__index = Arena
 type Fields = {
 	world: World.World, fighters: { Fighter }, listener: Listener, clock: number, nextId: number, resolution: number,
 	group: string?, walls: { Instance }, -- never treated as walls
+	waves: { { by: Fighter, wave: Ultimates.Wave } }, -- in the air
 }
 export type Arena = typeof(setmetatable({} :: Fields, Arena))
 
@@ -79,7 +82,7 @@ function Arena.new(folder: Folder, options: (World.Options & { resolution: numbe
 		table.insert(ignore, o.hidden)
 	end
 	return setmetatable({
-		world = World.new(folder, "Greedy", o), fighters = {}, listener = {}, clock = 0, nextId = 1,
+		world = World.new(folder, "Greedy", o), fighters = {}, listener = {}, clock = 0, nextId = 1, waves = {},
 		resolution = o.resolution or Config.Resolution, group = o.collisionGroup, walls = ignore,
 	} :: Fields, Arena)
 end
@@ -90,6 +93,7 @@ local function capsOf(f: Fighter): CombatState.Caps
 	return {
 		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo,
 		natural = Weapons.natural(f.character.kit.natural, f.status.plates), winded = not Vitals.affords(f.vitals, Vitals.ROLL),
+		charged = now.weapon ~= nil and Vitals.full(f.vitals, now.weapon),
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
 	}
 end
@@ -100,11 +104,14 @@ local function pay(self: Arena, f: Fighter, action: Pose.Action)
 		return
 	end
 	f.paid = action.id
+	local paid = false
 	if action.kind == "Roll" then
-		Vitals.spend(f.vitals, Vitals.ROLL)
-		if self.listener.vitals then
-			self.listener.vitals(f)
-		end
+		paid = Vitals.spend(f.vitals, Vitals.ROLL)
+	elseif action.kind == "Attack" and Weapons.get(action.weapon).ultimate == action.move then
+		paid = Vitals.unleash(f.vitals, action.weapon)
+	end
+	if paid and self.listener.vitals then
+		self.listener.vitals(f)
 	end
 end
 
@@ -145,7 +152,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
-		vitals = Vitals.new(), paid = 0,
+		vitals = Vitals.new(), paid = 0, growth = nil,
 	}
 	self.nextId += 1
 	character.onDrop = function(model: Model, weapon: string)
@@ -172,6 +179,12 @@ function Arena.remove(self: Arena, f: Fighter)
 		return
 	end
 	table.remove(self.fighters, i)
+	for j = #self.waves, 1, -1 do
+		if self.waves[j].by == f then
+			self.world:cancel(self.waves[j].wave.attack)
+			table.remove(self.waves, j)
+		end
+	end
 	f.character:destroy()
 	if self.listener.removed then
 		self.listener.removed(f)
@@ -270,6 +283,10 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 		local line, height = guardLine(self, f)
 		move, pitch = line, height or pitch
 	end
+	local growth = f.growth
+	if growth and intent.kind == "Attack" and type(pitch) == "number" and growth.weapon == f.character.now.weapon then
+		pitch += (Weapons.get(growth.weapon).moves[growth.move].ultimate :: Weapons.Grow).aim
+	end
 	local ok, why = CombatState.request(f.machine, {
 		kind = intent.kind, move = move, pitch = pitch, yaw = intent.yaw, advance = math.min(f.rtt / 2, Config.MaxAdvance),
 	}, self.clock, capsOf(f))
@@ -297,7 +314,7 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 	local byId: { [number]: Fighter } = {}
 	for _, s in swings do
 		local segments = s.segments
-		if #segments > 0 then
+		if #segments > 0 and not s.attack.ultimate then -- those go past every weapon
 			local knots = {}
 			for _, seg in segments do
 				table.insert(knots, seg.alpha1)
@@ -366,6 +383,9 @@ end
 local function wallHits(self: Arena, swings: { Swing }): { ClashSweep.Wall }
 	local walls: { ClashSweep.Wall } = {}
 	for _, s in swings do
+		if s.attack.ultimate then
+			continue -- a dash is stopped by its legs, and a giant weapon would always touch something
+		end
 		local longest = s.attack.boxes[1]
 		for _, box in s.attack.boxes do
 			longest = if box.size.Z > longest.size.Z then box else longest
@@ -422,8 +442,125 @@ local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter
 	told[touch.kind] = true
 	impact({
 		kind = touch.kind, point = touch.point, direction = touch.direction, power = touch.power, by = by.id, on = if on then on.id else nil,
-		weapon = attack.weapon, swing = attack.id % SWINGS,
+		weapon = attack.weapon, swing = math.floor(attack.id % SWINGS), -- a wave belongs to the swing that sent it
 	})
+end
+
+-- What this weapon touched, told in the step it did. holds: what held it, if something did.
+local function touched(self: Arena, by: Fighter, attack: Attack.Attack, bodies: { [World.Structure]: Fighter }, holds: string?)
+	for body, hits in if self.listener.impact then self.world.contacts[attack] or {} else {} do
+		local on = bodies[body]
+		local first = if attack.told[if on then on.id else LOOSE] then nil else Impacts.first(body, hits, attack.profile)
+		local held = if holds == "Armor" then Impacts.held(body, hits, attack.profile) else nil
+		for _, touch in { first or held, held } do
+			tell(self, by, attack, on, touch)
+		end
+	end
+end
+
+-- The active window of a swing begins, at a fraction of this step.
+local function goLive(self: Arena, f: Fighter, attack: Attack.Attack, alpha: number, dt: number)
+	attack.live = true
+	local c, what, growth = f.character, attack.ultimate, f.growth
+	if not what then
+		if growth and growth.weapon == attack.weapon then
+			attack.giant, attack.profile = true, Weapons.TITAN
+			attack.ultimate = Weapons.get(growth.weapon).moves[growth.move].ultimate -- so it earns nothing either
+		end
+		return
+	end
+	local action = c.now.action :: Pose.Action
+	local chest = c.structure.grid.sy * c.structure.grid.voxelSize * 0.65
+	local from = c:stateAt(alpha).frame * CFrame.new(0, chest, 0) * CFrame.Angles(action.pitch, 0, 0) * CFrame.new(0, 0, -1)
+	if what.kind == "Wave" then
+		table.insert(self.waves, { by = f, wave = Ultimates.launch(attack, what, from, alpha * dt) })
+	elseif what.kind == "Grow" then
+		f.growth = Ultimates.grow(attack.weapon :: string, action.move :: string, self.clock)
+	end
+	tell(self, f, attack, nil, { kind = "Ultimate", point = from.Position, direction = from.LookVector, power = 1 })
+end
+
+-- Keeps the size of a grown weapon: nobody can hold on to it by dying, dropping it or being thrown about.
+local function growOn(self: Arena, f: Fighter)
+	local growth = f.growth
+	if growth then
+		local now, action = f.character.now, f.machine.action
+		local _, over = Ultimates.grown(growth, self.clock)
+		if over or not f.status.alive or not f.character.active or now.weapon ~= growth.weapon then
+			growth = nil
+		elseif action and action.kind == "Stagger" and action.move ~= "Feint" then
+			growth = Ultimates.shrink(growth, self.clock)
+		end
+		f.growth = growth
+	end
+	f.character.grown = if growth then (Ultimates.grown(growth, self.clock)) else nil
+end
+
+-- A blow of a grown weapon destroys whoever it meets. Decided per body and once, not per voxel, so its size costs nothing.
+local function overrun(self: Arena, f: Fighter, attack: Attack.Attack, segments: { Attack.Segment })
+	local growth = f.growth
+	local scale = if growth then Weapons.scale(attack.ultimate, (Ultimates.grown(growth, self.clock))) else 1
+	local boxes = Ultimates.scaled(attack.boxes, scale)
+	local met = attack.met or {}
+	attack.met = met
+	for _, other in self.fighters do
+		local s = other.character.structure
+		local place = s.place
+		if other == f or met[s] or not other.status.alive or not other.character.active or not place then
+			continue
+		end
+		local height, radius = s.grid.sy * s.grid.voxelSize, other.character.kit.radius or 1
+		for _, seg in segments do
+			local foot = place(seg.alpha1, attack.rewind)
+			local point = Ultimates.meets(boxes, seg.to, foot, height, radius)
+			if not point or (attack.visible and not attack.visible(point)) then
+				continue
+			end
+			met[s] = true
+			local velocity = (seg.to * seg.from:PointToObjectSpace(point) - point) / seg.dt
+			if s.evades and s.evades(seg.alpha1, attack.rewind) then
+				tell(self, f, attack, other, Impacts.missed({ structure = s, point = point, velocity = velocity }))
+				break
+			end
+			local stands = other.character.now.frame.Position -- the voxels are where the body is now
+			local middle, crater = Ultimates.crater(point - foot + stands, stands, height)
+			self.world:crush(attack, s, middle, crater, Ultimates.MOST, velocity)
+			break
+		end
+	end
+end
+
+-- Every wave flies on. Adds those that ended to `finished` and those that have left a body to `passing`.
+local function flyWaves(self: Arena, dt: number, bodies: { [World.Structure]: Fighter }, finished: { Attack.Attack }, passing: { Attack.Attack })
+	local world = self.world
+	for i = #self.waves, 1, -1 do
+		local by, wave = self.waves[i].by, self.waves[i].wave
+		local attack = wave.attack
+		local segments, done, wall = Ultimates.fly(wave, dt, function(from: Vector3, to: Vector3): Vector3?
+			return Obstacles.hit(from, to, self.walls, self.group)
+		end)
+		if #segments > 0 then
+			local middle = segments[#segments].to.Position
+			attack.visible = function(point: Vector3): boolean -- a corner shelters what is behind it
+				return Obstacles.visible(middle, point, self.walls, self.group)
+			end
+		end
+		for _, e in world:sweep(attack, segments) or {} do
+			tell(self, by, attack, bodies[e.structure], Impacts.missed(e))
+		end
+		local full = world:limit(attack)
+		local spent, holds = world:spent(attack)
+		touched(self, by, attack, bodies, holds)
+		if wall then
+			tell(self, by, attack, nil, { kind = "Wall", point = wall, direction = attack.frame.LookVector, power = 1 })
+		end
+		if done or spent or full then
+			table.insert(finished, attack)
+			table.remove(self.waves, i)
+		elseif world:landed(attack) then
+			table.insert(passing, attack)
+		end
+	end
 end
 
 -- Everybody on the ground around the place where a blow came down loses their footing, whether it hit them or not. Being in
@@ -537,6 +674,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			owners[attack.id], attacks[attack.id] = f, attack -- something may end it before it is swept again
 		end
 	end
+	for _, w in self.waves do
+		owners[w.wave.attack.id], attacks[w.wave.attack.id] = w.by, w.wave.attack
+	end
 	for _, f in self.fighters do
 		local ended = f.character:refresh() -- something outside the arena may have cut the body
 		f.status = f.character.structure.status or f.status
@@ -578,12 +718,13 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 
 	-- 2. Every body moves.
 	debug.profilebegin("VoxelPose")
+	self.clock += dt
 	for _, f in self.fighters do
+		growOn(self, f)
 		f.character:step(dt)
 		Vitals.step(f.vitals, dt)
 	end
 	debug.profileend()
-	self.clock += dt
 
 	-- 3. Paths of all swings, cut short where they meet a weapon or a wall.
 	debug.profilebegin("VoxelClash")
@@ -593,6 +734,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		if attack and f.character.active then
 			local segments, done = attack:advance(dt)
 			owners[attack.id], attacks[attack.id] = f, attack
+			if #segments > 0 and not attack.live then
+				goLive(self, f, attack, segments[1].alpha0, dt)
+			end
 			if #segments > 0 or done then
 				table.insert(swings, { fighter = f, attack = attack, segments = segments, done = done })
 			end
@@ -618,18 +762,16 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	for _, s in swings do
 		local stop = stops[s.fighter.id]
 		local segments = if stop then s.attack:stop(stop.alpha, s.segments) else s.segments
-		for _, e in world:sweep(s.attack, segments) or {} do
-			tell(self, s.fighter, s.attack, bodies[e.structure], Impacts.missed(e))
-		end
-		local spent, by = world:spent(s.attack)
-		for body, hits in if listener.impact then world.contacts[s.attack] or {} else {} do
-			local on = bodies[body]
-			local first = if s.attack.told[if on then on.id else LOOSE] then nil else Impacts.first(body, hits, s.attack.profile)
-			local held = if by == "Armor" then Impacts.held(body, hits, s.attack.profile) else nil
-			for _, touch in { first or held, held } do
-				tell(self, s.fighter, s.attack, on, touch)
+		local what = s.attack.ultimate
+		if s.attack.giant then
+			overrun(self, s.fighter, s.attack, segments)
+		elseif not what or what.kind == "Dash" then -- the blade that sends a wave or grows harms nobody itself
+			for _, e in world:sweep(s.attack, segments) or {} do
+				tell(self, s.fighter, s.attack, bodies[e.structure], Impacts.missed(e))
 			end
 		end
+		local spent, holds = world:spent(s.attack)
+		touched(self, s.fighter, s.attack, bodies, holds)
 		if spent and spent < (s.attack.stoppedAt or math.huge) then
 			s.attack.stoppedAt = spent -- in the body it struck, or on armour: before anything else could stop it
 			stops[s.fighter.id] = { alpha = 1, reason = "Wall" }
@@ -647,6 +789,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			table.insert(passing, s.attack)
 		end
 	end
+	for _, w in self.waves do
+		owners[w.wave.attack.id], attacks[w.wave.attack.id] = w.by, w.wave.attack -- some have only just left their blade
+	end
+	flyWaves(self, dt, bodies, finished, passing)
 	-- Where weapons met weapons and walls, while everybody still holds theirs as they did then.
 	local met: { { a: Fighter, b: Fighter?, attack: Attack.Attack, touch: Impacts.Touch } } = {}
 	for _, e in if listener.impact or listener.clash then events else {} do

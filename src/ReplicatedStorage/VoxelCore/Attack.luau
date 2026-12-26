@@ -49,7 +49,11 @@ type Fields = {
 	stoppedAt: number?, -- attack time at which a clash, block or wall ended the swing
 	stepStart: number, stepDt: number, -- attack time at the start of the last advance, and its length
 	weapon: string?, -- what it is made with
-	ultimate: Weapons.Ultimate?, quake: Weapons.Quake?, -- of its move
+	ultimate: Weapons.Ultimate?, quake: Weapons.Quake?, -- of its move; ultimate also of the weapon, while that is grown
+	live: boolean?, -- its active window has begun
+	giant: boolean?, -- made with a grown weapon: it is not swept against voxels
+	spares: boolean?, -- goes through loose pieces without touching them
+	most: number?, met: { [any]: boolean }?, -- how many bodies it may harm, and those it has
 	told: { [number]: { [string]: boolean } }, -- kinds of impact already told, by body
 }
 export type Attack = typeof(setmetatable({} :: Fields, Attack))
