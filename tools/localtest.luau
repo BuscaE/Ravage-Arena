@@ -51,6 +51,8 @@ local clock = 0
 local heartbeat = { Wait = function() clock += 1 / 60; taskLib.wait(); return 1 / 60 end, Connect = function() return { Disconnect = function() end } end }
 local function signal() return { Connect = function() return { Disconnect = function() end } end } end
 local steps: { [string]: (number) -> () } = {} -- what client modules bound to a frame, by name (t.here)
+local strangers: { [string]: boolean? } = {} -- pairs of collision groups that pass through each other
+local function part(_, a, b, collide) strangers[`{a} {b}`], strangers[`{b} {a}`] = not collide, not collide end
 local services: { [string]: any } = {
 	UserInputService = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
@@ -67,7 +69,7 @@ local services: { [string]: any } = {
 	},
 	Players = { GetPlayers = function() return {} end },
 	StudioTestService = { GetTestArgs = function() return nil end },
-	HttpService = {}, AssetService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = function() end }, CollectionService = {},
+	HttpService = {}, AssetService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = {},
 }
 for _, name in SERVICES do
 	services[name] = node(name, nil)
@@ -166,7 +168,7 @@ roblox.implementMethod("Workspace", "GetPartBoundsInBox", function(_, cf, size)
 end)
 -- There is nothing solid here but the boxes a test puts up in t.here.walls: { CFrame, Size }, and, while the game runs in its
 -- arena, the solid parts of that (serve). As in the engine, a ray that starts inside a box does not meet it, and what the
--- filter names is no wall. Groups are not looked at; "studio:" tests cover those.
+-- filter names is no wall, nor is what the group of the ray passes through.
 local walls: { { CFrame: any, Size: any } } = {}
 local scenery: { any } = {} -- { part, solid = whether it is one now, box = its numbers }
 -- A box in plain numbers: most rays miss most boxes, and that has to cost next to nothing.
@@ -205,9 +207,9 @@ roblox.implementMethod("Workspace", "Raycast", function(_, from, way, params)
 		if at and at < best then best, box, whose, side, sign = at, b, what, axis, s end
 	end
 	for _, wall in walls do try(numbers(wall.CFrame, wall.Size), wall) end
-	local left = params and params.FilterDescendantsInstances or {}
+	local left, group = params and params.FilterDescendantsInstances or {}, params and params.CollisionGroup or "Default"
 	for _, item in scenery do
-		if not item.solid then continue end
+		if not item.solid or strangers[`{group} {item.group}`] then continue end
 		local out = false
 		for _, instance in left do out = out or item.part == instance or item.within[instance] == true end
 		if not out then try(item.box, item.part) end
@@ -227,7 +229,7 @@ local function look(folder)
 		if d:IsA("BasePart") and (d.CanCollide or (known[d] ~= nil)) then
 			local item = known[d]
 			if not item then
-				item = { part = d, box = numbers(d.CFrame, d.Size), within = {}, solid = true }
+				item = { part = d, box = numbers(d.CFrame, d.Size), within = {}, solid = true, group = d.CollisionGroup or "Default" }
 				local up = d.Parent
 				while up and up ~= folder do item.within[up] = true; up = up.Parent end
 			end
@@ -458,7 +460,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve, look = look }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])

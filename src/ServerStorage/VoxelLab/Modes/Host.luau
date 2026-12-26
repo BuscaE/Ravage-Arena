@@ -7,6 +7,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Lab = script.Parent.Parent
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
+local Colosseum = require(Lab.Arenas.Colosseum)
+local Configure = require(Lab.Arenas.Configure)
 local Acts = require(Lab.Encounters.Acts)
 local Encounters = require(Lab.Encounters.Encounters)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
@@ -23,7 +25,8 @@ type Asker = { tokens: number, at: number }
 type Fields = {
 	options: Options, binding: PlayerBinding.PlayerBinding, session: Session.Session,
 	heard: { [Player]: boolean }, askers: { [Player]: Asker }, told: { [string]: any },
-	used: boolean, -- the arena has seen a match since it was built
+	used: boolean, -- the arena that stands has seen a match
+	changing: boolean, -- another one is being built
 }
 
 local Host = {}
@@ -37,8 +40,39 @@ local function describe(o: any): string
 	return if f then `{o.spawn.kind} at {f.character.now.frame.Position}` else o.spawn.kind
 end
 
+-- The arena -------------------------------------------------------------------------------------------------------
+-- The arena for this match, and in a run for this wave.
+local function configuration(_: Host, _: SessionModel.Match, _: number): any
+	return Configure.of(Colosseum)
+end
+
+-- Goes over to the arena that has been prepared, as soon as it stands. Whoever is in the match enters it anew.
+local function changed(self: Host): boolean
+	local scene = self.options.scene
+	if not self.changing then
+		return true
+	elseif not scene:ready() then
+		return false
+	end
+	self.changing = false
+	scene:swap()
+	for player in self.binding.bound do
+		if self.binding:standing(player) then
+			self.binding:respawn(player)
+		end
+	end
+	return true
+end
+
+local function change(self: Host, match: SessionModel.Match, wave: number)
+	if self.options.scene.place then -- else there is only a floor
+		self.changing = true
+		self.options.scene:prepare(configuration(self, match, wave))
+	end
+end
+
 -- Courses ------------------------------------------------------------------------------------------------------------
-local function endless(self: Host, _: SessionModel.Match, io: Course.Io): Course.Course
+local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Course.Course
 	local scene = self.options.scene
 	local ground: Endless.Ground = {
 		next = Acts.source(Scene.exists),
@@ -70,6 +104,12 @@ local function endless(self: Host, _: SessionModel.Match, io: Course.Io): Course
 		bring = function(o: any): any
 			return scene:bring(o)
 		end,
+		move = function(wave: number)
+			change(self, match, wave)
+		end,
+		moved = function(): boolean
+			return changed(self)
+		end,
 		report = function(o: any, what: string)
 			warn(`[Endless] {describe(o)} {what}`)
 		end,
@@ -99,17 +139,9 @@ local function tell(self: Host, state: SessionModel.State)
 	end
 end
 
-local function build(self: Host)
-	local scene = self.options.scene
-	if self.used and scene.place then
-		scene:build()
-	end
-	self.used = true
-end
-
 function Host.new(options: Options): Host
 	local self: Host = setmetatable({
-		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, used = false,
+		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, used = false, changing = false,
 	} :: Fields, Host)
 	self.session = Session.new({
 		now = function(): number
@@ -124,14 +156,18 @@ function Host.new(options: Options): Host
 		choices = function(): { SessionModel.Choice }
 			return {}
 		end,
-		build = function()
-			build(self)
+		build = function(match: SessionModel.Match)
+			if self.used then
+				change(self, match, 1)
+			end
+			self.used = true
 		end,
 		built = function(): boolean
-			return true
+			return changed(self)
 		end,
 		arena = function(): (string, string)
-			return "Colosseum", "The Old Ring"
+			local place = options.scene.place
+			return if place then place.configuration.arena else "", if place then place.configuration.title else ""
 		end,
 		course = function(match: SessionModel.Match, io: Course.Io): Course.Course
 			assert(match.mode == "Endless", "not there yet")

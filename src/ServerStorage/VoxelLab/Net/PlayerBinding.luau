@@ -382,6 +382,11 @@ function PlayerBinding.fighterOf(self: PlayerBinding, player: Player): any
 	return b and b.fighter
 end
 
+function PlayerBinding.standing(self: PlayerBinding, player: Player): boolean
+	local b = self.bound[player]
+	return b ~= nil and b.fighter ~= nil and b.fighter.status.alive
+end
+
 -- Whether this player's game has loaded.
 function PlayerBinding.loaded(self: PlayerBinding, player: Player): boolean
 	local b = self.bound[player]

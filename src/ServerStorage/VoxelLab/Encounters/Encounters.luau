@@ -64,6 +64,7 @@ Encounters.WON, Encounters.LOST, Encounters.ACT = 3, 4, 7 -- seconds an end is l
 Encounters.ENTRY = 0.9 -- seconds between two who enter
 Encounters.CALL = 3 -- seconds before a fight at which its gates are called
 Encounters.MOVE = 5 -- seconds that a change of the arena is shown at least
+Encounters.STUCK = 30 -- seconds after that at which it goes on in the old one
 Encounters.ASTRAY, Encounters.GONE = 25, 60 -- seconds, see above
 Encounters.RETURN = 1.5 -- seconds a fallen player lies there at least, when a breath lets them back
 
@@ -207,6 +208,10 @@ local function onward(self: Encounters, players: number)
 	end
 end
 
+local function moved(self: Encounters): boolean
+	return not self.io.moved or self.io.moved() or self.clock >= (self.ends or 0) + Encounters.STUCK
+end
+
 function Encounters.step(self: Encounters, dt: number)
 	if self.phase == "Over" then
 		return
@@ -232,7 +237,7 @@ function Encounters.step(self: Encounters, dt: number)
 		if alive > 0 then
 			begin(self, players)
 		end
-	elseif over and (self.phase == "Won" or (self.phase == "Move" and (not self.io.moved or self.io.moved()))) then
+	elseif over and (self.phase == "Won" or (self.phase == "Move" and moved(self))) then
 		onward(self, players)
 	elseif over and self.phase == "Lost" then
 		finish(self, "Fallen")

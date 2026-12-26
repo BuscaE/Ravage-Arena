@@ -6,21 +6,28 @@
 -- A piece out of ArenaPieces.
 export type Item = { piece: string, at: CFrame }
 
--- Something bodies and blades meet. breaks: it can be destroyed (ArenaPlace says by what).
-export type Obstacle = { piece: string, at: CFrame, breaks: boolean? }
+-- Something bodies and blades meet. breaks: it can be destroyed (ArenaPlace says by what). id: only where a trap names it.
+export type Obstacle = { piece: string, at: CFrame, breaks: boolean?, id: string? }
 
 -- Ground a body can stand on. Without any the arena has one level floor at height 0. at: the middle of its upper face. A ramp
--- is a slab that leans. What no slab covers is a drop.
+-- is a slab that leans. What no slab covers is a drop. look: a name in ArenaLook.
 export type Slab = { at: CFrame, size: Vector3, look: string? }
 
 -- Where a trap may be. kind: a file in Hazards/Kinds. at, size: the danger's box; at is the middle of its lower face. set: numbers that
--- differ here from those of the kind. turn: 0..1, where in its round it begins, so that neighbours take turns.
-export type Trap = { id: string, kind: string, at: CFrame, size: Vector3, turn: number?, set: { [string]: any }? }
+-- differ here from those of the kind. turn: 0..1, where in its round it begins, so that neighbours take turns. of: the id of the
+-- obstacle it belongs to (a pillar that falls); any other obstacle in the danger's box is a fault. plug: ground that lies there in a game
+-- without this trap (over a pit); with it the trap itself is the ground while it rests.
+export type Trap = { id: string, kind: string, at: CFrame, size: Vector3, turn: number?, set: { [string]: any }?, of: string?, plug: Slab? }
 
 -- Where opponents come in. at: the threshold on the ground, looking into the arena. waiting: where they stand before, seen from it;
 -- large: there is room for a monster. width, height: what fits through.
+-- piece: what is built there; its groups that move (`moves` in its data) are what opens. Shut, one box of width x height x 1.2 stands for them, its middle
+-- 1.4 studs behind the threshold. room: the piece behind it, with the same origin. behind: what is free there: width, height,
+-- and studs from the threshold to the back wall; it does not shut while somebody is in it. Entrances are for opponents only: across
+-- every threshold stands an unseen fence that stops players and nothing else (ArenaPlace), so nobody has to draw it.
 export type Entrance = {
 	id: string, kind: "Gate" | "Door" | "Hatch" | "Drop", at: CFrame, width: number, height: number,
+	piece: string, room: string?, behind: Vector3,
 	waiting: { { at: CFrame, large: boolean } },
 }
 
@@ -33,7 +40,7 @@ export type Layout = {
 	name: string, title: string,
 	items: { Item }?, obstacles: { Obstacle }, ground: { Slab }?, -- ground: instead of the arena's own
 	traps: { TrapSet }, -- the first one is plain: always right, the one to fall back on
-	entrances: { { string } }, -- groups of ids that go well together
+	entrances: { { string } }, -- groups of ids that go well together; the first one is for the plain set
 	starts: { CFrame }, -- of players, at least eight, looking to where it is worth looking
 	duel: { CFrame }?, -- two mirrored places: this layout is fair for two
 }
@@ -42,17 +49,23 @@ export type Layout = {
 export type Definition = {
 	name: string, title: string, light: string,
 	items: { Item }, ground: { Slab }?, entrances: { Entrance }, layouts: { Layout },
-	within: { Vector3 }, -- corners of the ground bodies may be on, convex, in order
+	within: { Vector3 }, -- corners of the ground the middle of a body may be on, convex, in order
+	edge: Edge?,
 }
+-- What holds players at the edge of `within`; opponents never cross it of their own will. Wall: walls that stand at most 3.5 studs
+-- outside of it. Drop: nothing, whoever goes too far falls. Fence, and nil: one that is not seen, a man's width outside.
+export type Edge = "Wall" | "Fence" | "Drop"
 
 -- What is played. The same arena and seed always give the same one.
 export type Configuration = {
 	arena: string, layout: string, title: string, seed: number, danger: number, light: string,
 	items: { Item }, obstacles: { Obstacle }, ground: { Slab }?, traps: { Trap }, trapSet: string,
-	entrances: { Entrance }, starts: { CFrame }, duel: { CFrame }?, within: { Vector3 },
+	entrances: { Entrance }, -- those that open
+	closed: { Entrance }, -- those that are there and stay shut
+	starts: { CFrame }, duel: { CFrame }?, within: { Vector3 }, edge: Edge,
 }
 
--- What is asked of the choice. largest: radius of the largest body that has to get about.
+-- What is asked of the choice. largest: radius (Kit.radius) of the largest body that has to get about.
 export type Wish = { danger: number, entrances: number, largest: number, duel: boolean? }
 
 -- What was played lately, newest last.

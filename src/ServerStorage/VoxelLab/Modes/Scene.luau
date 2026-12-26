@@ -1,9 +1,12 @@
 --!strict
 -- What a match needs of the real world: the arena that stands, its gates, the opponents, where everybody enters, and that
 -- nothing is left lying when it is over. The courses (Encounters, FreeForAll, Duel) know none of this and are handed these
--- functions. One scene for the whole life of the server; an arena in it can be built and cleared as often as wanted.
+-- functions. One scene for the whole life of the server.
+--
+-- The arena can change as often as wanted, also in the middle of a run: the next one is built a few pieces per frame on a
+-- second site far away (prepare, ready) while the last one is still played in, then everything goes over to it at once
+-- (swap) and the last one is taken down behind them.
 
-local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Lab = script.Parent.Parent
@@ -15,13 +18,14 @@ local Director = require(Lab.AI.Director)
 local Encounters = require(Lab.Encounters.Encounters)
 local Gates = require(Lab.Encounters.Gates)
 local Places = require(Lab.Encounters.Places)
+local Schema = require(Lab.Arenas.Schema)
 
 export type Options = {
 	arena: any, -- Arena
-	center: CFrame, -- of the arena, on the ground
+	center: CFrame, -- of the first site, on the ground
 	folder: Instance, -- where it is built
 	net: Instance, -- its attributes Gate1, Gate2 ... tell the clients which gates to look at
-	group: string?, light: (string | boolean)?, -- as in ArenaPlace.Options
+	group: string?, fence: string?, light: (string | boolean)?, -- as in ArenaPlace.Options
 	isPlayer: (fighter: any) -> boolean,
 	awake: (fighter: any) -> boolean, -- opponents may go for this player
 }
@@ -29,6 +33,9 @@ type Anchor = { at: Vector3, since: number }
 type Fields = {
 	options: Options, clock: number,
 	place: ArenaPlace.Place?, gates: Gates.Gates?, director: Director.Director,
+	site: number, coming: ArenaPlace.Place?, -- which site is played on; what stands on the other one, ready
+	building: number, -- counts what has been begun, so that an older one that is ready late knows it is not wanted
+	taking: boolean, -- the last arena is still being taken down
 	sweeping: boolean, -- what lies about is being taken away
 	introduction: boolean?, -- the very first opponent on this server walks in, to be looked at; nil: nobody has come yet
 	stirred: { [any]: number }, -- when a fighter was last hurt, or hurt somebody
@@ -40,6 +47,9 @@ Scene.__index = Scene
 export type Scene = typeof(setmetatable({} :: Fields, Scene))
 
 local FLAT = Vector3.new(1, 0, 1)
+local SITES = { CFrame.identity, CFrame.new(400, 0, 0) } -- from the first; so far apart that neither is seen from the other
+local BUDGET = 0.004 -- seconds of each frame for building and taking down
+local GATES = 8 -- as many as an arena can have
 local ABYSS = 40 -- studs under the middle of the arena at which somebody is out of the game
 local INSIDE, STEP_IN = 4, 9 -- studs beyond its threshold at which somebody is through a gate, and to which they walk
 local BARS = 3.5 -- studs behind it at which they wait for the bars to rise
@@ -51,14 +61,14 @@ local STAYS, SETTLED = 15, 20 -- a player who has kept within so many studs for 
 function Scene.new(options: Options): Scene
 	local arena = options.arena
 	local self: Scene = setmetatable({
-		options = options, clock = 0, place = nil, gates = nil, sweeping = false, introduction = nil, stirred = {}, anchors = {},
+		options = options, clock = 0, place = nil, gates = nil, site = 1, coming = nil, building = 0, taking = false, sweeping = false, introduction = nil, stirred = {}, anchors = {},
 		director = Director.new(arena, { isTarget = options.awake }),
 	} :: Fields, Scene)
 	return self
 end
 
 -- The first use of a kit takes a good part of a second; not in the middle of a fight.
-function Scene.prepare(kit: string)
+function Scene.warm(kit: string)
 	Kit.get(kit).build(1, Config.BaseVoxelSize, Config.VoxelDurability)
 end
 
@@ -103,7 +113,7 @@ local function gatesOf(self: Scene, place: ArenaPlace.Place): Gates.Gates
 			place:close(i)
 		end,
 		tell = function(called: { number })
-			for i = 1, #frames do -- where the clients point to
+			for i = 1, GATES do -- where the clients point to
 				local gate = called[i]
 				net:SetAttribute(`Gate{i}`, if gate then frames[gate].Position else nil)
 			end
@@ -111,35 +121,14 @@ local function gatesOf(self: Scene, place: ArenaPlace.Place): Gates.Gates
 	})
 end
 
-function Scene.clear(self: Scene)
-	self.director:clear()
-	local place = self.place
-	if not place then
-		return
-	end
-	if self.gates then
-		self.gates:shut()
-	end
-	local walls = self.options.arena.walls
-	local i = table.find(walls, place.loose)
-	if i then
-		table.remove(walls, i)
-	end
-	place:clear()
-	self.place, self.gates = nil, nil
-end
-
--- Builds the arena, in place of the one that stands.
-function Scene.build(self: Scene)
-	self:clear()
-	local o = self.options
-	local place = ArenaPlace.build(o.center, o.folder, { group = o.group, light = o.light })
+-- Everything goes on in this arena from now on.
+local function settle(self: Scene, place: ArenaPlace.Place)
 	self.place, self.gates = place, gatesOf(self, place)
-	table.insert(o.arena.walls, place.loose) -- splinters stop neither blades nor eyes
+	table.insert(self.options.arena.walls, place.loose) -- splinters stop neither blades nor eyes
 	local d = self.director.options
 	d.rouse = true
 	d.within = function(point: Vector3): boolean
-		return ((point - o.center.Position) * FLAT).Magnitude < place.radius
+		return place:within(point)
 	end
 	d.through = function(f: any): { Instance }
 		local out: { Instance } = {}
@@ -151,6 +140,94 @@ function Scene.build(self: Scene)
 			end
 		end
 		return out
+	end
+	if self.options.light ~= false then
+		place:shine(if type(self.options.light) == "string" then self.options.light else nil)
+	end
+end
+
+-- Nobody is in the arena any more; what stood in it is given back, to be taken down.
+local function leave(self: Scene): ArenaPlace.Place?
+	self.director:clear()
+	local place = self.place
+	if not place then
+		return nil
+	end
+	if self.gates then
+		self.gates:shut()
+	end
+	local walls = self.options.arena.walls
+	local i = table.find(walls, place.loose)
+	if i then
+		table.remove(walls, i)
+	end
+	self.place, self.gates = nil, nil
+	return place
+end
+
+function Scene.clear(self: Scene)
+	local place = leave(self)
+	if place then
+		place:clear()
+	end
+end
+
+local function raise(self: Scene, configuration: Schema.Configuration, site: number, budget: number?): ArenaPlace.Place
+	local o = self.options
+	return ArenaPlace.build(configuration, o.center * SITES[site], o.folder, { group = o.group, fence = o.fence, light = false, budget = budget })
+end
+
+-- This arena at once, in place of the one that stands: for the start of the server.
+function Scene.build(self: Scene, configuration: Schema.Configuration)
+	self:clear()
+	settle(self, raise(self, configuration, self.site, nil))
+end
+
+-- Begins to build the next arena beside the one that stands.
+function Scene.prepare(self: Scene, configuration: Schema.Configuration)
+	self.building += 1
+	local mine, before = self.building, self.coming
+	self.coming = nil
+	task.spawn(function()
+		if before then
+			before:clear(BUDGET)
+		end
+		while self.taking do
+			task.wait() -- the site is not free yet
+		end
+		if mine ~= self.building then
+			return
+		end
+		local place = raise(self, configuration, 3 - self.site, BUDGET)
+		if mine == self.building then
+			self.coming = place
+		else
+			place:clear(BUDGET)
+		end
+	end)
+end
+
+function Scene.ready(self: Scene): boolean
+	return self.coming ~= nil
+end
+
+-- Over to it. Players are the caller's business: whoever has a body gets a new one, at a start place of this arena.
+function Scene.swap(self: Scene)
+	local place = assert(self.coming, "the next arena does not stand yet")
+	local last = leave(self)
+	self:clean()
+	self.coming, self.site = nil, 3 - self.site
+	if last and last.restore then
+		last.restore() -- its light goes at once, so that the next one finds that of the outside
+		last.restore = nil
+	end
+	settle(self, place)
+	if last then
+		self.taking = true
+		task.spawn(function()
+			last:clear(BUDGET)
+			self.taking = false
+		end)
 	end
 end
 
@@ -164,24 +241,34 @@ function Scene.holds(self: Scene, point: Vector3): boolean
 	return self.place == nil or self.place:holds(point)
 end
 
--- Where they enter: at the parts the arena has for it, else on two circles. gate: only those behind it.
-local function placesOf(self: Scene, tag: string, radius: number, count: number, turn: number, gate: number?): { Places.Place }
-	local out: { Places.Place } = {}
-	for _, part in CollectionService:GetTagged(tag) do
-		if part:IsA("BasePart") and part:IsDescendantOf(workspace) and (gate == nil or part:GetAttribute(Places.GATE) == gate) then
-			local flat = part.CFrame.LookVector * FLAT
-			local foot = part.CFrame.Position - Vector3.yAxis * (part.Size.Y / 2)
-			table.insert(out, {
-				frame = CFrame.lookAlong(foot, if flat.Magnitude > 0.1 then flat else Vector3.zAxis), large = part:GetAttribute(Places.LARGE) == true,
-			})
-		end
-	end
-	return if #out > 0 then out else Places.ring(self.options.center, radius, count, turn)
+local function middle(self: Scene): CFrame
+	return if self.place then self.place.center else self.options.center
 end
 
 -- Where a player enters: far from the opponents and beside the others.
 function Scene.start(self: Scene): CFrame
-	return Places.choose(placesOf(self, Places.PLAYER, 30, 12, 0), standing(self, false), standing(self, true))
+	local places: { Places.Place } = {}
+	if self.place then
+		for i, frame in self.place.starts do
+			places[i] = { frame = frame, large = false }
+		end
+	else
+		places = Places.ring(middle(self), 30, 12)
+	end
+	return Places.choose(places, standing(self, false), standing(self, true))
+end
+
+-- Where opponents wait behind this gate, or, where there are no gates, a circle.
+local function waitingPlaces(self: Scene, gate: number?): { Places.Place }
+	if not gate then
+		return Places.ring(middle(self), 24, 8, 0.4)
+	end
+	local g = (self.place :: ArenaPlace.Place).gates[gate]
+	local out: { Places.Place } = {}
+	for i, w in g.entrance.waiting do
+		out[i] = { frame = g.frame * w.at, large = w.large }
+	end
+	return out
 end
 
 -- Opponents ----------------------------------------------------------------------------------------------------------
@@ -211,7 +298,7 @@ end
 function Scene.enter(self: Scene, comer: Encounters.Comer): any
 	local large = (Kit.get(Archetypes[comer.kind].kit).radius or 0) > LARGE
 	local gate = if self.gates then self.gates:next(eyes(self)) else nil
-	local frame = Places.choose(placesOf(self, Places.OPPONENT, 24, 8, 0.4, gate), standing(self, true), standing(self, false), large)
+	local frame = Places.choose(waitingPlaces(self, gate), standing(self, true), standing(self, false), large)
 	local spawn: any = table.clone(comer)
 	spawn.frame = frame
 	spawn.entrance = if gate then entranceOf(self, gate, frame, large) else nil
@@ -234,7 +321,7 @@ end
 
 function Scene.stands(self: Scene, o: any): boolean
 	local f = o.fighter
-	return f ~= nil and f.status.alive and at(f).Y > self.options.center.Y - ABYSS
+	return f ~= nil and f.status.alive and at(f).Y > middle(self).Y - ABYSS
 end
 
 function Scene.leave(self: Scene, o: any)

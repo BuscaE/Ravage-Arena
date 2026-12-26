@@ -17,6 +17,8 @@ local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Arena = require(Lab.Arena)
 local Archetypes = require(Lab.AI.Archetypes)
+local Colosseum = require(Lab.Arenas.Colosseum)
+local Configure = require(Lab.Arenas.Configure)
 local Host = require(Lab.Modes.Host)
 local Scene = require(Lab.Modes.Scene)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
@@ -97,6 +99,7 @@ end)
 local binding: PlayerBinding.PlayerBinding
 local scene = Scene.new({
 	arena = arena, center = CENTER, folder = folder, net = net, group = PlayerBinding.VOXEL_GROUP,
+	fence = PlayerBinding.FENCE_GROUP,
 	isPlayer = function(f: any): boolean
 		return binding.byId[f.id] ~= nil
 	end,
@@ -105,9 +108,9 @@ local scene = Scene.new({
 	end,
 })
 if not plain then
-	scene:build()
+	scene:build(Configure.of(Colosseum))
 end
-Scene.prepare("Player")
+Scene.warm("Player")
 
 local host: Host.Host? = nil
 if auto ~= "Free" then
@@ -119,7 +122,7 @@ if auto ~= "Free" then
 	task.spawn(function()
 		for _, archetype in Archetypes do
 			task.wait(0.3)
-			Scene.prepare(archetype.kit)
+			Scene.warm(archetype.kit)
 		end
 	end)
 end

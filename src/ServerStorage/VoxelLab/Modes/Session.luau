@@ -463,9 +463,9 @@ function Session.step(self: Session, dt: number)
 			end
 		elseif now - self.since > Session.LIMIT then
 			if self.io.warn then
-				self.io.warn("the arena did not stand in time, the match is called off")
+				self.io.warn("the arena did not stand in time, the match begins in the last one")
 			end
-			toHall(self)
+			begin(self)
 		end
 	elseif self.stage == "Match" then
 		play(self, dt)

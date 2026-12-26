@@ -7,7 +7,7 @@ return function(t)
 	end
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local Core, VoxelNet = ReplicatedStorage.VoxelCore, ReplicatedStorage.VoxelNet
-	local Protocol, HudModel = require(VoxelNet.Protocol), require(VoxelNet.HudModel)
+	local Protocol, HudModel, SessionModel = require(VoxelNet.Protocol), require(VoxelNet.HudModel), require(VoxelNet.SessionModel)
 	local Kit, Pose, Weapons, Config = require(Core.Kit), require(Core.Pose), require(Core.Weapons), require(Core.Config)
 	local FLOOR = { CFrame = CFrame.new(0, 19.5, 120), Size = Vector3.new(80, 1, 80) }
 	local LATE = 3 -- frames everything takes
@@ -23,7 +23,8 @@ return function(t)
 		end)
 		P.game, P.frame = G, 0
 		function P.join(name)
-			local player = { Name = name, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+			P.ids = (P.ids or 0) + 1
+			local player = { Name = name, DisplayName = name, UserId = P.ids, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
 			local view = Instance.new("Folder")
 			local c = { player = player, queue = {}, view = view, seq = 0, seen = nil }
 			c.world = ClientWorld.new({ parent = view, pose = Pose, weapons = Weapons, kit = Kit.get, baseVoxelSize = Config.BaseVoxelSize, durability = Config.VoxelDurability, impact = function() end })
@@ -62,6 +63,8 @@ return function(t)
 			return until_ == nil
 		end
 		function P.course() return HudModel.course(G.net:GetAttributes()) end
+		function P.state() return SessionModel.read(G.net:GetAttributes()) end
+		function P.role(c) local p = SessionModel.person(P.state(), c.player.UserId); return p and p.role end
 		function P.phase() return G.net:GetAttribute("Phase") end
 		-- everybody on this screen who is no player
 		function P.opponents(c)
@@ -81,7 +84,7 @@ return function(t)
 			workspace.Gravity = 196.2
 			local G = P.game
 			local queue, C = {}, nil
-			local player = { Name = "me", Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+			local player = { Name = "me", DisplayName = "me", UserId = 1, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
 			P.clients[player] = { queue = queue, player = player, script = true }
 			G.join(player)
 			C = G.client(player)
@@ -139,10 +142,13 @@ return function(t)
 	t.test("server: the script itself runs the waves for players who come, fall and go", function()
 		local P = play()
 		local ok, why = pcall(function()
-			expect.truthy(P.run(1)); expect.truthy(P.phase() == nil or P.phase() == "Empty", `nobody here: {P.phase()}`)
+			P.run(1); expect.equal(P.state().stage, "Hall", "nobody here"); expect.equal(P.phase(), "Empty")
 			local a = P.join("a")
+			local function shown(c) local f = c.world.fighters[c.world.yourId]; return f ~= nil and f.view ~= nil and f.alive end
 			expect.truthy(P.run(3, function() return P.phase() == "Breath" end), "the first breath")
-			expect.truthy(a.world.fighters[a.world.yourId].view, "a body on the screen")
+			expect.truthy(P.run(1, function() return shown(a) end), "a body on the screen")
+			local match = P.state().match
+			expect.equal(match.mode, "Endless"); expect.equal(match.difficulty, "Normal"); expect.equal(match.host, a.player.UserId)
 			local course = P.course()
 			expect.equal(course.wave, 1); expect.truthy(#course.kinds >= 1)
 			expect.equal(#P.opponents(a), 0)
@@ -152,12 +158,12 @@ return function(t)
 			for _, id in P.opponents(a) do
 				expect.truthy((a.world.fighters[id].state.frame.Position - own.state.frame.Position).Magnitude > 20, "far away")
 			end
-			-- a second player joins in the fight; the opponents fall, and the next wave comes
+			-- a second player joins in the fight: watches it, and is in with the next wave
 			local b = P.join("b")
-			P.run(1); expect.truthy(b.world.fighters[b.world.yourId], "a body for the second")
+			P.run(1); expect.equal(P.role(b), "Next"); expect.equal(shown(b), false); expect.truthy(#P.opponents(b) > 0, "sees the fight")
 			local waves = {}
 			local function fight() return `{P.course().title} {P.course().wave}` end
-			for _ = 1, 3 do
+			for i = 1, 3 do
 				local began = fight()
 				expect.truthy(P.run(60, function()
 					for _, id in P.opponents(a) do P.game.probe("cut", id, "Neck") end
@@ -166,21 +172,34 @@ return function(t)
 				expect.truthy(P.run(3, function() return #P.opponents(a) == 0 end), "they lie on this screen too")
 				expect.truthy(P.run(30, function() return P.phase() == "Fight" end), "and another begins")
 				expect.truthy(fight() ~= began, `after {began} comes {fight()}`)
+				expect.equal(P.course().wave, i + 1)
+				expect.equal(P.role(b), "In"); expect.truthy(shown(a) and shown(b), "both have a body")
 				table.insert(waves, fight())
 			end
-			-- both fall: lost, and the same fight begins again with whole bodies
-			local lost = fight()
+			-- one falls: watches, and is back, whole, with the next wave
+			P.game.probe("calm"); P.game.probe("cut", b.world.yourId, "Neck"); P.run(8); P.game.probe("calm")
+			expect.equal(P.phase(), "Fight"); expect.equal(shown(b), false, "not in the middle of it")
+			P.run(60, function() for _, id in P.opponents(a) do P.game.probe("cut", id, "Neck") end; return P.phase() == "Breath" end)
+			expect.truthy(P.run(4, function() return shown(b) end), "back")
+			expect.truthy(P.run(30, function() return P.phase() == "Fight" end))
+			-- both fall: the run is over, and there is a result
+			local reached = P.course().wave
 			P.game.probe("cut", a.world.yourId, "Neck"); P.game.probe("cut", b.world.yourId, "Neck")
-			local fallen = a.world.yourId
 			expect.truthy(P.run(5, function() return P.phase() == "Lost" end), "lost")
-			expect.truthy(P.run(15, function() return P.phase() == "Breath" end), "another try")
-			expect.truthy(P.run(10, function() return a.world.yourId ~= fallen and a.world.fighters[a.world.yourId] ~= nil and a.world.fighters[a.world.yourId].alive end), "whole again")
-			expect.equal(fight(), lost, "the same fight once more")
+			expect.truthy(P.run(10, function() return P.state().stage == "Results" end), "a result")
+			local r = P.state().results
+			expect.equal(r.why, "Fallen"); expect.equal(r.wave, reached); expect.equal(#r.lines, 2); expect.truthy(r.seconds > 30)
+			for _, line in r.lines do expect.equal(line.falls, if line.name == "b" then 2 else 1, line.name) end
+			-- and the next one begins from the start, on a clean floor, with whole bodies
+			expect.truthy(P.run(15, function() return P.phase() == "Breath" and P.state().stage == "Match" end), "another run")
+			expect.truthy(P.run(2, function() return shown(a) and shown(b) end), "whole again")
+			expect.equal(P.course().wave, 1); expect.equal(#P.opponents(a), 0)
+			expect.equal(P.state().people[1].kills, 0)
 			P.leave(b); P.run(1)
 			local bodies = 0
 			for _, f in a.world.fighters do bodies += if f.kit.name == "Player" then 1 else 0 end
 			expect.equal(bodies, 1, "the one who left is gone")
-			P.leave(a); expect.truthy(P.run(3, function() return P.phase() == "Empty" end), "nobody here")
+			P.leave(a); expect.truthy(P.run(10, function() return P.state().stage == "Hall" and P.phase() == "Empty" end), "nobody here")
 			return table.concat(waves, ", ")
 		end)
 		P.stop()
