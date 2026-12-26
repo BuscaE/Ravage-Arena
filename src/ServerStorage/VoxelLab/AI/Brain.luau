@@ -11,6 +11,7 @@ local Body = require(script.Parent.Body)
 local Defence = require(script.Parent.Defence)
 local Footwork = require(script.Parent.Footwork)
 local Mastery = require(script.Parent.Mastery)
+local Ground = require(script.Parent.Ground)
 local Mind = require(script.Parent.Mind)
 local Offence = require(script.Parent.Offence)
 local Perception = require(script.Parent.Perception)
@@ -107,6 +108,7 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 		return
 	end
 	Offence.chances(self, view, now)
+	Ground.corner(self, view, now)
 	if Approach.read(self, view, now) then
 		self.state = "Guard"
 		return
@@ -125,7 +127,7 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 			return
 		end
 	elseif not turn then
-		self.io.release()
+		self.io.release(true)
 	end
 	Footwork.place(self, view, wanted, turn, punishing, now)
 end
@@ -147,13 +149,8 @@ function Brain.react(self: Brain, now: number)
 	Defence.raise(self, now)
 end
 
-function Brain.think(self: Brain, now: number)
+local function decide(self: Mind.Mind, now: number)
 	local fighter = self.fighter
-	if not fighter.status.alive or not fighter.character.active then
-		self.state, self.move, self.face = "Dead", Vector3.zero, nil
-		self.io.release()
-		return
-	end
 	Body.takeStock(self)
 	Senses.observe(self, now)
 	Senses.feel(self, now)
@@ -164,8 +161,9 @@ function Brain.think(self: Brain, now: number)
 
 	local target, seen = Targeting.choose(self, now)
 	self.target = target
+	self.goal = nil
 	if target and seen then
-		self.idle, self.lastAt = false, seen.position
+		self.idle, self.lastAt, self.goal = false, seen.position, seen.position
 	end
 
 	if not Body.weapon(self) then
@@ -195,6 +193,23 @@ function Brain.think(self: Brain, now: number)
 	end
 	if action and action.kind == "Guard" and not action.releasedAt and (not seen or not target) then
 		self.io.request({ kind = "GuardDown" })
+	end
+end
+
+function Brain.think(self: Brain, now: number)
+	local fighter = self.fighter
+	if not fighter.status.alive or not fighter.character.active then
+		self.state, self.move, self.face = "Dead", Vector3.zero, nil
+		self.io.release()
+		return
+	end
+	decide(self, now)
+	local guide = self.io.guide
+	if guide and self.goal and self.move.Magnitude > 0.05 then
+		self.move = guide(self.move, self.goal)
+	end
+	if Ground.heed(self, now) then
+		self.io.release() -- it has something else to do now than its turn
 	end
 end
 

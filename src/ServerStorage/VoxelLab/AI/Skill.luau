@@ -16,12 +16,13 @@ local QUICKEST = 0.17 -- seconds; no eye is quicker, however good
 -- What a value is multiplied by with no skill at all and with all of it; at AVERAGE it is what it was.
 local TIMES: { [string]: { number } } = {
 	reaction = { 1.45, 0.82 }, reflex = { 1.45, 0.85 }, guardDelay = { 2.5, 0.5 }, guardError = { 2, 0.4 },
-	whiff = { 1.7, 0.75 }, recover = { 1.7, 0.75 }, respite = { 1.5, 0.7 }, turnRate = { 0.8, 1.15 }, memory = { 0.7, 1.3 },
+	whiff = { 2, 0.75 }, recover = { 2, 0.75 }, respite = { 1.5, 0.7 }, turnRate = { 0.8, 1.15 }, memory = { 0.7, 1.3 },
 }
 local TEMPER: { [string]: { number } } = {
-	cooldown = { 1.8, 0.7 }, patience = { 1.5, 0.8 }, greet = { 1.4, 0.75 }, shaken = { 1.5, 0.7 },
-	aggression = { 0.6, 1.3 }, mistake = { 2.2, 0.4 }, heavy = { 0.2, 1.4 },
+	cooldown = { 2.6, 0.7 }, patience = { 1.5, 0.8 }, greet = { 1.4, 0.75 }, shaken = { 1.5, 0.7 },
+	aggression = { 0.4, 1.3 }, mistake = { 1, 0.4 }, heavy = { 0.2, 1.4 },
 }
+local BLUNDERS = 0.85 -- share of its blows that somebody without any skill misjudges, whatever it is
 -- Chances to do the right thing: without skill this share of them is left, with all of it they are raised to this power.
 local LEAST, POWER = 0.3, 0.6
 local RIGHT = { "guard", "ward", "brace", "backstep", "roll", "meet", "punish", "wary", "probe" }
@@ -66,6 +67,7 @@ function Skill.at(archetype: Archetypes.Archetype, skill: number, elite: boolean
 	a.rage = likelier(a.rage, s)
 	local temper: any = table.clone(a.temper)
 	shift(temper, TEMPER, s)
+	temper.mistake += math.max(BLUNDERS - temper.mistake, 0) * math.max(1 - s / Skill.AVERAGE, 0)
 	for _, list in { RIGHT, FLOURISH } do
 		for _, key in list do
 			temper[key] = likelier(temper[key], s)

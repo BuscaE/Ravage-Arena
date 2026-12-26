@@ -56,7 +56,7 @@ do not count as flesh for limbs and charge nothing.
 
 **Depth and density: why a monster is not cut in two.** Two numbers of an anatomy, nil for everybody of a man's size, whom every blade goes through as
 before. `clings`: a cut sticks after `DamageProfile.depth / clings` square studs of flesh in that body (voxels touched x one face), its swing ends there
-like at armour, and the impact is told as `Stuck`. `dense`: a blunt blow crushes and cracks that much less of it. `depth` belongs to the weapon
+like at armour, and the impact is told as `Stuck`. `dense`, by bone: each voxel there takes that many times its share of a blunt blow (the Colossus: trunk 3, core 10, legs 1). `depth` belongs to the weapon
 (longsword 4, katana and gladius 3.6, twin blades 2.4, spear 3 to 4, cleaver 7); ultimates have none, nothing holds them. One number per weapon alone
 would not do: among men a Chop touches up to 14 square studs and a cleaver 24, and the waist of a Ravager has 11.
 Measured, blows in a row until dead: longsword Slash at a Ravager 4 to 9 (7 on average, it was 1 to 2), hammer Swing 1 to 6 (3).

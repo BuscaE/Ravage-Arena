@@ -9,17 +9,22 @@ local Perception = require(script.Parent.Perception)
 local Personalities = require(script.Parent.Personalities)
 
 export type State = "Idle" | "Alert" | "Approach" | "Circle" | "Attack" | "Guard" | "Punish" | "Retreat" | "Disarmed" | "Recover" | "Dead"
+-- How dangerous a place is, as Hazards says it: level 0..1; way and out: which way leads out and how many studs; due: seconds
+-- until it strikes, nil for a trap that rests.
+export type Danger = { level: number, way: Vector3, out: number, due: number?, trap: any }
 export type Io = {
 	request: (intent: any) -> (boolean, string?),
 	visible: (from: Vector3, to: Vector3) -> boolean,
 	ready: (weapon: string, move: string) -> boolean, -- is its own move off cooldown
 	claim: (target: any) -> boolean, -- may it go for this one now, or do others have the turn
-	release: () -> (),
+	release: (pausing: boolean?) -> (), -- pausing: only if it stays unready for a while
 	crowded: (target: any) -> boolean, -- others are on the same target: nobody strikes from behind it then
 	spread: (target: any) -> (number, number), -- the side to go to, away from the others on it, and how much (0..1)
 	targets: () -> { any },
 	allies: () -> { any },
 	drops: () -> { any },
+	danger: ((position: Vector3, radius: number, seconds: number) -> Danger?)?, -- nil: the ground is only ground
+	guide: ((wish: Vector3, to: Vector3) -> Vector3)?, -- turns a wish to go somewhere into the way that leads there; nil: straight on
 }
 export type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, yaw: number, stopped: boolean, feintAt: number?, met: Adaptation.Answer,
 	gap: number?, -- where it wants the other to be when the blade comes round; it steps in or back during the windup
@@ -41,8 +46,8 @@ export type Mind = {
 	drawAt: number, pickupAt: number,
 	-- attack
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, punishUntil: number, respiteUntil: number, breathUntil: number,
-	sloppy: number, -- extra studs the next attack is started from
-	intent: Archetypes.Strike?, intentUntil: number, meetAt: number, daring: boolean, -- has made up its mind to go in
+	sloppy: number, -- studs by which it takes the other to be nearer than they are, for the next attack
+	intent: Archetypes.Strike?, intentUntil: number, meetAt: number, shoveAt: number, daring: boolean, -- has made up its mind to go in
 	charging: boolean, -- goes in at a run, not at a walk
 	careful: boolean, -- does not begin a slow blow where a quick one would be there first
 	pressed: number, pressedAt: number, lastBlow: string?, -- how many blows have come lately (fading), and the last of them
@@ -53,9 +58,11 @@ export type Mind = {
 	bounced: number, bouncedOff: string?, bouncedAt: number, -- how often the same blow has bounced off its guard in a row
 	held: string?, counterUntil: number, -- the last swing it felt on its own guard, and how long it may strike back out of it
 	-- ground
+	warned: { [any]: number }, plansAt: number, cornered: boolean, shoves: boolean, -- trap -> when it has understood that it is about to strike; when it next thinks of using one; the other has one at their back; and it goes in to shove them there
 	side: number, sideAt: number, retreatUntil: number, probeAt: number, probeUntil: number,
 	-- nobody about
 	post: Vector3, idle: boolean, waitUntil: number, looks: number, spot: Vector3?, lastAt: Vector3?,
+	goal: Vector3?, -- the place its walking is about, as far as it knows: the other, a lost weapon, a spot to stroll to
 }
 -- One target as it appears at one decision.
 export type View = {
@@ -86,13 +93,14 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0,
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero, drawAt = 0, pickupAt = 0,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0,
-		sloppy = 0, intent = nil, intentUntil = 0, meetAt = 0, daring = false,
+		sloppy = 0, intent = nil, intentUntil = 0, meetAt = 0, shoveAt = 0, daring = false,
 		charging = temper.charge >= 1, careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
 		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,
 		changeAt = 0, nodded = {},
 		braceAt = 0, rollAt = nil, rollFrom = nil, rollAside = false, held = nil, counterUntil = 0, bounced = 0, bouncedOff = nil, bouncedAt = 0,
+		warned = {}, plansAt = 0, cornered = false, shoves = false,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0, retreatUntil = 0, probeAt = 0, probeUntil = 0,
-		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil,
+		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil, goal = nil,
 	}
 end
 
