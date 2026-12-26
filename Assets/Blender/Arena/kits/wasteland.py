@@ -75,7 +75,7 @@ def crater_rim():
     p = Piece("CraterRim", "The torn edge of a crater 48 across.")
     for k in range(8):
         around = turn("Y", 45 * k + 22.5 + (5 if k % 2 else -4))
-        p.box(f"Rim{k + 1}", (10 + k % 3 * 2, 1.2, 2.6), tuple(around @ v(0, 0.15, 26.2)), DARK, "Slate", rotation=around @ turn("Z", 4 if k % 2 else -5))
+        p.box(f"Rim{k + 1}", (10 + k % 3 * 2, 1.2, 2.6), tuple(around @ v(0, -0.45, 26.2)), DARK, "Slate", rotation=around @ turn("Z", 4 if k % 2 else -5))
     p.finish()
 
 
@@ -159,12 +159,13 @@ def fire_vent():
     for k, (w, h, r) in enumerate(((3.6, 4.4, 0), (2.6, 6, 45), (1.4, 6.9, 20))):
         p.box(f"Flame{k + 1}", (w, h, w), (0, h / 2, 0), EMBER if k < 2 else (255, 250, 225), "Neon", rotation=turn("Y", r), group="Flames", **FLAT)
     p.hidden = ("Flames",)
+    p.points["Mouth"] = (0, 0.1, 0)
     p.finish()
 
 
 def crumbling_ground():
-    p = Piece("CrumblingGround", "A crust 10 x 10, 1.3 above the ground: one step up. Under weight the Slab sinks to it and what is left is Broken.")
-    for k, (w, d, x, z, r) in enumerate(((5.6, 5.2, -2.1, -2.2, 0), (4.4, 5.4, 2.6, -2.1, 0), (5, 4.6, -2.4, 2.6, 0), (5, 4.6, 2.4, 2.6, 0))):
+    p = Piece("CrumblingGround", "A crust 10 x 8, 1.3 above the ground: one step up. Under weight the Slab sinks to it and what is left is Broken.")
+    for k, (w, d, x, z, r) in enumerate(((5.6, 4.2, -2.1, -1.8, 0), (4.4, 4.4, 2.7, -1.7, 0), (5, 3.6, -2.4, 2.1, 0), (5, 3.4, 2.4, 2.2, 0))):
         p.box(f"Plate{k + 1}", (w - 0.2, 1.3, d - 0.2), (x, -1.3, z), CRUST, "Slate", group="Slab")
         p.box(f"Shard{k + 1}", (w * 0.8, 0.5, d * 0.8), (x, -1.2, z), DARK, "Slate", rotation=turn("Y", 14 - 9 * k) @ turn("Z", 4 - 3 * k), group="Broken", **FLAT)
     p.hidden = ("Broken",)
@@ -180,6 +181,8 @@ def drum():
     p.post("Lid", (2.1, 0.2), (0, 3.5, 0), BLACK, group="Drum")
     p.post("Burn", (9, 0.2), (0, -0.12, 0), BLACK, group="Scorch", **FLAT)
     p.hidden = ("Scorch",)
+    p.points["Leak"] = (0, 3.7, 0)
+    p.body = ((2.8, 3.7, 2.8), (0, 1.85, 0))
     p.finish()
 
 
@@ -189,8 +192,8 @@ def ruin():
     p.box("Side", (3.4, 13, 6), (-3.4, 0, 0.6), STONE, "Slate")
     p.box("Foot", (11, 1.4, 7.4), (0, 0, 1), SEAM, "Slate")
     p.box("Lean", (6, 4, 3), (2, 10, 2.6), STONE, "Slate", rotation=turn("X", -14))
-    for k, (x, y, z, s) in enumerate(((-2.6, 33, -9, 3.4), (1.8, 36, -12, 4), (0.4, 31, -6.6, 2.8), (3, 39, -8, 2.4))):
-        p.box(f"Stone{k + 1}", (s, s * 0.8, s), (x, y, z), STONE, "Slate", rotation=turn("Y", 30 * k) @ turn("X", 20), group="Stones")
+    for k, (x, z, s) in enumerate(((-2.6, -9, 3.4), (1.8, -12, 4), (0.4, -6.6, 2.8), (3, -8, 2.4))):
+        p.box(f"Stone{k + 1}", (s, s * 0.8, s), (x, 30 + s * 0.4, z), STONE, "Slate", rotation=turn("Y", 30 * k) @ turn("X", 20), group="Stones")
     for k, (x, z, s) in enumerate(((-2.6, -9, 3), (2, -12, 3.6), (0.6, -6.4, 2.4), (3.2, -8.4, 2))):
         p.box(f"Shard{k + 1}", (s, 0.8, s * 0.8), (x, 0.4, z), STONE, "Slate", rotation=turn("Y", 40 * k), group="Shards", **FLAT)
     p.hidden = ("Stones", "Shards")

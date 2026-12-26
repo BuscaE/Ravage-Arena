@@ -9,7 +9,7 @@ local Trap = require(script.Parent.Parent.Trap)
 
 local HIGH, THICK = 3.2, 0.36 -- studs
 local BEAM = {
-	id = "Sweep", kind = "Cut", damage = 130, minSpeed = 0, mass = 0, impulse = 0.1, stagger = 0.5, shove = 7, maxCells = 70,
+	id = "Sweep", kind = "Cut", damage = 130, minSpeed = 0, mass = 0, impulse = 0.1, stagger = 0.5, shove = 7, maxCells = 45,
 } :: Weapons.DamageProfile
 
 local Sweep: Trap.Kind = {

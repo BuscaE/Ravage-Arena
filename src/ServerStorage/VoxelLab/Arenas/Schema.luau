@@ -22,7 +22,8 @@ export type Trap = { id: string, kind: string, at: CFrame, size: Vector3, turn: 
 -- Where opponents come in. at: the threshold on the ground, looking into the arena. waiting: where they stand before, seen from it;
 -- large: there is room for a monster. width, height: what fits through.
 -- piece: what is built there; its groups that move (`moves` in its data) are what opens. Shut, one box of width x height x 1.2 stands for them, its middle
--- 1.4 studs behind the threshold. room: the piece behind it, with the same origin. behind: what is free there: width, height,
+-- 1.4 studs behind the threshold. room: the piece behind it, with the same origin; where the entrance stays shut and is not made of
+-- bars (a group Grille), nobody sees it and it is left out. behind: what is free there: width, height,
 -- and studs from the threshold to the back wall; it does not shut while somebody is in it. Entrances are for opponents only: across
 -- every threshold stands an unseen fence that stops players and nothing else (ArenaPlace), so nobody has to draw it.
 export type Entrance = {

@@ -20,11 +20,14 @@ end
 -- One gallery: at its middle on the ground, its back to the wall, the ramp towards +Z.
 local GALLERY = CFrame.new(-WIDTH / 2 + 6.5, 0, -22)
 local half: { Schema.Item } = {
-	{ piece = "HallWindow", at = south(-24) }, { piece = "HallWindow", at = south(0) }, { piece = "HallWall", at = south(48) },
+	{ piece = "HallWindow", at = south(-24) }, { piece = "HallWall", at = south(48) },
 	{ piece = "HallWall", at = west(0) },
 	{ piece = "Gallery", at = GALLERY },
 }
 local items = Draw.turned(half, 2)
+-- The one thing that is not the same on both sides: in the south a furnace burns, so that everybody knows at a glance where he stands.
+table.insert(items, { piece = "HallFurnace", at = south(0) })
+table.insert(items, { piece = "HallWindow", at = CFrame.Angles(0, math.pi, 0) * south(0) })
 table.insert(items, { piece = "HallFloor", at = CFrame.identity })
 table.insert(items, { piece = "HallCeiling", at = CFrame.identity })
 
@@ -67,7 +70,7 @@ UPPER.piece = "HallUpperDoor"
 twice({ "WestGallery", "EastGallery" }, west(-24) + Vector3.new(0, RISE, 0), UPPER)
 
 local definition: Schema.Definition = {
-	name = "Underground", title = "The Underground", light = "Afternoon", -- its own light comes with the fine pieces
+	name = "Underground", title = "The Underground", light = "Underground",
 	items = items, ground = ground, entrances = entrances,
 	layouts = { require(script.Parent.Layouts.AssemblyLine), require(script.Parent.Layouts.PumpHall), require(script.Parent.Layouts.ContainerYard) },
 	within = Draw.hall(WIDTH - 5.4, LENGTH - 5.4), edge = "Wall",

@@ -1,5 +1,6 @@
 """Runs the session with several real clients (UnitTest/Multiplayer) in Studio and prints its report.
     tools/multiplayer.py [slow] [phases, separated by commas] [clients]
+    tools/multiplayer.py match [slow] [run,duel,left,free,gone] [clients]    whole matches between players (UnitTest/MatchSession)
 slow: over a simulated mobile line. That setting belongs to the user's Studio and outlives it, so it is read before and put
 back afterwards by a call of its own, whatever became of the session."""
 import json, sys
@@ -20,10 +21,11 @@ def line(values=None):
 def main():
     args = sys.argv[1:]
     slow = "slow" in args
-    rest = [a for a in args if a != "slow"]
+    match = "match" in args
+    rest = [a for a in args if a not in ("slow", "match")]
     clients = next((int(a) for a in rest if a.isdigit()), 2)
     phases = next((a.split(",") for a in rest if not a.isdigit()), None)
-    options = f"combat = true, clients = {clients}, seconds = 15" + ("" if phases is None else ", phases = { " + ", ".join(json.dumps(p) for p in phases) + " }")
+    options = f"combat = true, clients = {clients}, seconds = 15" + (", match = true" if match else "") + ("" if phases is None else f", {'parts' if match else 'phases'} = {{ " + ", ".join(json.dumps(p) for p in phases) + " }")
     before = line()
     print("line before", before)
     try:

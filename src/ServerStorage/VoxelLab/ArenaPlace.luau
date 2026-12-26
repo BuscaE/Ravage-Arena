@@ -131,15 +131,7 @@ end
 -- A set piece. Fire is for the clients to draw: particles are not sent, only the emitter is.
 local function put(self: Place, piece: string, at: CFrame): Model
 	local model = ArenaPiece.build(piece, at)
-	local body, own = Footprint.body(piece)
-	if body and not own then
-		hollow(model)
-		unseen("Body", body.size, at * body.at).Parent = model
-	end
-	local flame = (model.PrimaryPart :: BasePart):FindFirstChild("Flame")
-	if flame then
-		ArenaLight.fire(flame :: Attachment)
-	end
+	ArenaLight.points(model.PrimaryPart :: BasePart, self.configuration.light)
 	model.Parent = self.model
 	return model
 end
@@ -205,8 +197,8 @@ local function enclose(self: Place)
 	end
 end
 
--- What shuts an entrance, and what lies behind it.
-local function entrance(self: Place, e: Schema.Entrance): Gate
+-- What shuts an entrance, and what lies behind it. stays: it never opens; then only bars show the room.
+local function entrance(self: Place, e: Schema.Entrance, stays: boolean): Gate
 	local at = self.center * e.at
 	local model = ArenaPiece.build(e.piece, at)
 	for _, name in Footprint.moves(e.piece) do
@@ -221,7 +213,7 @@ local function entrance(self: Place, e: Schema.Entrance): Gate
 	model:SetAttribute("Since", 0)
 	model:AddTag(GateMotion.TAG)
 	model.Parent = self.model
-	if e.room then
+	if e.room and (Footprint.barred(e.piece) or not stays) then
 		put(self, e.room, at)
 	end
 	fence(self, at, e.width + 1, e.height, 1)
@@ -300,7 +292,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		breathe()
 	end
 	for i, e in configuration.entrances do
-		self.gates[i] = entrance(self, e)
+		self.gates[i] = entrance(self, e, false)
 		for _, w in e.waiting do
 			local p = spot(self, Places.OPPONENT, self.gates[i].frame * w.at)
 			p:SetAttribute(Places.GATE, i)
@@ -309,7 +301,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		breathe()
 	end
 	for _, e in configuration.closed do
-		entrance(self, e)
+		entrance(self, e, true)
 		breathe()
 	end
 	if configuration.edge == "Fence" then
