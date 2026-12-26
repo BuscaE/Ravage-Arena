@@ -21,7 +21,7 @@ local function timely(self: Mind.Mind, view: Mind.View, coming: number, now: num
 	for _, s in self.archetype.strikes[view.weapon :: string] or {} do
 		local windup = Offence.windup(self, view.weapon :: string, s.move)
 		local arrival = view.distance - coming * (windup + 0.06)
-		if not s.shin and windup <= lead and arrival >= s.near - 0.4 and arrival <= s.far then
+		if windup <= lead and arrival >= s.near - 0.4 and arrival <= s.far then
 			return true
 		end
 	end
@@ -35,7 +35,7 @@ function Approach.read(self: Mind.Mind, view: Mind.View, now: number): boolean
 	if coming < COMING or not seen.weapon or seen.action == "Attack" or seen.action == "Stagger" then
 		return false
 	end
-	if view.weapon and now >= self.meetAt and timely(self, view, coming, now) then
+	if view.weapon and now >= self.meetAt and (self.charging or Mind.sized(self, view.target, now)) and timely(self, view, coming, now) then
 		self.meetAt = now + AGAIN
 		if self.rng:NextNumber() < temper.meet then
 			self.punishUntil, self.nextAttack = now + 0.5, now

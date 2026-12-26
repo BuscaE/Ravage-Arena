@@ -10,7 +10,8 @@ export type Temper = {
 	aggression: number, -- chance per decision to start an attack that is possible
 	cooldown: Range, -- rest after an attack
 	patience: number, -- seconds of holding back in reach before it attacks anyway
-	greet: Range, -- sizes a newcomer up this long before the first blow
+	greet: Range, -- sizes a newcomer up this long, a few steps away, before the first blow
+	charge: number, -- share of its attacks, after the first, for which it comes at a run; 1: that one too
 	meet: number, -- chance to strike at somebody who rushes in
 	punish: number, -- chance to use an opening it noticed
 	chain: number, -- chance to go on with a combo at each link
@@ -46,7 +47,7 @@ local Personalities = {}
 
 local CHANCES: { [string]: boolean } = {
 	bold = true, yield = true,
-	aggression = true, meet = true, punish = true, chain = true, feint = true, heavy = true, mistake = true, kick = true,
+	aggression = true, meet = true, punish = true, charge = true, chain = true, feint = true, heavy = true, mistake = true, kick = true,
 	guard = true, ward = true, brace = true, backstep = true, roll = true, wary = true, leave = true, flinch = true, probe = true, walk = true, circle = true,
 }
 local LIMB = 0.4 -- how much one lost limb counts, against losing WHOLE of all voxels
@@ -61,7 +62,7 @@ Personalities.all = {
 				aggression = 2.2, cooldown = 0.5, patience = 0.45, greet = 0.35, chain = 1.4, feint = 0.6, punish = 1.3,
 				guard = 0.5, ward = 0.25, brace = 0.4, backstep = 0.3, roll = 0.6, wary = 0.2, leave = 0.4, flinch = 0.3, walk = 1.25, probe = 0.4,
 			},
-			plus = { preferred = -0.7, meet = 0.25 },
+			plus = { preferred = -0.7, meet = 0.25, charge = 1 },
 		},
 	},
 	-- Lets the other come, guards, and answers what it has stopped.
@@ -96,7 +97,7 @@ Personalities.all = {
 	Berserker = {
 		calm = {
 			times = { aggression = 1.4, cooldown = 0.8, patience = 0.7, greet = 0.6, guard = 0.6, ward = 0.4, brace = 0.5, backstep = 0.3, roll = 0.5, wary = 0.4, leave = 0.5, flinch = 0.4, feint = 0.6 },
-			plus = { preferred = -0.3 },
+			plus = { preferred = -0.3, charge = 1 },
 		},
 		hurt = {
 			times = { aggression = 2.5, cooldown = 0.25, patience = 0.25, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0, flinch = 0, feint = 0, probe = 0, walk = 1.4 },

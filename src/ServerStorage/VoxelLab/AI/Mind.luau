@@ -34,7 +34,7 @@ export type Mind = {
 	reaction: number, reactionAt: number,
 	noticed: { { by: any, seen: Perception.Seen, due: number } }, -- swings seen starting, understood when due
 	judged: { [any]: string }, opened: { [any]: string }, -- fighter -> the last swing and opening weighed
-	limbs: { [any]: number }, met: { [any]: boolean }, -- fighter -> the arms and legs it was last seen with; who has been sized up
+	limbs: { [any]: number }, met: { [any]: number }, -- fighter -> the arms and legs it was last seen with; when it will have been sized up
 	flinchAt: number, attacker: any?, attackerUntil: number,
 	-- body
 	heading: Vector3, face: Vector3?, move: Vector3, -- where it looks, wants to look, and walks (0..1 of full speed)
@@ -43,6 +43,7 @@ export type Mind = {
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, punishUntil: number, respiteUntil: number, breathUntil: number,
 	sloppy: number, -- extra studs the next attack is started from
 	intent: Archetypes.Strike?, intentUntil: number, meetAt: number, daring: boolean, -- has made up its mind to go in
+	charging: boolean, -- goes in at a run, not at a walk
 	careful: boolean, -- does not begin a slow blow where a quick one would be there first
 	pressed: number, pressedAt: number, lastBlow: string?, -- how many blows have come lately (fading), and the last of them
 	-- defence
@@ -74,9 +75,10 @@ Mind.FLAT = Vector3.new(1, 0, 1)
 function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io, personality: string?, learns: Adaptation.Options?): Mind
 	local flinch = fighter.character.now.flinch
 	local character = personality or archetype.personality
+	local temper = Personalities.temper(archetype.temper, character, 0)
 	return {
 		fighter = fighter, archetype = archetype, rng = rng, io = io,
-		personality = character, temper = Personalities.temper(archetype.temper, character, 0), hurt = 0,
+		personality = character, temper = temper, hurt = 0,
 		memory = if learns then Adaptation.new(learns) else nil,
 		state = "Idle", tracks = {}, target = nil,
 		reaction = Mind.draw(rng, archetype.reaction), reactionAt = 0,
@@ -85,7 +87,7 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero, drawAt = 0, pickupAt = 0,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0,
 		sloppy = 0, intent = nil, intentUntil = 0, meetAt = 0, daring = false,
-		careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
+		charging = temper.charge >= 1, careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
 		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,
 		changeAt = 0, nodded = {},
 		braceAt = 0, rollAt = nil, rollFrom = nil, rollAside = false, held = nil, counterUntil = 0, bounced = 0, bouncedOff = nil, bouncedAt = 0,
@@ -103,6 +105,11 @@ local PRESSED = 1.4 -- seconds in which half of it is forgotten that a blow has 
 -- How many blows have come its way lately, as far as it still minds.
 function Mind.pressure(self: Mind, now: number): number
 	return self.pressed * 0.5 ^ ((now - self.pressedAt) / PRESSED)
+end
+
+-- Has it taken the measure of this one? Before that it does not attack.
+function Mind.sized(self: Mind, target: any, now: number): boolean
+	return now >= (self.met[target] or math.huge)
 end
 
 function Mind.turned(v: Vector3, degrees: number): Vector3

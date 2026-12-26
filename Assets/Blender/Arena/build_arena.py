@@ -27,7 +27,7 @@ STONE, PALE, DARK, SHADE = (190, 162, 124), (212, 186, 146), (142, 118, 92), (52
 FACE = (170, 143, 110)  # the lower wall, behind the bodies: quieter than what lies above it
 BASALT, ASH, SOOT = (108, 101, 101), (148, 138, 130), (76, 70, 73)  # the pillars: darker than sand and wall, to be found at a glance
 IRON, EDGE = (66, 72, 88), (116, 124, 142)
-WOOD, SPLIT = (104, 70, 46), (142, 102, 66)
+WOOD, SPLIT, ROPE = (104, 70, 46), (142, 102, 66), (158, 142, 112)
 CLOTH, FOLD, IVORY = (132, 30, 36), (96, 22, 30), (228, 214, 182)
 COAL, EMBER, FLAME = (40, 34, 36), (255, 190, 84), (255, 222, 138)  # golden: orange is the colour of wounds, and only theirs
 
@@ -162,7 +162,7 @@ def barricade():
     # Its back is what the players see from where they begin: lashed posts, two boards across, and the shield of somebody
     # who stood here before.
     for k, (x, y) in enumerate(((-4, 4), (0.2, 3.5), (4.1, 4.3))):
-        p.post(f"Rope{k + 1}", (1.12, 0.55), (x, y, 0.4), IVORY, "Fabric", **kw)
+        p.post(f"Rope{k + 1}", (1.12, 0.55), (x, y, 0.4), ROPE, "Fabric", **kw)
     for k, (x, tilt) in enumerate(((-1.9, 34), (2.2, -34))):
         p.box(f"Cross{k + 1}", (0.6, 4.6, 0.24), (x, 2.5, 0.98 + 0.02 * k), SPLIT, "Wood", rotation=turn("Z", tilt), **kw)
     lean = turn("X", -16)
