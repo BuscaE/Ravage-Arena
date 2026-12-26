@@ -70,7 +70,19 @@ return function(t)
 		local before = P.fighter().character.now.frame.Position
 		P.wish = Vector3.new(1, 0, 0); P.run(0.6)
 		expect.truthy((P.fighter().character.now.frame.Position - before).Magnitude > 2, "walks")
-		P.client.press("Menu"); P.run(0.3)
+		-- a click on the button of the menu is not a blow as well; beside it it is one
+		P.wish = Vector3.zero; P.run(0.4)
+		local function strikes()
+			P.client.press("Attack1")
+			local struck = P.run(0.5, function() local a = P.fighter().machine.action; return a ~= nil and a.kind == "Attack" end)
+			P.run(1.5)
+			return struck
+		end
+		local button = P.gui("CombatHud").Menu
+		expect.equal(button.Selectable, false, "a pad does not wander to it")
+		here.touch(button, "MouseEnter"); expect.equal(strikes(), false, "over the button")
+		here.touch(button, "MouseLeave"); expect.equal(strikes(), true, "beside it")
+		here.touch(button, "Activated"); P.run(0.3); P.wish = Vector3.new(1, 0, 0)
 		expect.equal(P.gui("CombatMenu").Enabled, true)
 		before = P.fighter().character.now.frame.Position; P.run(0.5)
 		expect.truthy((P.fighter().character.now.frame.Position - before).Magnitude < 0.6, "nobody walks while they read")

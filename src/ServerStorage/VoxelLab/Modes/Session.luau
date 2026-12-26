@@ -14,6 +14,7 @@ export type Someone = {
 	loaded: boolean, -- its game has loaded and answers
 	fighter: number, alive: boolean, -- 0, false: no body
 	whole: number, -- share of the body that is left
+	blind: boolean?, -- the client does not show this body yet
 }
 export type Io = {
 	now: () -> number, -- server time
@@ -180,7 +181,7 @@ local function begin(self: Session)
 			local out: { Course.Player } = {}
 			for _, p in self.people do
 				if self.seats[p.id].role == "In" then
-					table.insert(out, { id = p.id, alive = p.alive, fighter = p.fighter, whole = p.whole })
+					table.insert(out, { id = p.id, alive = p.alive, fighter = p.fighter, whole = p.whole, blind = p.blind })
 				end
 			end
 			return out

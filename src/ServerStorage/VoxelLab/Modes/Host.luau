@@ -179,7 +179,7 @@ local function people(self: Host): { Session.Someone }
 		out[i] = {
 			id = player.UserId, name = player.DisplayName, loaded = self.heard[player] == true and self.binding:loaded(player),
 			fighter = if fighter then fighter.id else 0, alive = fighter ~= nil and fighter.status.alive,
-			whole = self.binding:whole(player),
+			whole = self.binding:whole(player), blind = fighter ~= nil and not self.binding:awake(fighter, os.clock()),
 		}
 	end
 	return out
