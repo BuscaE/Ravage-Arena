@@ -68,6 +68,7 @@ Locomotion.ROLL = table.freeze({ time = 0.55, distance = 7, evadeFrom = 0.06, ev
 -- the pace at which the feet take over, so that a roll runs on into a walk instead of stopping dead.
 local PUSH_OFF, OVER, RISING = 0.05, 0.26, 3
 local CATCH_UP = 0.1 -- seconds of a ride that somebody who hears of it late makes good at once
+local AIMED = 0.18 -- seconds before a dash from which its direction stands: by then everybody else knows it as well
 local NEW_RIDE = 0.1 -- seconds its action time must fall back to be another ride, not a clock put right
 local ROLL_REST = Locomotion.ROLL.time - OVER
 local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER - PUSH_OFF / 2 + ROLL_REST / 2)
@@ -312,7 +313,11 @@ end
 -- t: action time at the start of this slice; negative while the action has not begun.
 local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number, h: number): Vector3
 	local action = input.action
+	local face = input.face
 	if action and rides(action) then
+		if action.kind == "Attack" and t + h > action.startup - AIMED and t < action.startup then
+			face = nil
+		end
 		-- What has been travelled is remembered, so the distance is exact whatever the caller's clock does between steps.
 		if not s.rideT or t + h < s.rideT - NEW_RIDE then
 			s.ride = Locomotion.carried(action, t - CATCH_UP)
@@ -330,7 +335,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 		s.rideT = nil
 	end
 	local factor, lunge = Locomotion.combat(action, math.max(t, 0))
-	turnTo(s, input.face, p.turn, h)
+	turnTo(s, face, p.turn, h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
 		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1))

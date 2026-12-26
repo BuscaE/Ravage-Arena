@@ -12,10 +12,13 @@
 
 local Protocol = {}
 
-Protocol.VERSION = 3
+Protocol.VERSION = 4
 Protocol.FOLDER = "CombatNet"
+-- How the game stands, as attributes of the folder: Phase (Encounters.Phase), Title, Wave, Waves, Left, Kinds (comma separated),
+-- Boss, Until (server time at which the phase ends, 0: when it is decided), Return (seconds after which the fallen come back
+-- into a running fight).
 Protocol.PIECES = { "Combat", "Structures" } -- where in workspace severed parts, corpses and dropped weapons lie
-Protocol.PIECE = table.freeze({ stamp = "Stamp", of = "Of", by = "By" }) -- attributes of each, see Replicator.mark
+Protocol.PIECE = table.freeze({ stamp = "Stamp", of = "Of", by = "By", parts = "Parts" }) -- attributes of each, see Replicator.mark
 -- Move names by wire index. Fixed, so it does not depend on which weapon is held; append only.
 Protocol.MOVES = table.freeze({
 	"Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash",
@@ -91,11 +94,13 @@ export type Spawn = {
 export type Body = {
 	type: "body", id: number, stamp: number, by: number?, rev: number, occupancy: buffer, cracks: buffer, supports: { Support },
 	destroyed: { number }, velocity: Vector3, flinch: Flinch?,
+	-- so many pieces came off that the engine will bring, and which of the cells that went are in them (packFates)
+	pieces: number?, fates: buffer?,
 }
 -- time: server time of the change; startTime: server time at which actionT was 0.
 export type ActionChange = { type: "action", id: number, time: number, startTime: number, action: Action? }
 -- alive: the fighter is still a posed body; false once it has been left to physics.
-export type StatusChange = { type: "status", id: number, stamp: number, by: number?, alive: boolean, missing: { string } }
+export type StatusChange = { type: "status", id: number, stamp: number, by: number?, alive: boolean, missing: { string }, pieces: number? }
 export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string? }
 export type Removed = { type: "removed", id: number }
 export type Shove = { type: "shove", stamp: number, velocity: Vector3 }
@@ -111,7 +116,7 @@ export type Loadout = { type: "loadout", places: { [number]: string } } -- place
 export type Vitals = { type: "vitals", stamp: number, stamina: number, rest: number, meters: { [string]: number } }
 -- What you asked for with this sequence number did not happen.
 export type Refused = { type: "refused", seq: number, reason: string }
-export type Grown = { type: "grown", id: number, growth: Growth? } -- nil: back to its own size
+export type Grown = { type: "grown", stamp: number, id: number, growth: Growth? } -- nil: back to its own size
 export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout
 
 local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip", "Roll" }
@@ -309,6 +314,21 @@ function Protocol.decodeHello(value: unknown): number?
 		return nil
 	end
 	return buffer.readu8(value, 1)
+end
+
+-- "This body is on my screen now": told once for each body a player gets. Goes the way of the hello.
+function Protocol.encodeSeen(id: number): buffer
+	local b = buffer.create(3)
+	buffer.writeu8(b, 0, 2)
+	buffer.writeu16(b, 1, id)
+	return b
+end
+
+function Protocol.decodeSeen(value: unknown): number?
+	if type(value) ~= "buffer" or buffer.len(value) ~= 3 or buffer.readu8(value, 0) ~= 2 then
+		return nil
+	end
+	return buffer.readu16(value, 1)
 end
 
 -- Motion -------------------------------------------------------------------------------------------------------
@@ -521,10 +541,15 @@ function Protocol.encode(message: Message): buffer
 		if flinch then
 			f32(w, flinch.at); f32(w, flinch.yaw); f32(w, flinch.power)
 		end
+		local pieces = if m.fates then math.min(m.pieces or 0, 255) else 0
+		u8(w, pieces)
+		if m.fates and pieces > 0 then
+			blob(w, m.fates)
+		end
 	elseif m.type == "action" then
 		u16(w, m.id); f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action)
 	elseif m.type == "status" then
-		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u8(w, if m.alive then 1 else 0); writeNames(w, m.missing)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u8(w, if m.alive then 1 else 0); writeNames(w, m.missing); u8(w, math.min(m.pieces or 0, 255))
 	elseif m.type == "equipped" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); word(w, m.weapon); word(w, m.hand)
 	elseif m.type == "removed" then
@@ -562,7 +587,7 @@ function Protocol.encode(message: Message): buffer
 	elseif m.type == "refused" then
 		u16(w, m.seq % 65536); word(w, m.reason)
 	elseif m.type == "grown" then
-		u16(w, m.id); writeGrowth(w, m.growth)
+		u16(w, m.stamp); u16(w, m.id); writeGrowth(w, m.growth)
 	end
 	return done(w)
 end
@@ -613,9 +638,11 @@ function readers.body(r)
 		local yaw = rf32(r)
 		flinch = { at = at, yaw = yaw, power = rf32(r) }
 	end
+	local pieces = ru8(r)
+	local fates = if pieces > 0 then rblob(r) else nil
 	return {
 		type = "body", id = id, stamp = stamp, by = by, rev = rev, occupancy = occupancy, cracks = cracks, supports = supports,
-		destroyed = destroyed, velocity = velocity, flinch = flinch,
+		destroyed = destroyed, velocity = velocity, flinch = flinch, pieces = if pieces > 0 then pieces else nil, fates = fates,
 	}
 end
 function readers.action(r)
@@ -625,7 +652,9 @@ end
 function readers.status(r)
 	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
 	local alive = ru8(r) == 1
-	return { type = "status", id = id, stamp = stamp, by = by, alive = alive, missing = readNames(r) }
+	local missing = readNames(r)
+	local pieces = ru8(r)
+	return { type = "status", id = id, stamp = stamp, by = by, alive = alive, missing = missing, pieces = if pieces > 0 then pieces else nil }
 end
 function readers.equipped(r)
 	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
@@ -679,7 +708,7 @@ function readers.refused(r)
 	return { type = "refused", seq = seq, reason = rword(r) or "" }
 end
 function readers.grown(r)
-	return { type = "grown", id = ru16(r), growth = readGrowth(r) }
+	return { type = "grown", stamp = ru16(r), id = ru16(r), growth = readGrowth(r) }
 end
 
 function Protocol.decode(value: unknown): Message?
@@ -756,6 +785,42 @@ function Protocol.applyOccupancy(grid: any, bits: buffer): { number }?
 		g:damage(idx, 255)
 	end
 	return gone
+end
+
+-- Of the cells that have gone since the occupancy was `before`, ascending: one bit each, set if it was not destroyed but is
+-- in a piece.
+function Protocol.packFates(grid: any, before: buffer, destroyed: { [number]: boolean }): buffer
+	local g = grid :: Grid
+	local bits = buffer.create(g.cells // 8 + 1)
+	local bit, gone = 0, 0
+	for idx = 0, g.cells - 1 do
+		local state = buffer.readu8(g.state, idx)
+		if state ~= 0 then
+			if state ~= 1 and bit32.extract(buffer.readu8(before, bit // 8), bit % 8) == 1 then
+				if not destroyed[idx] then
+					buffer.writeu8(bits, gone // 8, bit32.bor(buffer.readu8(bits, gone // 8), bit32.lshift(1, gone % 8)))
+				end
+				gone += 1
+			end
+			bit += 1
+		end
+	end
+	local out = buffer.create((gone + 7) // 8)
+	buffer.copy(out, 0, bits, 0, buffer.len(out))
+	return out
+end
+
+-- Those of the cells that have gone (applyOccupancy) that are in a piece.
+function Protocol.inPieces(gone: { number }, fates: buffer): { number }
+	local out: { number } = {}
+	if (#gone + 7) // 8 == buffer.len(fates) then
+		for i, idx in gone do
+			if bit32.extract(buffer.readu8(fates, (i - 1) // 8), (i - 1) % 8) == 1 then
+				table.insert(out, idx)
+			end
+		end
+	end
+	return out
 end
 
 -- Marks cracked cells. Returns those that were not marked before.

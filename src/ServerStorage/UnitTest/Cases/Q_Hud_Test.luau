@@ -82,6 +82,44 @@ return function(t)
 		expect.equal(HudModel.after({ "Longsword" }, "Longsword"), nil); expect.equal(HudModel.after({ nil, "Katana" }, nil), 2); expect.equal(HudModel.after({}, nil), nil)
 	end)
 
+	t.test("hud: the course of the game in words: who comes, the fight, its end, and what a fallen player waits for", function()
+		local model = HudModel.new()
+		local function course(phase, extra)
+			local a = { Phase = phase, Title = "The Pit", Wave = 1, Waves = 6, Left = 2, Kinds = "Gladiator,Raider,Raider", Until = 0, Return = 20, Boss = false }
+			for k, v in extra or {} do a[k] = v end
+			return HudModel.course(a)
+		end
+		expect.equal(HudModel.course({}), nil, "a server without encounters"); expect.equal(course("Empty"), nil)
+		local word, count = model:word(course("Breath", { Until = 108 }), true, 100)
+		expect.equal(word.strength, 0, "it comes up"); expect.equal(count, nil)
+		word = model:word(course("Breath", { Until = 108 }), true, 101.5)
+		expect.equal(word.title, "THE PIT"); expect.equal(word.below, "Gladiator, Raider x2 in 7"); expect.equal(word.strength, 1)
+		expect.equal(model:word(course("Breath", { Wave = 3 }), true, 102).title, "WAVE 3 OF 6")
+		expect.equal(model:word(course("Breath", { Boss = true, Kinds = "Ravager,Gladiator" }), true, 102).title, "THE RAVAGER")
+		word, count = model:word(course("Fight"), true, 108); expect.equal(count, "WAVE 1 / 6   2 LEFT")
+		word = model:word(course("Fight"), true, 109); expect.equal(word.title, "FIGHT")
+		expect.equal(model:word(course("Fight"), true, 111), nil, "it goes again")
+		-- fallen: first the own end, then how long it lasts
+		expect.equal(model:word(course("Fight"), false, 120), nil); expect.equal(model:word(course("Fight"), false, 122), nil)
+		word, count = model:word(course("Fight"), false, 125)
+		expect.equal(word.title, "FALLEN"); expect.equal(word.below, "Back in 15, or with the next wave"); expect.truthy(count)
+		expect.equal(model:word(course("Fight"), true, 141), nil, "back")
+		expect.equal(model:word(course("Won"), true, 150).title, "WAVE CLEARED")
+		expect.equal(model:word(course("Won", { Boss = true, Kinds = "Brute" }), true, 151).title, "BRUTE HAS FALLEN")
+		word = model:word(course("Lost"), false, 160); expect.equal(word.title, "DEFEATED"); expect.equal(word.grave, true)
+	end)
+
+	t.test("hud: a fallen player watches the others, players first, and can go through them", function()
+		local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
+		local function f(name, alive) return { alive = alive ~= false, kit = { name = name } } end
+		local all = { [2] = f("Raider"), [3] = f("Player"), [5] = f("Player"), [7] = f("Player", false), [9] = f("Player") }
+		expect.equal(Spectate.choose(all, 9, nil, 0), 3)
+		expect.equal(Spectate.choose(all, 9, 5, 0), 5, "stays"); expect.equal(Spectate.choose(all, 9, 3, 1), 5); expect.equal(Spectate.choose(all, 9, 5, 1), 2); expect.equal(Spectate.choose(all, 9, 2, 1), 3)
+		expect.equal(Spectate.choose(all, 9, 3, -1), 2)
+		all[5].alive = false; expect.equal(Spectate.choose(all, 9, 5, 0), 3, "that one fell too")
+		expect.equal(Spectate.choose({ [9] = f("Player") }, 9, nil, 0), nil)
+	end)
+
 	t.test("hud: names, scale, and touch buttons that a thumb can tell apart", function()
 		expect.equal(HudModel.label("LeftArm"), "L ARM"); expect.equal(HudModel.label("FrontRightLeg"), "FRONT R LEG"); expect.equal(HudModel.label("Core"), "CORE")
 		expect.equal(HudModel.scale(Vector2.new(1280, 720)), 1); expect.equal(HudModel.scale(Vector2.new(667, 375)), 0.8); expect.equal(HudModel.scale(Vector2.new(3840, 2160)), 1.6)

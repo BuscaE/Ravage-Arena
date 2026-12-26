@@ -17,6 +17,7 @@ local STIFF, DAMP = 420, 30 -- of the camera's return
 local JOLT, STRUCK = 1, 1.7 -- radians per second a full push gives the camera of the striker, of the one who is struck
 local EARSHOT = 90 -- studs; farther blows are neither heard nor drawn
 local SHAKE, SHAKE_FADE, SHAKE_REACH = 16, 2.4, 45 -- radians/s^2 of a full quake, lost per second, studs it is felt over
+local BACK, ABOVE, WIDEN = 13, 6, 5 -- studs the camera goes back and up while the own weapon is a giant's, and per second how fast
 local GUESSED = 0.6 -- power of a contact the server has not measured yet
 
 type Track = { -- what has already been shown of a fighter's current action
@@ -26,7 +27,7 @@ type Track = { -- what has already been shown of a fighter's current action
 type Fields = {
 	world: ClientWorld.ClientWorld, effects: CombatEffects.CombatEffects, sound: CombatSound.CombatSound,
 	tracks: { [number]: Track }, seen: Feedback.Seen,
-	tilt: Vector3, rate: Vector3, shaking: number, time: number, -- of the camera
+	tilt: Vector3, rate: Vector3, shaking: number, time: number, wide: number, -- of the camera
 }
 
 local CombatFeel = {}
@@ -36,7 +37,7 @@ export type CombatFeel = typeof(setmetatable({} :: Fields, CombatFeel))
 function CombatFeel.new(world: ClientWorld.ClientWorld, effects: CombatEffects.CombatEffects, sound: CombatSound.CombatSound): CombatFeel
 	return setmetatable({
 		world = world, effects = effects, sound = sound, tracks = {}, seen = Feedback.seen(),
-		tilt = Vector3.zero, rate = Vector3.zero, shaking = 0, time = 0,
+		tilt = Vector3.zero, rate = Vector3.zero, shaking = 0, time = 0, wide = 0,
 	} :: Fields, CombatFeel)
 end
 
@@ -228,6 +229,9 @@ function CombatFeel.frame(self: CombatFeel, dt: number)
 		end
 	end
 	self.effects:frame(dt)
+	local own = self.world.fighters[self.world.yourId]
+	local grown = if own and own.view then own.state.grown or 0 else 0
+	self.wide += (grown - self.wide) * (1 - math.exp(-WIDEN * dt))
 	-- a damped spring, in steps it is stable in
 	local left = math.min(dt, 0.1)
 	while left > 0 do
@@ -242,10 +246,17 @@ function CombatFeel.frame(self: CombatFeel, dt: number)
 	end
 end
 
--- The camera's tilt now.
-function CombatFeel.view(self: CombatFeel): CFrame
+-- What is done to the camera now, in its own space: its tilt, and how far it stands back from a giant weapon. room: how much
+-- of a way (in the world) is free.
+function CombatFeel.view(self: CombatFeel, camera: CFrame, room: (from: Vector3, way: Vector3) -> number): CFrame
 	local tilt = self.tilt * (if GuiService.ReducedMotionEnabled then 0.25 else 1)
-	return CFrame.Angles(tilt.X, tilt.Y, tilt.Z)
+	local turned = CFrame.Angles(tilt.X, tilt.Y, tilt.Z)
+	if self.wide < 0.005 then
+		return turned
+	end
+	local way = (camera.LookVector * -BACK + Vector3.yAxis * ABOVE) * self.wide
+	local free: Vector3 = camera:VectorToObjectSpace(way * math.clamp(room(camera.Position, way), 0, 1))
+	return CFrame.new(free) * turned
 end
 
 return CombatFeel

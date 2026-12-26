@@ -15,6 +15,7 @@ export type Track = {
 	fighter: any, history: { Seen },
 	sensed: number, -- last time it was seen or heard
 	visible: boolean, -- in sight right now (for not swinging at what is gone)
+	felt: Seen?, -- as they were when their weapon last ran into its guard: hands need no reaction time
 }
 export type Senses = {
 	sight: number, fov: number, hearing: number, memory: number,
@@ -76,7 +77,7 @@ function Perception.observe(tracks: { [any]: Track }, self: any, candidates: { a
 			continue
 		end
 		if not track then
-			track = { fighter = other, history = {}, sensed = now, visible = false }
+			track = { fighter = other, history = {}, sensed = now, visible = false, felt = nil } :: Track
 			tracks[other] = track
 		end
 		local t = track :: Track
@@ -93,9 +94,12 @@ function Perception.observe(tracks: { [any]: Track }, self: any, candidates: { a
 	end
 end
 
--- The latest thing the reaction time has let through; nil when it is too new to have been noticed.
+-- The latest thing the reaction time has let through, or that was felt since; nil when it is too new to have been noticed.
 function Perception.known(track: Track, now: number, reaction: number): Seen?
-	local history = track.history
+	local history, felt = track.history, track.felt
+	if felt and felt.at > now - reaction then
+		return felt
+	end
 	for i = #history, 1, -1 do
 		if history[i].at <= now - reaction then
 			return history[i]

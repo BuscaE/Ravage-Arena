@@ -35,12 +35,12 @@ return function(t)
 			{ type = "spawn", id = 7, rev = 3, kit = "Humanoid", resolution = 1, occupancy = occupancy, cracks = cracks, supports = supports,
 				missing = { "LeftArm" }, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(7),
 				time = 1000.25, startTime = 999.5, action = action(2, action(1)), grown = { startTime = 998.125, weapon = "Hammer", move = "Titan" } },
-			{ type = "body", id = 7, stamp = 100, by = 3, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3) },
+			{ type = "body", id = 7, stamp = 100, by = 3, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3), pieces = 3, fates = cracks },
 			{ type = "body", id = 7, stamp = 65535, rev = 5, occupancy = occupancy, cracks = cracks, supports = supports, destroyed = {}, velocity = Vector3.zero, flinch = { at = 12.25, yaw = -1.5, power = 0.5 } },
 			{ type = "action", id = 7, time = 7, startTime = 7, action = { id = 4, kind = "Death", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0, duration = 0.75, yaw = 0.5 } },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 3, kind = "Guard", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0.1, duration = math.huge, releasedAt = 0.5 } },
 			{ type = "action", id = 7, time = 6, startTime = 6 },
-			{ type = "status", id = 7, stamp = 100, by = 3, alive = false, missing = { "Head" } },
+			{ type = "status", id = 7, stamp = 100, by = 3, alive = false, missing = { "Head" }, pieces = 2 },
 			{ type = "equipped", id = 7, stamp = 100 },
 			{ type = "removed", id = 7 },
 			{ type = "shove", stamp = 9, velocity = Vector3.new(0, 0, -20) },
@@ -52,8 +52,8 @@ return function(t)
 			{ type = "vitals", stamp = 77, stamina = 0, rest = 0, meters = {} },
 			{ type = "refused", seq = 65535, reason = "stamina" },
 			{ type = "refused", seq = 3, reason = "some reason nobody listed" },
-			{ type = "grown", id = 7, growth = { startTime = 100.5, weapon = "Hammer", move = "Titan" } },
-			{ type = "grown", id = 7 },
+			{ type = "grown", stamp = 901, id = 7, growth = { startTime = 100.5, weapon = "Hammer", move = "Titan" } },
+			{ type = "grown", stamp = 902, id = 7 },
 			{ type = "loadout", places = { "Katana", "Longsword", "Hammer" } }, { type = "loadout", places = {} },
 		}
 	end
@@ -197,7 +197,7 @@ return function(t)
 	end)
 
 	t.test("protocol: malformed input decodes to nil and never errors", function()
-		local decoders = { Protocol.decode, Protocol.decodeIntent, Protocol.decodeMotion, Protocol.decodeHello }
+		local decoders = { Protocol.decode, Protocol.decodeIntent, Protocol.decodeMotion, Protocol.decodeHello, Protocol.decodeSeen }
 		for _, decode in decoders do
 			for _, value in { nil, 0, "text", {}, true, buffer.create(0), buffer.create(3), buffer.create(2000) } :: { any } do
 				expect.equal(decode(value), nil, "junk")
@@ -700,101 +700,8 @@ return function(t)
 		expect.equal(#v.pending, 0)
 	end)
 
-	-- What of a fighter is told by messages and must be the same on every screen.
-	local function lookOf(f)
-		local now = f.character.now
-		return {
-			alive = f.status.alive and f.character.active, occupancy = buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)),
-			weapon = now.weapon, hand = now.hand, missing = now.missing, supports = now.supports,
-		}
-	end
-
-	-- The whole server path without sockets: a real Arena, the real Replicator, its bytes decoded by real ClientWorlds.
-	local function session(count, options)
-		local Core = ReplicatedStorage.VoxelCore
-		local Pose = require(Core.Pose)
-		local Humanoid = require(Core.Humanoid)
-		local Weapons = require(Core.Weapons)
-		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
-		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
-		local folder = Instance.new("Folder")
-		folder.Parent = workspace
-		local arena = Arena.new(folder, { looseCubes = false })
-		local S = { arena = arena, clock = 100, clients = {}, fighters = {}, history = {}, steps = 0 }
-		local function deliver(client, payload, motionPacket)
-			local c = S.clients[client]
-			c.bytes += buffer.len(payload)
-			table.insert(c.queue, { at = S.clock + c.latency, payload = payload, motion = motionPacket })
-		end
-		local replicator = Replicator.new({
-			send = function(client, payload) deliver(client, payload, false) end,
-			sendMotion = function(client, payload) deliver(client, payload, true) end,
-		}, function() return S.clock end)
-		S.replicator = replicator
-		arena.listener = {
-			spawned = function(f) replicator:spawned(f) end,
-			removed = function(f) replicator:removed(f) end,
-			damaged = function(f, cells, velocity, by) replicator:damaged(f, cells, velocity, by) end,
-			impact = function(e) replicator:impact(e) end,
-			vitals = function(f) replicator:vitals(f) end,
-		}
-		local function receive(c)
-			while c.queue[1] and c.queue[1].at <= S.clock + 1e-9 do
-				local m = table.remove(c.queue, 1)
-				if m.motion then
-					local packet = Protocol.decodeMotion(m.payload)
-					expect.truthy(packet, "motion decodes")
-					c.world:motion(packet, S.clock)
-				else
-					local message = Protocol.decode(m.payload)
-					expect.truthy(message, "message decodes")
-					c.world:receive(message)
-				end
-			end
-		end
-		function S.join(name, latency)
-			local view = Instance.new("Folder")
-			local told = {} -- blows as they came due on this screen
-			S.clients[name] = {
-				told = told, latency = latency or 0, queue = {}, bytes = 0, view = view,
-				world = ClientWorld.new({
-					parent = view, pose = Pose, weapons = Weapons, kit = function() return Humanoid end,
-					baseVoxelSize = 0.3, durability = 1, impact = function(e) table.insert(told, { at = S.clock, e = e }) end,
-				}),
-			}
-			replicator:ready(name)
-			S.clients[name].joined = S.clock
-			receive(S.clients[name]) -- with no latency the snapshots are there at once
-		end
-		function S.step(dt)
-			dt = dt or 1 / 60
-			for i, f in S.fighters do
-				if options.think then options.think(S, i, f) end
-			end
-			S.clock += dt
-			arena:step(dt)
-			replicator:step(dt)
-			local states, looks = {}, {}
-			for _, f in S.fighters do states[f.id], looks[f.id] = f.character.now, lookOf(f) end
-			table.insert(S.history, { time = S.clock, states = states, looks = looks })
-			S.steps += 1
-			for _, c in S.clients do
-				receive(c)
-				c.world:render(S.clock)
-			end
-		end
-		for i = 1, count do
-			local frame, drive = options.place(i)
-			local f = arena:spawn({ kit = Humanoid, frame = frame, weapon = options.weapon or "Sword" })
-			if drive then f.character.drive = drive end
-			S.fighters[i] = f
-		end
-		function S.destroy()
-			arena:clear()
-			folder:Destroy()
-		end
-		return S
-	end
+	local Wire = require(game:GetService("ServerStorage").UnitTest.Wire)
+	local lookOf, session, played = Wire.lookOf, Wire.session, Wire.player
 
 	local function walking(i)
 		local x, z, walked = (i % 4) * 12, (i // 4) * 12, i * 0.7
@@ -964,73 +871,6 @@ return function(t)
 		return table.concat(notes, "; ")
 	end)
 
-	-- One player with a connection: keys go up and messages come down with this latency, the capsule is moved by the client
-	-- as Mover does and accepted by the server as PlayerBinding does.
-	local function played(latency, options)
-		local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
-		local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
-		local Vitals = require(ReplicatedStorage.VoxelCore.Vitals)
-		local MovementGuard, PlayerBinding, RequestGuard = require(Net.MovementGuard), require(Net.PlayerBinding), require(Net.RequestGuard)
-		local S = session(options.fighters or 1, options)
-		local f = S.fighters[1]
-		local root = { CFrame = f.character.now.frame + Vector3.new(0, MovementGuard.ROOT_HEIGHT, 0), AssemblyLinearVelocity = Vector3.zero }
-		local guard = MovementGuard.new(root.CFrame.Position, 0)
-		local clock, up, P = 0, {}, { S = S, fighter = f, guard = guard, refusals = {}, wish = Vector3.zero, position = f.character.now.frame.Position, frames = {}, seq = 0 }
-		f.character.drive = function(dt)
-			clock += dt
-			local state = f.character.now
-			local studs, seconds = PlayerBinding.ride(state.action)
-			if studs > 0 then guard:grant(state.action.id, studs, seconds, clock) end
-			return guard:step(root, clock, PlayerBinding.speedFor(f.status, state.action, state.actionT), nil, false)
-		end
-		S.replicator:assign("me", f.id)
-		S.join("me", latency)
-		local c = S.clients.me
-		P.client, P.world, P.vitals = c, c.world, OwnVitals.new(Vitals)
-		local receive = c.world.receive
-		c.world.receive = function(self, m)
-			if m.type == "vitals" then P.vitals:receive(m, Protocol.unstamp(m.stamp, S.clock)); P.told = m; return end
-			if m.type == "refused" then P.vitals:refused(m.seq); table.insert(P.refusals, m.reason) end
-			receive(self, m)
-		end
-		local legs = Locomotion.new(0)
-		function P.press(intent)
-			P.seq += 1
-			intent.seq = P.seq
-			local payload = Protocol.encodeIntent(intent)
-			table.insert(up, { at = S.clock + latency, run = function()
-				local heard = Protocol.decodeIntent(payload)
-				local ok, why = S.arena:request(f, RequestGuard.toRequest(heard), 2 * latency)
-				if not ok then S.replicator:refused("me", heard.seq, why or "") end
-			end })
-			return P.seq
-		end
-		function P.roll(yaw)
-			local seq = P.press({ kind = "Roll", move = 0, pitch = 0, yaw = yaw })
-			local shown = c.world:roll(yaw, S.clock, seq)
-			if shown then P.vitals:spend(seq, Vitals.ROLL, S.clock) end
-			return shown
-		end
-		function P.step()
-			local dt = 1 / 60
-			local own = c.world.fighters[f.id]
-			if own then
-				local action, t = own.state.action, S.clock - own.startTime
-				P.position += Locomotion.step(legs, Locomotion.params("Humanoid"), { wish = P.wish, face = 0, mode = "Normal", action = action, actionT = math.max(0, t) + dt }, dt)
-				c.world:moveOwn(CFrame.new(P.position), dt, 0)
-			end
-			local at = CFrame.new(P.position + Vector3.new(0, MovementGuard.ROOT_HEIGHT, 0))
-			table.insert(up, { at = S.clock + latency, run = function() root.CFrame = at end })
-			while up[1] and up[1].at <= S.clock + 1e-9 do table.remove(up, 1).run() end
-			S.step(dt)
-			local drawn = c.world.fighters[f.id]
-			local s = if drawn then drawn.state else {}
-			table.insert(P.frames, { clock = S.clock, kind = s.action and s.action.kind, t = s.actionT, position = P.position })
-		end
-		function P.run(seconds) for _ = 1, math.round(seconds * 60) do P.step() end end
-		return P
-	end
-
 	t.test("end to end: a roll starts in the frame it is asked for, goes its distance, and the server agrees at any latency", function()
 		local notes = {}
 		for _, latency in { 0, 0.05, 0.1, 0.15 } do
@@ -1145,6 +985,66 @@ return function(t)
 			table.insert(notes, string.format("%.0f ms each way: %.0f to %.0f ms before the blade is live on screen (400 down to 0 in steps of 40: %s)", latency * 1000, from * 1000, to * 1000, table.concat(row)))
 		end
 		return table.concat(notes, "; ")
+	end)
+
+	t.test("end to end: a wave is seen to pass a body as that body is cut, by who sent it and by who watches", function()
+		local Waves = require(ReplicatedStorage.VoxelNet.Waves)
+		local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
+		local AIR = Weapons.all.Longsword.moves.AirSlash
+		local notes = {}
+		for _, latency in { 0.03, 0.08 } do
+			local P = played(latency, { fighters = 3, weapon = "Longsword", place = function(i)
+				return if i == 1 then CFrame.new(0, 0, 0) else CFrame.new(0, 0, if i == 2 then -10 else -20) * CFrame.Angles(0, math.pi, 0)
+			end })
+			P.S.join("watcher", 0.05)
+			P.run(0.4)
+			local screens = {}
+			for _, name in { "me", "watcher" } do screens[name] = { waves = Waves.new(), done = 0, passed = {}, cut = {}, most = 0 } end
+			P.fighter.vitals.meters.Longsword = 1
+			local seq = P.press({ kind = "Attack", move = table.find(Protocol.MOVES, "AirSlash"), pitch = 0 })
+			expect.truthy(P.world:predict("AirSlash", 0, P.S.clock, seq))
+			local sent = false
+			for _ = 1, 100 do
+				P.step()
+				local own = P.world.fighters[P.fighter.id]
+				local a = own.state.action
+				if a and a.kind == "Attack" and not sent and P.S.clock >= own.startTime + a.startup then
+					sent = true
+					local from = Weapons.muzzle(own.state.frame, own.grid.sy * own.grid.voxelSize, a.pitch)
+					screens.me.waves:launch(P.fighter.id, nil, from.Position, from.LookVector, own.startTime + a.startup, AIR.ultimate)
+				end
+				for name, screen in screens do
+					local told = P.S.clients[name].told
+					while screen.done < #told do
+						screen.done += 1
+						local e = told[screen.done].e
+						screen.waves:told(e, AIR.ultimate, name == "me", P.S.clock)
+						if e.kind == "Flesh" or e.kind == "Heavy" then screen.cut[e.on] = screen.cut[e.on] or P.S.clock end
+					end
+					screen.most = math.max(screen.most, #screen.waves.list)
+					screen.waves:frame(P.S.clock, function(frame)
+						for i = 2, 3 do
+							local f = P.S.fighters[i]
+							if frame.Position.Z <= f.character.now.frame.Position.Z then screen.passed[f.id] = screen.passed[f.id] or P.S.clock end
+						end
+					end)
+				end
+			end
+			for name, screen in screens do
+				expect.equal(screen.most, 1, `{name}: one wave`)
+				for i = 2, 3 do
+					local id = P.S.fighters[i].id
+					local label = `{name}, body {i} at {latency * 1000} ms`
+					expect.truthy(screen.passed[id] and screen.cut[id], label)
+					local after = screen.cut[id] - screen.passed[id]
+					-- others see both together; who sent it hears of the cut one way later
+					expect.truthy(after > -0.05 and after < (if name == "me" then latency + 0.05 else 0.04), `{label}: cut {after} s after the wave has passed`)
+					table.insert(notes, string.format("%s %+.0f", label, after * 1000))
+				end
+			end
+			P.S.destroy()
+		end
+		return "ms from passing to the cut: " .. table.concat(notes, "; ")
 	end)
 
 	t.test("replicator: a severed piece is marked once with its owner, the striker and the time", function()
