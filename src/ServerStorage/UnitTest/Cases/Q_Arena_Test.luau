@@ -78,12 +78,12 @@ return function(t)
 		end)
 	end)
 
-	t.test("arena: nobody gets stuck on the way to a player who goes behind pillars and barricades", function()
+	t.test("arena: the first one walks in, the others run, and nobody gets stuck on the way to a player who goes behind pillars and barricades", function()
 		return played(function(P, place, net)
 			-- behind a pillar, behind a barricade, beside a gate, in the middle
 			local spots = { Vector3.new(27, 0, 22), Vector3.new(-13, 0, 15), Vector3.new(15, 0, -40), Vector3.new(0, 0, 0), Vector3.new(-27, 0, -22) }
 			local watched, told, at = {}, {}, 1
-			local fights = 0
+			local fights, began = 0, nil
 			for i = 1, 60 * 150 do
 				P.step()
 				local own, phase = P.fighter(), net:GetAttribute("Phase")
@@ -96,29 +96,43 @@ return function(t)
 				end
 				if own.character.structure.grid.count < 1100 then P.game.binding:mend() end
 				if phase ~= "Fight" then
+					began = nil
 					if phase == "Won" and next(watched) then
 						fights += 1
-						for _, w in watched do table.insert(told, string.format("%s %.1f s", w.kind, w.still)); expect.truthy(w.near > 0, `{w.kind} never reached the player`) end
+						for _, w in watched do table.insert(told, string.format("%s stood %.1f s, near after %.1f s at %.0f studs/s", w.kind, w.still, w.close or -1, w.fastest)); expect.truthy(w.near > 0, `{w.kind} never reached the player`) end
 						table.clear(watched)
 						if fights == 3 then break end
 					end
 					continue
 				end
+				began = began or P.now()
 				for _, f in others(P) do
 					local p = f.character.now.frame.Position
 					local away = ((p - own.character.now.frame.Position) * FLAT).Magnitude
-					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0 }
+					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0, last = p, fastest = 0 }
 					watched[f] = w
 					if away < 6 then w.near += 1 / 60 end
+					w.fastest, w.last = math.max(w.fastest, ((p - w.last) * FLAT).Magnitude * 60), p
+					if away < 26 and not w.close then
+						w.close = P.now() - began
+						if fights == 0 then expect.truthy(w.fastest < 12.5, `the first one comes at {w.fastest} studs/s`) else
+							expect.truthy(w.fastest > 14, `{w.kind} runs at {w.fastest} studs/s`)
+							expect.truthy(w.close < 6.5, `{w.kind} is near after {w.close} s`)
+						end
+					end
 					-- still: neither at the player nor on its way, and not behind the bars
 					if ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46 then w.from, w.since = p, P.now() end
 					w.still = math.max(w.still, P.now() - w.since)
-					expect.truthy(w.still < 1.6, `{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away`)
+					if w.still > 1.6 then
+						local mind
+						for _, o in P.game.director.opponents do mind = if o.fighter == f then o.brain else mind end
+						error(`{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away: {mind and mind.state}, wants {mind and mind.move}, {f.status.locomotion}`)
+					end
 					if w.near > 2.5 then P.game.probe("cut", f.id, "Neck") end
 				end
 			end
 			expect.equal(fights, 3, "three fights in two and a half minutes")
-			return "stood at most: " .. table.concat(told, ", ")
+			return table.concat(told, "; ")
 		end)
 	end)
 end

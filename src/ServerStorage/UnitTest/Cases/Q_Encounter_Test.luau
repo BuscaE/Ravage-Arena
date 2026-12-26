@@ -165,19 +165,23 @@ return function(t)
 		expect.truthy(called); expect.equal(#G.there, 1); expect.equal(G.state.phase, "Fight")
 	end)
 
-	t.test("gates: the one in view, never behind a lone player as long as there is another, two or three later on", function()
+	t.test("gates: one in view and not far, never behind a lone player as long as there is another, two or three later on", function()
 		local frames = {}
 		for i = 1, 4 do frames[i] = CFrame.Angles(0, (i - 1) * math.pi / 2, 0) * CFrame.new(0, 0, 50) end
 		for x = -20, 20, 10 do for z = -20, 20, 10 do for turn = 0, 350, 10 do
 			local eye = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(turn), 0)
 			local function facing(i) return eye.LookVector:Dot((frames[i].Position - eye.Position).Unit) end
-			local best = -1
-			for i = 1, 4 do best = math.max(best, facing(i)) end
+			local function away(i) return (frames[i].Position - eye.Position).Magnitude end
 			local one, three = Gates.pick(frames, { eye }, 1), Gates.pick(frames, { eye }, 3)
-			expect.equal(#one, 1); expect.near(facing(one[1]), best, 1e-6); expect.truthy(facing(one[1]) > 0.15, `beside them from {x} {z} {turn}`) -- who looks at the wall between two gates has both at 80 degrees
+			expect.equal(#one, 1); expect.truthy(facing(one[1]) > -0.5, `not behind them from {x} {z} {turn}`)
+			for i = 1, 4 do -- none is plainly better: as well in view, and nearer to where it should be
+				expect.truthy(facing(i) < facing(one[1]) + 0.05 or away(i) > 60 or away(i) < 40, `gate {i} from {x} {z} {turn}`)
+			end
 			expect.equal(#three, 3); expect.equal(three[1], one[1])
 			for _, i in Gates.pick(frames, { eye }, 2) do expect.truthy(facing(i) > -0.51, `{i} is behind them`) end
 		end end end
+		-- from the edge across the whole arena, 95 studs: rather a gate at the side, 48 degrees off and 67 away
+		expect.truthy(Gates.pick(frames, { CFrame.new(0, 0, 45) }, 1)[1] % 2 == 0, "not the far side")
 		-- two who look apart; somebody stands in front of a gate
 		local a, b = CFrame.new(), CFrame.Angles(0, math.pi / 2, 0)
 		local both = Gates.pick(frames, { a, b }, 1)[1]

@@ -179,6 +179,40 @@ return function(t)
 		P.S.destroy(); table.clear(here.walls)
 	end)
 
+	-- A client that hangs in a dash, or cheats, sends its capsule farther than the dash goes. Blade and body do not go along.
+	t.test("ride: however far the capsule goes, blade and body end where the dash does, and from there the body walks", function()
+		local told = {}
+		for _, more in { 3.4, 8 } do
+			local P = player(0.05, 0.05, { Vector3.new(0, 0, -FLASH.ultimate.distance - 5) }, { drawn = 60 })
+			local victim = P.S.fighters[2]
+			local whole = voxels(victim)
+			P.run(0.3); dash(P)
+			local ended, left, ahead, farthest = nil, more, 0, 0
+			for _ = 1, 150 do
+				local own = P.world.fighters[P.fighter.id].state
+				if own.action and own.actionT > FLASH.startup + 0.05 and left > 0 then
+					local step = math.min(left, 50 / 60); left -= step
+					P.position += Vector3.new(0, 0, -step)
+				end
+				P.step()
+				local now = P.fighter.character.now
+				local at = -P.body().Z
+				if select(3, Locomotion.carried(now.action, now.actionT)) then
+					farthest = math.max(farthest, at); ended = 0
+				elseif ended then
+					ended += 1 / 60
+					ahead = math.max(ahead, at - FLASH.ultimate.distance - 12 * 1.2 * ended)
+				end
+			end
+			expect.truthy(farthest <= FLASH.ultimate.distance + 0.01, `in the dash it got {farthest} studs`)
+			expect.truthy(ahead < 0.05, `{ahead} studs farther than somebody who walks on at its end`)
+			expect.equal(voxels(victim), whole, "whoever stands beyond the reach of a dash of its length is not touched")
+			table.insert(told, string.format("%.1f studs more: the body %.1f in the dash", more, farthest))
+			P.S.destroy(); table.clear(here.walls)
+		end
+		return table.concat(told, "; ")
+	end)
+
 	t.test("ride: a capsule that never comes is put where the body is, once", function()
 		table.clear(here.walls)
 		local P = player(0.05, 0.05, {})
