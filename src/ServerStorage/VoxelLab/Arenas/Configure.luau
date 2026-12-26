@@ -6,12 +6,14 @@ local Check = require(script.Parent.Check)
 local Grid = require(script.Parent.Grid)
 local Schema = require(script.Parent.Schema)
 
--- attempts: how often it was drawn. plain: nothing drawn could be played, so it is the layout as it was made by hand. faults: of all that was
+-- attempts: how often it was drawn. plain: nothing drawn could be played, so it is the layout as it was made by hand, or without traps if
+-- not even that can be played. faults: of all that was
 -- thrown away.
 export type Report = { attempts: number, plain: boolean, faults: { Check.Fault } }
 
 local Configure = {}
 
+Configure.NONE = "None" -- name of the set where there is no trap, because none is as harmless as wished or none can be played
 local TRIES = 20
 local MIRROR = 0.5 -- studs, as in Check
 -- What can be walked on is the same for every choice of a layout, so it is reckoned once. Only to be read.
@@ -136,22 +138,30 @@ local function dangerOf(set: Schema.TrapSet, count: number): number
 	return if set.most > 0 then set.danger * count / set.most else set.danger
 end
 
-local function trapsFrom(random: Random, set: Schema.TrapSet, wish: Schema.Wish): { Schema.Trap }?
-	local list = units(set, wish.duel == true)
-	local most = 0
-	for n = set.least, math.min(set.most, #set.of) do
-		if dangerOf(set, n) <= wish.danger + 1e-6 then
-			most = n
+-- How many traps of a set can be taken without being more than is wished: at least `least`, and what its units add up to.
+local function countsOf(set: Schema.TrapSet, wish: Schema.Wish): { number }
+	local sums: { [number]: boolean } = { [0] = true }
+	for _, unit in units(set, wish.duel == true) do
+		for n = set.most - #unit, 0, -1 do
+			sums[n + #unit] = sums[n + #unit] or sums[n]
 		end
 	end
-	if most < set.least then
-		return nil
+	local out: { number } = {}
+	for n = set.least, set.most do
+		if sums[n] and dangerOf(set, n) <= wish.danger + 1e-6 then
+			table.insert(out, n)
+		end
 	end
-	local want = random:NextInteger(set.least, most)
+	return out
+end
+
+local function trapsFrom(random: Random, set: Schema.TrapSet, wish: Schema.Wish): { Schema.Trap }?
+	local counts, list = countsOf(set, wish), units(set, wish.duel == true)
+	local want = counts[random:NextInteger(1, #counts)]
 	local out: { Schema.Trap } = {}
 	while #out < want and #list > 0 do
 		local unit = table.remove(list, random:NextInteger(1, #list)) :: { Schema.Trap }
-		if #out + #unit <= most then
+		if #out + #unit <= want then
 			table.move(unit, 1, #unit, #out + 1, out)
 		end
 	end
@@ -240,9 +250,9 @@ function Configure.pick(definition: Schema.Definition, seed: number, history: { 
 	grids[layout] = grid
 	local report: Report = { attempts = 0, plain = false, faults = {} }
 	local groups = groupsFor(definition, layout, wish)
-	local sets: { Schema.TrapSet } = {} -- those of which the fewest traps are not more than is wished
+	local sets: { Schema.TrapSet } = {} -- those of which some traps are as wished
 	for _, set in layout.traps do
-		if dangerOf(set, set.least) <= wish.danger + 1e-6 then
+		if #countsOf(set, wish) > 0 then
 			table.insert(sets, set)
 		end
 	end
@@ -268,10 +278,18 @@ function Configure.pick(definition: Schema.Definition, seed: number, history: { 
 		end
 		table.move(faults, 1, #faults, #report.faults + 1, report.faults)
 	end
+	-- As it was made by hand, if that is wanted and right, else without any trap.
+	local first = layout.traps[1]
+	local plain = made(definition, layout, { seed = seed, danger = first.danger, traps = first.of, trapSet = first.name, entrances = layout.entrances[1] })
 	report.plain = true
-	local plain = Configure.of(definition, layout.name)
-	plain.seed = seed
-	return plain, report
+	if #sets > 0 and #Check.faults(plain, wish, { grid = grid, kind = o.kind, breathe = o.breathe }) == 0 then
+		return plain, report
+	end
+	report.plain = #sets > 0
+	local group = drawn(random, groups, function(g: { string })
+		return age(function(p) return p.layout == layout.name and same(p.entrances, g) end) ^ 2
+	end)
+	return made(definition, layout, { seed = seed, danger = 0, traps = {}, trapSet = Configure.NONE, entrances = group }), report
 end
 
 return Configure
