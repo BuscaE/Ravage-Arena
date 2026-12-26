@@ -25,7 +25,7 @@ export type Arm = {
 	restUpper: CFrame, restLower: CFrame, -- inverse frames of the resting segments
 	hold: CFrame, unhold: CFrame, -- the fist's frame in the forearm's rest space
 	grip: Vector3, -- from the joint of the hand to what it holds
-	under: number, -- how high the grip is when the hand rests on the ground as Skeleton.lean has it, studs
+	under: number, -- how high the grip is when the hand rests on the ground, bent back by BACK, studs
 }
 export type Leg = {
 	name: string, side: number, first: number,
@@ -78,12 +78,7 @@ local function segment(dir: Vector3): CFrame
 	return CFrame.fromMatrix(ZERO, x, y, x:Cross(y)):Inverse()
 end
 
--- The fist when a hand rests on the ground: how it hangs at rest, bent back by `back`.
-function Skeleton.lean(back: number): CFrame
-	return CFrame.Angles(back, 0, 0) * CFrame.fromMatrix(ZERO, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis)
-end
-
--- How far a hand bent back like this reaches below its grip.
+-- How far a hand bent back like this, from how it hangs at rest, reaches below its grip.
 local function under(spec: Spec, side: string, tip: Vector3, back: number): number
 	local turn, low = CFrame.Angles(back, 0, 0), 0
 	for _, part in { "Hand", "Fingers" } do
@@ -321,6 +316,16 @@ function Skeleton.beside(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
 	return forearm * (turned * arm.grip - arm.grip)
 end
 
+-- Puts a hand on something: turned like this from how it hangs at rest, what it holds at a point of rest space. For bodies of
+-- a kind of their own, whose hands turn with their fists.
+function Skeleton.plant(arm: Arm, p: Posture.Posture, trunk: Trunk, at: Vector3, turn: CFrame)
+	Skeleton.place(arm, p, trunk, at)
+	local fist = turn * arm.hold
+	Skeleton.point(arm, p, trunk, 1, function()
+		return fist
+	end)
+end
+
 -- Writes down where the free hand is while it holds the handle of what `main` holds, for when it no longer does.
 function Skeleton.letGo(k: Skeleton, p: Posture.Posture, main: string, behind: number)
 	local trunk = Skeleton.trunk(k, p)
@@ -474,9 +479,22 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: H
 		local forearm = CFrame.fromMatrix(ZERO, hinge, -lower, lowerSide) * arm.restLower
 		local twist = CFrame.fromEulerAnglesYXZ(0, 0, p[c + 4] * arm.side)
 		local bend = fist(0, p[c + 5] * arm.side, p[c + 6])
+		local turned = arm.hold * twist * arm.unhold
+		if k.kind and not weapon then
+			-- The fist itself is the weapon: the whole hand turns, about its wrist, and the arm gives way so that the point it
+			-- strikes with stays where it was.
+			local whole = forearm * arm.hold * twist * bend * arm.unhold
+			local wristAt = hand - whole:VectorToWorldSpace(arm.grip)
+			for _round = 1, 3 do
+				_, _, hinge, upper, upperSide, lower, lowerSide = armOf(arm, p, trunk, wristAt + forearm:VectorToWorldSpace(arm.grip))
+				forearm = CFrame.fromMatrix(ZERO, hinge, -lower, lowerSide) * arm.restLower
+			end
+			bone = CFrame.fromMatrix(ZERO, hinge, -upper, upperSide) * arm.restUpper
+			turned, bend = forearm:Inverse() * whole, CFrame.identity
+		end
 		out[arm.upper] = fromTorso * bone
 		out[arm.lower] = bone:Inverse() * forearm
-		out[arm.hand] = arm.hold * twist * arm.unhold
+		out[arm.hand] = turned
 		if turn == 1 and main and weapon then
 			local fore = forearm * arm.hold * twist
 			local at = fore * bend

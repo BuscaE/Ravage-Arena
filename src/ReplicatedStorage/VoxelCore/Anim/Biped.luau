@@ -72,6 +72,7 @@ function Biped.new(spec: Spec): Animator
 		Strain.of(s, pace, strain)
 		local legs = Gait.base(k, s, vel, pace, base)
 		Strain.add(strain, base)
+		Gait.knuckles(k, s, vel, pace, base)
 		local p = base
 		if action then
 			p = now

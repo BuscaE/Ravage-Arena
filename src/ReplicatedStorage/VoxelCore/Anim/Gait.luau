@@ -40,7 +40,7 @@ end
 -- The clips of a body's own kind say at what speed (leg lengths per second) they belong, how many cycles they make there
 -- and how long a foot stands; every man has the numbers below.
 local function own(k: Skeleton.Skeleton, speed: number, aside: number): (number, number, number)
-	local slow, fast = Library.get(k.kind .. "_Walk").info, Library.get(k.kind .. "_Run").info
+	local slow, fast = Library.get(`{k.kind}_Walk`).info, Library.get(`{k.kind}_Run`).info
 	local run = smooth((speed - slow.Speed) / (fast.Speed - slow.Speed))
 	local cadence = if speed < slow.Speed then slow.Cadence * (0.55 + 0.45 * speed / slow.Speed)
 		else slow.Cadence + (fast.Cadence - slow.Cadence) * (speed - slow.Speed) / (fast.Speed - slow.Speed)
@@ -138,7 +138,7 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	local lift = math.min(1, pace.speed / (if k.kind then 0.5 else 1.2))
 	local apart = 0.5 - 0.22 * pace.aside
 	if k.kind then
-		apart += (Library.get(k.kind .. "_Run").info.Feet - 0.5) * carried -- it leaps off both feet
+		apart += (Library.get(`{k.kind}_Run`).info.Feet - 0.5) * carried -- it leaps off both feet
 	end
 	local time = pace.stance / pace.cadence -- seconds a foot stands
 	for _, g in k.legs do
@@ -164,9 +164,13 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 end
 
 -- The hands of a body that goes on its knuckles: one on the ground stays where it was put, like a foot; in between it is
--- carried forwards. Their places, beats and heights are in the clips' info, in leg lengths and cycles.
-local function knuckles(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture)
-	local home, slow, fast = Library.get(k.kind .. "_Idle").info, Library.get(k.kind .. "_Walk").info, Library.get(k.kind .. "_Run").info
+-- carried forwards. Their places, beats and heights are in the clips' info, in leg lengths and cycles. p: with all that moves
+-- the trunk in it.
+function Gait.knuckles(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture)
+	if not k.kind then
+		return
+	end
+	local home, slow, fast = Library.get(`{k.kind}_Idle`).info, Library.get(`{k.kind}_Walk`).info, Library.get(`{k.kind}_Run`).info
 	if not home.HandZ then
 		return
 	end
@@ -190,11 +194,8 @@ local function knuckles(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace
 		local hz = (home.HandZ + (by("Ahead") - home.HandZ) * pace.moving) * k.leg
 		local vx, vz = vel.X + s.turn * hz, vel.Z - s.turn * hx
 		local hand = Vector3.new(k.pelvis.X + hx + vx * time * z, arm.under + up * high * k.leg, k.pelvis.Z + hz + vz * time * z)
-		Skeleton.place(arm, p, trunk, hand)
-		local flat = CFrame.Angles(0, -home.HandYaw * arm.side - s.turn * time * z, 0) * Skeleton.lean(Skeleton.BACK)
-		Skeleton.point(arm, p, trunk, 1 - 0.8 * up, function()
-			return flat
-		end)
+		-- in the air the fist hangs back from the wrist
+		Skeleton.plant(arm, p, trunk, hand, CFrame.Angles(0, -home.HandYaw * arm.side - s.turn * time * z, 0) * CFrame.Angles(Skeleton.BACK - 0.6 * up, 0, 0))
 	end
 end
 
@@ -284,11 +285,7 @@ function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: 
 	if s.missing.LeftLeg or s.missing.RightLeg then
 		return hop(k, s, s.missing.RightLeg == true, p)
 	end
-	local legs = steps(k, s, vel, mirror, pace, p, tuned)
-	if k.kind then
-		knuckles(k, s, vel, pace, p)
-	end
-	return legs
+	return steps(k, s, vel, mirror, pace, p, tuned)
 end
 
 return Gait

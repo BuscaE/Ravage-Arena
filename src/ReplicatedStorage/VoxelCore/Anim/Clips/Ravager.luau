@@ -24,7 +24,7 @@ return {
 		PelvisY = { 0, -0.16, 0.5, -0.185, 1, -0.16 },
 		TorsoPitch = { 0, -0.42, 0.45, -0.37, 1, -0.42 }, TorsoYaw = { 0, 0, 0.25, 0.05, 0.75, -0.05, 1, 0 }, TorsoRoll = { 0, 0, 0.3, 0.03, 0.8, -0.03, 1, 0 },
 		HeadPitch = { 0, 0.02, 0.5, -0.03, 1, 0.02 }, HeadYaw = { 0, 0, 0.3, 0.14, 0.7, -0.14, 1, 0 },
-	}), { HandX = 0.85, HandZ = -1.05, HandYaw = 0.25 }),
+	}), { HandX = 1.08, HandZ = -1.05, HandYaw = 0.25 }),
 	-- The right foot touches down at 0. Shoulders dip onto the hand that carries.
 	Ravager_Walk = Keys.loop(1.05, stand({
 		PelvisY = { 0, -0.22, 0.2, -0.15, 0.5, -0.22, 0.7, -0.15, 1, -0.22 }, PelvisX = { 0, 0, 0.25, 0.06, 0.75, -0.06, 1, 0 },
