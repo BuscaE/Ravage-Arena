@@ -353,14 +353,14 @@ end
 
 RunService.Heartbeat:Connect(function(dt: number)
 	local now = os.clock()
+	if encounters then
+		encounters:step(dt)
+	end
 	if calm then
-		-- held by the probe
+		-- the opponents are held by the probe
 	elseif testing then
 		stepDummies(dt, now)
 	else
-		if encounters then
-			encounters:step(dt)
-		end
 		director:step(dt)
 	end
 	if sweeping then

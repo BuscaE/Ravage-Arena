@@ -83,6 +83,55 @@ return function(t)
 		expect.truthy(first, "the blade touched")
 	end)
 
+	t.test("client: a guard goes up and comes down with the key, and the server's word on it moves the blade over", function()
+		local world = scene()
+		world:motion({ seq = 1, time = 10, records = {} }, 10); world:render(10)
+		local own = world.fighters[1]
+		local guard = Weapons.all.Longsword.guard
+		local function server(id, line, at, released)
+			world:receive({ type = "action", id = 1, time = at, startTime = at, action = { id = id, kind = "Guard", weapon = "Longsword", move = line, limb = "RightArm", pitch = 0,
+				startup = guard.raise, duration = if released then released + guard.lower else math.huge, releasedAt = released } })
+		end
+		expect.truthy(world:raise(0.1, 10, 1)); world:render(10)
+		expect.equal(own.state.action.kind, "Guard"); expect.equal(own.state.action.move, guard.default); expect.near(own.state.action.pitch, 0.1, 1e-6)
+		expect.truthy(not world:raise(0, 10.02, 2), "one at a time")
+		-- confirmed: it goes on as it was
+		world:render(10.08); server(5, guard.default, 10.05); world:render(10.1)
+		expect.near(own.state.actionT, 0.1, 1e-6); expect.equal(own.state.action.id, 5)
+		world:lower(10.5); world:render(10.5)
+		expect.near(own.state.action.releasedAt, 0.5, 1e-6)
+		world:render(10.5 + guard.lower + 0.01); expect.equal(own.state.action, nil, "down")
+		-- pressed and let go before the server has answered: its first word does not raise it again
+		expect.truthy(world:raise(0, 20, 3)); world:render(20.05); world:lower(20.05)
+		server(6, guard.default, 20.04); world:render(20.07)
+		expect.near(own.state.action.releasedAt, 0.05, 1e-6)
+		server(6, guard.default, 20.04, 0.05); world:render(20.08); world:render(20.05 + guard.lower + 0.02)
+		expect.equal(own.state.action, nil)
+		-- the server saw another blow coming
+		expect.truthy(world:raise(0, 30, 4)); world:render(30.08)
+		local other = if guard.default == "High" then "Left" else "High"
+		server(7, other, 30.05); world:render(30.08)
+		expect.equal(own.state.action.move, other); expect.near(own.state.actionT, 0, 1e-6)
+		expect.equal(own.state.action.from.move, guard.default); expect.near(own.state.action.fromT, 0.08, 1e-6)
+		world:render(30.4)
+		-- refused
+		world:receive({ type = "action", id = 1, time = 31, startTime = 31 }); world:render(31.1); expect.equal(own.state.action, nil)
+		expect.truthy(world:raise(0, 32, 5)); world:render(32.05)
+		world:receive({ type = "refused", seq = 5, reason = "busy" }); world:render(32.06)
+		expect.equal(own.state.action, nil)
+		-- the blow that is seen coming decides the line, and a live blow of your own comes before any guard
+		local foe = world.fighters[2]
+		for _, sample in foe.samples do sample.pos, sample.yaw = Vector3.new(0, 0, -4), math.pi end
+		world:receive({ type = "action", id = 2, time = 33, startTime = 33, action = { id = 1, kind = "Attack", weapon = "Longsword", move = "Chop", limb = "RightArm", pitch = 0.2, startup = 0.32, duration = 0.9 } })
+		world:render(33.15)
+		expect.truthy(world:raise(0, 33.15, 6)); expect.equal(own.state.action.move, Weapons.guardAgainst(Weapons.all.Longsword, "Chop", 1, 1)); expect.near(own.state.action.pitch, 0.2, 1e-6)
+		world:receive({ type = "refused", seq = 6, reason = "busy" }); world:render(34)
+		expect.truthy(world:predict("Slash", 0, 34, 7)); world:render(34.3)
+		expect.truthy(not world:raise(0, 34.3, 8))
+		own.state.missing = { LeftArm = true, RightArm = true }
+		world:render(36); expect.truthy(not world:raise(0, 36, 9), "no arm, no guard")
+	end)
+
 	t.test("client: a wave flies where the server has it, a dash leaves images, and both are gone afterwards", function()
 		local world, _, folder = scene()
 		local waves = require(Client.CombatWaves).new(world, folder)

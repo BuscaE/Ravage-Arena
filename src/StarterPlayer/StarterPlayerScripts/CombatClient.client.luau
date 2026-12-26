@@ -309,11 +309,14 @@ end
 -- A guard is held, not pressed: while the key is down it comes up again after a roll, a swing or a stagger.
 local RAISE_AGAIN = 0.25 -- seconds between requests, so that a slow answer does not cost the budget of intents
 local guarding, raisedAt = false, 0
+local function raise()
+	raisedAt = os.clock()
+	world:raise(math.rad(aim()), workspace:GetServerTimeNow(), send("GuardUp", 0))
+end
 local function keepGuard()
 	local own = world.fighters[world.yourId]
 	if guarding and own and own.alive and own.state.hand and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
-		raisedAt = os.clock()
-		send("GuardUp", 0)
+		raise()
 	end
 end
 RunService.Heartbeat:Connect(keepGuard)
@@ -367,8 +370,13 @@ local actions = {
 		send("Feint", 0)
 	end,
 	guard = function(raised: boolean)
-		guarding, raisedAt = raised, os.clock()
-		send(if raised then "GuardUp" else "GuardDown", 0)
+		guarding = raised
+		if raised then
+			raise()
+		else
+			send("GuardDown", 0)
+			world:lower(workspace:GetServerTimeNow())
+		end
 	end,
 	pickup = function()
 		send("Pickup", 0)

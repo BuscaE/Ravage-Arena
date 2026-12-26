@@ -49,6 +49,7 @@ type Sample = {
 type Prediction = {
 	action: any, startTime: number, expires: number, seq: number?,
 	before: { action: any, startTime: number, ownClock: boolean }, -- what was shown until then
+	lowered: { at: number, duration: number }?, -- a guard that was let go again before the server answered; in action time
 }
 type Fighter = {
 	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
@@ -311,7 +312,17 @@ local function actionChange(self: ClientWorld, m: any)
 	end
 	if p and a and a.kind == p.action.kind and a.move == p.action.move then
 		-- The swing already on screen keeps its own start, so confirmation does not make it jump.
+		if p.lowered and not a.releasedAt then
+			a = table.clone(a)
+			a.releasedAt, a.duration = p.lowered.at, p.lowered.duration
+		end
 		applyAction(f, a, p.startTime)
+		f.ownClock = true
+	elseif p and a and a.kind == "Guard" and p.action.kind == "Guard" and not p.lowered then
+		-- The server saw another blow coming: from the line shown so far the blade goes over to that one.
+		local over, now = table.clone(a), self.now or m.startTime
+		over.from, over.fromT = p.action, math.max(0, now - p.startTime)
+		applyAction(f, over, now)
 		f.ownClock = true
 	elseif f.ownClock and a and f.state.action and a.id == f.state.action.id then
 		local state: any = f.state
@@ -474,6 +485,63 @@ function ClientWorld.roll(self: ClientWorld, yaw: number, now: number, seq: numb
 		duration = Locomotion.ROLL.time, yaw = yaw, from = a, fromT = if a then t else nil,
 	}, now, seq)
 	return true
+end
+
+-- Your guard goes up as the key goes down, on the line that meets the blow you see coming, by the rule of the server.
+-- Returns false when nothing is shown until the server says so.
+function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: number?): boolean
+	local f = self.fighters[self.yourId]
+	local weapons = self.options.weapons
+	if not f or not f.alive or not weapons then
+		return false
+	end
+	local s = f.state
+	local a, hand = s.action, s.hand
+	local weapon = if s.weapon then weapons.all[s.weapon] else nil
+	local guard = weapon and weapon.guard
+	local t = math.max(0, now - f.startTime)
+	if not guard or not hand or f.predicted
+		or (a and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and CombatState.rollable(a, t))) then
+		return false
+	end
+	local arms = 0
+	for _, limb in weapon.limbs do
+		arms += if f.kit.limbs[limb] and not s.missing[limb] then 1 else 0
+	end
+	if arms < weapon.hands then
+		return false
+	end
+	local threats: { CombatState.Threat } = {}
+	for id, other in self.fighters do
+		local action = other.state.action
+		if id ~= self.yourId and other.alive and action and action.kind == "Attack" then
+			local limb = other.kit.limbs and other.kit.limbs[action.limb]
+			table.insert(threats, { frame = other.state.frame, action = action, t = other.state.actionT, side = if limb then limb.side else 1 })
+		end
+	end
+	local line, height = CombatState.guardLine(s.weapon, s.frame, threats, if hand == "LeftArm" then -1 else 1)
+	begin(f, {
+		id = 0, kind = "Guard", weapon = s.weapon, move = line or guard.default, limb = hand, pitch = math.clamp(height or pitch, -0.6, 0.6),
+		startup = guard.raise, duration = math.huge, from = a, fromT = if a then t else nil,
+	}, now, seq)
+	return true
+end
+
+-- And it comes down as the key comes up.
+function ClientWorld.lower(self: ClientWorld, now: number)
+	local f = self.fighters[self.yourId]
+	local weapons = self.options.weapons
+	local a = f and f.state.action
+	if not f or not weapons or not a or a.kind ~= "Guard" or a.releasedAt then
+		return
+	end
+	local t = math.max(0, now - f.startTime)
+	local lowered = table.clone(a)
+	lowered.releasedAt, lowered.duration = t, t + weapons.all[a.weapon].guard.lower
+	f.state.action, f.ownClock = lowered, true
+	if f.predicted then
+		f.predicted.lowered = { at = t, duration = lowered.duration }
+	end
 end
 
 -- Starts your own swing on screen before the server has answered. Returns false if one is already showing.

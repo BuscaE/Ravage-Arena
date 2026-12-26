@@ -561,7 +561,7 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	set(m, {
 		id = m.nextId, kind = "Guard", weapon = w.id, move = line or (if moved and a then a.move else guard.default), limb = hand,
 		pitch = aimed, startup = guard.raise, duration = math.huge, from = from, fromT = fromT,
-	}, now)
+	}, now - math.min(advance, guard.raise)) -- as a blow and a roll: it began when the key went down, not when that was heard
 	return true, nil
 end
 

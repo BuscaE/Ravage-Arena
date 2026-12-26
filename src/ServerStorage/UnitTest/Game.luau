@@ -148,7 +148,7 @@ function Game.new(here, link)
 	P.client = C
 	if not P.run(4, function() return P.own() ~= nil and P.own().view ~= nil and P.fighter() ~= nil end) then error("no body", 0) end
 	P.run(0.5)
-	if link.calm ~= false then G.probe("calm") end -- no waves: a test brings its own opponents
+	if not link.waves then G.binding.count = function() return 0, 0 end end -- a test brings its own opponents
 	return P
 end
 
