@@ -126,7 +126,8 @@ Names: `Player` (from BaseHumanoid, whose source is never changed), `Raider` (st
 - A pose is a pure function of `Pose.State`. No clocks, no randomness, no memory inside the animator. No Roblox Animator or uploaded
   animation asset is used: the server must hit-test the pose the player sees, and AnimationTracks cannot be evaluated at a chosen instant.
 - During the active window the weapon follows the move's arc (`SwingPose`), so aim and reach stay exact. Clips add the body: legs, hips, torso,
-  free arm, head, the wind-up and the follow-through.
+  free arm, head, the wind-up and the follow-through. Where the hand runs meanwhile is stored apart (`Anim/Clips/Strike.luau`), so a
+  redesigned clip does not change what a blow hits.
 - Clips never decide damage, survival or whether a move may start.
 
 ## Folders

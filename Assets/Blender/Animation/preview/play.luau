@@ -25,6 +25,7 @@ local machine = CombatState.new()
 local velocity, turn = Vector3.zero, 0
 local lost = {}
 local death
+local rolling
 local pushed: Vector3?
 
 local function lose(limb)
@@ -74,6 +75,11 @@ local function apply(e, now)
 		death = { id = -1, kind = e.action, weapon = "", move = e.move, limb = "", pitch = 0, startup = 0, duration = e.duration or kit.fall or 0.7, yaw = e.yaw or 0,
 			from = state.action, fromT = if state.action then state.actionT else nil }
 		machine.action = death; machine.since = now
+	elseif kind == "Roll" then
+		machine.action = { id = -2, kind = "Roll", weapon = state.weapon or "", limb = state.hand or "", pitch = 0, startup = 0, duration = Locomotion.ROLL.time,
+			yaw = e.yaw or math.pi, from = state.action, fromT = if state.action then state.actionT else nil }
+		machine.since = now
+		rolling = machine.action
 	end
 end
 
@@ -87,7 +93,9 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 		apply(events[nextEvent], now)
 		nextEvent += 1
 	end
-	if machine.action ~= death or not death then CombatState.update(machine, now, caps) end
+	if rolling and machine.action == rolling then
+		if now - machine.since >= rolling.duration then machine.action = nil end
+	elseif machine.action ~= death or not death then CombatState.update(machine, now, caps) end
 	if i > 0 then
 		if pushed then
 			Locomotion.shove(legs, CFrame.Angles(0, legs.yaw, 0) * pushed)
