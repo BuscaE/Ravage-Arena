@@ -9,8 +9,10 @@ return {
 	},
 	parts = {
 		{ name = "BodyLeft", shape = "Block", size = { 9, 26, 4 }, cf = { -7.5, 13, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 122, 124, 126 }, material = "Concrete", solid = true },
+		{ name = "CoatLeft", shape = "Block", size = { 8.6, 6.5, 0.16 }, cf = { -7.725, 6.25, -0.04, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 108, 102 }, material = "SmoothPlastic" },
 		{ name = "JambLeft", shape = "Block", size = { 0.9, 9.6, 1 }, cf = { -3.375, 4.8, -0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "BodyRight", shape = "Block", size = { 9, 26, 4 }, cf = { 7.5, 13, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 122, 124, 126 }, material = "Concrete", solid = true },
+		{ name = "CoatRight", shape = "Block", size = { 8.6, 6.5, 0.16 }, cf = { 7.725, 6.25, -0.04, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 108, 102 }, material = "SmoothPlastic" },
 		{ name = "JambRight", shape = "Block", size = { 0.9, 9.6, 1 }, cf = { 3.375, 4.8, -0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "BodyTop", shape = "Block", size = { 6, 17, 4 }, cf = { 0, 17.5, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 122, 124, 126 }, material = "Concrete", solid = true },
 		{ name = "Header", shape = "Block", size = { 7.4, 1.6, 1.4 }, cf = { 0, 9.8, -0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },

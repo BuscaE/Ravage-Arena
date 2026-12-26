@@ -30,6 +30,7 @@ local sweeps: { Schema.Trap } = Draw.turned({
 
 local layout: Schema.Layout = {
 	name = "TwinDecks", title = "Twin Decks",
+	items = { { piece = "TwinDeck", at = CFrame.identity } },
 	ground = NexusGround.with({
 		deck(-25, 0, 34, 56), deck(25, 0, 34, 56),
 		deck(0, 0, 16, 10), deck(0, 21.5, 16, 5), deck(0, -21.5, 16, 5),
