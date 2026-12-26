@@ -133,10 +133,10 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 		parts[i] = { frame = frame, bar = bar, edge = edge(bar, NIGHT, 1.5), label = text(frame, "Name", UDim2.fromOffset(-10, 9), UDim2.new(1, 20, 0, 14), 11, Enum.TextXAlignment.Center) }
 	end
 
-	local word = box(gui, "Word", UDim2.new(0.5, 0, 0.2, 0), UDim2.fromOffset(560, 92))
+	local word = box(gui, "Word", UDim2.new(0.5, 0, 0.2, 0), UDim2.fromOffset(560, 78))
 	word.AnchorPoint, word.Visible = Vector2.new(0.5, 0), false
 	local loud = text(word, "Title", UDim2.new(), UDim2.new(1, 0, 0, 48), 44, Enum.TextXAlignment.Center)
-	local below = text(word, "Below", UDim2.fromOffset(0, 50), UDim2.new(1, 0, 0, 40), 31, Enum.TextXAlignment.Center)
+	local below = text(word, "Below", UDim2.fromOffset(0, 46), UDim2.new(1, 0, 0, 32), 30, Enum.TextXAlignment.Center)
 	local counter = box(gui, "Counter", UDim2.new(0.5, 0, 0, 10), UDim2.fromOffset(300, 20))
 	counter.AnchorPoint, counter.Visible = Vector2.new(0.5, 0), false
 	local count = text(counter, "Count", UDim2.new(), UDim2.fromScale(1, 1), 16, Enum.TextXAlignment.Center)

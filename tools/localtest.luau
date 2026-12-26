@@ -365,12 +365,12 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	load(n, function(source)
 		source = without(source, { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" })
 		source = without(source, { "group = PlayerBinding.VOXEL_GROUP })" }, "group = PlayerBinding.VOXEL_GROUP, light = false })") -- P_Place_Test has the light
-		source = without(source, { "binding:start()" }, "game:GetService('StudioTestService').binding = binding; binding:start()")
+		source = without(source, { "binding:start()" }, "game:GetService('StudioTestService').binding = binding; game:GetService('StudioTestService').director = director; binding:start()")
 		source = without(source, { "local groundRay =" }, "game:GetService('StudioTestService').arena = arena; game:GetService('StudioTestService').place = place; local groundRay =")
 		return source:gsub("net%.Name = Protocol%.FOLDER", "%0; game:GetService('StudioTestService').net = net")
 	end)
 	local shown = services.StudioTestService
-	G.net, G.arena, G.binding, G.place = shown.net, shown.arena, shown.binding, shown.place
+	G.net, G.arena, G.binding, G.place, G.director = shown.net, shown.arena, shown.binding, shown.place, shown.director
 	local seen = 0
 	local function scene() -- what of the arena is solid now: gates and barricades come and go
 		local place = G.place
