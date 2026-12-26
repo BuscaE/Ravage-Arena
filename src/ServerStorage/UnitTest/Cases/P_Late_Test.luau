@@ -5,6 +5,7 @@ return function(t)
 	local Lab = game:GetService("ServerStorage").VoxelLab
 	local Arena = require(Lab.Arena)
 	local Lead = require(Lab.Lead)
+	local Legs = require(Lab.Legs)
 	local Obstacles = require(Lab.Obstacles)
 	local Locomotion = require(Core.Locomotion)
 	local Weapons = require(Core.Weapons)
@@ -198,5 +199,70 @@ return function(t)
 			CombatState.interrupt(f.machine, { kind = "Hit", duration = 0.3 }, arena.clock)
 		end })
 		expect.truthy(r.most > 1.1 and r.first >= 0.3 + 2 * Lead.SPAN - 1 / 60, `after a stagger: from {r.first}`)
+	end)
+
+	t.test("late: who comes nearer is met early, but nobody is pushed by a guess", function()
+		local here = Vector3.zero
+		expect.near(Lead.nearer(Vector3.new(5, 0, 0), Vector3.new(-1, 0, 3), here, 2.2).X, 4, 1e-6, "only what brings it nearer")
+		expect.near(Lead.nearer(Vector3.new(5, 0, 0), Vector3.new(-4, 0, 0), here, 2.2).X, 2.2, 1e-6, "up to the gap")
+		expect.near(Lead.nearer(Vector3.new(5, 0, 0), Vector3.new(2, 0, 0), here, 2.2).X, 5, 1e-6, "who goes away is where it is")
+		expect.near(Lead.nearer(Vector3.new(1, 0, 0), Vector3.new(-1, 0, 0), here, 2.2).X, 1, 1e-6, "inside already")
+	end)
+
+	-- Both sides as they are: the player's own body moves at once and keeps off the opponent as last heard of; the server has
+	-- the player half a round trip and ARRIVES later.
+	t.test("late: a Dart at a player who walks into it ends at their chest, not inside them, and cuts", function()
+		local DT = 1 / 60
+		local function sampled(log, time)
+			local x = math.clamp(time / DT, 0, #log - 1)
+			local i = math.floor(x)
+			return log[i + 1]:Lerp(log[math.min(i + 2, #log)], x - i)
+		end
+		local rows = {}
+		for _, rtt in { 0.02, 0.12 } do
+			for _, far in { 4, 5.5 } do
+				local folder = Instance.new("Folder")
+				folder.Parent = workspace
+				local arena = Arena.new(folder, { looseCubes = false })
+				local a = arena:spawn({ kitName = "Assassin", frame = CFrame.new(), weapon = "TwinBlades" })
+				local v = arena:spawn({ kitName = "Player", frame = CFrame.lookAt(Vector3.new(0, 0, -far), Vector3.zero), weapon = "Longsword" })
+				local legs = Legs.new(a.character, { others = function() return { v.character } end })
+				legs:steer(Vector3.zero, 0)
+				local own, other = { Vector3.new(0, 0, -far) }, { Vector3.zero }
+				local params, state = Locomotion.params("Player"), Locomotion.new(math.pi)
+				v.character.drive = function()
+					return CFrame.new(sampled(own, arena.clock - rtt / 2 - Lead.ARRIVES)) * CFrame.Angles(0, math.pi, 0), 0
+				end
+				local touched = 0
+				arena.world.commitAll = function(world, ended, running) -- contacts are counted and nothing is harmed
+					for i, list in { ended, running or {} } do
+						for _, attack in list do
+							local hits = world.contacts[attack] and world.contacts[attack][v.character.structure]
+							touched = math.max(touched, if hits then #hits.order else 0)
+							if i == 1 then world:cancel(attack) end
+						end
+					end
+					return {}
+				end
+				assert(arena:request(v, { kind = "GuardUp" }, rtt)); assert(arena:request(v, { kind = "GuardDown" }, rtt)) -- so its delay is known
+				local nearest = math.huge
+				for i = 1, 70 do
+					if i == 18 then assert(arena:request(a, { kind = "Attack", move = "Dart", pitch = -0.1 })) end
+					arena:step(DT)
+					table.insert(other, a.character.now.frame.Position)
+					local at = own[#own]
+					local travel = Locomotion.step(state, params, { wish = if i >= 20 then Vector3.zAxis else Vector3.zero, face = math.pi, mode = "Normal", action = nil, actionT = 0 }, DT)
+					at += Locomotion.separate(at, travel, { sampled(other, arena.clock - rtt / 2) }, DT, true, -Locomotion.facing(math.pi))
+					table.insert(own, at)
+					nearest = math.min(nearest, (at - sampled(other, arena.clock - rtt / 2 - Config.ViewDelay)).Magnitude)
+				end
+				arena:clear()
+				folder:Destroy()
+				table.insert(rows, string.format("%d ms from %.1f: %.2f studs, %d voxels", rtt * 1000, far, nearest, touched))
+				expect.truthy(nearest > 1.7, rows[#rows])
+				expect.truthy(touched >= 20, rows[#rows])
+			end
+		end
+		return table.concat(rows, ", ")
 	end)
 end

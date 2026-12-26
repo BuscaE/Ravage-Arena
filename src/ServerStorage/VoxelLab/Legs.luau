@@ -59,8 +59,9 @@ local function apart(self: Legs, from: Vector3, move: Vector3, dt: number): Vect
 	for _, other in others() do
 		local status = other.structure.status
 		if other ~= self.character and other.active and not (status and not status.alive) then
-			table.insert(at, other.now.frame.Position)
-			table.insert(gaps, self.radius + (other.kit.radius or Locomotion.RADIUS))
+			local gap = self.radius + (other.kit.radius or Locomotion.RADIUS)
+			table.insert(at, other:soon(from, gap))
+			table.insert(gaps, gap)
 		end
 	end
 	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
