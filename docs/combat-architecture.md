@@ -54,6 +54,10 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.Net.* [netcode] | replication, request validation, movement validation, player binding |
 | P.Mover [movement] | the player's capsule: Humanoid on two legs, hops by velocity on one |
 | P.CombatInput, CombatClient, CombatFeel, CombatSound | input, local bodies, hit-stop, trails, camera, sound |
+| N.HudModel, N.MenuModel, N.Spectate [systems] | what HUD, menu and results say, and whom one watches: words and numbers, no instances |
+| P.CombatHud, CombatMenu, CombatCurtain, CombatResults, Look [systems] | draw that; `Look` has the plates, letters and buttons of all of them |
+| N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
+| N.InStep [systems] | the own feet at the same step as the server's |
 | UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
 
 ## Contracts
@@ -263,7 +267,27 @@ which rule and where. What was refused is drawn again, up to 20 times, then it i
 `U_Arenas_Test` is green: as drawn, with every group of entrances, and with 200 seeds.
 
 **The player's camera** (`Shoulder`) looks over the left shoulder and 20 degrees down; that view strikes level. It is moved, never
-turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks.
+turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks. With a wall at the back the lens goes up
+along it and looks down more steeply. A new capsule turns the camera to where the body looks, not the body to the camera.
+
+**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
+a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
+do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
+studs of the player does at all, and weapons never do. From the lens a part and the window are compared as two rectangles; 27 sight lines
+for each part cost 14 times as much. The camera does not step aside for a body: that would move the view with every step of the opponent.
+
+**HUD, menu, results** (`HudModel`, `MenuModel`). They know the state of the session (`SessionModel.read`) and nothing else, so every page
+can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
+lie over others, `tools/look.sh` makes pictures. What a player presses is asked of the server (`Ask`); the page changes only when the
+session does. While the menu lies over a fight the keys of the fight are off and the feet stand (`Mover.still`).
+Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad has no button left for it: the one
+for a feint says it as long as the own body does nothing. `InputContext.Sink` is not used for that, its reference leaves open whether it
+takes only the shared key from the fight or all of them.
+
+**The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
+after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
+Until Fight nobody leaves their place (`SessionModel.still`): the client predicts no step, roll or blow then, but may turn and change
+the weapon.
 
 ### Opponents
 An opponent sends the same intents as a player to the same state machine and gets no information a player would not have: it
@@ -292,6 +316,9 @@ capsule, measured). While a player strikes, the blade is therefore moved on with
 time, at most 0.15 s, 1.4 studs and 1.2 times the walking speed, less while either is changing, never into a wall or over an
 edge, not in a dash and not within 0.1 s of a roll or a stagger. `Character.led` applies it to the grip only: the body
 stands, is seen and is struck where it has arrived.
+The own body on the screen runs ahead of the server's by the same time, but has to stand in the same pose at the same place, or the
+blade on the screen is not the one that cuts. Its breath and its steps are therefore drawn to the server's (`ClientWorld.CATCH_UP`,
+`InStep`) by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides at most.
 
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each

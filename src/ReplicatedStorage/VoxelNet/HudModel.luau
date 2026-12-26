@@ -39,6 +39,12 @@ HudModel.SLOTS = 3
 HudModel.TITLES = table.freeze({
 	Champion = "The Champion", Ravager = "The Ravager", Stalker = "The Stalker", Colossus = "The Colossus",
 }) :: { [string]: string }
+-- Who comes alone for the first time is named by the title; the line below says what helps against them.
+HudModel.HINTS = table.freeze({
+	Gladiator = "Guard the blow, then strike back", Raider = "Changes weapons: watch the hands", Assassin = "Two quick blades: never show your back",
+	Brute = "Iron on chest and shoulders: go for the legs", Sentinel = "Get around the shield, or kick it", Executioner = "A long, slow blade: roll in, not away",
+	Champion = "Parries what you do too often", Ravager = "All its strength is in its arms", Stalker = "Takes its speed from four legs", Colossus = "Too tall to kill standing: break the shins",
+}) :: { [string]: string }
 local FOE_RANGE, FOE_LEAD = 80, 12 -- studs; how much nearer another must be to take the line over
 
 function HudModel.new(): HudModel
@@ -191,7 +197,9 @@ function HudModel.word(self: HudModel, state: State?, me: number, alive: boolean
 
 	if course.phase == "Breath" then
 		local title = if great then great elseif course.wave == 1 and course.title ~= "" then course.title else `Wave {course.wave}`
-		return word(title, `{HudModel.names(course.kinds)} in {rest}`, rising)
+		local kind = string.gsub(course.kinds[1] or "", "%*$", "")
+		local hint = if #course.kinds == 1 and (great or title == `The {kind}`) then HudModel.HINTS[kind] else nil
+		return word(title, if hint then `{hint}   {rest}` else `{HudModel.names(course.kinds)} in {rest}`, rising)
 	elseif course.phase == "Won" then
 		return word(if great then `{great} has fallen` else "Wave cleared", "", rising)
 	elseif course.phase == "Lost" then
@@ -219,6 +227,26 @@ function HudModel.word(self: HudModel, state: State?, me: number, alive: boolean
 		return word("Overtime", "The next kill decides", math.min(rising, 1 - math.clamp((shown - 2 * SHOWN) / FADE, 0, 1)))
 	end
 	return word("Fight", "", passing)
+end
+
+local WORTH = 2 -- seconds that must be won by it: before the first wave it is less, and a button that is there for a moment only confuses
+
+-- Under the words of a breath: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
+function HudModel.ready(state: State?, me: number, now: number): { offer: boolean, note: string }?
+	local course = state and state.course
+	if not state or not course or course.phase ~= SessionModel.REST then
+		return nil
+	end
+	local offer = SessionModel.hurries(state, me, now + WORTH)
+	local all, said = 0, 0
+	for _, p in state.people do
+		if p.role == "In" then
+			all += 1
+			said += if p.ready then 1 else 0
+		end
+	end
+	local note = if all > 1 and said > 0 then `{said} of {all} are ready` else ""
+	return if offer or note ~= "" then { offer = offer, note = note } else nil
 end
 
 function HudModel.header(state: State?, now: number): Header?

@@ -20,12 +20,14 @@ export type Handlers = {
 	ultimate: () -> (), -- of the weapon in hand
 	menu: () -> (), -- opens and shuts it
 	watch: (turn: number) -> (), -- the next one or the one before of those who still fight
+	ready: () -> (), -- for the next wave
 }
 
 type Definition = {
 	name: string, label: string?, keys: { Enum.KeyCode },
-	set: string?, -- when it counts: Combat (nil), Watch or Menu, see Controls.use
+	set: string?, -- when it counts: Combat (nil), Watch, Ready or Menu, see Controls.use
 	together: { Enum.KeyCode }?, -- two buttons that mean this when both are down, whichever comes first
+	onPad: string?, -- a gamepad has no button left for it: the one that another action shares with it, see Feint in CombatClient
 	press: (Handlers) -> (), release: ((Handlers) -> ())?,
 }
 
@@ -46,6 +48,7 @@ local ACTIONS: { Definition } = {
 	{ name = "Draw3", keys = { Enum.KeyCode.Three, Enum.KeyCode.DPadDown }, press = function(h) h.draw(3) end },
 	{ name = "WatchNext", set = "Watch", keys = { Enum.KeyCode.E, Enum.KeyCode.ButtonR1 }, press = function(h) h.watch(1) end },
 	{ name = "WatchBefore", set = "Watch", keys = { Enum.KeyCode.Q, Enum.KeyCode.ButtonL1 }, press = function(h) h.watch(-1) end },
+	{ name = "Ready", set = "Ready", keys = { Enum.KeyCode.N }, onPad = "L1", press = function(h) h.ready() end },
 	{ name = "Menu", set = "Menu", keys = { Enum.KeyCode.M, Enum.KeyCode.ButtonSelect }, press = function(h) h.menu() end },
 }
 
@@ -98,6 +101,8 @@ local function keyOf(def: Definition): string?
 	local pad = device == Enum.PreferredInput.Gamepad
 	if pad and def.together then
 		return "L3 + R3"
+	elseif pad and def.onPad then
+		return def.onPad
 	end
 	for _, key in def.keys do
 		local onPad = string.find(key.Name, "^Button") ~= nil or string.find(key.Name, "^DPad") ~= nil
@@ -111,14 +116,14 @@ end
 
 export type Controls = {
 	key: (action: string) -> string?, glow: (action: string, amount: number) -> (),
-	use: (fights: boolean, watches: boolean) -> (), -- which keys count now; the menu's always do
+	use: (fights: boolean, watches: boolean, waits: boolean) -> (), -- which keys count now; the menu's always do
 }
 
 -- Returns what the HUD has to know about the controls.
 return function(handlers: Handlers): Controls
 	local player = Players.LocalPlayer
 	local contexts: { [string]: InputContext } = {}
-	for _, name in { "Combat", "Watch", "Menu" } do
+	for _, name in { "Combat", "Watch", "Ready", "Menu" } do
 		local context = Instance.new("InputContext")
 		context.Name, context.Enabled = name, name == "Menu"
 		contexts[name] = context
@@ -191,8 +196,8 @@ return function(handlers: Handlers): Controls
 			end
 			return keys[name]
 		end,
-		use = function(fights: boolean, watches: boolean)
-			contexts.Watch.Enabled = watches
+		use = function(fights: boolean, watches: boolean, waits: boolean)
+			contexts.Watch.Enabled, contexts.Ready.Enabled = watches, waits
 			if contexts.Combat.Enabled ~= fights then
 				contexts.Combat.Enabled = fights
 				refresh()

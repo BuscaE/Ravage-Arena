@@ -7,7 +7,6 @@ STEEL, EDGE, BLACK = (70, 76, 88), (112, 118, 130), (30, 31, 35)
 PIPE, PAINT, RUST = (92, 112, 104), (52, 100, 88), (126, 74, 66)  # green and rust red: the only colours of the house
 LAMP, DEAD = (232, 238, 236), (112, 118, 118)  # a lamp that burns, and one that has gone out
 EMBER = (255, 214, 140)
-PALE, TANK, HOOP = (188, 189, 184), (92, 156, 134), (124, 130, 140)  # lighter than all else: what stands in the dark between two lamps (pillars, pumps)
 COAT, WORN = (86, 108, 102), (106, 112, 112)  # an old coat of paint on the lower wall, and where it has come off
 PATCH, STAIN = (122, 125, 129), (110, 113, 117)  # slabs of the floor that were laid later; oil
 WHITE = (176, 178, 174)  # worn marks on the floor: white, because yellow means danger
@@ -97,20 +96,25 @@ def hall_furnace():
 
 
 def hall_dock():
-    p = Piece("HallDock", "A sliding door 16 wide, 19 high: room for the Colossus. LeafA and LeafB go sideways into the wall.")
+    p = Piece("HallDock", "A sliding door 16 wide, 19 high: room for the Colossus. Each side is two leaves that slide behind one "
+                          "another: the module is only 12 wide to each side, and beside it there may be a window.")
     for side, x in (("Left", -10), ("Right", 10)):
         p.box("Body" + side, (4, 19, DEPTH), (x, 0, DEPTH / 2), RAW, "Concrete", solid=True)
-        p.box("Jamb" + side, (1.4, 20, 1.4), (x * 0.87, 0, -0.3), STEEL, "Metal")
+        p.box("Jamb" + side, (1.4, 20, 1.4), (x * 0.86, 0, -0.3), STEEL, "Metal")
     p.box("Lintel", (WIDE, 7, DEPTH), (0, 19, DEPTH / 2), RAW, "Concrete", solid=True)
     p.box("Rail", (WIDE, 1.6, 1.6), (0, 19.2, -0.3), STEEL, "Metal")
     p.box("Housing", (6, 3, 2.4), (0, 21, -0.4), EDGE, "Metal")
     p.box("Sill", (16, 0.2, 5), (0, -0.14, 1.8), STEEL, "Metal", **FLAT)
-    for leaf, side in (("LeafA", -1), ("LeafB", 1)):
-        p.box(leaf + "Plate", (8, 19, 0.9), (side * 4, 0, 1.4), PAINT, "Metal", group=leaf)
+    for name, side in (("A", -1), ("B", 1)):
+        inner, outer = "Leaf" + name, "Wing" + name  # the inner one has twice as far to go and gets there with the outer one
+        p.box(inner + "Plate", (4, 19, 0.9), (side * 2, 0, 1.1), PAINT, "Metal", group=inner)
+        p.box(outer + "Plate", (4.1, 19, 0.9), (side * 5.95, 0, 2.3), PAINT, "Metal", group=outer)
         for k, y in enumerate((2.4, 9, 15.6)):
-            p.box(f"{leaf}Rib{k + 1}", (7.6, 1.2, 1.4), (side * 4, y, 1.4), STEEL, "Metal", group=leaf)
-        p.box(leaf + "Edge", (0.7, 19, 1.5), (side * 0.4, 0, 1.4), EDGE, "Metal", group=leaf)
-        p.moves[leaf] = {"by": (side * 7.8, 0, 0)}
+            p.box(f"{inner}Rib{k + 1}", (3.8, 1.2, 1.2), (side * 2, y, 1.1), STEEL, "Metal", group=inner)
+            p.box(f"{outer}Rib{k + 1}", (3.7, 1.2, 1.1), (side * 5.95, y, 2.3), STEEL, "Metal", group=outer)
+        p.box(inner + "Edge", (0.7, 19, 1.3), (side * 0.36, 0, 1.1), EDGE, "Metal", group=inner)
+        p.moves[inner] = {"by": (side * 7.9, 0, 0)}
+        p.moves[outer] = {"by": (side * 3.95, 0, 0)}
     _pilaster(p)
     p.finish()
 
@@ -245,14 +249,14 @@ def hoist():
 
 def pump():
     p = Piece("Pump", "A pump 13 across, 12 high: runs since before anybody can remember.")
-    p.post("Base", (14, 1.2), (0, 0, 0), LIGHT, "Concrete")
-    p.post("Tank", (11.6, 7.6), (0, 1.2, 0), TANK, "Metal")
-    p.post("Flange", (12.6, 0.8), (0, 4.6, 0), HOOP, "Metal")
-    p.post("Shoulder", (12.4, 0.9), (0, 8.8, 0), HOOP, "Metal")
+    p.post("Base", (14, 1.2), (0, 0, 0), DEEP, "Concrete")
+    p.post("Tank", (11.6, 7.6), (0, 1.2, 0), PAINT, "Metal")
+    p.post("Flange", (12.6, 0.8), (0, 4.6, 0), STEEL, "Metal")
+    p.post("Shoulder", (12.4, 0.9), (0, 8.8, 0), STEEL, "Metal")
     p.post("Head", (6, 2.2), (0, 9.7, 0), EDGE, "Metal")
     for k in range(4):
         around = turn("Y", 90 * k + 45)
-        p.box(f"Fin{k + 1}", (1, 7.4, 1.8), tuple(around @ v(0, 4.9, -5.9)), HOOP, "Metal", rotation=around)
+        p.box(f"Fin{k + 1}", (1, 7.4, 1.8), tuple(around @ v(0, 4.9, -5.9)), STEEL, "Metal", rotation=around)
     p.box("Gauge", (2.6, 2.6, 0.8), (0, 5.6, -5.9), EDGE, "Metal")
     p.body = ((11.6, 12, 11.6), (0, 6, 0))
     p.finish()
@@ -296,8 +300,8 @@ def container_worn():
 
 def concrete_pillar():
     p = Piece("ConcretePillar", "Carries the ceiling: 5 x 5, 26 high.")
-    p.box("Shaft", (5, HIGH, 5), (0, 0, 0), PALE, "Concrete", solid=True)
-    p.box("Foot", (5.8, 2, 5.8), (0, 0, 0), LIGHT, "Concrete")
+    p.box("Shaft", (5, HIGH, 5), (0, 0, 0), LIGHT, "Concrete", solid=True)
+    p.box("Foot", (5.8, 2, 5.8), (0, 0, 0), DEEP, "Concrete")
     p.box("Collar", (5.3, 0.6, 5.3), (0, 9, 0), STEEL, "Metal")
     p.box("Box", (1.8, 2.8, 0.7), (0.6, 4.4, -2.6), STEEL, "Metal")
     p.finish()
