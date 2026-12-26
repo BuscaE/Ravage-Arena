@@ -351,7 +351,8 @@ local function wallHits(self: Arena, swings: { Swing }): { ClashSweep.Wall }
 	return walls
 end
 
-local function push(self: Arena, f: Fighter, velocity: Vector3)
+local function push(self: Arena, f: Fighter, blow: Vector3)
+	local velocity = blow / (f.character.kit.weight or 1)
 	f.character.push += velocity
 	if self.listener.shove then
 		self.listener.shove(f, velocity)

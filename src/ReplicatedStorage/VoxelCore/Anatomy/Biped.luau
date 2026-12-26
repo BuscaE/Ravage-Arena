@@ -35,5 +35,5 @@ return {
 	animator = "Biped",
 	natural = { "Kick" },
 	eyes = "Head",
-	radius = 1.1,
+	radius = 1.1, weight = 1,
 } :: BodyPlan.Anatomy

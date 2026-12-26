@@ -337,7 +337,7 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 			end
 			corner0, poses0, sampled = corner1, poses1, seg.alpha1
 		end
-		if #hits.order > 0 then
+		if #hits.order > 0 or hits.pressed then
 			contacts[s] = hits
 			if gone then
 				left = left or {}
@@ -921,9 +921,15 @@ local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
 			continue
 		end
 		local times: { number } = {}
+		local pressed: { [number]: number } = hits.pressed or {}
 		for _, idx in hits.order do
 			if grid:endures(idx, damage) then
-				table.insert(times, hits.at[idx] or 0)
+				table.insert(times, math.min(hits.at[idx] or 0, pressed[idx] or math.huge))
+			end
+		end
+		for idx, touched in pressed do
+			if not hits.map[idx] and grid:endures(idx, damage) then
+				table.insert(times, touched)
 			end
 		end
 		local holds = math.max(2, math.ceil(Config.BladeJam / grid.voxelSize ^ 2 - 1e-6))
@@ -953,8 +959,15 @@ end
 -- there: the edge has not been in those voxels. Followed back along the blade's path from voxel to voxel.
 local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, damage: number): { [number]: boolean }
 	local order = table.clone(hits.order)
+	local at = table.clone(hits.at)
+	for idx, touched in hits.pressed or {} :: { [number]: number } do
+		if not hits.map[idx] then
+			table.insert(order, idx)
+		end
+		at[idx] = math.min(at[idx] or math.huge, touched)
+	end
 	table.sort(order, function(a: number, b: number): boolean
-		local ta, tb = hits.at[a] or 0, hits.at[b] or 0
+		local ta, tb = at[a] or 0, at[b] or 0
 		return ta < tb or (ta == tb and a < b)
 	end)
 	local solid: { [number]: boolean }, covered: { [number]: boolean } = {}, {}
@@ -964,7 +977,7 @@ local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, dam
 			continue
 		end
 		local v = hits.map[idx]
-		if v.Magnitude > 1e-6 then
+		if v and v.Magnitude > 1e-6 then
 			local x, y, z = grid:coords(idx)
 			local from = Vector3.new(x + 0.5, y + 0.5, z + 0.5) - v.Unit
 			local fx, fy, fz = math.floor(from.X), math.floor(from.Y), math.floor(from.Z)
