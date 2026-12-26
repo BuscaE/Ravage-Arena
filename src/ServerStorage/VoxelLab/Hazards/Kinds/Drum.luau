@@ -1,5 +1,5 @@
 --!strict
--- A drum of fuel. Any blow makes it leak and hiss, and a moment later it blows up: whoever stands beside it loses the side that is turned to
+-- A drum of fuel. Any blow makes it leak and hiss, and a moment later it blows up: whoever stands beside it loses the leg that is turned to
 -- it, whoever is farther away is thrown. It sets off the next one.
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
@@ -12,7 +12,7 @@ local NEAR, THROW = 0.8, 34 -- studs from it at which a blow still counts as one
 local LEAST = 0.25 -- power of a blow that makes a hole in it
 
 local Drum: Trap.Kind = {
-	name = "Drum", when = "Struck", idle = 0, deadly = 1, once = true, set = { most = 420, quake = 5 }, -- voxels of a man at most, if he sat on it
+	name = "Drum", when = "Struck", idle = 0, deadly = 0.8, once = true, set = { most = 420, quake = 5 }, -- voxels of a man at most, if he sat on it
 	times = { Warning = 1.6, Activation = 0.05, Active = 0.15, Deactivation = HazardMotion.EVER, Cooldown = 0 },
 	struck = function(trap: Trap.Trap, blow: Trap.Blow, _: Trap.Io): boolean
 		local quake = blow.kind == "Quake"

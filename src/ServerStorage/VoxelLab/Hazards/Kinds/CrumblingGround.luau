@@ -12,7 +12,7 @@ local SLAB = 1 -- studs, thickness of the ground while it holds
 local EDGES = { id = "CrumblingGround", kind = "Cut", damage = 130, minSpeed = 0, mass = 0, impulse = 0.2, stagger = 1.1, shove = 0 } :: Weapons.DamageProfile
 
 local CrumblingGround: Trap.Kind = {
-	name = "CrumblingGround", when = "Near", idle = 0, deadly = 0.35, once = true, stays = true, set = { most = 30 },
+	name = "CrumblingGround", when = "Near", idle = 0, deadly = 0.35, once = true, stays = true, set = { most = 18 },
 	times = { Warning = 1.1, Activation = 0.3, Active = 0.2, Deactivation = HazardMotion.EVER, Cooldown = 0 },
 	step = function(trap: Trap.Trap, io: Trap.Io)
 		if trap.state ~= "Active" then

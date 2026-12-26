@@ -33,6 +33,7 @@ Hazards.__index = Hazards
 export type Hazards = typeof(setmetatable({} :: Fields, Hazards))
 
 local DEPTH = 16 -- studs; no pit is that deep
+local TAKES = 0.95 -- share of a body that the abyss takes, from below; the rest is the corpse that falls on
 local GONE = { id = "Abyss", kind = "Cut", damage = 255, minSpeed = 0, mass = 0, impulse = 0, stagger = 0, shove = 0 }
 local LATE = 0.15 -- seconds at most that a player's body may be behind its player
 local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
@@ -109,8 +110,8 @@ local function write(self: Hazards, trap: Trap.Trap)
 		self.marked[trap] = coming
 		place:danger(trap.id, if coming then trap:areas() else nil)
 	end
-	if place and place.count and trap.of then
-		place:count(trap.of, trap.kind.solid ~= nil and not trap.gone and (not trap.began or trap.state == "Warning"))
+	if place and place.count and trap.of and trap.kind.solid then
+		place:count(trap.of, not trap.gone and (not trap.began or trap.state == "Warning"))
 	end
 end
 
@@ -181,8 +182,9 @@ local function abyss(self: Hazards, world: Trap.Io)
 	local least = if place then place.center.Position.Y - (self.options.depth or DEPTH) else -math.huge
 	for _, body in world.bodies do
 		if body.character.now.frame.Position.Y < least then
-			world.harm(body, { what = "Abyss", profile = GONE, inside = function(_: Vector3): number?
-				return 0
+			local most = math.floor(body.character.structure.grid.count * TAKES)
+			world.harm(body, { what = "Abyss", profile = GONE, most = most, inside = function(p: Vector3): number?
+				return p.Y
 			end })
 		end
 	end
