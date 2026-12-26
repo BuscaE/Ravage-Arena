@@ -158,6 +158,7 @@ return function(t)
 			expect.equal(HazardMotion.spiked(size, 0.2, foot + Vector3.new(0, 1, 0)), false, "not that high yet")
 			expect.equal(HazardMotion.spiked(size, 1, foot + Vector3.new(HazardMotion.SPIKE.gap / 2, 1, 0)), false, "between two")
 		end
+		expect.equal(#feet, 5 * 3)
 		return `{#feet} spikes`
 	end)
 end

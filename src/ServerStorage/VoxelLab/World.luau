@@ -284,12 +284,12 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		travel += (seg.to.Position - seg.from.Position).Magnitude
 	end
 	local first, last = segments[1], segments[#segments]
-	local rewind, visible = attack.rewind, attack.visible
+	local rewind, visible, past = attack.rewind, attack.visible, attack.past
 	local passes = not attack.profile.stops -- else World.spent says when the blow is over
 	local most = attack.profile.maxCells or math.huge
 	local left = self.left[attack]
 	for _, s in self.structures do
-		if s == attack.owner or (left and left[s] ~= nil) or (attack.spares and s.isFragment) then
+		if s == attack.owner or (left and left[s] ~= nil) or (attack.spares and s.isFragment) or (past and past[s] and s.standing) then
 			continue
 		end
 		local hits = contacts[s] or BladeSweep.newHits()
@@ -356,7 +356,7 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 						local late = hits.order[i]
 						hits.order[i], hits.map[late], hits.at[late] = nil :: any, nil :: any, nil :: any
 					end
-					gone = true -- what it had cut before stays cut
+					gone = attack.danger == nil -- what it had cut before stays cut; but spikes are still there after the roll
 				elseif #hits.order >= most then
 					gone = true -- it takes no more than that, first contacted first
 				elseif passes and #hits.order > known then
@@ -431,17 +431,41 @@ function World.limit(self: World, attack: Attack.Attack): boolean
 	return true
 end
 
--- A blow too large for its voxels to be looked at one by one: it takes those of a ball, the nearest to its middle first and
--- never more than `most`. Committed like the contacts of a weapon that has left the body.
-function World.crush(self: World, attack: Attack.Attack, s: Structure, middle: Vector3, radius: number, most: number, velocity: Vector3)
+-- A blow too large for its voxels to be looked at one by one, or without a surface that could touch them: it takes those that
+-- are inside of a shape, by rank, the lowest first, and never more than `most`. rank: of a point in the world; nil: outside.
+-- skin: only voxels that lie open. bounds: a box around the shape, to pass over limbs that are far from it. Committed like the
+-- contacts of a weapon that has left the body. Returns how many it took.
+function World.take(self: World, attack: Attack.Attack, s: Structure, rank: (Vector3) -> number?, most: number, velocity: Vector3, skin: boolean?, bounds: { at: CFrame, size: Vector3 }?): number
 	local grid, corner, poses = s.grid, s.view.root.CFrame, s.view.poses
 	type Near = { idx: number, d: number }
 	local near: { Near } = {}
+	local far: { [number]: boolean } = {}
+	for _, b in if bounds then s.bones else {} do
+		local low, high = Vector3.new(b.x0, b.y0, b.z0) * grid.voxelSize, Vector3.new(b.x1 + 1, b.y1 + 1, b.z1 + 1) * grid.voxelSize
+		local middle = (bounds :: any).at:PointToObjectSpace(posed(corner, poses, b.bone) * ((low + high) / 2))
+		local out = middle:Abs() - (bounds :: any).size / 2
+		far[b.bone] = math.max(out.X, out.Y, out.Z) > (high - low).Magnitude / 2
+	end
 	for _, idx in grid:occupied() do
-		local d = (posed(corner, poses, buffer.readu8(grid.bone, idx)) * grid:center(idx) - middle).Magnitude
-		if d <= radius then
+		if far[buffer.readu8(grid.bone, idx)] then
+			continue
+		end
+		if skin then
+			local open = false
+			for _, off in grid.offsets do
+				open = open or not grid:isOccupied(idx + off)
+			end
+			if not open then
+				continue
+			end
+		end
+		local d = rank(posed(corner, poses, buffer.readu8(grid.bone, idx)) * grid:center(idx))
+		if d then
 			table.insert(near, { idx = idx, d = d })
 		end
+	end
+	if #near == 0 then
+		return 0
 	end
 	table.sort(near, function(a: Near, b: Near): boolean
 		return a.d < b.d or (a.d == b.d and a.idx < b.idx)
@@ -456,6 +480,15 @@ function World.crush(self: World, attack: Attack.Attack, s: Structure, middle: V
 	local contacts, left = self.contacts[attack] or {}, self.left[attack] or {}
 	self.contacts[attack], self.left[attack] = contacts, left
 	contacts[s], left[s] = hits, false
+	return #hits.order
+end
+
+-- Those of a ball, the nearest to its middle first.
+function World.crush(self: World, attack: Attack.Attack, s: Structure, middle: Vector3, radius: number, most: number, velocity: Vector3)
+	self:take(attack, s, function(at: Vector3): number?
+		local d = (at - middle).Magnitude
+		return if d <= radius then d else nil
+	end, most, velocity)
 end
 
 -- Cubic studs of flesh among what a weapon has touched of a body and not yet harmed.
@@ -1232,34 +1265,37 @@ local function blowOver(self: World, attack: Attack.Attack, window: number): num
 	return if attack.elapsed < over then nil else over
 end
 
--- When armour held a blade: the moment it had met as much of what it cannot destroy as holds it, on one standing body.
--- Loose pieces give way and hold nothing. Second result: that body.
+-- When armour of this body held a blade: the moment that had met as much of what it cannot destroy as holds it. Loose pieces
+-- give way and hold nothing.
+local function jam(s: Structure, hits: BladeSweep.Hits, damage: number): number?
+	local grid = s.grid
+	if not s.standing or grid.hardest <= damage then
+		return nil
+	end
+	local times: { number } = {}
+	local pressed: { [number]: number } = hits.pressed or {}
+	for _, idx in hits.order do
+		if grid:endures(idx, damage) then
+			table.insert(times, math.min(hits.at[idx] or 0, pressed[idx] or math.huge))
+		end
+	end
+	for idx, touched in pressed do
+		if not hits.map[idx] and grid:endures(idx, damage) then
+			table.insert(times, touched)
+		end
+	end
+	local holds = math.max(2, math.ceil(Config.BladeJam / grid.voxelSize ^ 2 - 1e-6))
+	table.sort(times)
+	return times[holds]
+end
+
+-- The first of all its bodies whose armour held it, and when.
 local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
 	local at, holder = math.huge, nil :: Structure?
-	local damage = attack.profile.damage
 	for s, hits in self.contacts[attack] do
-		local grid = s.grid
-		if not s.standing or grid.hardest <= damage then
-			continue
-		end
-		local times: { number } = {}
-		local pressed: { [number]: number } = hits.pressed or {}
-		for _, idx in hits.order do
-			if grid:endures(idx, damage) then
-				table.insert(times, math.min(hits.at[idx] or 0, pressed[idx] or math.huge))
-			end
-		end
-		for idx, touched in pressed do
-			if not hits.map[idx] and grid:endures(idx, damage) then
-				table.insert(times, touched)
-			end
-		end
-		local holds = math.max(2, math.ceil(Config.BladeJam / grid.voxelSize ^ 2 - 1e-6))
-		if #times >= holds then
-			table.sort(times)
-			if times[holds] < at then
-				at, holder = times[holds], s
-			end
+		local held = jam(s, hits, attack.profile.damage)
+		if held and held < at then
+			at, holder = held, s
 		end
 	end
 	return if holder then at else nil, holder
@@ -1336,6 +1372,50 @@ local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, dam
 	return covered
 end
 
+-- What is left of the contacts with a body whose armour held the edge at that moment. It still bites into that armour until `bite`.
+local function trim(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, at: number, bite: number, damage: number)
+	drop(hits, function(idx, t) return t > at and (t > bite or not grid:endures(idx, damage)) end)
+	local covered = behindArmor(grid, hits, damage)
+	drop(hits, function(idx) return covered[idx] == true end)
+end
+
+-- A danger of the arena, unlike a weapon, is not over with the first body, and may be in one for a long time. So each body has
+-- its own end of it: at the armour that holds it back there, or when a blunt blow is spent on that body. What cuts goes on, and
+-- what it has touched is committed every now and then. Ask after every sweep, in place of World.spent.
+function World.hold(self: World, attack: Attack.Attack)
+	local profile, now = attack.profile, attack.elapsed
+	local over = now >= attack.startup + attack.active
+	local left = self.left[attack] or {}
+	for s, hits in self.contacts[attack] or {} do
+		if left[s] ~= nil then
+			continue
+		end
+		local first = math.huge
+		for _, idx in hits.order do
+			first = math.min(first, hits.at[idx] or 0)
+		end
+		if profile.impact then
+			local spent = first + profile.impact.window
+			if now >= spent then
+				drop(hits, function(_, t) return t > spent end)
+				left[s] = false
+			end
+			continue
+		end
+		local at = jam(s, hits, profile.damage)
+		if at then
+			local bite = at + Config.BladeBite
+			if now >= bite or over then
+				trim(s.grid, hits, at, bite, profile.damage)
+				left[s] = false
+			end
+		elseif not profile.maxCells and now >= first + Config.DangerCut then
+			left[s], hits.again = false, true
+		end
+	end
+	self.left[attack] = left
+end
+
 -- When something ended this attack on its way (attack time), and what: a blow that does not pass through bodies has spent
 -- itself on the first one, armour held a blade, or the flesh of something large did. nil while nothing has. Contacts after that moment are dropped. Ask in
 -- every step, also when the swing ends or is stopped by something else, and before anything it touched is committed.
@@ -1375,12 +1455,9 @@ function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "A
 	for s, hits in self.contacts[attack] do
 		if s ~= holder then
 			drop(hits, function(_, t) return t > at end)
-			continue
+		else
+			trim(s.grid, hits, at, bite, profile.damage)
 		end
-		local grid = s.grid
-		drop(hits, function(idx, t) return t > at and (t > bite or not grid:endures(idx, profile.damage)) end)
-		local covered = behindArmor(grid, hits, profile.damage)
-		drop(hits, function(idx) return covered[idx] == true end)
 	end
 	return at, "Armor"
 end
@@ -1415,7 +1492,7 @@ function World.commitAll(self: World, attacks: { Attack.Attack }, running: { Att
 				if left[s] ~= false then
 					continue
 				end
-				left[s] = true
+				left[s] = if hits.again then nil :: any else true
 				self.contacts[attack][s] = nil :: any
 			end
 			if #hits.order > 0 then

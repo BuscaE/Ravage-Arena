@@ -105,14 +105,18 @@ local FallingPillar: Trap.Kind = {
 			end
 		end
 	end,
+	-- Standing, falling, lying: the shaft, nothing, the rubble from its foot to its head. Later the foot alone.
 	solid = function(trap: Trap.Trap): { HazardMotion.Area }
-		if not trap.began or trap.state == "Warning" then
-			return { { at = CFrame.identity, size = trap.size } }
+		local size = trap.size
+		if trap.gone then
+			return { { at = CFrame.identity, size = Vector3.new(size.X, RUBBLE, size.Z) } }
+		elseif not trap.began or trap.state == "Warning" then
+			return { { at = CFrame.identity, size = size } }
 		elseif trap.state == "Activation" then
 			return {}
 		end
-		local lies = HazardMotion.areas("FallingPillar", trap.size, trap.heading or 0)[1]
-		return { { at = lies.at, size = Vector3.new(lies.size.X, RUBBLE, lies.size.Z) } }
+		local turn = CFrame.Angles(0, math.rad(trap.heading or 0), 0)
+		return { { at = turn * CFrame.new(0, 0, -size.Y / 2), size = Vector3.new(size.X, RUBBLE, size.Y + size.X) } }
 	end,
 }
 

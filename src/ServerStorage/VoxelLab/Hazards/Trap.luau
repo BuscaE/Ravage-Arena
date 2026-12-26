@@ -33,6 +33,7 @@ export type Kind = {
 	times: HazardMotion.Times,
 	set: { [string]: any }, -- its other numbers; a place may have its own (Schema.Trap.set), times and idle as well
 	deadly: number, -- 0..1, what it costs a man who stands in it
+	rolled: boolean?, -- there is no getting out of its way, but a roll or a jump goes past it
 	once: boolean?, -- it happens once and stays in Deactivation (HazardMotion.EVER) until Trap.mend takes away what is left of it
 	enter: ((trap: Trap, state: State, io: Io) -> ())?, -- it has just come into this state
 	-- What of it feet, blades and eyes meet in the state it is in, boxes seen from its place; nil: nothing, ever.
@@ -41,7 +42,7 @@ export type Kind = {
 	struck: ((trap: Trap, blow: Blow, io: Io) -> boolean)?, -- true: it is set off
 }
 type Fields = {
-	id: string, kind: Kind, at: CFrame, size: Vector3, -- in the world
+	id: string, of: string?, kind: Kind, at: CFrame, size: Vector3, -- in the world
 	times: HazardMotion.Times, idle: number, when: When, set: { [string]: any },
 	state: State, since: number, -- when that began
 	began: number?, -- when the warning of this round did; nil while it rests
@@ -94,7 +95,7 @@ function Trap.new(site: Schema.Trap, kind: Kind, center: CFrame, now: number): T
 	local least = math.max(Trap.LEAST, Trap.wayOut(kind.name, site.size))
 	times.Warning = math.max(times.Warning, Trap.LEAST, least - (HazardMotion.harms(kind.name, times) - times.Warning))
 	local self: Trap = setmetatable({
-		id = site.id, kind = kind, at = center * site.at, size = site.size, times = times, idle = idle, when = set.when or kind.when, set = set,
+		id = site.id, of = site.of, kind = kind, at = center * site.at, size = site.size, times = times, idle = idle, when = set.when or kind.when, set = set,
 		state = "Idle" :: State, since = now, began = nil, next = now, round = 0, asleep = false, gone = false, under = nil, met = {},
 		heading = nil, strength = 1, by = nil, stop = nil,
 	} :: Fields, Trap)
@@ -156,14 +157,16 @@ function Trap.step(self: Trap, now: number, near: boolean): { State }
 end
 
 -- Takes away what lies about of something that happens only once; what has not happened stands as if nobody had touched it.
--- True if there was something to take away.
-function Trap.mend(self: Trap): boolean
-	self.strength = 1
-	if not self.kind.once or not self.began or self.state ~= "Deactivation" then
-		return false
+-- True if that changed anything.
+function Trap.mend(self: Trap, now: number): boolean
+	local hurt = self.strength < 1 and not self.began
+	if hurt then
+		self.strength = 1
+	elseif self.kind.once and self.began and self.state == "Deactivation" then
+		self.gone, self.began, self.state, self.since = true, nil, "Idle", now
+		return true
 	end
-	self.gone, self.began, self.state = true, nil, "Idle"
-	return true
+	return hurt
 end
 
 -- How far its moving parts are out.

@@ -19,8 +19,9 @@ local HazardMotion = {}
 HazardMotion.TAG = "ArenaHazard"
 HazardMotion.ORDER = { "Warning", "Activation", "Active", "Deactivation", "Cooldown" } :: { State }
 HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fromRGB(30, 27, 30) -- the sign lit and at rest, in every arena
--- The spikes of a field: studs between two of them, how thick they are at the foot and at the tip, how high they come out.
-HazardMotion.SPIKE = { gap = 1.3, thick = 0.62, tip = 0.16, height = 2.6 }
+-- The spikes of a field: studs between two of them, how thick they are at the foot and at the tip, how high they come out, and
+-- how much wider than the iron the hole is that it tears.
+HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.5 }
 HazardMotion.EVER = 1e6 -- seconds; what is over once and for all
 
 local TICKS = 6 -- knocks in a warning, faster and faster
@@ -167,7 +168,7 @@ function HazardMotion.spikes(size: Vector3): { Vector3 }
 	return out
 end
 
--- Whether a point, seen from the middle of the field, is in one of its spikes while they are out by that share.
+-- Whether a point, seen from the middle of the field, is torn by one of its spikes while they are out by that share.
 function HazardMotion.spiked(size: Vector3, share: number, p: Vector3): boolean
 	local spike = HazardMotion.SPIKE
 	local up = (p.Y + (1 - share) * spike.height) / spike.height -- 0 at the foot of the spike, 1 at its tip
@@ -177,7 +178,7 @@ function HazardMotion.spiked(size: Vector3, share: number, p: Vector3): boolean
 	local x0, nx = row(size.X)
 	local z0, nz = row(size.Z)
 	local i, k = math.round((p.X - x0) / spike.gap), math.round((p.Z - z0) / spike.gap)
-	local half = (spike.thick + (spike.tip - spike.thick) * up) / 2
+	local half = (spike.thick + (spike.tip - spike.thick) * up + spike.tears) / 2
 	return i >= 0 and k >= 0 and i < nx and k < nz
 		and math.abs(p.X - x0 - i * spike.gap) <= half and math.abs(p.Z - z0 - k * spike.gap) <= half
 end

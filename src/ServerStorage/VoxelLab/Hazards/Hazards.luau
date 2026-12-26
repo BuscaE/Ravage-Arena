@@ -7,8 +7,9 @@ local Trap = require(script.Parent.Trap)
 local Site = require(script.Parent.Site)
 local Schema = require(script.Parent.Parent.Arenas.Schema)
 
+-- The arena as it was built (ArenaPlace.Place), as far as it matters here. model: nil: nothing is built (tests).
+export type Place = { configuration: { traps: { Schema.Trap } }, center: CFrame, model: Model?, obstacle: ((any, id: string) -> { model: Model }?)?, count: ((any, id: string, stands: boolean) -> ())? }
 export type Options = {
-	parent: Instance?, -- where they are built; nil: nowhere (tests)
 	now: (() -> number)?, -- the clock that clients know as well; nil: the server's
 	kinds: { [string]: Trap.Kind }?, -- in place of those in Kinds
 	harms: ((fighter: any) -> boolean)?, -- whom they touch; nil: everybody who lives
@@ -17,7 +18,7 @@ export type Options = {
 -- strikes, nil for a trap that rests.
 export type Danger = { level: number, way: Vector3, out: number, due: number?, trap: Trap.Trap }
 type Fields = {
-	arena: any, options: Options, traps: { Trap.Trap }, sites: { [Trap.Trap]: Site.Site }, folder: Folder?,
+	arena: any, options: Options, place: Place?, traps: { Trap.Trap }, sites: { [Trap.Trap]: Site.Site }, folder: Folder?,
 	stats: { steps: number, time: number, worst: number },
 }
 
@@ -29,7 +30,7 @@ local LATE = 0.15 -- seconds at most that a player's body may be behind its play
 local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
 
 function Hazards.new(arena: any, options: Options?): Hazards
-	return setmetatable({ arena = arena, options = options or {}, traps = {}, sites = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
+	return setmetatable({ arena = arena, options = options or {}, place = nil, traps = {}, sites = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
 end
 
 local function clock(self: Hazards): number
@@ -43,21 +44,22 @@ local function kindOf(self: Hazards, name: string): Trap.Kind
 	return own or (require :: any)(script.Parent.Kinds:FindFirstChild(name) or error(`there is no danger {name}`))
 end
 
--- Puts up the traps of a configuration, in place of those there were. center: the middle of the arena on its ground.
-function Hazards.start(self: Hazards, configuration: { traps: { Schema.Trap } }, center: CFrame)
+-- Puts up the traps of an arena, instead of those there were. They begin a few seconds later, one after the other.
+function Hazards.start(self: Hazards, place: Place)
 	self:clear()
-	local parent = self.options.parent
-	if parent then
-		local folder = Instance.new("Folder")
-		folder.Name, folder.Parent = "Hazards", parent
-		self.folder = folder
+	self.place = place
+	local now, folder = clock(self), nil :: Folder?
+	if place.model then
+		local made = Instance.new("Folder")
+		made.Name, made.Parent, folder = "Hazards", place.model, made
+		self.folder = made
 	end
-	local now = clock(self)
-	for _, site in configuration.traps do
-		local trap = Trap.new(site, kindOf(self, site.kind), center, now)
+	for _, spot in place.configuration.traps do
+		local trap = Trap.new(spot, kindOf(self, spot.kind), place.center, now)
 		table.insert(self.traps, trap)
-		if self.folder then
-			self.sites[trap] = Site.build(trap, self.folder)
+		if folder then
+			local stands = if spot.of and place.obstacle then place:obstacle(spot.of) else nil
+			self.sites[trap] = Site.build(trap, folder, if stands then stands.model else nil)
 		end
 	end
 end
@@ -72,6 +74,7 @@ function Hazards.clear(self: Hazards)
 		self.folder:Destroy()
 		self.folder = nil
 	end
+	self.place = nil
 	table.clear(self.traps)
 	table.clear(self.sites)
 end
@@ -80,6 +83,10 @@ local function write(self: Hazards, trap: Trap.Trap)
 	local site = self.sites[trap]
 	if site then
 		Site.write(site, trap)
+	end
+	local place = self.place
+	if place and place.count and trap.of then
+		place:count(trap.of, trap.kind.solid ~= nil and not trap.gone and (not trap.began or trap.state == "Warning"))
 	end
 end
 
@@ -100,9 +107,11 @@ end
 
 -- Takes away what lies about of what has fallen.
 function Hazards.mend(self: Hazards)
+	local now = clock(self)
 	for _, trap in self.traps do
-		trap:mend()
-		write(self, trap)
+		if trap:mend(now) then
+			write(self, trap)
+		end
 	end
 end
 
