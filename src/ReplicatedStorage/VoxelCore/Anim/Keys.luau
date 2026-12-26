@@ -103,4 +103,20 @@ function Keys.blow(stretches: { number }, stance: { [string]: number }, tracks: 
 	return { marks = marks, tracks = out }
 end
 
+-- Something that begins in `stance` and ends elsewhere, over `length` seconds; moments are shares of it.
+function Keys.once(length: number, stance: { [string]: number }, tracks: { [string]: { number } }): Clip.Data
+	local out = {}
+	for name, value in stance do
+		out[name] = { value }
+	end
+	for name, list in tracks do
+		local full = { 0, stance[name] or 0 }
+		table.move(list, 1, #list, 3, full)
+		out[name] = track(full, function(at: number): number
+			return at * length
+		end, false)
+	end
+	return { marks = { length }, tracks = out }
+end
+
 return Keys

@@ -184,6 +184,7 @@ function Gait.knuckles(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace,
 	if not home.HandZ then
 		return
 	end
+	p[38] = 1 -- both hands are on the ground, see Moves
 	local trunk = Skeleton.trunk(k, p)
 	local function by(name: string): number
 		return slow[name] + (fast[name] - slow[name]) * pace.run

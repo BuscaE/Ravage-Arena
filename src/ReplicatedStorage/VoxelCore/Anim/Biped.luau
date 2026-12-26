@@ -90,7 +90,7 @@ function Biped.new(spec: Spec): Animator
 		end,
 		STRIDE = 1.8 * k.leg,
 		shift = MOVED * k.leg,
-		fall = FALL,
+		fall = if k.kind and Library.own(`{k.kind}_Death`) then Library.get(`{k.kind}_Death`).length else FALL,
 	}
 end
 

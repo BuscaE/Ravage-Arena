@@ -292,6 +292,21 @@ local function keep(scene: Scene, p: Posture.Posture, share: number)
 	p[38] = both
 end
 
+-- Bodies of a kind of their own: what a hand does that does not strike. It stays on the ground where it stands or walks, as far
+-- as share says, however the trunk moves over it.
+local carrying = Posture.new()
+local function support(scene: Scene, p: Posture.Posture, name: string, share: number)
+	if share <= 0 or scene.state.missing[name] then
+		return
+	end
+	local k = scene.k
+	local arm = k.arms[if name == "LeftArm" then 2 else 1]
+	local under = Skeleton.trunk(k, scene.base)
+	Posture.copy(p, carrying)
+	Skeleton.plant(arm, carrying, Skeleton.trunk(k, p), Skeleton.hand(arm, scene.base, under), Skeleton.holding(arm, scene.base, under) * arm.unhold)
+	Posture.blend(p, carrying, math.min(1, share), p, arm.first, arm.first + 6)
+end
+
 -- What a blow hits is decided by the way of the weapon through its active window, not by how the body looks meanwhile: that
 -- way is kept apart from the clips. The postures of Clips/Strike are the body the fights were tuned with; it is posed here
 -- once more as it always was, and the hand of the body one sees is brought to where its hand is.
@@ -373,6 +388,9 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		out[8] += 0.30 * jolt
 		out[11] += 0.20 * sway
 	end
+	-- of a body that stands on its hands this is the other hand's hold on the ground, not on the weapon
+	local down = if scene.k.kind then out[38] else 0
+	out[38] -= down
 	local weight = out[37]
 	local near = not kicking and not move.thrust and now > 1 - ENTER * move.active / move.startup and now < 2 + LEAVE * move.active / move.recovery
 	if weight > 0 or near then
@@ -414,6 +432,10 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		for c = 1, 38 do
 			out[c] += (scene.base[c] - rest[c]) * share
 		end
+	end
+	if scene.k.kind and not kicking then
+		support(scene, out, if action.limb == "LeftArm" then "RightArm" else "LeftArm", down)
+		out[38] = down
 	end
 end
 
@@ -572,7 +594,24 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	else
 		directed("React_", action.yaw or 0, s, out)
 	end
-	ground(scene, out, if hopping(scene) and why ~= "LegLost" then 1 else scene.legs)
+	if scene.k.kind then
+		-- it takes a blow on all fours: the trunk goes with it as a man's does, only less, feet and fists stand
+		local first = scratch(depth + 8)
+		Posture.copy(out, first)
+		if name then
+			Clip.sample(Library.get(name, state.hand == "LeftArm"), 0, first)
+		else
+			directed("React_", action.yaw or 0, 0, first)
+		end
+		for c = 1, Posture.COUNT do
+			out[c] = scene.base[c] + (if c <= 12 then 0.7 * (out[c] - first[c]) else 0)
+		end
+		for _, arm in scene.k.arms do
+			support(scene, out, arm.name, 1)
+		end
+	else
+		ground(scene, out, if hopping(scene) and why ~= "LegLost" then 1 else scene.legs)
+	end
 	-- a hand that still holds something keeps holding it
 	if state.weapon and why ~= "Parried" and why ~= "Draw" then
 		keep(scene, out, 0.6)
@@ -669,11 +708,21 @@ end
 
 local function death(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local s = if action.duration > 0 then math.min(1, t / action.duration) else 1
-	directed("Death_", action.yaw or 0, s, out)
+	local own = scene.k.kind and Library.own(`{scene.k.kind}_Death`)
+	if own then
+		Clip.sample(Library.get(`{scene.k.kind}_Death`, math.abs(action.yaw or 0) ~= action.yaw), s, out)
+	else
+		directed("Death_", action.yaw or 0, s, out)
+	end
 	if hopping(scene) then
 		Posture.blend(out, scene.base, 0.5 * (1 - s), out, 27, 36)
 	end
 	Strain.add(scene.strain, out)
+	if own then
+		for _, arm in scene.k.arms do
+			support(scene, out, arm.name, out[38])
+		end
+	end
 	local into = 0.1
 	if t < 2 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (2 * into))
