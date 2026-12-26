@@ -17,7 +17,7 @@ local FLAT = Mind.FLAT
 local AIMED = 0.45 -- rad off the target within which a blow is started
 local EXACT = 0.2 -- the same for a blow that is meant for one limb; one that has to be quick is turned during its windup
 local UNAWARE = 0.3 -- cosine of the angle between somebody's look and it from which they do not see it coming
-local BESIDE, ROUND = math.cos(AIMED), math.cos(1.4) -- how far to its side somebody is no longer in front of it, and how far round it can strike
+local BESIDE, ROUND = math.cos(AIMED), math.cos(1.3) -- how far to its side somebody is no longer in front of it, and how far round it can strike
 local TOO_NEAR = 4 -- studs within which nothing is feinted
 local FIRST = 0.03 -- seconds by which a blow has to be earlier than another
 local COMING = 3 -- studs/s towards it from which somebody is on their way in
@@ -206,11 +206,20 @@ local function inTheWay(self: Mind.Mind, direction: Vector3, reach: number): boo
 	return false
 end
 
+-- Does the other stand at its side?
+local function beside(self: Mind.Mind, view: Mind.View): boolean
+	return self.heading:Dot(view.direction) < BESIDE
+end
+
 -- An opening it noticed shortens the wait.
 function Offence.chances(self: Mind.Mind, view: Mind.View, now: number)
 	local temper, rng = self.temper, self.rng
 	local seen, distance = view.seen, view.distance
 	local quickest = if view.weapon then Offence.windup(self, view.weapon, Weapons.get(view.weapon).openers[1]) else math.huge
+	-- with a blow for whoever is beside it, it does not turn to them first
+	if now >= self.stillUntil and distance < view.reach and beside(self, view) and Tactics.beside(self.archetype.strikes[view.weapon or ""]) then
+		self.nextAttack = math.min(self.nextAttack, now)
+	end
 	local opening = Tactics.opening(seen, quickest, now - seen.at)
 	if not opening and self.archetype.flank and seen.look:Dot(-view.direction) < UNAWARE then
 		opening = "unaware" -- it is looking elsewhere
@@ -238,11 +247,6 @@ function Offence.dares(self: Mind.Mind, now: number): boolean
 	end
 	self.nextAttack = now + self.rng:NextNumber(0.7, 1.3)
 	return false
-end
-
--- Does the other stand at its side?
-local function beside(self: Mind.Mind, view: Mind.View): boolean
-	return self.heading:Dot(view.direction) < BESIDE
 end
 
 -- The blow is chosen before the distance is: it decides where to stand.
