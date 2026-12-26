@@ -7,12 +7,15 @@
 local Posture = require(script.Parent.Posture)
 local Rig = require(script.Parent.Parent.Rig)
 local Pose = require(script.Parent.Parent.Pose)
+local Outline = require(script.Parent.Outline)
 
 -- The box around the flesh of a bone at rest, studs.
 export type Extent = { min: Vector3, max: Vector3 }
+type Balls = { Outline.Ball }
 -- gaits: how a body goes on so many working legs (BodyPlan.Anatomy.gaits); nil for the ordinary biped.
 export type Spec = {
 	name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent }, gaits: { [number]: string }?,
+	outline: { [string]: Balls }, -- of the body with its plates, in rest space
 }
 export type Arm = {
 	name: string, side: number, first: number, -- first channel
@@ -33,7 +36,6 @@ export type Leg = {
 	points: { Vector3 }, -- what of the foot touches the ground, from the ankle
 }
 -- An ellipsoid in place of a part of the body: its middle from that part's joint, half its size.
-export type Bulge = { at: Vector3, half: Vector3 }
 export type Skeleton = {
 	pelvis: Vector3, torso: Vector3, -- torso: from the pelvis' joint
 	leg: number, arm: number, -- hip height, shoulder to grip
@@ -43,7 +45,7 @@ export type Skeleton = {
 	chest: Vector3, -- middle between the shoulders at rest
 	head: Vector3, -- joint of the head from the torso's
 	thick: number, -- half of an upper arm
-	bulk: { pelvis: Bulge, torso: Bulge, head: Bulge, arms: { Bulge } }, -- roughly its outside, for a body that rolls on the ground
+	outline: { pelvis: Balls, torso: Balls, head: Balls, arms: { Balls }, forearms: { Balls } }, -- from the joint of each
 }
 -- What the weapon hand holds: studs from the grip to its far end, how far that end extends to the edge's side, to the
 -- back and across, and how far behind the grip the other hand takes hold.
@@ -56,7 +58,6 @@ local REACH = 0.985 -- of a limb's length: never quite straight, so that joints 
 local GENTLE = 0.82 -- of an arm's length: where a hand that is led by the other one begins to fall short
 local BACK = Vector3.new(0, 0, 1)
 local SINK = 0.16 -- leg lengths the pelvis is let down at most for a foot to reach the ground
-local ROUND = 1.15 -- sizes of the box of a part: the ellipsoid that lies on the ground in its place
 local FLOOR = 0.1 -- studs above the ground a weapon stays
 -- The elbow hangs down when the hand is in front. The one direction in which it is undefined, opposite to this, is behind
 -- the back, where no hand goes.
@@ -109,21 +110,24 @@ function Skeleton.new(spec: Spec): Skeleton
 			sole = sole, toe = toe, ball = toe * 0.6, heel = heel, points = points,
 		})
 	end
-	local function bulge(bone: string, joint: Vector3): Bulge
-		local e = spec.extents[bone]
-		return if e then { at = (e.min + e.max) / 2 - joint, half = (e.max - e.min) / 2 * ROUND } else { at = ZERO, half = ZERO }
+	local function outline(bone: string): Balls
+		local balls: Balls = {}
+		for i, ball in spec.outline[bone] or {} do
+			balls[i] = { at = ball.at - pivot(bone), radius = ball.radius }
+		end
+		return balls
 	end
-	local upper = bulge("RightUpperArm", torso + arms[1].shoulder)
+	local upper = spec.extents.RightUpperArm
 	return {
 		pelvis = pelvis, torso = torso - pelvis, leg = legs[1].hip.Y + pelvis.Y, arm = arms[1].length,
 		arms = arms, legs = legs, count = #rig.bones,
 		bones = { pelvis = index.Pelvis, torso = index.Torso, neck = index.Neck, head = index.Head },
 		chest = torso + (arms[1].shoulder + arms[2].shoulder) / 2, head = pivot("Head") - torso,
-		bulk = {
-			pelvis = bulge("Pelvis", pelvis), torso = bulge("Torso", torso), head = bulge("Head", pivot("Head")),
-			arms = { upper, bulge("LeftUpperArm", torso + arms[2].shoulder) },
+		outline = {
+			pelvis = outline("Pelvis"), torso = outline("Torso"), head = outline("Head"),
+			arms = { outline("RightUpperArm"), outline("LeftUpperArm") }, forearms = { outline("RightForearm"), outline("LeftForearm") },
 		},
-		thick = upper.half.Z,
+		thick = 0.575 * (upper.max.Z - upper.min.Z),
 	}
 end
 
@@ -240,16 +244,12 @@ end
 
 -- Turns the fist of an arm so that what it holds points at `target` (rest space) with its edge along `edge`, as far as
 -- weight says. The hand stays where it is. near: the fist turns there the shorter way.
-function Skeleton.point(arm: Arm, p: Posture.Posture, trunk: Trunk, weight: number, aim: (hand: Vector3) -> CFrame, near: boolean?)
+function Skeleton.point(arm: Arm, p: Posture.Posture, trunk: Trunk, weight: number, aim: (hand: Vector3) -> CFrame)
 	local _, hand, hinge, _, _, lower, side = armOf(arm, p, trunk)
 	local forearm = CFrame.fromMatrix(ZERO, side, hinge, -lower)
 	local twist, x, y = wrist(forearm:Inverse() * aim(hand))
 	local c = arm.first
-	local turn = twist * arm.side - p[c + 4]
-	if near then
-		turn = (turn + math.pi) % (2 * math.pi) - math.pi
-	end
-	p[c + 4] += turn * weight
+	p[c + 4] += ((twist * arm.side - p[c + 4] + math.pi) % (2 * math.pi) - math.pi) * weight -- the short way round
 	p[c + 5] += (x * arm.side - p[c + 5]) * weight
 	p[c + 6] += (y - p[c + 6]) * weight
 end
@@ -335,18 +335,22 @@ local function tumble(k: Skeleton, p: Posture.Posture, trunk: Trunk, head: CFram
 	local sum = 0
 	local soft = 0.05 -- studs: one part takes over from the other gently
 	local up = turn:VectorToObjectSpace(Vector3.yAxis)
-	local function rest(e: Bulge, joint: Vector3, own: CFrame)
-		sum += math.exp(((own:VectorToObjectSpace(up) * e.half).Magnitude - (joint + own * e.at - middle):Dot(up)) / soft)
+	local function rest(balls: Balls, joint: Vector3, own: CFrame)
+		local across, low = own:VectorToObjectSpace(up), (middle - joint):Dot(up)
+		for _, ball in balls do
+			sum += math.exp((low + ball.radius - ball.at:Dot(across)) / soft)
+		end
 	end
 	local function touch(at: Vector3, radius: number)
 		sum += math.exp((radius - (at - middle):Dot(up)) / soft)
 	end
-	rest(k.bulk.pelvis, trunk.pelvisAt, trunk.pelvis)
-	rest(k.bulk.torso, trunk.torsoAt, trunk.torso)
-	rest(k.bulk.head, trunk.torsoAt + trunk.torso * k.head, head)
+	rest(k.outline.pelvis, trunk.pelvisAt, trunk.pelvis)
+	rest(k.outline.torso, trunk.torsoAt, trunk.torso)
+	rest(k.outline.head, trunk.torsoAt + trunk.torso * k.head, head)
 	for i, arm in k.arms do
-		local shoulder, hand, hinge, upper, upperSide = armOf(arm, p, trunk)
-		rest(k.bulk.arms[i], shoulder, CFrame.fromMatrix(ZERO, hinge, -upper, upperSide) * arm.restUpper)
+		local shoulder, hand, hinge, upper, upperSide, lower, lowerSide = armOf(arm, p, trunk)
+		rest(k.outline.arms[i], shoulder, CFrame.fromMatrix(ZERO, hinge, -upper, upperSide) * arm.restUpper)
+		rest(k.outline.forearms[i], shoulder + upper * arm.a, CFrame.fromMatrix(ZERO, hinge, -lower, lowerSide) * arm.restLower)
 		touch(hand, k.thick)
 	end
 	for i, g in k.legs do

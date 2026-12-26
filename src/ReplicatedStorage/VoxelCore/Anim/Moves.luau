@@ -520,7 +520,7 @@ local function knockdown(scene: Scene, action: Action, t: number, out: Posture.P
 		end
 		Skeleton.point(arm, out, Skeleton.trunk(scene.k, out), smooth((u - FALL) / (SETTLED - FALL)), function(): CFrame
 			return held
-		end, true)
+		end)
 	end
 end
 
@@ -601,7 +601,7 @@ local function roll(scene: Scene, action: Action, t: number, out: Posture.Postur
 	out[39], out[40] = math.cos(way) * over, math.sin(way) * over
 	local shoulder = 0.7 * (if behind then wrapped(ahead - math.pi) else ahead)
 	out[41] = shoulder * smooth(s / 0.2) * (1 - smooth((s - 0.6) / 0.35))
-	out[38] = scene.base[38]
+	out[38] = scene.base[38] * smooth((s - 0.5) / 0.5) -- one hand is enough while it is a ball; the other arm tucks in
 	if scene.state.weapon then
 		-- along the line about which the body turns over: there the ground never comes near it. Of its two ends the one
 		-- towards the opponent, or else to the side of the hand.
