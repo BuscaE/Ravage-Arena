@@ -655,6 +655,26 @@ return function(t)
 			expect.equal(run(nil, 25, { kind = "Roll" }), false, "a roll")
 			expect.equal(run({ radius = 3, weight = 10 }, 6), true, "the Colossus"); expect.equal(run({ radius = 2.4, weight = 3 }, 20), true, "the Ravager")
 			expect.equal(run({ radius = 1.8, weight = 1.5 }, 11), false, "the Stalker, on its paws")
+			-- Right in front of it, in two steps: how long they are, how far it goes in between, and what it is doing.
+			local function near(one, way, two, action, t, turn)
+				place:mend(); place:step(DT, {}); expect.equal(standing(place), all)
+				local f = body(barricade(place).position + Vector3.new(0, 0, 2.1 + way), nil, action)
+				local now = f.character.now
+				now.actionT = t
+				now.frame *= CFrame.Angles(0, turn or 0, 0)
+				place:step(one, { f })
+				now.frame += Vector3.new(0, 0, -way)
+				place:step(two, { f })
+				return standing(place) < all
+			end
+			-- After a long frame the bodies have moved for Config.MaxStep, not for as long as it hung.
+			expect.equal(near(DT, 18 * DT, 0.5), true, "a fast one, while the server hangs"); expect.equal(near(0.5, 12 * 0.1, DT), false, "a man who runs, after it hung")
+			-- A dash and a throw that begin there: there is no step before that one could go by.
+			local move = require(Core.Weapons).get("StalkerClaws").moves.Drop
+			local dash = { kind = "Attack", weapon = "StalkerClaws", move = "Drop", startup = move.startup, duration = move.startup + move.active + move.recovery }
+			expect.equal(near(DT, 0, DT, dash, move.startup - 0.1), false, "it still winds up"); expect.equal(near(DT, 0, DT, dash, move.startup - 0.005), true, "its first step")
+			expect.equal(near(DT, 0, DT, { kind = "Stagger", move = "Thrown", yaw = 0, duration = Locomotion.THROW.time }, 0, math.pi), true, "thrown")
+			expect.equal(near(DT, 0, DT, { kind = "Roll", yaw = 0 }, 0), false, "a roll begins")
 		end)
 	end)
 
