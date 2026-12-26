@@ -137,7 +137,7 @@ function Tactics.strike(strikes: { Archetypes.Strike }, rng: Random, finishing: 
 end
 
 -- The moves of one attack, first to last.
-function Tactics.combo(archetype: Archetypes.Archetype, weapon: string, rng: Random): { string }
+function Tactics.combo(archetype: Archetypes.Archetype, weapon: string, chain: number, rng: Random): { string }
 	local plan: { string }
 	if weapon == archetype.weapon then
 		plan = table.clone(weighted(archetype.combos, rng))
@@ -150,7 +150,7 @@ function Tactics.combo(archetype: Archetypes.Archetype, weapon: string, rng: Ran
 		end
 	end
 	for i = 2, #plan do
-		if rng:NextNumber() > archetype.chain then
+		if rng:NextNumber() > chain then
 			for j = #plan, i, -1 do
 				table.remove(plan, j)
 			end

@@ -8,6 +8,7 @@ local Config = require(Core.Config)
 local Weapons = require(Core.Weapons)
 local Archetypes = require(script.Parent.Archetypes)
 local Perception = require(script.Parent.Perception)
+local Personalities = require(script.Parent.Personalities)
 local Tactics = require(script.Parent.Tactics)
 
 export type State = "Idle" | "Alert" | "Approach" | "Circle" | "Attack" | "Guard" | "Punish" | "Retreat" | "Disarmed" | "Recover" | "Dead"
@@ -43,6 +44,7 @@ local STROLL = 0.3
 
 type Fields = {
 	fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io,
+	personality: string, temper: Personalities.Temper, hurt: number, -- how it chooses now, and the wounds that was drawn up for
 	state: State, tracks: { [any]: Perception.Track }, target: any?,
 	reaction: number, reactionAt: number,
 	heading: Vector3, face: Vector3?, move: Vector3,
@@ -67,10 +69,12 @@ local function draw(rng: Random, range: Archetypes.Range): number
 	return rng:NextNumber(range[1], range[2])
 end
 
-function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io): Brain
+function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io, personality: string?): Brain
 	local flinch = fighter.character.now.flinch
+	local character = personality or archetype.personality
 	return setmetatable({
 		fighter = fighter, archetype = archetype, rng = rng, io = io,
+		personality = character, temper = Personalities.temper(archetype.temper, character, 0), hurt = 0,
 		state = "Idle" :: State, tracks = {}, target = nil,
 		reaction = draw(rng, archetype.reaction), reactionAt = 0,
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero,
@@ -81,6 +85,15 @@ function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, i
 		noticed = {}, met = {}, sloppy = 0, judged = {}, opened = {}, guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, meetAt = 0, probeAt = 0, probeUntil = 0, drawAt = 0, breathUntil = 0,
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0, pickupAt = 0,
 	} :: Fields, Brain)
+end
+
+-- Wounds change how it chooses, at once: its own body it knows.
+local function takeStock(self: Brain)
+	local body, status = self.fighter.character, self.fighter.status
+	local hurt = Personalities.hurt(1 - body.structure.grid.count / body.voxels, 4 - status.arms - status.legs)
+	if math.abs(hurt - self.hurt) > 0.02 then
+		self.hurt, self.temper = hurt, Personalities.temper(self.archetype.temper, self.personality, hurt)
+	end
 end
 
 -- The held weapon if the body can still use it.
@@ -138,8 +151,8 @@ local function feel(self: Brain, now: number)
 		self.face = state.frame:VectorToWorldSpace(Vector3.new(math.sin(flinch.yaw), 0, -math.cos(flinch.yaw)))
 		self.idle, self.waitUntil, self.spot = true, now + 2, nil
 	end
-	if self.rng:NextNumber() < self.archetype.flinch then
-		self.retreatUntil = now + self.rng:NextNumber(0.4, 0.9)
+	if self.rng:NextNumber() < self.temper.flinch then
+		self.retreatUntil = now + draw(self.rng, self.temper.shaken)
 	end
 end
 
@@ -165,14 +178,14 @@ local function defend(self: Brain, seen: Perception.Seen, weapon: string?, now: 
 	end
 	self.threatAt = now + math.max(remaining, 0) -- the guard stays up past the moment the blow is due
 	self.nextAttack = math.min(self.nextAttack, now + 0.15) -- it has been attacked: no more sizing up
-	local a, roll = self.archetype, self.rng:NextNumber()
+	local a, temper, roll = self.archetype, self.temper, self.rng:NextNumber()
 	local action = self.fighter.machine.action
 	local guarding = action ~= nil and action.kind == "Guard"
-	if weapon and (guarding or roll < a.guard) then
+	if weapon and (guarding or roll < temper.guard) then
 		self.guardLine = lineFor(self, weapon, seen)
 		self.guardPitch = seen.pitch
 		self.guardAt = if self.guardLine then now + draw(self.rng, a.guardDelay) else nil
-	elseif roll < a.guard + a.backstep then
+	elseif roll < temper.guard + temper.backstep then
 		self.retreatUntil = now + math.max(remaining, 0) + 0.3
 	end
 end
@@ -208,7 +221,7 @@ local function ward(self: Brain, seen: Perception.Seen, distance: number, weapon
 		return false
 	end
 	self.wardAt = now + self.rng:NextNumber(1.5, 3.5)
-	if self.rng:NextNumber() >= self.archetype.ward then
+	if self.rng:NextNumber() >= self.temper.ward then
 		return false
 	end
 	self.wardUntil = now + self.rng:NextNumber(0.6, 1.4)
@@ -228,9 +241,9 @@ local function endSwing(self: Brain, now: number)
 	self.io.release()
 	local flinch = swing.target.character.now.flinch
 	local landed = flinch ~= nil and flinch.at > swing.flinch
-	self.nextAttack = now + draw(self.rng, self.archetype.cooldown)
-	self.breathUntil = now + self.archetype.cooldown[1] * 0.5 -- no opening cuts this short
-	if swing.stopped and self.rng:NextNumber() < self.archetype.flinch then
+	self.nextAttack = now + draw(self.rng, self.temper.cooldown)
+	self.breathUntil = now + self.temper.cooldown[1] * 0.5 -- no opening cuts this short
+	if swing.stopped and self.rng:NextNumber() < self.temper.flinch then
 		self.retreatUntil = now + self.rng:NextNumber(0.3, 0.7) -- a weapon knocked back: give ground
 	end
 	self.stillUntil = now + draw(self.rng, if landed then self.archetype.recover else self.archetype.whiff)
@@ -248,10 +261,10 @@ local function begin(self: Brain, target: any, plan: { string }, pitch: number, 
 	end
 	local flinch = target.character.now.flinch
 	self.swing = { id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, yaw = yaw or 0, stopped = false,
-		feintAt = if plan[1] ~= "Kick" and self.rng:NextNumber() < self.archetype.feint then now + 0.05 else nil,
+		feintAt = if plan[1] ~= "Kick" and self.rng:NextNumber() < self.temper.feint then now + 0.05 else nil,
 	}
 	self.heldBack, self.intent = nil, nil
-	self.sloppy = if self.rng:NextNumber() < self.archetype.mistake then self.rng:NextNumber(0.6, 1.6) else 0
+	self.sloppy = if self.rng:NextNumber() < self.temper.mistake then self.rng:NextNumber(0.6, 1.6) else 0
 	return true
 end
 
@@ -380,7 +393,7 @@ local function fetch(self: Brain, at: Vector3, now: number)
 end
 
 local function fight(self: Brain, target: any, seen: Perception.Seen, now: number)
-	local a, rng = self.archetype, self.rng
+	local a, temper, rng = self.archetype, self.temper, self.rng
 	local fighter = self.fighter
 	local here = fighter.character.now.frame.Position
 	local weapon = weaponOf(self)
@@ -409,9 +422,9 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	self.limbs[target] = whole
 
 	if action and action.kind == "Guard" then
-		self.state, self.move = "Guard", if distance > reach - 0.5 then direction * a.walk else Vector3.zero
+		self.state, self.move = "Guard", if distance > reach - 0.5 then direction * temper.walk else Vector3.zero
 		if not action.releasedAt and ((now >= self.wardUntil and now - self.threatAt > GUARD_HOLD) or now - self.guardSince > GUARD_MOST) then
-			if self.io.request({ kind = "GuardDown" }) and rng:NextNumber() < a.punish then
+			if self.io.request({ kind = "GuardDown" }) and rng:NextNumber() < temper.punish then
 				self.punishUntil = now + 0.8
 				self.nextAttack = now
 				self.wardAt = now + 1.5
@@ -445,7 +458,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		local key = `{seen.actionId}:{opening}`
 		if self.opened[target] ~= key then
 			self.opened[target] = key
-			if rng:NextNumber() < a.punish then
+			if rng:NextNumber() < temper.punish then
 				self.punishUntil = now + 0.8
 				self.nextAttack = math.min(self.nextAttack, now)
 			end
@@ -456,7 +469,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	local charged = a.charge ~= nil and coming > CHARGING and distance < reach + 5
 	if seen.weapon and (charged or coming > 3 and distance < reach + 2) and now >= self.meetAt then
 		self.meetAt = now + 2
-		if rng:NextNumber() < a.meet then
+		if rng:NextNumber() < temper.meet then
 			self.punishUntil, self.nextAttack = now + 0.8, now
 		end
 	end
@@ -465,7 +478,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	local rested = now >= self.respiteUntil and now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
 	if not self.met[target] then
 		self.met[target] = true
-		self.nextAttack = math.max(self.nextAttack, now + draw(rng, a.greet))
+		self.nextAttack = math.max(self.nextAttack, now + draw(rng, temper.greet))
 		rested = false
 	end
 	local turn = rested and self.io.claim(target)
@@ -474,27 +487,27 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	local finishing = Tactics.finishable(seen)
 	local intent = self.intent
 	if strikes and turn and (not intent or now >= self.intentUntil or not table.find(strikes, intent) or (intent.finish and not finishing)) then
-		intent = Tactics.strike(strikes, rng, finishing or rng:NextNumber() < a.heavy)
+		intent = Tactics.strike(strikes, rng, finishing or rng:NextNumber() < temper.heavy)
 		self.intent, self.intentUntil = intent, now + 2.5
 	elseif not strikes then
 		intent, self.intent = nil, nil
 	end
 	local range = if weapon then reach else kickReach
-	local wanted = range + a.preferred
+	local wanted = range + temper.preferred
 	if not weapon then
 		wanted = kickReach - 0.3
 	end
 	if turn and intent then
 		wanted = (intent.near + intent.far) / 2 + 0.2
 	elseif turn then
-		wanted = range + self.sloppy - (if weapon then math.max(0.9, -a.preferred) else 0.3)
+		wanted = range + self.sloppy - (if weapon then math.max(0.9, -temper.preferred) else 0.3)
 	elseif rested then
 		wanted += 2.5 -- others have the turn
 	end
 	if not turn and weapon then
 		if now >= self.probeAt then
 			self.probeAt = now + rng:NextNumber(1.5, 3.5)
-			if rng:NextNumber() < a.probe then
+			if rng:NextNumber() < temper.probe then
 				self.probeUntil = now + 0.4
 			end
 		end
@@ -521,15 +534,15 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 		if self.heldBack == nil and distance <= range + 0.3 then
 			self.heldBack = now
 		end
-		local impatient = self.heldBack ~= nil and now - self.heldBack > a.patience
+		local impatient = self.heldBack ~= nil and now - self.heldBack > temper.patience
 		if aimed and clear and not inTheWay(self, direction, distance, range) then
-			if kicking and (not weapon or rng:NextNumber() < a.kick) then
+			if kicking and (not weapon or rng:NextNumber() < temper.kick) then
 				local pitch = Tactics.pitch(body.hip, distance, seen.height, 0.5)
 				if begin(self, target, { "Kick" }, pitch, now) then
 					self.state = "Attack"
 					return
 				end
-			elseif strikes and intent and (punishing or impatient or rng:NextNumber() < a.aggression * (if hopping then 0.6 else 1)) then
+			elseif strikes and intent and (punishing or impatient or rng:NextNumber() < temper.aggression * (if hopping then 0.6 else 1)) then
 				-- where the other will be when the blow arrives, if it keeps coming
 				local closing = math.max(-seen.velocity:Dot(direction), 0)
 				local arrival = if a.charge and closing > CHARGING
@@ -554,7 +567,7 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 				if chosen then
 					local plan = { chosen.move }
 					local next = Weapons.get(weapon :: string).moves[chosen.move].next
-					if #next > 0 and rng:NextNumber() < a.chain then
+					if #next > 0 and rng:NextNumber() < temper.chain then
 						table.insert(plan, next[rng:NextInteger(1, #next)])
 					end
 					local pitch = chosen.pitch + rng:NextNumber(-0.03, 0.03)
@@ -563,10 +576,10 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 						return
 					end
 				end
-			elseif not strikes and weapon and distance <= reach + self.sloppy and (punishing or impatient or rng:NextNumber() < a.aggression * (if hopping then 0.6 else 1)) then
+			elseif not strikes and weapon and distance <= reach + self.sloppy and (punishing or impatient or rng:NextNumber() < temper.aggression * (if hopping then 0.6 else 1)) then
 				local share = Tactics.part(a.aim, rng, seen.legs < 2)
 				local pitch = Tactics.pitch(body.shoulder, distance, seen.height, share) + rng:NextNumber(-a.aim.error, a.aim.error)
-				if begin(self, target, Tactics.combo(a, weapon, rng), pitch, now) then
+				if begin(self, target, Tactics.combo(a, weapon, temper.chain, rng), pitch, now) then
 					self.state = if punishing then "Punish" else "Attack"
 					return
 				end
@@ -590,8 +603,8 @@ local function fight(self: Brain, target: any, seen: Perception.Seen, now: numbe
 	end
 	local off = distance - wanted
 	local retreating = now < self.retreatUntil
-	local radial = direction * math.clamp(off / 1.2, -0.7, 1) * a.walk
-	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * a.circle * math.clamp(1.6 - math.abs(off) / 1.5, 0, 1)
+	local radial = direction * math.clamp(off / 1.2, -0.7, 1) * temper.walk
+	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * temper.circle * math.clamp(1.6 - math.abs(off) / 1.5, 0, 1)
 	if retreating then
 		self.state, self.move = "Retreat", -direction * 0.8 + strafe
 	else
@@ -705,6 +718,7 @@ function Brain.think(self: Brain, now: number)
 		self.io.release()
 		return
 	end
+	takeStock(self)
 	local a = self.archetype
 	if now >= self.reactionAt then
 		self.reactionAt = now + self.rng:NextNumber(1, 3)
@@ -750,7 +764,7 @@ function Brain.think(self: Brain, now: number)
 			local to = (seen.position - fighter.character.now.frame.Position) * FLAT
 			self.state = "Alert"
 			self.face = if to.Magnitude > 0.5 then to.Unit else Vector3.new(self.heading.Z, 0, -self.heading.X)
-			self.move = if to.Magnitude > 2 then to.Unit * a.walk else Vector3.zero
+			self.move = if to.Magnitude > 2 then to.Unit * self.temper.walk else Vector3.zero
 		end
 	else
 		self.io.release()
