@@ -66,7 +66,7 @@ local Archetypes: { [string]: Archetype } = {
 	Raider = {
 		kit = "Raider", tempo = 1.6, tells = TELLS, weapon = "Longsword", loadout = { "Longsword", "Katana" }, personality = "Balanced",
 		reaction = { 0.2, 0.34 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.75, hearing = 10, memory = 5, turnRate = 4.5,
-		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2, care = 0.5,
+		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2, care = 0.8,
 		insight = 0.7, rage = 0.25,
 		temper = {
 			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, meet = 0.6, punish = 0.6, chain = 0.55,
@@ -79,7 +79,7 @@ local Archetypes: { [string]: Archetype } = {
 	Assassin = {
 		kit = "Assassin", tempo = 1.6, tells = { light = 0.46, heavy = 0.65, chain = 0.3 }, weapon = "TwinBlades", loadout = { "TwinBlades" }, personality = "Balanced",
 		reaction = { 0.2, 0.3 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.9, hearing = 14, memory = 6, turnRate = 6,
-		guardError = 0.3, guardDelay = { 0, 0.03 }, crowd = 2.2, whiff = { 0, 0.1 }, recover = { 0, 0.05 }, blows = 3, care = 0.9, past = 0.7, flank = 0.8,
+		guardError = 0.3, guardDelay = { 0, 0.03 }, crowd = 2.2, whiff = { 0, 0.1 }, recover = { 0, 0.05 }, blows = 3, care = 1, past = 0.4, flank = 0.8,
 		insight = 0.8, rage = 0,
 		temper = {
 			bold = 1, aggression = 0.35, cooldown = { 1.6, 3 }, patience = 2.5, greet = { 0.4, 1.2 }, meet = 0.05, punish = 0.65, chain = 0.85,

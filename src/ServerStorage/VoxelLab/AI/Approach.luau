@@ -16,15 +16,12 @@ local TIME = 0.42 -- until they can strike: later there is no time for an answer
 
 -- Is there a blow that would come round just as they arrive, and before the quickest of theirs? A steady body does not ask
 -- who is first.
-local function timely(self: Mind.Mind, view: Mind.View, coming: number): boolean
-	local weapon = Weapons.get(view.seen.weapon :: string)
-	local _, theirs = Weapons.reach(weapon, 2.5)
-	local first = if self.fighter.steady >= 1 then math.huge
-		else math.max(view.distance - theirs, 0) / coming + weapon.moves[weapon.openers[1]].startup
+local function timely(self: Mind.Mind, view: Mind.View, coming: number, now: number): boolean
+	local lead = if self.fighter.steady >= 1 then math.huge else Offence.lead(view, now)
 	for _, s in self.archetype.strikes[view.weapon :: string] or {} do
 		local windup = Offence.windup(self, view.weapon :: string, s.move)
 		local arrival = view.distance - coming * (windup + 0.06)
-		if not s.shin and windup < first and arrival >= s.near - 0.4 and arrival <= s.far then
+		if not s.shin and windup <= lead and arrival >= s.near - 0.4 and arrival <= s.far then
 			return true
 		end
 	end
@@ -38,7 +35,7 @@ function Approach.read(self: Mind.Mind, view: Mind.View, now: number): boolean
 	if coming < COMING or not seen.weapon or seen.action == "Attack" or seen.action == "Stagger" then
 		return false
 	end
-	if view.weapon and now >= self.meetAt and timely(self, view, coming) then
+	if view.weapon and now >= self.meetAt and timely(self, view, coming, now) then
 		self.meetAt = now + AGAIN
 		if self.rng:NextNumber() < temper.meet then
 			self.punishUntil, self.nextAttack = now + 0.5, now

@@ -10,6 +10,7 @@ export type Seen = {
 	arms: number, legs: number,
 	action: string?, actionId: number, move: string?, actionWeapon: string?, pitch: number,
 	t: number, startup: number, stopped: boolean, lowered: boolean,
+	over: number, -- when what it does will be over, for anybody who knows the blow; math.huge: that is up to it
 	grown: number, -- how many times its own size the weapon is
 }
 export type Track = {
@@ -52,6 +53,7 @@ function Perception.look(f: any, now: number): Seen
 		pitch = if action then action.pitch else 0, t = state.actionT,
 		startup = if action then action.startup else 0,
 		stopped = action ~= nil and action.stopAt ~= nil, lowered = action ~= nil and action.releasedAt ~= nil,
+		over = if action then now + action.duration - state.actionT else now,
 		grown = if f.growth then GROWN else 1,
 	}
 end
