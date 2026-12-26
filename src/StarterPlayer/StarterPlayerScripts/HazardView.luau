@@ -339,6 +339,9 @@ function HazardView.frame(self: HazardView, now: number)
 	end
 	local still = GuiService.ReducedMotionEnabled
 	for _, model in self.models do
+		if not model.Parent then
+			continue -- its arena has been taken down since the last look
+		end
 		show(self, model, now, still)
 		local danger = self.known[model]
 		if danger and danger.count < 0 then

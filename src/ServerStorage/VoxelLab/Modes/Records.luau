@@ -1,0 +1,242 @@
+--!strict
+-- What stays of a match: the best wave at every difficulty, and how many a player has felled and won. There is no currency and
+-- nothing that makes anybody stronger. Kept in one data store under "User_<UserId>", so that Roblox finds and deletes it when a
+-- user asks for that.
+--
+-- The game never waits for it. What has been done is known here at once and written when the store lets it; it is added to
+-- whatever stands there (UpdateAsync), so it does not matter whether that had been read before, or what another server wrote.
+-- Where nothing can be saved (Studio without access, an unpublished place) it lasts as long as the server.
+
+export type Kept = {
+	version: number,
+	best: { [string]: number }, -- wave reached, by difficulty
+	kills: number, monsters: number, runs: number, -- of endless runs
+	matches: { [string]: number }, wins: { [string]: number }, -- by mode, of those against players
+}
+-- What a data store does (DataStore); update as UpdateAsync. Both may fail with an error and take their time.
+export type Store = { read: (key: string) -> any, update: (key: string, change: (any) -> any) -> () }
+export type Io = {
+	store: Store?, -- nil: nothing can be saved
+	now: () -> number, wait: (seconds: number) -> (), spawn: (() -> ()) -> (),
+	warn: (text: string) -> (),
+}
+-- What one player has done.
+export type Deed = { mode: string, difficulty: string, wave: number, kills: number, monsters: number, won: boolean }
+type Person = {
+	known: Kept, -- what was read, with everything since
+	undone: { Deed }, -- not written yet
+	writing: boolean, wrote: number, reading: boolean,
+}
+type Fields = { io: Io, people: { [number]: Person }, told: boolean, closing: boolean }
+
+local Records = {}
+Records.__index = Records
+export type Records = typeof(setmetatable({} :: Fields, Records))
+
+Records.STORE, Records.VERSION = "Records", 1
+Records.TRIAL = "RecordsStudio" -- what is played in Studio does not count
+Records.TRIES = 5
+Records.PAUSE = 6 -- seconds between two writes for the same player
+local AGAIN = 2 -- seconds until the next try, and twice as long each time
+
+function Records.new(io: Io): Records
+	return setmetatable({ io = io, people = {}, told = false, closing = false } :: Fields, Records)
+end
+
+function Records.key(id: number): string
+	return `User_{id}`
+end
+
+local function count(value: any): number
+	return if type(value) == "number" and value == value and value > 0 then math.floor(value) else 0
+end
+
+local function counts(value: any): { [string]: number }
+	local out: { [string]: number } = {}
+	for name, n in if type(value) == "table" then value else {} do
+		if type(name) == "string" and count(n) > 0 then
+			out[name] = count(n)
+		end
+	end
+	return out
+end
+
+-- Whatever stands in the store, in the form of today.
+function Records.read(value: any): Kept
+	local v = if type(value) == "table" then value else {}
+	return {
+		version = Records.VERSION, best = counts(v.best), kills = count(v.kills), monsters = count(v.monsters), runs = count(v.runs),
+		matches = counts(v.matches), wins = counts(v.wins),
+	}
+end
+
+function Records.add(kept: Kept, deed: Deed): Kept
+	local out = Records.read(kept)
+	if deed.mode == "Endless" then
+		out.best[deed.difficulty] = math.max(out.best[deed.difficulty] or 0, deed.wave)
+		out.kills += deed.kills
+		out.monsters += deed.monsters
+		out.runs += 1
+	else
+		out.matches[deed.mode] = (out.matches[deed.mode] or 0) + 1
+		if deed.won then
+			out.wins[deed.mode] = (out.wins[deed.mode] or 0) + 1
+		end
+	end
+	return out
+end
+
+local function person(self: Records, id: number): Person
+	local p = self.people[id]
+	if not p then
+		p = { known = Records.read(nil), undone = {}, writing = false, wrote = -math.huge, reading = false }
+		self.people[id] = p
+	end
+	return p
+end
+
+-- Tries until it works. False: it did not.
+local function try(self: Records, what: () -> ()): boolean
+	local pause, why = AGAIN, nil :: any
+	for _ = 1, Records.TRIES do
+		local ok
+		ok, why = pcall(what)
+		if ok then
+			return true
+		end
+		self.io.wait(pause)
+		pause *= 2
+	end
+	if not self.told then -- once is enough: in Studio it is always so
+		self.told = true
+		self.io.warn(`records are not saved: {why}`)
+	end
+	return false
+end
+
+-- A player has come: what is known of them. Returns at once.
+function Records.load(self: Records, id: number)
+	local store, p = self.io.store, person(self, id)
+	if not store or p.reading then
+		return
+	end
+	p.reading = true
+	self.io.spawn(function()
+		local value: any
+		if try(self, function()
+			value = store.read(Records.key(id))
+		end) then
+			local known = Records.read(value)
+			for _, deed in p.undone do -- since it was asked for
+				known = Records.add(known, deed)
+			end
+			p.known = known
+		end
+		p.reading = false
+	end)
+end
+
+local function write(self: Records, id: number, p: Person)
+	local store = self.io.store
+	if not store or p.writing or #p.undone == 0 then
+		return
+	end
+	p.writing = true
+	self.io.spawn(function()
+		while #p.undone > 0 do
+			self.io.wait(if self.closing then 0 else math.max(0, p.wrote + Records.PAUSE - self.io.now()))
+			local deeds, after = p.undone, nil :: Kept?
+			p.undone = {}
+			local done = try(self, function()
+				store.update(Records.key(id), function(old: any): any
+					local new = Records.read(old)
+					for _, deed in deeds do
+						new = Records.add(new, deed)
+					end
+					after = new
+					return new
+				end)
+			end)
+			p.wrote = self.io.now()
+			if not done then
+				table.move(p.undone, 1, #p.undone, #deeds + 1, deeds)
+				p.undone = deeds -- goes along with the next one
+				break
+			end
+			local known = after or p.known
+			for _, deed in p.undone do
+				known = Records.add(known, deed)
+			end
+			p.known = known
+		end
+		p.writing = false
+	end)
+end
+
+-- Somebody has done this. Returns their best wave at this difficulty, and whether this is it.
+function Records.note(self: Records, id: number, deed: Deed): (number, boolean)
+	local p = person(self, id)
+	local before = p.known.best[deed.difficulty] or 0
+	p.known = Records.add(p.known, deed)
+	table.insert(p.undone, deed)
+	write(self, id, p)
+	local best = p.known.best[deed.difficulty] or 0
+	return best, deed.mode == "Endless" and best > before
+end
+
+function Records.of(self: Records, id: number): Kept
+	return person(self, id).known
+end
+
+-- The server closes: waits until all is written, but not longer than so many seconds. True: it is.
+function Records.finish(self: Records, seconds: number): boolean
+	local ends = self.io.now() + seconds
+	self.closing = true
+	while true do
+		local open = false
+		for id, p in self.people do
+			write(self, id, p)
+			open = open or p.writing
+		end
+		if not open or not self.io.store then
+			return true
+		elseif self.io.now() >= ends then
+			return false
+		end
+		self.io.wait(0.1)
+	end
+end
+
+-- The real one. Asking for it is an error already in a place that has never been published.
+function Records.open(): Records
+	local store: Store? = nil
+	local ok, found = pcall(function(): any
+		return game:GetService("DataStoreService"):GetDataStore(if game:GetService("RunService"):IsStudio() then Records.TRIAL else Records.STORE)
+	end)
+	if ok and found then
+		store = {
+			read = function(key: string): any
+				return (found:GetAsync(key))
+			end,
+			update = function(key: string, change: (any) -> any)
+				local id = tonumber(string.match(key, "%d+$")) :: number
+				found:UpdateAsync(key, function(old: any): (any, { number })
+					return change(old), { id }
+				end)
+			end,
+		}
+	else
+		warn("[Records] nothing is saved here:", found)
+	end
+	return Records.new({
+		store = store, now = os.clock, spawn = task.spawn :: any,
+		wait = function(seconds: number)
+			task.wait(seconds)
+		end,
+		warn = function(text: string)
+			warn("[Records]", text)
+		end,
+	})
+end
+
+return Records

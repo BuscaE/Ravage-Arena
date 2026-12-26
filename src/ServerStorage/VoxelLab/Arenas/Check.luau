@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- May this configuration be played? Every fault has the name of its rule and says what and where, for whoever draws. No fault: it is
 -- fair, everybody gets everywhere, and there is always somewhere to go. Pure.
 --
@@ -16,6 +17,7 @@ export type Fault = { rule: string, what: string }
 export type Options = {
 	grid: Grid.Grid?, -- of this layout, if there is one: it is the same for every choice of traps and entrances
 	kind: ((name: string) -> { when: string, rolled: boolean? }?)?, -- instead of the files in Hazards/Kinds
+	breathe: (() -> ())?, -- called now and then during the work, for whoever wants to spread it over frames
 }
 -- A box standing on its lower face, as everything here is compared.
 type Block = { x: number, z: number, ax: number, az: number, hx: number, hz: number, low: number, high: number }
@@ -299,7 +301,8 @@ function Check.faults(c: Schema.Configuration, wish: Schema.Wish, options: Optio
 	end
 
 	-- Ground ----------------------------------------------------------------------------------------------------------
-	local grid = o.grid or Grid.new(c)
+	local breathe = o.breathe or function() end
+	local grid = o.grid or Grid.new(c, breathe)
 	local bodies = { MAN }
 	local largest: Grid.Body = { radius = math.max(wish.largest, MAN.radius), heavy = wish.largest >= BIG }
 	if wish.largest >= BIG then
@@ -358,6 +361,7 @@ function Check.faults(c: Schema.Configuration, wish: Schema.Wish, options: Optio
 
 	-- Groups of cells that belong together, of those for which `of` holds.
 	local function groups(of: (n: number) -> boolean, least: number, tell: (n: number, count: number) -> ())
+		breathe()
 		local seen: { [number]: boolean } = {}
 		for n = 1, grid.count do
 			if seen[n] or not of(n) then
@@ -472,6 +476,7 @@ function Check.faults(c: Schema.Configuration, wish: Schema.Wish, options: Optio
 			continue
 		end
 		for _, k in free[i] do
+			breathe()
 			local way = d.ways[k]
 			local also: { [number]: boolean } = {} -- what falls once lies there beside all the rest
 			if d.struck then

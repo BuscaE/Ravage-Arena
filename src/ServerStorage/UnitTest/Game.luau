@@ -14,7 +14,8 @@ Game.CENTRE = Vector3.new(0, 20, 120) -- of the arena, on the ground
 Game.FLOOR = { CFrame = CFrame.new(0, 19.5, 120), Size = Vector3.new(80, 1, 80) }
 
 -- link: { up, down: seconds one way; jitter: seconds a packet may take longer; loss: share of the packets that get lost;
--- waves: the game brings its opponents; arena: it is played in the arena, else on a floor with nothing on it }
+-- waves: the game brings its opponents; arena: it is played in the arena, else on a floor with nothing on it;
+-- layout: which one, nil: the Old Ring; false: whatever is chosen }
 function Game.new(here, link)
 	link = link or {}
 	local up, down, jitter, loss = link.up or 0, link.down or 0, link.jitter or 0, link.loss or 0
@@ -22,6 +23,7 @@ function Game.new(here, link)
 	local clock = 0
 	workspace.Gravity = 196.2
 	workspace:SetAttribute("PlainFloor", not link.arena)
+	workspace:SetAttribute("Layout", if link.layout == nil then "OldRing" else link.layout or nil)
 	if not link.arena then table.insert(here.walls, Game.FLOOR) end
 
 	-- What is on its way in one direction. Whatever must arrive does so in order, and a lost packet of it is sent again.
@@ -47,7 +49,7 @@ function Game.new(here, link)
 	local out, back = wire(up), wire(down)
 
 	local C
-	local player = { Name = "me", Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return up + down end }
+	local player = { Name = "me", DisplayName = "me", UserId = 1, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return up + down end }
 	local early = {} -- what the server says before the client script runs
 	local G = here.serve(function(remote, _, payload)
 		back.send(function()
