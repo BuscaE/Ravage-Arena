@@ -32,9 +32,13 @@ export type Options = {
 	replicator: Replicator.Replicator,
 	kit: string, -- name of the kit, as Kit.get takes it
 	loadout: { string }, -- the first is in hand
-	spawnFrame: () -> CFrame, -- ground frame
+	spawnFrame: (player: Player) -> CFrame, -- ground frame
 	groundAt: (Vector3) -> number?,
-	returns: ((fallen: number) -> boolean)?, -- whether somebody who fell so many seconds ago stands up again; nil: after RESPAWN
+	-- Whether somebody who fell so many seconds ago stands up again; nil: after RESPAWN. dead: false for a body that lives and has
+	-- lost its capsule.
+	returns: ((fallen: number, player: Player, dead: boolean) -> boolean)?,
+	body: ((player: Player) -> boolean)?, -- whether this player has a body now, asked in every step; nil: always
+	stance: ((player: Player) -> (string?, boolean))?, -- side and safe of the body (Arena.spares), in every step; nil: neither
 }
 type Bound = {
 	player: Player, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
@@ -42,6 +46,7 @@ type Bound = {
 	voxels: number, -- of the whole body
 	bornAt: number, awakeAt: number?, -- when it was put in, and from when on opponents may go for it
 	known: boolean, -- this player's client has shown a body before
+	connected: boolean, -- its game has loaded (Player.Presence)
 	follow: Follow.Follow?,
 }
 type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
@@ -136,7 +141,11 @@ end
 -- A whole body for the capsule, where that stands. meters: what an earlier body had earned.
 local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: MovementGuard.MovementGuard, frame: CFrame, weapon: string, meters: { [string]: number }?)
 	local options = self.options
-	local fighter = options.arena:spawn({ kitName = options.kit, frame = frame, weapon = weapon, loadout = options.loadout })
+	local side: string?, safe: boolean? = nil, nil
+	if options.stance then
+		side, safe = options.stance(b.player)
+	end
+	local fighter = options.arena:spawn({ kitName = options.kit, frame = frame, weapon = weapon, loadout = options.loadout, side = side, safe = safe })
 	if meters then
 		fighter.vitals.meters = table.clone(meters)
 	end
@@ -166,7 +175,7 @@ local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: Move
 end
 
 local function spawnFighter(self: PlayerBinding, b: Bound)
-	local frame = self.options.spawnFrame()
+	local frame = self.options.spawnFrame(b.player)
 	local model, root, humanoid = PlayerBinding.capsule(b.player.Name, frame)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	b.player.Character = model
@@ -196,10 +205,14 @@ local function despawn(self: PlayerBinding, b: Bound)
 	b.humanoid, b.guard = nil, nil
 end
 
--- A new, whole fighter now (tests; the game itself respawns after death).
+local function wanted(self: PlayerBinding, b: Bound): boolean
+	return b.connected and (not self.options.body or self.options.body(b.player))
+end
+
+-- A new, whole fighter now, at a new place.
 function PlayerBinding.respawn(self: PlayerBinding, player: Player)
 	local b = self.bound[player]
-	if b then
+	if b and wanted(self, b) then
 		despawn(self, b)
 		spawnFighter(self, b)
 	end
@@ -273,10 +286,11 @@ function PlayerBinding.add(self: PlayerBinding, player: Player)
 	if self.bound[player] then
 		return
 	end
-	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false, follow = nil }
+	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false, connected = false, follow = nil }
 	self.bound[player] = b
 	local function connected()
-		if self.bound[player] == b and not b.fighter then
+		b.connected = true
+		if self.bound[player] == b and not b.fighter and wanted(self, b) then
 			spawnFighter(self, b)
 		end
 	end
@@ -328,6 +342,12 @@ function PlayerBinding.fighterOf(self: PlayerBinding, player: Player): any
 	return b and b.fighter
 end
 
+-- Whether this player's game has loaded.
+function PlayerBinding.loaded(self: PlayerBinding, player: Player): boolean
+	local b = self.bound[player]
+	return b ~= nil and b.connected
+end
+
 function PlayerBinding.shove(self: PlayerBinding, fighter: any, velocity: Vector3)
 	local b = self.byId[fighter.id]
 	if b and b.guard then
@@ -338,9 +358,21 @@ end
 
 -- Call every frame, after the arena has stepped.
 function PlayerBinding.step(self: PlayerBinding, now: number)
+	local stance = self.options.stance
 	for player, b in self.bound do
-		if not b.fighter then
+		if not wanted(self, b) then
+			if b.fighter then
+				despawn(self, b)
+				player.Character = nil
+				b.fellAt, b.awakeAt = nil, nil
+			end
 			continue
+		elseif not b.fighter then
+			spawnFighter(self, b)
+			continue
+		end
+		if stance then
+			b.fighter.side, b.fighter.safe = stance(player)
 		end
 		if not b.fellAt then
 			table.insert(b.pings, player:GetNetworkPing())
@@ -355,8 +387,7 @@ function PlayerBinding.step(self: PlayerBinding, now: number)
 			local fellAt = b.fellAt or now
 			b.fellAt = fellAt
 			local returns = self.options.returns
-			-- who only lost the capsule has not been beaten and does not wait for the others
-			if if dead and returns then returns(now - fellAt) else now - fellAt >= PlayerBinding.RESPAWN then
+			if if returns then returns(now - fellAt, player, dead) else now - fellAt >= PlayerBinding.RESPAWN then
 				despawn(self, b)
 				spawnFighter(self, b)
 			end
