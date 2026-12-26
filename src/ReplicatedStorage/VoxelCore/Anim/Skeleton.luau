@@ -25,6 +25,7 @@ export type Arm = {
 	restUpper: CFrame, restLower: CFrame, -- inverse frames of the resting segments
 	hold: CFrame, unhold: CFrame, -- the fist's frame in the forearm's rest space
 	grip: Vector3, -- from the joint of the hand to what it holds
+	under: number, -- how high the grip is when the hand rests on the ground as Skeleton.lean has it, studs
 }
 export type Leg = {
 	name: string, side: number, first: number,
@@ -34,9 +35,11 @@ export type Leg = {
 	restUpper: CFrame, restLower: CFrame,
 	sole: number, toe: number, ball: number, heel: number, -- height of the ankle, z of the foot's ends and of the ball
 	points: { Vector3 }, -- what of the foot touches the ground, from the ankle
+	tilt: number, rise: number, -- how much of a man's step it makes: of the roll of the foot, of the lift. 1 for all men
 }
 -- An ellipsoid in place of a part of the body: its middle from that part's joint, half its size.
 export type Skeleton = {
+	kind: string?, -- a body with clips of its own: the first part of their names
 	pelvis: Vector3, torso: Vector3, -- torso: from the pelvis' joint
 	leg: number, arm: number, -- hip height, shoulder to grip
 	arms: { Arm }, legs: { Leg },
@@ -59,17 +62,41 @@ local GENTLE = 0.82 -- of an arm's length: where a hand that is led by the other
 local BACK = Vector3.new(0, 0, 1)
 local SINK = 0.16 -- leg lengths the pelvis is let down at most for a foot to reach the ground
 local FLOOR = 0.1 -- studs above the ground a weapon stays
+-- A foot longer than LONG leg lengths rolls over its toes instead of its ball, and only so far that its ankle rises by ROLLED.
+local LONG, ROLLED = 0.42, 0.17
+local BENT = 0.8 -- leg lengths from hip to ankle; a shorter leg cannot lift its foot as high
 -- The elbow hangs down when the hand is in front. The one direction in which it is undefined, opposite to this, is behind
 -- the back, where no hand goes.
 local ARM_REST = Vector3.new(0.45, -0.25, -0.85).Unit
 local ARM_POLE = (Vector3.new(0, -1, 0) - ARM_REST * Vector3.new(0, -1, 0):Dot(ARM_REST)).Unit
 
-local Skeleton = {}
+local Skeleton = { BACK = 0 } -- radians the hands of a body that goes on them are bent back
 
 local function segment(dir: Vector3): CFrame
 	local y = -dir.Unit
 	local x = y:Cross(BACK).Unit
 	return CFrame.fromMatrix(ZERO, x, y, x:Cross(y)):Inverse()
+end
+
+-- The fist when a hand rests on the ground: how it hangs at rest, bent back by `back`.
+function Skeleton.lean(back: number): CFrame
+	return CFrame.Angles(back, 0, 0) * CFrame.fromMatrix(ZERO, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis)
+end
+
+-- How far a hand bent back like this reaches below its grip.
+local function under(spec: Spec, side: string, tip: Vector3, back: number): number
+	local turn, low = CFrame.Angles(back, 0, 0), 0
+	for _, part in { "Hand", "Fingers" } do
+		local e = spec.extents[side .. part]
+		if e then
+			for _, y in { e.min.Y, e.max.Y } do
+				for _, z in { e.min.Z, e.max.Z } do
+					low = math.min(low, (turn * (Vector3.new(tip.X, y, z) - tip)).Y)
+				end
+			end
+		end
+	end
+	return -low
 end
 
 function Skeleton.new(spec: Spec): Skeleton
@@ -90,7 +117,7 @@ function Skeleton.new(spec: Spec): Skeleton
 			shoulder = root - torso, a = (mid - root).Magnitude, b = (tip - mid).Magnitude, length = (mid - root).Magnitude + (tip - mid).Magnitude,
 			upper = l.upper, lower = l.lower, hand = l.tail :: number,
 			restUpper = segment(mid - root), restLower = restLower, hold = hold, unhold = hold:Inverse(),
-			grip = tip - rig.bones[l.tail :: number].pivot,
+			grip = tip - rig.bones[l.tail :: number].pivot, under = under(spec, side, tip, Skeleton.BACK),
 		})
 		local g = spec.limbs[side .. "Leg"]
 		local foot = g.tail :: number
@@ -103,11 +130,15 @@ function Skeleton.new(spec: Spec): Skeleton
 				table.insert(points, p.point - ankle)
 			end
 		end
+		local leg = hip.Y
+		local a, b = (knee - hip).Magnitude, (ankle - knee).Magnitude
+		local ball = toe * (if -toe > LONG * leg then 0.9 else 0.6)
 		table.insert(legs, {
 			name = side .. "Leg", side = g.side, first = if side == "Right" then Posture.RightLeg else Posture.LeftLeg,
-			hip = hip - pelvis, ankle = ankle, a = (knee - hip).Magnitude, b = (ankle - knee).Magnitude,
+			hip = hip - pelvis, ankle = ankle, a = a, b = b,
 			upper = g.upper, lower = g.lower, foot = foot, restUpper = segment(knee - hip), restLower = segment(ankle - knee),
-			sole = sole, toe = toe, ball = toe * 0.6, heel = heel, points = points,
+			sole = sole, toe = toe, ball = ball, heel = heel, points = points,
+			tilt = if -toe > LONG * leg then ROLLED * leg / -ball else 1, rise = math.min(1, (a + b) / (BENT * leg)),
 		})
 	end
 	local function outline(bone: string): Balls

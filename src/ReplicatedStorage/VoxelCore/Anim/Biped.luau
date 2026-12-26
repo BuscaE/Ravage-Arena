@@ -7,6 +7,7 @@
 local Posture = require(script.Parent.Posture)
 local Skeleton = require(script.Parent.Skeleton)
 local Gait = require(script.Parent.Gait)
+local Library = require(script.Parent.Library)
 local Strain = require(script.Parent.Strain)
 local Moves = require(script.Parent.Moves)
 local Rig = require(script.Parent.Parent.Rig)
@@ -51,6 +52,9 @@ local Biped = {}
 
 function Biped.new(spec: Spec): Animator
 	local k = Skeleton.new(spec)
+	if spec.name and Library.own(spec.name .. "_Idle") then
+		k.kind = spec.name
+	end
 	local accel = Locomotion.params(spec.name or "").brake
 
 	local function animate(s: State): (Rig.Poses, number?, { [string]: CFrame }?)
@@ -64,7 +68,7 @@ function Biped.new(spec: Spec): Animator
 				vel -= carried * (math.clamp(vel:Dot(carried) / speed, 0, speed) / speed)
 			end
 		end
-		local pace = Gait.pace(k.leg, vel, s.turn)
+		local pace = Gait.pace(k, vel, s.turn)
 		Strain.of(s, pace, strain)
 		local legs = Gait.base(k, s, vel, pace, base)
 		Strain.add(strain, base)
@@ -81,7 +85,7 @@ function Biped.new(spec: Spec): Animator
 	return {
 		animate = animate,
 		gait = function(state: State, _move: Vector3, _turn: number, dt: number): number
-			return Gait.advance(k.leg, state.vel, state.turn, dt)
+			return Gait.advance(k, state.vel, state.turn, dt)
 		end,
 		STRIDE = 1.8 * k.leg,
 		shift = MOVED * k.leg,

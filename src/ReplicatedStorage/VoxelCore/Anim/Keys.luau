@@ -41,14 +41,14 @@ local function track(list: { number }, seconds: (number) -> number, loop: boolea
 end
 
 -- One cycle of `length` seconds.
-function Keys.loop(length: number, tracks: { [string]: { number } }): Clip.Data
+function Keys.loop(length: number, tracks: { [string]: { number } }, info: { [string]: number }?): Clip.Data
 	local out = {}
 	for name, list in tracks do
 		out[name] = track(list, function(at: number): number
 			return at * length
 		end, true)
 	end
-	return { marks = { length }, loop = true, tracks = out }
+	return { marks = { length }, loop = true, tracks = out, info = info }
 end
 
 -- A foot is somewhere else only after it has been lifted: when it leaves the ground, when it stands again, where (channels X

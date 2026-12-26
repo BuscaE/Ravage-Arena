@@ -310,7 +310,7 @@ local function strike(scene: Scene, action: Action, move: Weapons.Move, s: numbe
 	local k, state = scene.k, scene.state
 	-- this one takes its step in any case: held back by a wall or an opponent it stands a little higher
 	local vel = state.vel - scene.carried
-	local pace = Gait.pace(k.leg, vel, state.turn)
+	local pace = Gait.pace(k, vel, state.turn)
 	Strain.of(state, pace, suffered)
 	local legs = Gait.base(k, state, vel, pace, stood, true)
 	Strain.add(suffered, stood)
