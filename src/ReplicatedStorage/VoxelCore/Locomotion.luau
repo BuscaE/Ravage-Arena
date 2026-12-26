@@ -322,8 +322,11 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 		if not s.rideT or t + h < s.rideT - NEW_RIDE then
 			s.ride = Locomotion.carried(action, t - CATCH_UP)
 		end
-		s.rideT = t + h
-		local reached, speed, carrying = Locomotion.carried(action, t + h)
+		-- Frames are not as long as the clock says they are, so a step may begin before the last one ended. The ride does not go
+		-- back for that: the feet would take over at the speed of its middle once more, and coast for a stud.
+		local reaches = if s.rideT and t + h > s.rideT - NEW_RIDE then math.max(t + h, s.rideT) else t + h
+		s.rideT = reaches
+		local reached, speed, carrying = Locomotion.carried(action, reaches)
 		if carrying or reached > s.ride then
 			local way = Locomotion.direction(s.yaw, if action.kind == "Roll" then action.yaw or 0 else math.pi)
 			local travel = math.max(0, reached - s.ride)
