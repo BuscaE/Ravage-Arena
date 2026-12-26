@@ -31,6 +31,7 @@ local Character = {}
 Character.__index = Character
 
 local PUSH_DECAY = 6 -- 1/s
+local SOON = 2.2 -- studs by which others may take a player who comes towards them to be nearer
 local CHEST, AIMED_AT = 0.65, 2.5 -- share of the height of a body, and studs ahead: where a dash cuts
 local KEEP = Config.MaxRewind + 2 * Config.MaxStep -- seconds of past states kept for rewinding
 
@@ -43,6 +44,7 @@ type Fields = {
 	drive: ((dt: number) -> (CFrame, number?))?,
 	attack: Attack.Attack?, nextAction: number,
 	lead: { from: Lead.Lead, to: Lead.Lead }?, -- a player's: how far its body is ahead of `now`, at the start and end of the step
+	late: number, -- a player's: seconds until what others do now has moved its player, and that is here; 0: run by the server
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
 	model: Model?, -- the held weapon, unless the world hides its standing bodies: clients draw it themselves
 	grown: number?, -- how far its weapon has grown (Pose.State), for the next step
@@ -73,7 +75,7 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 	local self: Character = setmetatable({
 		world = world, kit = kit, rig = rig, structure = structure, resolution = resolution, center = center,
 		past = {}, prev = state, now = state, dt = 1 / 60, revision = grid.revision, active = true, voxels = grid.count,
-		speed = 0, turn = 0, drive = nil, attack = nil, nextAction = 1,
+		speed = 0, turn = 0, drive = nil, attack = nil, nextAction = 1, late = 0,
 		push = Vector3.zero, model = nil, solved = {}, solvedPrev = nil, solvedNow = nil, onDrop = nil,
 	} :: Fields, Character)
 	structure.sample = function(alpha: number, rewind: number?)
@@ -137,6 +139,21 @@ function Character.stateAt(self: Character, alpha: number, rewind: number?): Sta
 		later = earlier
 	end
 	return later
+end
+
+-- Where somebody at `from`, who keeps `gap` away from this body, should take it to be. A player who walks towards an
+-- opponent goes on until the screen shows the two of them meet, and all of that arrives here later still.
+function Character.soon(self: Character, from: Vector3, gap: number): Vector3
+	local at = self.now.frame.Position
+	local distance = ((at - from) * Vector3.new(1, 0, 1)).Magnitude
+	if self.late <= 0 or distance <= gap or distance > gap + SOON then
+		return at
+	end
+	local seen: { Lead.Seen } = {}
+	for i = 0, 2 do
+		seen[i + 1] = { at = self:stateAt(1, i * Lead.SPAN).frame.Position, yaw = 0 }
+	end
+	return Lead.nearer(at, Lead.guess(seen[1], seen[2], seen[3], self.late, 1.2 * Config.WalkSpeed, SOON).offset, from, gap)
 end
 
 function Character.solve(self: Character, state: State): (CFrame, Rig.Poses, { [string]: CFrame }?)

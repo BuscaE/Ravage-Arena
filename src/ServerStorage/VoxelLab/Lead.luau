@@ -4,7 +4,8 @@
 -- player struck where that player had been, and passed behind somebody who ran as well. This guesses the rest of the way: on
 -- at the last speed for the time that is missing, less of it while speed or facing are changing, and never far.
 --
--- Only the player's own swing uses it. Where the body stands, is seen and is struck stays what has arrived.
+-- The player's own swing uses it, and the feet of an opponent who comes towards the player: both would otherwise end up inside
+-- each other. Where the body stands, is seen and is struck stays what has arrived.
 -- Pure: no services, no clock.
 
 local Lead = {}
@@ -28,18 +29,30 @@ function Lead.time(advance: number): number
 	return math.min(advance + Lead.ARRIVES, Lead.MOST_TIME)
 end
 
--- now, before, earlier: the body as it arrived last, one and two SPANs ago. most: studs/s it can walk.
-function Lead.guess(now: Seen, before: Seen, earlier: Seen, late: number, most: number): Lead
+-- now, before, earlier: the body as it arrived last, one and two SPANs ago. most: studs/s it can walk. limit: studs, MOST if nil.
+function Lead.guess(now: Seen, before: Seen, earlier: Seen, late: number, most: number, limit: number?): Lead
 	local flat = Vector3.new(1, 0, 1)
 	local v, u = (now.at - before.at) * flat / Lead.SPAN, (before.at - earlier.at) * flat / Lead.SPAN
 	local offset = v * (late * math.clamp(1 - (v - u).Magnitude / UNSTEADY, 0, 1))
-	local far = math.min(Lead.MOST, most * late)
+	local far = math.min(limit or Lead.MOST, most * late)
 	if offset.Magnitude > far then
 		offset = offset.Unit * far
 	end
 	local w, x = wrap(now.yaw - before.yaw) / Lead.SPAN, wrap(before.yaw - earlier.yaw) / Lead.SPAN
 	local yaw = w * late * math.clamp(1 - math.abs(w - x) / WILD, 0, 1)
 	return { offset = offset, yaw = math.clamp(yaw, -Lead.MOST_TURN, Lead.MOST_TURN) }
+end
+
+-- Where a body that comes nearer is best taken to be by somebody who keeps `gap` away from it: closer by what it will still
+-- cover before it stops, but never within the gap. So one stops early for it and is never pushed by a guess.
+function Lead.nearer(at: Vector3, offset: Vector3, from: Vector3, gap: number): Vector3
+	local way = (from - at) * Vector3.new(1, 0, 1)
+	local distance = way.Magnitude
+	if distance <= gap then
+		return at
+	end
+	way = way.Unit
+	return at + way * math.clamp(offset:Dot(way), 0, distance - gap)
 end
 
 -- The guess of the step before, brought nearer to a new one.

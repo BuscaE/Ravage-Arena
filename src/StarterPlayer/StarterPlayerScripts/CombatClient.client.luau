@@ -136,7 +136,7 @@ end, { root }, function(): ({ Vector3 }, { number })
 	for id, f in world.fighters do
 		local action = f.state.action
 		if id ~= world.yourId and f.alive and not (action and action.kind == "Death") then
-			table.insert(at, f.state.frame.Position)
+			table.insert(at, f.samples[#f.samples].pos) -- where it was last heard of, not where it is drawn: that is later still
 			table.insert(gaps, Locomotion.RADIUS + (f.kit.radius or Locomotion.RADIUS))
 		end
 	end

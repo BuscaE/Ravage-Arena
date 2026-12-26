@@ -89,6 +89,7 @@ local GIANT = 2 -- weight of a body that no quake throws to the ground
 -- Where a striking player may be guessed to be: at no more than this multiple of the walking speed (as MovementGuard.SLACK);
 -- walls are felt for at this height, and ground may lie so many studs lower before it is an edge.
 local PACE, CHEST, EDGE = 1.2, 3, 2
+local MOST_LATE = 0.3 -- seconds of a player's delay that opponents reckon with when they come near
 local LUMP, LUMPS = 30, 3 -- voxels from which on a part of a body bursts on its own, and how many parts at most
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
@@ -295,6 +296,7 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 		return draw(self, f, intent.place)
 	end
 	f.rtt = math.clamp(rtt or 0, 0, 1)
+	f.character.late = if f.rtt > 0 then math.min(f.rtt + Config.ViewDelay + Lead.ARRIVES, MOST_LATE) else 0
 	local move, pitch = intent.move, intent.pitch
 	local aimed = intent.kind == "GuardUp" and move == nil
 	if aimed then
