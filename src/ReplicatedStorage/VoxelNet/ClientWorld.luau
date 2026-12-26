@@ -59,6 +59,7 @@ type Fighter = {
 	changes: { any }, -- body, status, equipped, grown and shove messages whose time has not come on this screen
 	predicted: Prediction?,
 	ownClock: boolean, -- the current action runs on this client's own start time
+	elite: boolean?, -- one of the better ones of its kind
 	side: string?, safe: boolean?, -- whom blows go past, see CombatState.spares
 	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
 	weaponId: string?, weapon: Model?,
@@ -165,7 +166,7 @@ local function spawn(self: ClientWorld, m: any)
 		samples = { sampleOf(m.time, mo) },
 		actions = {}, changes = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
 		off = nil, growth = m.grown, scale = 1, shaft = 1, giant = nil,
-		corner = CFrame.identity, poses = {},
+		corner = CFrame.identity, poses = {}, side = m.side, safe = m.safe, elite = m.elite,
 	}
 	self.fighters[m.id] = f
 	if not f.alive then
@@ -379,6 +380,11 @@ function ClientWorld.receive(self: ClientWorld, message: any)
 			if kind ~= "shove" and yours(self, id, message.by) then
 				catchUp(self, f, nil)
 			end
+		end
+	elseif kind == "stance" then
+		local f = self.fighters[message.id]
+		if f then
+			f.side, f.safe, f.elite = message.side, message.safe, message.elite
 		end
 	elseif kind == "action" then
 		actionChange(self, message)

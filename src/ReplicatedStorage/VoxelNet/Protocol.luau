@@ -12,7 +12,7 @@
 
 local Protocol = {}
 
-Protocol.VERSION = 5
+Protocol.VERSION = 6
 Protocol.FOLDER = "CombatNet"
 -- How the game stands, as attributes of the folder: Phase (Encounters.Phase), Title, Wave, Waves, Left, Kinds (comma separated),
 -- Boss, Until (server time at which the phase ends, 0: when it is decided), Return (seconds after which the fallen come back
@@ -53,6 +53,11 @@ local WORDS = {
 	"Slash", "Backslash", "Chop", "Kesa", "Rise", "Crosscut", "Swing", "Smash", "AirSlash", "FlashDash", "Titan", "Cut",
 	"Cleave", "Stab", "LeftCut", "RightCut", "Cross", "Dart", "Thrust", "Sweep", "Bash", "Execute", "Reap", "Maul", "Slam",
 	"Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike",
+	-- dangers of an arena, where an impact has a weapon; Sweep is there already
+	"Spikes", "SpikePit", "FallingPillar", "FallingStone", "RingGate", "Press", "Crusher", "Bulkhead", "Steam", "ElectricFloor",
+	"Barrier", "FireVent", "CrumblingGround", "Drum", "Ruin", "Abyss",
+	-- sides
+	"Players", "Opponents",
 }
 Protocol.WORDS = table.freeze(WORDS)
 Protocol.MAX_LOADOUT = 4
@@ -89,6 +94,7 @@ export type Spawn = {
 	occupancy: buffer, cracks: buffer, supports: { Support }, missing: { string }, alive: boolean,
 	weapon: string?, hand: string?, motion: Motion,
 	time: number, startTime: number, action: Action?, grown: Growth?,
+	side: string?, safe: boolean, elite: boolean,
 }
 -- stamp: when it happened, see Protocol.stamp. by: the fighter whose blow it follows from. A client shows such a change when
 -- that blow arrives on its screen.
@@ -103,6 +109,8 @@ export type ActionChange = { type: "action", id: number, time: number, startTime
 -- alive: the fighter is still a posed body; false once it has been left to physics.
 export type StatusChange = { type: "status", id: number, stamp: number, by: number?, alive: boolean, missing: { string }, pieces: number? }
 export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string? }
+-- Whom blows go past (CombatState.spares), and whether it is one of the better ones of its kind. Told the moment it changes.
+export type Stance = { type: "stance", id: number, side: string?, safe: boolean, elite: boolean }
 export type Removed = { type: "removed", id: number }
 export type Shove = { type: "shove", stamp: number, velocity: Vector3 }
 -- What a blow did. by, on: fighters. swing: low byte of the id of the attacker's action,
@@ -118,11 +126,11 @@ export type Vitals = { type: "vitals", stamp: number, stamina: number, rest: num
 -- What you asked for with this sequence number did not happen.
 export type Refused = { type: "refused", seq: number, reason: string }
 export type Grown = { type: "grown", stamp: number, id: number, growth: Growth? } -- nil: back to its own size
-export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout
+export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout | Stance
 
 local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip", "Roll" }
 local ACTIONS = { "Attack", "Guard", "Stagger", "Death", "Roll", "Held" }
-local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove", "impact", "vitals", "refused", "grown", "loadout" }
+local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove", "impact", "vitals", "refused", "grown", "loadout", "stance" }
 local MAX_STRING = 32
 local MAX_SUPPORTS = 64
 local MAX_MISSING = 32
@@ -517,6 +525,15 @@ local function readGrowth(r: Reader): Growth?
 	return { weapon = weapon, move = move, startTime = rf64(r) }
 end
 
+local function writeStance(w: Writer, m: any)
+	word(w, m.side); u8(w, (if m.safe then 1 else 0) + (if m.elite then 2 else 0))
+end
+local function readStance(r: Reader): (string?, boolean, boolean)
+	local side = rword(r)
+	local flags = rflags(r, 3)
+	return side, bit32.btest(flags, 1), bit32.btest(flags, 2)
+end
+
 -- Server time as two bytes: milliseconds, which wrap round every 65 seconds. unstamp gives the moment nearest to `near`.
 function Protocol.stamp(time: number): number
 	return math.floor(time * 1000 + 0.5) % 65536
@@ -536,7 +553,9 @@ function Protocol.encode(message: Message): buffer
 		u16(w, m.id); u16(w, m.rev % 65536); word(w, m.kit); u8(w, m.resolution)
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports); writeNames(w, m.missing); u8(w, if m.alive then 1 else 0)
 		word(w, m.weapon); word(w, m.hand); writeMotion(w, m.motion)
-		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action); writeGrowth(w, m.grown)
+		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action); writeGrowth(w, m.grown); writeStance(w, m)
+	elseif m.type == "stance" then
+		u16(w, m.id); writeStance(w, m)
 	elseif m.type == "body" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u16(w, m.rev % 65536)
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
@@ -619,10 +638,12 @@ function readers.spawn(r)
 	local motion = readMotion(r)
 	local time, startTime = rf64(r), rf64(r)
 	local action = readOptionalAction(r)
+	local grown = readGrowth(r)
+	local side, safe, elite = readStance(r)
 	return {
 		type = "spawn", id = id, rev = rev, kit = kit, resolution = resolution, occupancy = occupancy, cracks = cracks,
 		supports = supports, missing = missing, alive = alive, weapon = weapon, hand = hand, motion = motion,
-		time = time, startTime = startTime, action = action, grown = readGrowth(r),
+		time = time, startTime = startTime, action = action, grown = grown, side = side, safe = safe, elite = elite,
 	}
 end
 -- The id of a fighter, 0 for none.
@@ -670,6 +691,11 @@ function readers.equipped(r)
 	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
 	local weapon = rword(r)
 	return { type = "equipped", id = id, stamp = stamp, by = by, weapon = weapon, hand = rword(r) }
+end
+function readers.stance(r)
+	local id = ru16(r)
+	local side, safe, elite = readStance(r)
+	return { type = "stance", id = id, side = side, safe = safe, elite = elite }
 end
 function readers.removed(r)
 	return { type = "removed", id = ru16(r) }
