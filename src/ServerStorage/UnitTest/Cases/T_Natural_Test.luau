@@ -11,12 +11,11 @@ return function(t)
 	local Arena = require(Lab.Arena)
 	local Legs = require(Lab.Legs)
 	local Support = require(UnitTest.Support)
-	local Monsters = require(UnitTest.Monsters)
 	local Gauge = require(UnitTest.Gauge)
 	local expect = t.expect
 
 	local DT = 1 / 60
-	local kits = { Ravager = Kit.get("Ravager"), Colossus = Kit.load(Monsters.Colossus()), Stalker = Kit.get("Stalker"), Player = Kit.get("Player") }
+	local kits = { Ravager = Kit.get("Ravager"), Colossus = Kit.get("Colossus"), Stalker = Kit.get("Stalker"), Player = Kit.get("Player") }
 	-- Where a blow lands: nearest = the two bodies touch, for a claw where its head no longer is in the way. pitch: as it is aimed
 	-- at a man. limb: without its side; a jaw there is only one of.
 	local BLOWS = {

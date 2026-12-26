@@ -16,7 +16,7 @@ return function(t)
 
 	local kits = {}
 	local function kitOf(name: string)
-		kits[name] = kits[name] or Kit.load(Monsters[name]())
+		kits[name] = kits[name] or Kit.get(name)
 		return kits[name]
 	end
 	local function lab(name: string)
@@ -83,7 +83,7 @@ return function(t)
 		b.close()
 		b = lab("Stalker")
 		local layer = {}
-		for _, c in Support.boneCells(b.c, "Spine") do if c[3] == 15 then table.insert(layer, c) end end
+		for _, c in Support.boneCells(b.c, "Spine") do if c[3] == b.s.grid.sz // 2 then table.insert(layer, c) end end
 		Support.cutCells(b.w, b.s, layer)
 		expect.equal(state(b), "dead:TorsoSplit")
 		b.close()
