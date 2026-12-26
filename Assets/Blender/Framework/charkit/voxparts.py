@@ -18,7 +18,10 @@ def srgb_to_linear(v):
 
 
 def material(name, rgb, roblox="SmoothPlastic", toughness=None, plate=None):
-    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat = bpy.data.materials.get(name)
+    if mat:
+        return mat
+    mat = bpy.data.materials.new(name)
     mat["srgb"], mat["roblox"] = list(rgb), roblox
     if toughness is not None:
         mat["toughness"] = toughness
@@ -45,14 +48,15 @@ def cols(a, b=None):
 
 
 class Builder:
-    def __init__(self, name, budget, flesh, joints):
-        """joints: bone -> head for centre and left bones; 'LeftHandTip' and 'LeftToe' give the end directions."""
+    def __init__(self, name, budget, flesh, joints, centred=True):
+        """joints: bone -> head for centre and left bones; 'LeftHandTip' and 'LeftToe' give the end directions.
+        centred: pad the grid in depth until its middle is the point between the hips, about which the game turns it."""
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.context.preferences.filepaths.save_version = 0
         scene = bpy.context.scene
         scene.unit_settings.system = "NONE"
         scene["kit_name"], scene["kit_budget"] = name, budget
-        scene["kit_flesh"] = list(flesh)
+        scene["kit_flesh"], scene["kit_centred"] = list(flesh), int(centred)
         self.name, self.count = name, 0
         self.mats = {}
         self.rig = self._armature(joints)

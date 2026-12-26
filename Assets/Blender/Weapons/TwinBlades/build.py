@@ -9,19 +9,19 @@ from weaponkit import AXIS_Y, AXIS_Z, Weapon, point_along_blade, turn, v
 
 BLACK, EDGE = (54, 58, 72), (214, 226, 232)
 IRON, IRON_DARK = (96, 100, 114), (38, 38, 48)
-WRAP, TEAL = (150, 144, 152), (38, 190, 178)
+WRAP, SCARF = (150, 144, 152), (248, 190, 56)
 
 w = Weapon("TwinBlades")
 
-# Grip, bound in the same cloth as the bearer's arms; a ring with a knotted teal strip
+# Grip, bound in the same cloth as the bearer's arms; a ring with a knotted strip of scarf
 w.block("Grip", (0.25, 0.22, 0.84), (0, 0, 0.04), IRON_DARK, "Fabric")
 for i, z in enumerate((-0.22, 0.04, 0.30)):
     w.block(f"Wrap{i + 1}", (0.29, 0.26, 0.12), (0, 0, z), WRAP, "Fabric", turn("Y", 14))
 w.cylinder("Ring", 0.14, 0.40, (0, 0, 0.62), IRON, "Metal", AXIS_Y)
 w.cylinder("RingHole", 0.16, 0.18, (0, 0, 0.62), IRON_DARK, "Metal", AXIS_Y)
-w.block("Knot", (0.20, 0.20, 0.14), (0, 0, 0.84), TEAL, "Fabric")
-w.block("StripA", (0.15, 0.06, 0.44), (0.06, 0.03, 1.09), TEAL, "Fabric", turn("Y", 12))
-w.block("StripB", (0.13, 0.06, 0.32), (-0.08, -0.03, 1.03), TEAL, "Fabric", turn("Y", -20))
+w.block("Knot", (0.20, 0.20, 0.14), (0, 0, 0.84), SCARF, "Fabric")
+w.block("StripA", (0.15, 0.06, 0.44), (0.06, 0.03, 1.09), SCARF, "Fabric", turn("Y", 12))
+w.block("StripB", (0.13, 0.06, 0.32), (-0.08, -0.03, 1.03), SCARF, "Fabric", turn("Y", -20))
 
 # A guard that only protects the knuckles, on the edge side
 w.block("Guard", (0.46, 0.30, 0.15), (0.04, 0, -0.46), IRON)

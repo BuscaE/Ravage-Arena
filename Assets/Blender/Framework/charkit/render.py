@@ -13,6 +13,10 @@ def setup(cols, height):
     scene.render.engine = "BLENDER_EEVEE"
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "Standard"
+    if os.environ.get("REVIEW") == "fast":  # flat shading without shader compilation, for working passes
+        scene.render.engine = "BLENDER_WORKBENCH"
+        shading = scene.display.shading
+        shading.light, shading.color_type, shading.show_shadows, shading.show_cavity = "STUDIO", "MATERIAL", True, True
     world = bpy.data.worlds.get("ReviewWorld") or bpy.data.worlds.new("ReviewWorld")
     if not world.node_tree:
         world.use_nodes = True
