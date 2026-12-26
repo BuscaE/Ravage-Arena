@@ -2,6 +2,23 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Everybody merged, first fights against a player who reacts (2026-12-26, `fbb75e1`)
+| what | where | result |
+|---|---|---|
+| all tests | local | 581 of 587. Open: guard through the body, Brute's head in a roll, two opponents swinging together (0.02 s), Brute killed in 1 blow (median), adaptation, Sentinel's shove (0 in the test, 5 in Studio) |
+| types | local | 0 findings |
+| Titan against two at once | Studio, solo | one swing, both burst, 26 pieces, 425 loose parts, none left whole |
+| first and second act, all 12 waves | Studio, solo, at `10c05e3`; opponents cut down by the probe | no error in the output; all seven humanoids seen |
+| player with 0.25 s reaction who guards and strikes back (`tools/player`) | Studio, solo | lost to the Assassin once and beat it once, then beat Raider and Assassin together (the log misses 40 s of it, so perhaps not at the first try), the Brute (unhurt) and the Sentinel (40 s); then the Brute took a hand |
+| arena | Studio, built by hand in a running game | built in 81 ms, no errors; light was too orange, changed since; gates and barricades not seen moving |
+
+Not good yet:
+- The camera stands straight behind the player and hides the opponent. Tried: offset (-1.75, 2, 0) and 20 degrees down is best; in work.
+- The Executioner's Execute does not kill somebody who stands still in front of him.
+- A Dart or a kick can bring two bodies within 0.7 to 0.9 studs of each other, middle to middle.
+- The correction for late attackers is measured for running sideways only. The bouts behind the balance numbers were too alike: seeds in the local runner (`0fb5ef3` repairs it, not in this version).
+- Nothing yet with two real clients or with simulated latency.
+
 ## Seven opponents, waves, real roll, repaired ultimates (2026-12-26, `77ce3b7`)
 | what | where | result |
 |---|---|---|

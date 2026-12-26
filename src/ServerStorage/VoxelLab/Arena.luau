@@ -59,6 +59,11 @@ export type Listener = {
 export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
 
+type Burst = {
+	by: Fighter, on: Fighter, at: Vector3, velocity: Vector3, since: number, -- os.clock before the blow
+	part: World.Structure?, pieces: number?, -- once it is known what is left of the body
+}
+
 local Arena = {}
 Arena.__index = Arena
 
@@ -66,7 +71,7 @@ type Fields = {
 	world: World.World, fighters: { Fighter }, listener: Listener, clock: number, nextId: number, resolution: number,
 	group: string?, walls: { Instance }, -- never treated as walls
 	waves: { { by: Fighter, wave: Ultimates.Wave } }, -- in the air
-	bursts: { { by: Fighter, on: Fighter, at: Vector3, velocity: Vector3 } }, -- struck by a giant; whoever dies of it bursts
+	bursts: { Burst }, -- struck by a giant; whoever dies of it bursts
 }
 export type Arena = typeof(setmetatable({} :: Fields, Arena))
 
@@ -84,6 +89,7 @@ local GIANT = 2 -- weight of a body that no quake throws to the ground
 -- Where a striking player may be guessed to be: at no more than this multiple of the walking speed (as MovementGuard.SLACK);
 -- walls are felt for at this height, and ground may lie so many studs lower before it is an edge.
 local PACE, CHEST, EDGE = 1.2, 3, 2
+local LUMP, LUMPS = 30, 3 -- voxels from which on a part of a body bursts on its own, and how many parts at most
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
@@ -643,14 +649,30 @@ local function overrun(self: Arena, f: Fighter, attack: Attack.Attack, segments:
 			local stands = other.character.now.frame.Position -- the voxels are where the body is now
 			local middle, crater = Ultimates.crater(point - foot + stands, stands, height)
 			self.world:crush(attack, s, middle, crater, Ultimates.MOST, velocity)
-			table.insert(self.bursts, { by = f, on = other, at = middle, velocity = velocity })
+			table.insert(self.bursts, { by = f, on = other, at = middle, velocity = velocity, since = os.clock() })
 			break
 		end
 	end
 end
 
--- What a giant has killed bursts into chunks. That is much work, so it is done one step after the blow and for one body in a
--- step; nobody sees the difference. Call before anything else is swept.
+-- The larger parts into which the blow has cut a body, largest first. The crater often takes the middle out, and then hardly
+-- anything is left of what the world still counts as the body: what lies there is what came off it.
+local function remains(self: Arena, b: Burst): { World.Structure }
+	local body = b.on.character.structure
+	local parts = {} :: { World.Structure }
+	for _, s in self.world.structures do
+		if (s == body or (s.isFragment and s.source == body.source and s.born >= b.since)) and s.grid.count >= LUMP then
+			table.insert(parts, s)
+		end
+	end
+	table.sort(parts, function(x: World.Structure, y: World.Structure): boolean
+		return if x.grid.count == y.grid.count then x.id < y.id else x.grid.count > y.grid.count
+	end)
+	return parts
+end
+
+-- What a giant has killed bursts into chunks. That is much work, so it is done one step after the blow and for one part in a
+-- step. Whoever lives through it stays as it is.
 local function burst(self: Arena): World.Report?
 	for i = #self.bursts, 1, -1 do
 		if self.bursts[i].on.status.alive then
@@ -658,13 +680,25 @@ local function burst(self: Arena): World.Report?
 		end
 	end
 	while #self.bursts > 0 do
-		local b = table.remove(self.bursts, 1) :: any
-		local c = b.on.character
-		local report = self.world:shatter(c.structure, b.at, b.velocity)
+		local b = table.remove(self.bursts, 1) :: Burst
+		local body = b.on.character.structure
+		if not b.part then
+			local parts, cells = remains(self, b), 0
+			for _, s in parts do cells += s.grid.count end
+			for i = math.min(#parts, LUMPS), 1, -1 do
+				local next = table.clone(b)
+				next.part, next.pieces = parts[i], math.max(2, math.round(Config.ShatterPieces * parts[i].grid.count / cells))
+				table.insert(self.bursts, 1, next)
+			end
+			continue
+		end
+		local report = self.world:shatter(b.part, b.at, b.velocity, b.pieces)
 		if report.components > 0 then -- it is still there
-			c:refresh()
-			if self.listener.damaged then
-				self.listener.damaged(b.on, report.cells, b.velocity, b.by.id)
+			if b.part == body then
+				b.on.character:refresh()
+				if self.listener.damaged then
+					self.listener.damaged(b.on, report.cells, b.velocity, b.by.id)
+				end
 			end
 			return report
 		end

@@ -155,18 +155,19 @@ return function(t)
 		end
 	end)
 
-	t.test("protocol: a roll carries its direction and nothing else", function()
+	t.test("protocol: a roll carries its direction, the facing and nothing else", function()
 		for i = -16, 16 do
 			local yaw = i / 16 * math.pi
-			local payload = Protocol.encodeIntent({ seq = 5, kind = "Roll", move = 0, pitch = 0, yaw = yaw })
+			local payload = Protocol.encodeIntent({ seq = 5, kind = "Roll", move = 0, pitch = 0, yaw = yaw, facing = -yaw / 2 })
 			expect.equal(buffer.len(payload), 5)
 			local back = Protocol.decodeIntent(payload)
 			expect.equal(back.kind, "Roll"); expect.equal(back.move, 0)
 			local off = (back.yaw - yaw + math.pi) % (2 * math.pi) - math.pi
 			expect.truthy(math.abs(off) <= math.rad(0.71), `{math.deg(off)} degrees off`)
 			expect.truthy(back.yaw >= -math.pi and back.yaw <= math.pi)
+			expect.near(back.facing, -yaw / 2, math.rad(0.71)); expect.equal(back.pitch, 0)
 		end
-		expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 5, kind = "Roll", move = 0, pitch = 10, yaw = 0 })), nil, "a roll has no pitch")
+		expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 5, kind = "Attack", move = 1, pitch = 0 })).facing, nil)
 		expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 5, kind = "Feint", move = 0, pitch = 0 })).yaw, nil)
 	end)
 

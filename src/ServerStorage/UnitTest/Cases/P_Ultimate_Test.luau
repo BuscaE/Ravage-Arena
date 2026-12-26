@@ -391,17 +391,18 @@ return function(t)
 		local shatter = world.shatter
 		world.shatter = function(...)
 			local report = shatter(...)
-			table.insert(burst, { step = step, id = report.structure, chunks = report.components })
+			local _, part, _, _, pieces = ...
+			table.insert(burst, { step = step, of = part.source, chunks = report.components, pieces = pieces, cells = part.grid.count })
 			return report
 		end
 		s.arena.listener.damaged = function(f, cells, _, from)
-			if #cells == 0 then by[f] = from end
+			by[f] = from
 		end
 		s.arena.listener.died = function(f) killed[f] = step end
 		assert(use(s, "Swing"))
 		for i = 1, 90 do
 			step = i
-			for _, report in s.arena:step(DT) do reported += if report.components > 6 and report.destroyed == 0 then 1 else 0 end
+			for _, report in s.arena:step(DT) do reported += if report.components > 1 and report.destroyed == 0 and #report.attacks == 0 then 1 else 0 end
 		end
 		local together = false
 		for i, b in burst do
@@ -412,14 +413,21 @@ return function(t)
 			local f = s.f[i]
 			expect.truthy(killed[f], `{i} is dead`)
 			for j = 2, i - 1 do together = together or killed[f] == killed[s.f[j]] end
-			local n, late = 0, 0
+			-- However the crater has cut it: what is left of it is in pieces, and no lump of it lies there whole.
+			local chunks = 0
 			for _, b in burst do
-				if b.id == f.character.structure.id then n += 1; late = b.step - killed[f] end
+				if b.of == f.character.structure.source then
+					chunks += b.chunks
+					expect.truthy(b.step > killed[f] and b.step <= killed[f] + 9, `{b.step - killed[f]} steps later`)
+				end
 			end
-			expect.equal(n, 1, `{i} bursts once`); expect.truthy(late >= 1 and late <= 3, `{late} steps later`)
+			expect.truthy(chunks >= 8 and chunks <= 14, `{i} bursts into {chunks}`)
+			for _, piece in world.structures do
+				if piece.source == f.character.structure.source then expect.truthy(piece.grid.count < 220, `a lump of {piece.grid.count}`) end
+			end
 			expect.equal(by[f], s.f[1].id, "and it is known who did it")
 		end
-		expect.truthy(together, "two were killed in one step"); expect.equal(#burst, 3); expect.equal(reported, 3, "every burst is in the reports")
+		expect.truthy(together, "two were killed in one step"); expect.equal(reported, #burst, "every burst is in the reports")
 		expect.truthy((s.count("Crush", giant) + s.count("Heavy", giant)) > 0 and giant.status.alive, "the giant is struck and lives")
 		s.done()
 	end)
