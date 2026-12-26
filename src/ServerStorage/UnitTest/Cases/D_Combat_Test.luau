@@ -451,6 +451,15 @@ return function(t)
 		for case = 1, 200 do
 			local a0, b0 = pose(), pose()
 			local a1, b1 = moved(a0), moved(b0)
+			if case % 2 == 0 then
+				-- blades anywhere rarely meet: bring some point of one blade, halfway, to about some point of the other
+				local function halfway(p, q)
+					return p:Lerp(q, 0.5) * BLADE.offset * Vector3.new(0, 0, rng:NextNumber(-half.Z, half.Z))
+				end
+				local near = Vector3.new(rng:NextNumber(-0.4, 0.4), rng:NextNumber(-0.4, 0.4), rng:NextNumber(-0.4, 0.4))
+				local shift = CFrame.new(halfway(a0, a1) - halfway(b0, b1) + near)
+				b0, b1 = shift * b0, shift * b1
+			end
 			local got = ClashSweep.time(BLADE, a0, a1, BLADE, b0, b1)
 			local strict, loose
 			for i = 0, SAMPLES do
