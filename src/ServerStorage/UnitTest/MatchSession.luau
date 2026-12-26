@@ -1,7 +1,7 @@
 --!strict
 -- Matches between real clients, run from the edit datamodel (tools/multiplayer.py match [parts]):
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { combat = true, match = true, clients = 2 })
--- args.parts = any of "run", "duel", "left", "free", "gone" (nil = all, in this order). args.layout pins an arena.
+-- args.parts = any of "run", "duel", "left", "bare", "free", "gone" (nil = all, in this order). args.layout pins an arena.
 --   run: a shared Endless run: one falls and is back with the next wave, both fall and it is over.
 --   duel: one opens a duel, the other joins, both are ready; it is fought to its end.
 --   left: the same two go again, and in the first round one leaves the match, not the server.
@@ -20,9 +20,11 @@ local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Duel = require(game:GetService("ServerStorage").VoxelLab.Modes.Duel)
 local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeForAll)
+local Obstacles = require(game:GetService("ServerStorage").VoxelLab.Obstacles)
 local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
 
-local PARTS = { "run", "duel", "left", "free", "gone" }
+local PARTS = { "run", "duel", "left", "bare", "free", "gone" }
+local BARE = 60 -- seconds in which two without arms should have settled it
 local JOIN_LIMIT, TIME_LIMIT = 90, 540
 local ROUND = 135 -- seconds a round may take with everything round it
 local FREE, FALLS = 150, 3
@@ -261,6 +263,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	-- What players do to each other: blows within reach of the other, and cells that one took off the other.
 	local near, taken = 0, 0
+	local blows: { [string]: number } = {} -- what the blows within reach were, and with how much of a body
 	local request, damaged = arena.request, arena.listener.damaged
 	arena.request = function(self: any, f: any, intent: any, rtt: number?)
 		local ok, why = request(self, f, intent, rtt)
@@ -269,6 +272,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 				local o = binding:fighterOf(player)
 				if o and o ~= f and o.status.alive and (o.character.now.frame.Position - f.character.now.frame.Position).Magnitude < 5 then
 					near += 1
+					local from, to = f.character.now.frame.Position + Vector3.yAxis * 3, o.character.now.frame.Position + Vector3.yAxis * 3
+					local what = `{intent.move} with {f.status.arms} arms, {f.character.now.weapon or "no weapon"}`
+						.. (if Obstacles.visible(from, to, arena.walls, arena.group) then "" else ", a wall between")
+						.. (if math.abs(from.Y - to.Y) > 1 then ", one stands higher" else "")
+					blows[what] = (blows[what] or 0) + 1
 				end
 			end
 		end
@@ -418,6 +426,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end
 		table.clear(falls)
 		near, taken = 0, 0
+		table.clear(blows)
 		wait(15, function() return phase() == "Fight" end)
 		all({ cmd = "fight" })
 		local function returned(): number
@@ -429,6 +438,14 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end
 		wait(FREE, function() return returned() >= FALLS or phase() ~= "Fight" end)
 		check("against each other blows count", taken > 0, `{near} blows within reach, {taken} cells lost`)
+		local sorts = {}
+		for what, n in blows do
+			table.insert(sorts, { what = what, n = n })
+		end
+		table.sort(sorts, function(x, y) return x.n > y.n end)
+		for i = 1, math.min(#sorts, 8) do
+			note(`  {sorts[i].n} x {sorts[i].what}`)
+		end
 		check("they fell and came back", returned() > 0, `{#falls} falls, {returned()} returns in at most {FREE} s`)
 		for i, fall in falls do
 			if fall.back then
@@ -504,7 +521,32 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end
 	end
 
-	local parts = { run = run, duel = duel, left = left, free = free, gone = gone } :: { [string]: () -> boolean }
+	-- Two who have nothing left but their feet: does one of them win, or does only the clock end it?
+	local function bare(): boolean
+		if not hall() or not meet(a, b, { kind = "open", mode = "Duel", format = "Three", open = true }) then
+			return false
+		end
+		wait(15, function() return phase() == "Fight" end)
+		for _, player in { a, b } do
+			local f = binding:fighterOf(player)
+			if f then
+				Probe.cut(arena, f.id, "RightUpperArm")
+				Probe.cut(arena, f.id, "LeftUpperArm")
+			end
+		end
+		task.wait(1)
+		near, taken = 0, 0
+		all({ cmd = "fight" })
+		local s0 = os.clock()
+		local decided = wait(BARE, function() return phase() ~= "Fight" end)
+		check("without arms a fight can still be won", decided, string.format("%s after %.0f s, %d kicks within reach, %d cells lost; %.2f and %.2f of the body left",
+			if decided then "won" else "not won", os.clock() - s0, near, taken, binding:whole(a), binding:whole(b)))
+		all({ cmd = "stop" })
+		ask(b, { kind = "leave" })
+		return wait(10, function() return state().stage == "Results" end)
+	end
+
+	local parts = { run = run, duel = duel, left = left, bare = bare, free = free, gone = gone } :: { [string]: () -> boolean }
 	for _, name in PARTS do
 		if want[name] then
 			local s0 = os.clock()
