@@ -91,7 +91,22 @@ def bones(data):
     return out
 
 
-def weapon_mesh(name):
+def weapon_mesh(name, scale=1.0, shaft=1.0):
+    mesh = own_weapon_mesh(name)
+    if scale > 1:
+        # as VoxelNet/Giant has it: the head grows evenly away from the grip, the haft is drawn out and thicker
+        neck = max(1.0, -max(v.co.z for v in mesh.vertices if abs(v.co.x) > 0.3 or abs(v.co.y) > 0.3) if name == "Hammer" else 1.0)
+        hand = 0.77
+        for v in mesh.vertices:
+            d = -v.co.z
+            if d >= neck - 1e-3:
+                v.co *= scale
+            elif d > hand:
+                v.co = Vector((v.co.x * shaft, v.co.y * shaft, -(hand + (d - hand) / (neck - hand) * (neck * scale - hand))))
+    return mesh
+
+
+def own_weapon_mesh(name):
     path = os.path.join(kit.CORE, "WeaponModels", name + ".luau")
     if not os.path.exists(path):
         return coloured(name, [(Matrix.Translation((0, 0, -1.8)), (0.3, 0.1, 3.4), "Block", (200, 200, 210))])
@@ -111,7 +126,8 @@ def read(path):
             t, x, y, z, live, armed = map(float, rest)
             trail.append((t, Vector((x, y, z)), live > 0, armed > 0))
         elif kind == "S":
-            shots.append({"t": float(rest[0]), "label": rest[1], "live": rest[2] == "1", "weapon": rest[3], "bones": {}})
+            shots.append({"t": float(rest[0]), "label": rest[1], "live": rest[2] == "1", "weapon": rest[3], "bones": {},
+                          "size": tuple(round(float(x), 2) for x in rest[4:6]) or (1.0, 1.0)})
         elif kind == "G":
             shots[-1]["ground"] = frame([float(x) for x in rest])
         elif kind == "W":
@@ -144,8 +160,9 @@ def strip(dump, kit_name, out):
     high = max(HIGH, data["size"][1] * data["voxel"] + 1.4)
     for i, s in enumerate(shots):
         here = s["ground"].translation
-        if s["weapon"] not in weapons and s["weapon"] != "-":
-            weapons[s["weapon"]] = weapon_mesh(s["weapon"])
+        armed = (s["weapon"], s["size"])
+        if armed not in weapons and s["weapon"] != "-":
+            weapons[armed] = weapon_mesh(s["weapon"], *s["size"])
         since = shots[i - 1]["t"] if i else s["t"] - 0.08
         points = [(p, live) for t, p, live, armed in trail if since - 1e-6 <= t <= s["t"] + 1e-6]
         ribbon = []
@@ -167,7 +184,7 @@ def strip(dump, kit_name, out):
                 add(meshes[number], place @ m)
             add(tiles, place @ Matrix.Translation(here - snap))
             if s["weapon"] != "-":
-                add(weapons[s["weapon"]], place @ s["grip"])
+                add(weapons[armed], place @ s["grip"])
             if path:
                 add(path, place)
         text = bpy.data.curves.new("t", "FONT")
@@ -288,10 +305,11 @@ def compare(dumps, kit_name, out):
             for number, m in s["bones"].items():
                 draw(meshes[number], m, camera, centre)
             if s["weapon"] != "-":
-                if s["weapon"] not in weapons:
-                    weapons[s["weapon"]] = weapon_mesh(s["weapon"])
-                    weapons[s["weapon"]].name = "weapon " + s["weapon"]
-                draw(weapons[s["weapon"]], s["grip"], camera, centre)
+                armed = (s["weapon"], s["size"])
+                if armed not in weapons:
+                    weapons[armed] = weapon_mesh(s["weapon"], *s["size"])
+                    weapons[armed].name = f"weapon {armed}"
+                draw(weapons[armed], s["grip"], camera, centre)
             ribbon = []
             points = [(p, live) for t, p, live, armed in trail if s["t"] - 0.10 <= t <= s["t"] + 1e-6]
             for (a, la), (b, lb) in zip(points, points[1:]):
