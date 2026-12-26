@@ -34,6 +34,7 @@ export type Archetype = {
 	past: number?, -- share of its rolls that go past the other, into their back; the rest go aside or away
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	recover: Range, -- and this long after one that landed
+	grabs: Range?, -- seconds between two times it takes hold of somebody, if its weapon has a blow for that; nil: never
 	stiff: number?, -- share of its turnRate that is left meanwhile and once a blow has been struck: whoever is beside it then stays there
 	blows: number, -- most blows in one attack
 	strikes: { [string]: { Strike } }, -- by weapon; one that is not listed is swung by its openers and follow-ups
@@ -137,7 +138,7 @@ local Archetypes: { [string]: Archetype } = {
 		insight = 0, rage = 0.2,
 		temper = {
 			bold = 1, aggression = 0.6, cooldown = { 2, 3.2 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
-			feint = 0, heavy = 0, mistake = 0.1, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
+			feint = 0, heavy = 0, mistake = 0, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.8, circle = 0, probe = 0,
 		},
 		strikes = Strikes, respite = { 1.2, 2 },
