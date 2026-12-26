@@ -230,7 +230,15 @@ Whoever loses sight of everybody hears after 1.5 s where the nearest player stan
 **Ways round things.** `Route` turns the wish of somebody who walks (`Legs:steer` with `ahead`) by the least angle at which rays
 of the body's width pass, and keeps to that side. It needs no map, so barricades may break and stand up again. It does not
 find the way out of a maze: obstacles must bulge towards whoever comes. Giants go through barricades instead (`Options.through`).
-`Legs` slides along whatever it touches and keeps the speed that goes along it.
+`Legs` slides along whatever it touches and keeps the speed that goes along it. Where walls, pits or platforms lie between, the wish
+is turned before that by a map: `Arenas/Grid` (cells of 2 studs, one node for every ground in them, room to the next wall for men and for
+giants) reckons once for each target which node is next from everywhere, `ArenaPlace.way` asks it in the world, `Arenas/Guide` does so every
+0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`).
+
+**Which arena, and how it is laid out** (`VoxelLab/Arenas`). `Schema` is the contract; an arena is data. `Rotation` says which one comes,
+`Configure.pick` draws layout, traps and entrances from a seed and from what was played lately, `Check` refuses what is unfair and says
+which rule and where. What was refused is drawn again, up to 20 times, then it is the layout as drawn by hand. A new layout is right when
+`U_Arenas_Test` is green: as drawn, with every group of entrances, and with 200 seeds.
 
 **The player's camera** (`Shoulder`) looks over the left shoulder and 20 degrees down; that view strikes level. It is moved, never
 turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks.
@@ -286,6 +294,42 @@ a wave's targets, no giant's blow, no quake, no guard, no parry; two swings pass
 
 A quake throws everybody on the ground within its radius, except who is in the air or has rolled: from `evadeFrom` of a roll until
 0.35 s after it. Such blows are announced for about a second, so the roll that answers them is over when they land.
+
+### What a blow shows
+`Feedback.KINDS` has one recipe per kind; `CombatFeel` carries it out on every screen, with the direction of the blow. Heavier weapons
+sound lower and louder and hang longer (x 0.75 at heft 0, x 1.25 at 1). `Q_Feedback_Test` holds any two kinds apart: always by ear, and by
+eye or hand as well, in at least 3 of 8 ways.
+
+| what happens | ear (recording at its speed) | eye | the weapon hangs | camera of the striker | struck body, if nothing came off | shown to the striker |
+|---|---|---|---|---|---|---|
+| light blade, flesh | cut 1.15 | 3 sparks, the wound itself | 45 ms | in, 0.5 | - | at the touch |
+| heavy blade (heft from 0.5) | cut 0.85, crush 1.3 | 5 sparks, 3 dust | 90 | in, 1 | - | at the touch |
+| hammer | crush 0.9 | 2 sparks, 10 dust | 110 | in, 1.3, ground 0.15 | - | at the touch |
+| armour | clash 1.35, snap 1.5 | 14 sparks, small ring | 50 | thrown back, 0.9 | sways 0.25 | at the touch |
+| plate breaks off | snap 0.7, crush 1.15 | 12 sparks, 16 chips, 10 dust, wide ring | 80 | in, 1.1, ground 0.25 | - | server |
+| shield | crush 1.25, clash 0.7 | 5 sparks, 8 dust | 70 | back, 1 | sways 0.45 | at the touch |
+| block | clash 0.85, step 0.8 | 10 sparks | 60 | back, 0.7 | sways 0.35 | when steel meets steel |
+| parry | clash 1.75, snap 1.7 | 18 sparks, ring, the brightest flash | 120, both | back, 0.8 | stagger of the striker | as a block, then the server |
+| clash | clash 1.15, draw 1.5 | 22 sparks, flash | 80, both | back, 1 | both sway 0.3 | when steel meets steel, else server |
+| limb off | cut 0.7, crush 1.55, snap 0.8 | 30 chips, 5 dust, ring | 140 | in, 1.5, ground 0.35 | - | server |
+| stuck in a monster | crush 0.75, draw 0.55 | 4 chips, 4 dust | 130 | back, 0.9 | - | as a cut, then the server |
+| danger of the arena | as its kind, and a thud no weapon has; what burns hisses | as its kind, 8 dust more, ground 0.15 more | - | - | - | server |
+
+Whoever is struck gets the jolt with 1.7 instead of 1, along the blow. Watchers see and hear the same, without a jolt; the ground's part
+fades over 45 studs, sound over 90. Everybody but the striker is shown a blow in the moment in which the blade is drawn touching.
+
+**The striker does not wait.** `Contact` looks for the first body, armour, shield, guard or live blade on the way of the drawn weapon since
+the frame before, and that is shown at once. A guard that is still rising here, but will be up when the blow is judged, counts as
+steel. Then:
+- At what will most likely stop it (steel, iron that endures it, a blunt blow, flesh that clings) the weapon hangs until the
+  server's word, at most 0.12 s. A word that says otherwise lets it go on, and it makes good the time.
+- If the server says the same kind, nothing is shown again. If it says another, only what that has more is shown: sounds not heard yet,
+  the missing sparks, the rest of the jolt. A blow that throws back jolts in full even after one that fell in.
+- A swing that was stopped has gone on here for a moment. The recoil starts from where the weapon is drawn, and the difference
+  is lost in it over 0.2 s.
+- What cannot be taken back is never guessed: a wound, a limb, a broken plate, a parry come from the server only.
+- A loose piece is heard at half volume and holds nothing: a blow that missed must not feel like a hit.
+Hanging, swaying and recoil are pictures; no time of the server moves.
 
 ## Decisions
 Taken by the lead where the specification left room; none was confirmed by the user. Each can be changed on its own.

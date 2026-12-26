@@ -1,0 +1,430 @@
+--!strict
+-- Matches between real clients, run from the edit datamodel (tools/multiplayer.py match [parts]):
+--     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { combat = true, match = true, clients = 2 })
+-- args.parts = any of "duel", "left", "free", "gone" (nil = all, in this order). args.layout pins an arena.
+--   duel: one opens a duel, the other joins, both are ready; it is fought to its end.
+--   left: the same two go again, and in the first round one leaves the match, not the server.
+--   free: the other one opens a Free For All; it is watched until FALLS have fallen and come back, or for FREE seconds.
+--   gone: in the middle of it one leaves the server.
+-- The clients ask for all of it as a menu would, over the session's remote, and fight with ProbeClient's bot. This side only
+-- tells them when, and watches: nothing here touches the game.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local LogService = game:GetService("LogService")
+local StudioTestService: any = game:GetService("StudioTestService")
+
+local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
+local Duel = require(game:GetService("ServerStorage").VoxelLab.Modes.Duel)
+local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeForAll)
+
+local PARTS = { "duel", "left", "free", "gone" }
+local JOIN_LIMIT, TIME_LIMIT = 90, 540
+local ROUND = 135 -- seconds a round may take with everything round it
+local FREE, FALLS = 150, 3
+local APART = 6 -- studs between capsule and body that are more than the line explains
+local APART_FOR = 1 -- seconds they may be so far apart
+
+type Fall = { who: string, at: number, back: number?, hurt: boolean, distance: number? }
+
+local function scenario(arena: any, binding: any, args: any, lines: { string }, failed: { number })
+	local began = os.clock()
+	local function note(text: string)
+		table.insert(lines, text)
+		print(`[match] {text}`)
+	end
+	local function check(name: string, ok: boolean, detail: string?): boolean
+		failed[1] += if ok then 0 else 1
+		note(`{if ok then "PASS" else "FAIL"} {name}{if detail then ": " .. detail else ""}`)
+		return ok
+	end
+
+	local errors: { string } = {}
+	LogService.MessageOut:Connect(function(message, kind)
+		if kind == Enum.MessageType.MessageError then
+			table.insert(errors, message)
+		end
+	end)
+	local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "Probe"
+	remote.Parent = net
+
+	local ready: { [Player]: boolean } = {}
+	local refused: { [Player]: string } = {}
+	local shots: { [Player]: any } = {}
+	remote.OnServerEvent:Connect(function(player: Player, message: any)
+		if type(message) ~= "table" then
+			return
+		elseif message.kind == "ready" then
+			ready[player] = true
+		elseif message.kind == "refused" then
+			refused[player] = message.why
+		elseif message.kind == "snapshot" then
+			shots[player] = message
+		end
+	end)
+
+	local function state(): SessionModel.State
+		return SessionModel.read(net:GetAttributes())
+	end
+	local function phase(): string
+		local s = state()
+		return if s.stage == "Match" and s.course then s.course.phase else s.stage
+	end
+	local function wait(seconds: number, till: () -> boolean): boolean
+		local limit = os.clock() + seconds
+		while not till() do
+			if os.clock() > limit then
+				return false
+			end
+			task.wait()
+		end
+		return true
+	end
+	local function ask(player: Player, what: any)
+		remote:FireClient(player, { cmd = "ask", ask = what })
+	end
+	local function all(command: any)
+		for _, player in Players:GetPlayers() do
+			remote:FireClient(player, command)
+		end
+	end
+
+	-- What is watched all the time -------------------------------------------------------------------------------------
+	local last, since = "", os.clock()
+	local wholeAt: { [Player]: number } = {} -- when the phase began in which nobody can be hurt
+	local hurtWhileSafe: { string } = {}
+	local falls: { Fall } = {}
+	local alive: { [Player]: boolean } = {}
+	local apart: { [Player]: number } = {} -- since when
+	local worst: { [string]: number } = {} -- by phase: the longest a capsule was away from its body
+	local farthest = 0
+	local path: { string } = {}
+	RunService.Heartbeat:Connect(function()
+		local now, at = os.clock(), phase()
+		if at ~= last then
+			table.insert(path, string.format("%s %.1f", at, now - began))
+			last, since = at, now
+			table.clear(wholeAt)
+		end
+		local safe = at == "Ready" or at == "Round" or at == "Over" or at == "Results" or at == "Gather" or at == "Hall"
+		for _, player in Players:GetPlayers() do
+			local fighter = binding:fighterOf(player)
+			local stands = fighter ~= nil and fighter.status.alive
+			if alive[player] and not stands then
+				table.insert(falls, { who = player.Name, at = now, back = nil, hurt = false, distance = nil })
+			elseif stands and alive[player] == false then
+				for _, fall in falls do
+					if fall.who == player.Name and not fall.back then
+						fall.back = now
+						for _, other in Players:GetPlayers() do
+							local o = binding:fighterOf(other)
+							if other ~= player and o and o.status.alive then
+								fall.distance = (o.character.now.frame.Position - fighter.character.now.frame.Position).Magnitude
+							end
+						end
+					end
+				end
+			end
+			alive[player] = stands
+			if not stands then
+				apart[player], wholeAt[player] = nil, nil
+				continue
+			end
+			local whole = binding:whole(player)
+			for _, fall in falls do
+				if fall.who == player.Name and fall.back and now - fall.back < FreeForAll.SHIELD - 0.2 and whole < 1 then
+					fall.hurt = true
+				end
+			end
+			if safe then
+				-- A body that stood up or was mended in the meantime has more of itself than before: that is the new measure.
+				local before = wholeAt[player]
+				if before and whole < before - 1e-6 and now - since > 0.2 then
+					table.insert(hurtWhileSafe, string.format("%s in %s: %.3f to %.3f", player.Name, at, before, whole))
+				end
+				wholeAt[player] = whole
+			end
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root then
+				local gap = ((root.Position - fighter.character.now.frame.Position) * Vector3.new(1, 0, 1)).Magnitude
+				if gap > APART then
+					apart[player] = apart[player] or now
+					worst[at] = math.max(worst[at] or 0, now - (apart[player] :: number))
+					farthest = math.max(farthest, gap)
+				else
+					apart[player] = nil
+				end
+			end
+		end
+	end)
+
+	-- The clients -------------------------------------------------------------------------------------------------------
+	local clients: number = args.clients or 2
+	local joined = wait(JOIN_LIMIT, function(): boolean
+		local n = 0
+		for _, player in Players:GetPlayers() do
+			if ready[player] then
+				n += 1
+			else
+				remote:FireClient(player, { cmd = "ready" })
+			end
+		end
+		task.wait(0.5)
+		return n >= clients
+	end)
+	if not check("every client has a body in the hall", joined, `{#Players:GetPlayers()} here, stage {state().stage}, after {math.round(os.clock() - began)} s`) then
+		return
+	end
+	local list = Players:GetPlayers()
+	table.sort(list, function(a, b)
+		return a.Name < b.Name
+	end)
+	local a, b = list[1], list[2]
+
+	-- Two clients into one match: `first` opens it, `second` is refused what only the host may do, both are ready.
+	local function meet(first: Player, second: Player, match: any): boolean
+		ask(first, match)
+		if not check(`{first.Name} opens {match.mode}`, wait(8, function() return state().stage == "Gather" end), `stage {state().stage}, refused: {refused[first]}`) then
+			return false
+		end
+		ask(second, { kind = "join" })
+		local function role(player: Player): string?
+			local p = SessionModel.person(state(), player.UserId)
+			return if p then p.role else nil
+		end
+		if not check(`{second.Name} joins it`, wait(8, function() return role(second) == "In" end), `role {role(second)}, refused: {refused[second]}`) then
+			return false
+		end
+		refused[second] = nil :: any
+		ask(second, { kind = "start" })
+		check("only the host can start it", wait(5, function() return refused[second] ~= nil end) and refused[second] == "host" and state().stage == "Gather", `refused: {refused[second]}`)
+		ask(first, { kind = "ready", yes = true })
+		ask(second, { kind = "ready", yes = true })
+		local s0 = os.clock()
+		local loaded = wait(30, function() return state().stage == "Match" end)
+		local s = state()
+		return check("it begins when both are ready", loaded, string.format("after %.1f s, in %s, %s", os.clock() - s0, s.arena, s.layout))
+	end
+
+	-- From the present phase to Over; both fight all the time, also when nobody can be hurt.
+	local function starts(): (number, boolean)
+		local p, q = binding:fighterOf(a), binding:fighterOf(b)
+		if not p or not q then
+			return 0, false
+		end
+		local x, y = p.character.now.frame, q.character.now.frame
+		return (x.Position - y.Position).Magnitude, x.LookVector:Dot((y.Position - x.Position).Unit) > 0.7 and y.LookVector:Dot((x.Position - y.Position).Unit) > 0.7
+	end
+
+	local want: { [string]: boolean } = {}
+	for _, name in args.parts or PARTS do
+		want[name] = true
+	end
+
+	local function duel(): boolean
+		local mode = SessionModel.mode("Duel") :: SessionModel.ModeInfo
+		if not meet(a, b, { kind = "open", mode = "Duel", format = "Three", open = true }) then
+			return false
+		end
+		local goal = mode.formats[1].goal
+		local rounds = 0
+		while rounds < 2 * goal - 1 + Duel.REPEATS do
+			if not wait(12, function() return phase() == "Ready" or phase() == "Over" or phase() == "Results" end) or phase() ~= "Ready" then
+				break
+			end
+			rounds += 1
+			task.wait(1)
+			local distance, facing = starts()
+			local w1, w2 = binding:whole(a), binding:whole(b)
+			check(`round {rounds}: whole bodies, apart, face to face`, w1 == 1 and w2 == 1 and distance > 15 and facing,
+				string.format("%.2f and %.2f of the body, %.0f studs apart, %s", w1, w2, distance, if facing then "facing each other" else "NOT facing each other"))
+			all({ cmd = "fight" })
+			local s0 = os.clock()
+			local decided = wait(ROUND, function() return phase() == "Round" or phase() == "Over" or phase() == "Results" end)
+			local c = state().course
+			check(`round {rounds} is decided`, decided, string.format("after %.0f s, won by %s", os.clock() - s0 - Duel.READY + 1, tostring(c and c.won)))
+			if not decided then
+				return false
+			end
+		end
+		all({ cmd = "stop" })
+		local ended = wait(10, function() return state().stage == "Results" end)
+		local r = state().results
+		local line = r and r.lines[1]
+		check("the duel ends with a winner who has the rounds", ended and r ~= nil and r.why == "Goal" and line ~= nil and line.id == r.winner and line.rounds >= goal,
+			if r and line then `{r.why}, {line.name} {line.rounds} rounds, {line.kills} kills; {#r.lines} lines` else `stage {state().stage}`)
+		return ended
+	end
+
+	local function left(): boolean
+		if state().stage == "Results" then
+			ask(a, { kind = "again" })
+			ask(b, { kind = "again" })
+			if not check("both go again", wait(30, function() return state().stage == "Match" end), `stage {state().stage}, refused: {refused[a]} {refused[b]}`) then
+				return false
+			end
+		elseif not meet(a, b, { kind = "open", mode = "Duel", format = "Three", open = true }) then
+			return false
+		end
+		wait(15, function() return phase() == "Fight" end)
+		all({ cmd = "fight" })
+		task.wait(3)
+		all({ cmd = "stop" })
+		ask(b, { kind = "leave" })
+		local ended = wait(10, function() return state().stage == "Results" end)
+		local r = state().results
+		check("who leaves the match loses it, the other has it", ended and r ~= nil and r.why == "Left" and r.winner == a.UserId,
+			if r then `{r.why}, winner {r.winner}, {a.Name} is {a.UserId}` else `stage {state().stage}`)
+		task.wait(2)
+		local p = SessionModel.person(state(), b.UserId)
+		check("who has left is in the hall", p ~= nil and p.role == "Hall", `role {p and p.role}`)
+		return ended
+	end
+
+	local function free(): boolean
+		if state().stage ~= "Hall" then
+			ask(a, { kind = "leave" })
+			ask(b, { kind = "leave" })
+			if not check("the results are left behind", wait(SessionModel.RESULTS + 5, function() return state().stage == "Hall" end), `stage {state().stage}`) then
+				return false
+			end
+			task.wait(1)
+		end
+		if not meet(b, a, { kind = "open", mode = "FreeForAll", format = "Kills", open = true }) then
+			return false
+		end
+		table.clear(falls)
+		wait(15, function() return phase() == "Fight" end)
+		all({ cmd = "fight" })
+		local function returned(): number
+			local n = 0
+			for _, fall in falls do
+				n += if fall.back and os.clock() - fall.back > FreeForAll.SHIELD then 1 else 0
+			end
+			return n
+		end
+		wait(FREE, function() return returned() >= FALLS or phase() ~= "Fight" end)
+		check("they fell and came back", returned() > 0, `{#falls} falls, {returned()} returns in at most {FREE} s`)
+		for i, fall in falls do
+			if fall.back then
+				local seconds = fall.back - fall.at
+				check(`return {i}`, seconds > FreeForAll.RETURN - 0.3 and seconds < FreeForAll.RETURN + 2 and (fall.distance or 99) > 15,
+					string.format("%s after %.1f s, %.0f studs from the other%s", fall.who, seconds, fall.distance or -1, if fall.hurt then ", hurt at once (allowed if they struck first)" else ""))
+			end
+		end
+		local kills, deaths = 0, 0
+		for _, p in state().people do
+			kills += p.kills
+			deaths += p.falls
+		end
+		check("the count of falls is right", deaths == #falls and kills <= deaths, `{kills} kills, {deaths} falls counted, {#falls} seen`)
+		return phase() == "Fight"
+	end
+
+	local function gone(): boolean
+		if phase() ~= "Fight" and not meet(b, a, { kind = "open", mode = "FreeForAll", format = "Kills", open = true }) then
+			return false
+		end
+		wait(15, function() return phase() == "Fight" end)
+		local name, asked = b.Name, os.clock()
+		remote:FireClient(b, { cmd = "leave" })
+		local out = wait(100, function() return b.Parent == nil end)
+		note(string.format("%s %s after %.1f s (Studio takes its time)", name, if out then "was gone" else "is STILL THERE", os.clock() - asked))
+		if not out then
+			failed[2] += 1
+			note("NOT TESTED a player who leaves the server")
+			return false
+		end
+		remote:FireClient(a, { cmd = "stop" })
+		local ended = wait(10, function() return state().stage == "Results" end)
+		local r = state().results
+		check("the server goes on, and the one who stayed has won", ended and r ~= nil and r.why == "Left" and r.winner == a.UserId, if r then `{r.why}, winner {r.winner}` else `stage {state().stage}`)
+		return ended
+	end
+
+	-- What the clients show against what the server has, while nobody can be hurt.
+	local function compare(at: string)
+		table.clear(shots)
+		task.wait(1.5)
+		all({ cmd = "snapshot" })
+		local present = Players:GetPlayers()
+		wait(8, function()
+			for _, player in present do
+				if not shots[player] then
+					return false
+				end
+			end
+			return true
+		end)
+		for _, player in present do
+			local shot, wrong, seen = shots[player], {}, 0
+			if not shot then
+				check(`{at}: {player.Name} answers`, false)
+				continue
+			end
+			for _, f in arena.fighters do
+				if f.status.alive and f.character.active then
+					local theirs = shot.fighters[tostring(f.id)]
+					seen += 1
+					if not theirs or not theirs.alive or theirs.occupancy ~= buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)) then
+						table.insert(wrong, tostring(f.id))
+					end
+				end
+			end
+			check(`{at}: {player.Name} sees every body as it is`, #wrong == 0, `{seen} bodies{if #wrong > 0 then ", not " .. table.concat(wrong, ",") else ""}`)
+			check(`{at}: no errors at {player.Name}`, #shot.errors == 0, if #shot.errors > 0 then `{#shot.errors}, first: {shot.errors[1]}` else nil)
+		end
+	end
+
+	local parts = { duel = duel, left = left, free = free, gone = gone } :: { [string]: () -> boolean }
+	for _, name in PARTS do
+		if want[name] then
+			local s0 = os.clock()
+			local ok = parts[name]()
+			compare(name)
+			note(string.format("-- %s: %.0f s", name, os.clock() - s0))
+			if not ok and name ~= "gone" and phase() ~= "Fight" and state().stage ~= "Results" and state().stage ~= "Hall" then
+				note(`stopped: {name} left the session in {phase()}`)
+				break
+			end
+		end
+	end
+
+	check("nobody was hurt while nobody can be", #hurtWhileSafe == 0, if #hurtWhileSafe > 0 then `{#hurtWhileSafe} times, first {hurtWhileSafe[1]}` else nil)
+	local late = {}
+	local longest = 0
+	for at, seconds in worst do
+		longest = math.max(longest, seconds)
+		table.insert(late, string.format("%s %.1f s", at, seconds))
+	end
+	check("capsule and body stay together", longest < APART_FOR, string.format("longest apart: %s; farthest %.0f studs", if #late > 0 then table.concat(late, ", ") else "never", farthest))
+	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
+	note("way: " .. table.concat(path, " > "))
+end
+
+return function(arena: any, binding: any, args: any)
+	local lines: { string } = {}
+	local failed = { 0, 0 } -- failed, not tested
+	local began, done = os.clock(), false
+	local function finish(extra: string?)
+		if done then
+			return
+		end
+		done = true
+		if extra then
+			failed[1] += 1
+			table.insert(lines, extra)
+		end
+		table.insert(lines, 1, string.format("%s: %d failed, %d not tested, matches between %d real clients, %.0f s",
+			if failed[1] == 0 then "PASS" else "FAIL", failed[1], failed[2], args.clients or 2, os.clock() - began))
+		StudioTestService:EndTest(table.concat(lines, "\n"))
+	end
+	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)
+	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, lines, failed)
+	finish(if ok then nil else `FAIL the scenario itself broke; checks after the last line did not run: {why}`)
+end

@@ -7,6 +7,10 @@
 -- cuts a fighter through the middle of a bone and answers with everybody's condition; without a bone it only answers.
 --     return game.ServerStorage.CombatProbe:Invoke("charge", <fighter id>)
 -- fills the ultimate meters of a fighter, or of everybody without an id, so that ultimates can be looked at.
+--     return game.ServerStorage.CombatProbe:Invoke("bring", 8, "Ravager")
+-- puts an opponent of that kind so many studs in front of the first player, looking at them; it belongs to no wave.
+--     return game.ServerStorage.CombatProbe:Invoke("order", <fighter id>, "Seize")
+-- has a fighter begin a move now, whatever its mind would do ("calm" keeps the minds quiet).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -184,6 +188,30 @@ function Probe.run(arena: any, seconds: number?): string
 	end
 	table.move(late, 1, #late, #lines + 1, lines)
 	return table.concat(lines, "\n")
+end
+
+function Probe.bring(arena: any, director: any, studs: number, kind: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	for _, f in arena.fighters do
+		if f.kitName == "Player" and f.status.alive then
+			local frame = f.character.now.frame
+			local at = frame.Position + frame.LookVector * studs
+			local o = director:add({ kind = kind or "Gladiator", frame = CFrame.lookAt(at, frame.Position) })
+			return `{o.fighter.id} {o.spawn.kind}`
+		end
+	end
+	return "no player stands"
+end
+
+function Probe.order(arena: any, id: number?, move: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	for _, f in arena.fighters do
+		if f.id == id then
+			local ok, why = arena:request(f, { kind = "Attack", move = move, pitch = 0 })
+			return if ok then "begun" else `not now: {why}`
+		end
+	end
+	return "nobody of that number"
 end
 
 function Probe.cut(arena: any, id: number?, bone: string?): string

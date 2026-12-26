@@ -71,7 +71,7 @@ export type State = {
 	ends: number, -- server time at which the stage ends by itself, 0: when somebody decides
 	match: Match?, -- nil in the hall
 	since: number, -- server time at which the match began
-	arena: string, layout: string, -- titles to show
+	arena: string, layout: string, -- titles to show; while it changes, those of the coming one, "" until it is chosen
 	choices: { Choice }, -- arenas to vote for, in Gather; empty: there is no vote
 	people: { Person }, -- everybody on the server, in the order in which they came
 	course: Course?, -- in Match and Results

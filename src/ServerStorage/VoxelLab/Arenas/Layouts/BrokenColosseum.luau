@@ -3,6 +3,7 @@
 -- chambers. In the open there is nowhere to hide; among the stones there is, but the spikes are there. Four columns still stand at
 -- the edge of the open: brought down they lie across it, so the open does not stay open.
 
+local ColosseumRing = require(script.Parent.Parent.ColosseumRing)
 local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
@@ -42,9 +43,13 @@ for _, i in { 1, 2, 4, 5, 6, 8 } do
 	table.insert(mixed, belt[i])
 end
 
+-- The east side has burned: there the wall is open to the sky.
+local items = ColosseumRing.items({ [5] = "WallGap", [7] = "WallBroken", [13] = "WallBroken" }, { [5] = false, [7] = "BannerTorn", [13] = "BannerTorn", [1] = "BannerTorn", [10] = false })
+table.insert(items, { piece = "BrokenFloor", at = CFrame.identity })
+
 local layout: Schema.Layout = {
 	name = "BrokenColosseum", title = "The Broken Colosseum",
-	items = { { piece = "BrokenFloor", at = CFrame.identity } },
+	items = items,
 	obstacles = obstacles,
 	traps = {
 		{ name = "Plain", of = { belt[2], belt[6] }, least = 2, most = 2, danger = 0.2 },

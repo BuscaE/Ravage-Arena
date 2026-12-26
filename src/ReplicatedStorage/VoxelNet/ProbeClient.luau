@@ -10,6 +10,7 @@ local LogService = game:GetService("LogService")
 local Stats = game:GetService("Stats")
 local Protocol = require(script.Parent.Protocol)
 local Census = require(script.Parent.Census)
+local SessionModel = require(script.Parent.SessionModel)
 
 local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, seconds: number)
 	local reliable, reliableBytes, packets, motionBytes = 0, 0, 0, 0
@@ -139,6 +140,8 @@ return function(probe: RemoteEvent, client: Client)
 
 	local mode = "idle"
 	local aim, nextAttack, lowerGuard = 0, 0, math.huge
+	-- Something stands between: whoever has not come nearer for a while goes round it.
+	local closest, closerAt, roundTill, side = math.huge, 0, 0, 1
 	local walkSpeed: number? = nil
 	-- A client that has its scripts and its fighter may still be starting and stalling for seconds. It is ready once
 	-- Heartbeat has been coming steadily. Whether it draws is a separate question, counted and reported: a hidden window
@@ -181,8 +184,15 @@ return function(probe: RemoteEvent, client: Client)
 		if not rendering() and way.Magnitude > 1e-3 then
 			root.CFrame = CFrame.lookAlong(root.Position, way.Unit) -- CombatClient's render loop would do this
 		end
-		humanoid:Move(if way.Magnitude > KEEP_DISTANCE then way.Unit else Vector3.zero, false)
 		local now = os.clock()
+		if way.Magnitude < closest - 1 or way.Magnitude > closest + 8 or way.Magnitude < KEEP_DISTANCE + 1.5 then
+			closest, closerAt = way.Magnitude, now
+		elseif now - closerAt > 1.5 and now > roundTill then
+			side = if random:NextNumber() < 0.5 then 1 else -1
+			roundTill, closerAt = now + random:NextNumber(0.8, 1.6), now + 1
+		end
+		local step = if now < roundTill then CFrame.Angles(0, side * math.rad(80), 0) * way.Unit else way.Unit
+		humanoid:Move(if way.Magnitude > KEEP_DISTANCE then step else Vector3.zero, false)
 		if now > lowerGuard then
 			lowerGuard = math.huge
 			client.actions.guard(false)
@@ -357,6 +367,15 @@ return function(probe: RemoteEvent, client: Client)
 		renderStepped, heartbeats, renders = 0, 0, world.renders
 	end
 
+	local sessionRemote = (probe.Parent :: Instance):FindFirstChild(SessionModel.REMOTE) :: RemoteEvent?
+	if sessionRemote then
+		sessionRemote.OnClientEvent:Connect(function(answer: any)
+			if type(answer) == "table" and answer.refused then
+				probe:FireServer({ kind = "refused", what = answer.refused, why = answer.why })
+			end
+		end)
+	end
+
 	probe.OnClientEvent:Connect(function(command: any)
 		if type(command) == "number" then
 			measure(probe, world, client.worldRemote, client.motionRemote, command)
@@ -389,6 +408,8 @@ return function(probe: RemoteEvent, client: Client)
 				camera.CameraType = Enum.CameraType.Scriptable
 				camera.CFrame = CFrame.lookAt(command.at + Vector3.new(0, 18, 30), command.at)
 			end
+		elseif command.cmd == "ask" then
+			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "fight" then
 			mode = "fight"
 		elseif command.cmd == "stop" then
