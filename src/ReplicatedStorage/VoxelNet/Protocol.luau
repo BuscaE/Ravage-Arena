@@ -8,7 +8,7 @@
 --   World   RemoteEvent            server -> client   one message per payload, first byte = kind
 --   Motion  UnreliableRemoteEvent  server -> client   header 11 B + 28 B per fighter
 --
--- To one client only: welcome, shove, vitals (about 11 B), loadout (6 B), refused (4 B). To everybody: the rest; an impact is 24 B.
+-- To one client only: welcome, shove, vitals (about 13 B), loadout (6 B), refused (4 B). To everybody: the rest; an impact is 24 B.
 
 local Protocol = {}
 
@@ -108,7 +108,7 @@ export type Impact = {
 -- Your own stamina and meters. rest: seconds until stamina starts to come back. The client goes on from here by itself.
 -- meters: weapon -> 0..1; exactly 1 means that its ultimate is ready.
 export type Loadout = { type: "loadout", places: { [number]: string } } -- place -> weapon, the one in hand included
-export type Vitals = { type: "vitals", stamina: number, rest: number, meters: { [string]: number } }
+export type Vitals = { type: "vitals", stamp: number, stamina: number, rest: number, meters: { [string]: number } }
 -- What you asked for with this sequence number did not happen.
 export type Refused = { type: "refused", seq: number, reason: string }
 export type Grown = { type: "grown", id: number, growth: Growth? } -- nil: back to its own size
@@ -544,6 +544,7 @@ function Protocol.encode(message: Message): buffer
 			word(w, m.places[place])
 		end
 	elseif m.type == "vitals" then
+		u16(w, m.stamp)
 		u16(w, math.round(math.clamp(m.stamina, 0, Protocol.STAMINA) / Protocol.STAMINA * 65535))
 		u8(w, math.round(math.clamp(m.rest, 0, 2.55) * 100))
 		local names: { string } = {}
@@ -660,6 +661,7 @@ function readers.loadout(r)
 	return { type = "loadout", places = places }
 end
 function readers.vitals(r)
+	local stamp = ru16(r)
 	local stamina = ru16(r) / 65535 * Protocol.STAMINA
 	local rest = ru8(r) / 100
 	local n = ru8(r)
@@ -670,7 +672,7 @@ function readers.vitals(r)
 		assert(not meters[name], "a meter twice")
 		meters[name] = ru8(r) / 255
 	end
-	return { type = "vitals", stamina = stamina, rest = rest, meters = meters }
+	return { type = "vitals", stamp = stamp, stamina = stamina, rest = rest, meters = meters }
 end
 function readers.refused(r)
 	local seq = ru16(r)
