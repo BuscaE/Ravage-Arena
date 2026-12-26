@@ -254,7 +254,7 @@ local RAISE_AGAIN = 0.25 -- seconds between requests, so that a slow answer does
 local guarding, raisedAt = false, 0
 local function keepGuard()
 	local own = world.fighters[world.yourId]
-	if guarding and own and own.alive and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
+	if guarding and own and own.alive and own.state.hand and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
 		raisedAt = os.clock()
 		send("GuardUp", 0)
 	end
