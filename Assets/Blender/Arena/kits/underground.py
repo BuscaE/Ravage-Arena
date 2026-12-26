@@ -2,12 +2,12 @@
 A module of the wall is 24 wide; the hall is five of them long and three deep, 26 high."""
 from .kit import FRONT, Piece, axes, turn, v
 
-RAW, LIGHT, DEEP = (122, 124, 126), (146, 147, 146), (92, 94, 98)  # concrete: wall, pillars and edges, foot of the wall
-STEEL, EDGE, BLACK = (70, 76, 88), (112, 118, 130), (30, 31, 35)
-PIPE, PAINT, RUST = (92, 112, 104), (52, 100, 88), (126, 74, 66)  # green and rust red: the only colours of the house
+RAW, LIGHT, DEEP = (138, 140, 141), (164, 165, 162), (106, 108, 112)  # concrete: wall, pillars and edges, foot of the wall
+STEEL, EDGE, BLACK = (116, 120, 127), (150, 154, 160), (36, 37, 41)
+PIPE, PAINT, RUST = (108, 134, 122), (68, 128, 110), (150, 86, 76)  # green and rust red: the only colours of the house
 LAMP, DEAD = (232, 238, 236), (112, 118, 118)  # a lamp that burns, and one that has gone out
 EMBER = (255, 214, 140)
-COAT, WORN = (86, 108, 102), (106, 112, 112)  # an old coat of paint on the lower wall, and where it has come off
+COAT, WORN = (98, 128, 118), (122, 128, 127)  # an old coat of paint on the lower wall, and where it has come off
 PATCH, STAIN = (122, 125, 129), (110, 113, 117)  # slabs of the floor that were laid later; oil
 WHITE = (176, 178, 174)  # worn marks on the floor: white, because yellow means danger
 FLAT = dict(shadow=False)

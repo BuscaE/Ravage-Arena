@@ -40,21 +40,22 @@ ArenaLight.LIGHTS = {
 		},
 	},
 	-- Under the ground there is no sun. What stands in for it comes weakly and almost straight down through the ceiling, which casts no
-	-- shadow, so that everybody still has one under his feet. The light one sees by falls from the lamps: cold pools with dark
-	-- between them. Six of ten burn (HallCeiling).
+	-- shadow, so that everybody still has one under his feet. Under a roof Ambient is all the light there is besides the lamps
+	-- (OutdoorAmbient does not reach there): bright enough that dark iron is seen before any wall at 40 studs. The lamps shine wide, so that
+	-- they reach walls and pillars; dark corners stay where one has gone out. Six of ten burn (HallCeiling).
 	Underground = {
 		air = {
 			ClockTime = 12.5, GeographicLatitude = 18,
-			Brightness = 1.05, ExposureCompensation = 0.1, ColorShift_Top = Color3.fromRGB(4, 7, 8), ColorShift_Bottom = Color3.new(),
-			Ambient = Color3.fromRGB(56, 60, 66), OutdoorAmbient = Color3.fromRGB(74, 79, 87),
+			Brightness = 1.4, ExposureCompensation = 0.2, ColorShift_Top = Color3.fromRGB(4, 7, 8), ColorShift_Bottom = Color3.new(),
+			Ambient = Color3.fromRGB(96, 100, 106), OutdoorAmbient = Color3.fromRGB(110, 115, 122),
 			EnvironmentDiffuseScale = 0.05, EnvironmentSpecularScale = 0.2, GlobalShadows = true, ShadowSoftness = 0.25,
 		},
 		effects = {
 			Atmosphere = { StartDistance = 50, Density = 0.34, Offset = 0, Haze = 0.6, Glare = 0, Color = Color3.fromRGB(62, 70, 74), Decay = Color3.fromRGB(24, 28, 32) },
 			BloomEffect = { Intensity = 0.5, Size = 20, Threshold = 1.6 },
-			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
+			ColorCorrectionEffect = { Contrast = 0.05, Saturation = 0.1, Brightness = 0.01 },
 		},
-		lamp = { color = Color3.fromRGB(216, 232, 236), brightness = 2.6, range = 44, angle = 88 },
+		lamp = { color = Color3.fromRGB(222, 234, 236), brightness = 3.6, range = 60, angle = 150 },
 	},
 	-- An even white light from above on pale decks, and nothing of it below them: whoever stands is seen, and so is every gap.
 	Nexus = {
