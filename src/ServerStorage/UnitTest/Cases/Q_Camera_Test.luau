@@ -9,7 +9,8 @@ return function(t)
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
 	local Veil = require(ReplicatedStorage.VoxelNet.Veil)
-	local ArenaPlan = require(game:GetService("ServerStorage").VoxelLab.ArenaPlan)
+	local ArenaPlan = { SEGMENTS = 16, INSIDE = 10 / math.tan(math.pi / 16) } -- the walls of the Colosseum
+	function ArenaPlan.segment(k) return CFrame.Angles(0, k * 2 * math.pi / ArenaPlan.SEGMENTS, 0) * CFrame.new(0, 0, ArenaPlan.INSIDE) end
 	local FLAT, UP, DT = Vector3.new(1, 0, 1), Vector3.yAxis, 1 / 60
 	local STANDS = 3 -- studs from the ground to the middle of a body
 

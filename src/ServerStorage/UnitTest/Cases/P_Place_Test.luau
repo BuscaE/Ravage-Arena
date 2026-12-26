@@ -169,11 +169,13 @@ return function(t)
 				table.remove(wanted[name], best)
 				count += 1; worst = math.max(worst, least)
 			end
+			local NEWER = { SideDoor = true, Cell = true } -- doors on the diagonals, which came later and stay shut here
 			local LOOKS = { RingFloor = true, Chamber = true } -- made of the same parts as before, which stood there one by one
 			local function walk(parent)
 				for _, d in parent:GetChildren() do
 					if d:IsA("BasePart") then
 						if d.Name ~= "Origin" then compare(d.Name, d.CFrame, d.Size) end
+					elseif NEWER[d.Name] then continue
 					elseif d.ClassName == "Folder" or d == place.model or LOOKS[d.Name] then walk(d)
 					else
 						compare(d.Name, d.PrimaryPart.CFrame, Vector3.zero)
@@ -182,7 +184,13 @@ return function(t)
 				end
 			end
 			walk(folder)
-			for name, rows in wanted do if #rows > 0 then error(`{#rows} of {name} are missing`) end end
+			for name, rows in wanted do
+				for i = #rows, 1, -1 do -- in place of the doors there were walls
+					if name == "Wall" and math.abs(math.abs(rows[i][1]) - math.abs(rows[i][3])) < 1e-2 then table.remove(rows, i); count += 1 end
+				end
+				if #rows > 0 then error(`{#rows} of {name} are missing`) end
+			end
+			expect.equal(count, 141)
 			-- those who choose go by the order
 			for i, s in place.starts do
 				local turn = CENTER * CFrame.Angles(0, (i - 1) // 2 * math.pi / 2, 0) * CFrame.new(if i % 2 == 1 then -4 else 4, 0, 10)
@@ -504,7 +512,7 @@ return function(t)
 				for _, d in folder:GetDescendants() do if d:HasTag(tag) then table.insert(out, d) end end
 				return out
 			end
-			expect.equal(#find(GateMotion.TAG), 4); expect.equal(#find(GateMotion.GLOW), 8)
+			expect.equal(#find(GateMotion.TAG), 8); expect.equal(#find(GateMotion.GLOW), 8)
 			local heard, dust = {}, 0
 			local function played(name) local n = 0; for _, h in heard do if h == name then n += 1 end end; return n end
 			local bars = place.gates[1].model.Grille

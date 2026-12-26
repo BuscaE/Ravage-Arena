@@ -18,7 +18,9 @@ end
 local walls: { Schema.Item } = {}
 for k = 0, SEGMENTS - 1 do
 	if k % 4 ~= 0 then
-		table.insert(walls, { piece = "Wall", at = segment(k) })
+		if k % 4 ~= 2 then -- there a side door is its own wall
+			table.insert(walls, { piece = "Wall", at = segment(k) })
+		end
 		table.insert(walls, { piece = "Banner", at = segment(k) * CFrame.new(0, BANNER, 0) })
 	end
 end
@@ -34,6 +36,17 @@ for i, id in { "South", "East", "North", "West" } do
 	gates[i] = {
 		id = id, kind = "Gate", at = segment((i - 1) * 4), width = 15, height = 19,
 		piece = "Gate", room = "Chamber", behind = Vector3.new(17, 20, 25), waiting = WAITING,
+	}
+end
+
+-- On the diagonals doors for men. What is too large for them comes through a gate.
+for i, id in { "SouthEast", "NorthEast", "NorthWest", "SouthWest" } do
+	gates[i + 4] = {
+		id = id, kind = "Door", at = segment((i - 1) * 4 + 2), width = 6, height = 9,
+		piece = "SideDoor", room = "Cell", behind = Vector3.new(8, 10, 18),
+		waiting = {
+			{ at = CFrame.new(0, 0, 8.5), large = false }, { at = CFrame.new(-2, 0, 13), large = false }, { at = CFrame.new(2, 0, 13), large = false },
+		},
 	}
 end
 
@@ -67,7 +80,9 @@ local oldRing: Schema.Layout = {
 
 local definition: Schema.Definition = {
 	name = "Colosseum", title = "The Colosseum", light = "Afternoon",
-	items = walls, entrances = gates, layouts = { oldRing },
+	items = walls, entrances = gates, layouts = {
+		oldRing, require(script.Parent.Layouts.BrokenColosseum), require(script.Parent.Layouts.ExecutionGrounds), require(script.Parent.Layouts.FallenArena),
+	},
 	ground = { { at = CFrame.identity, size = Vector3.new(154, 20, 154), look = "Paving" } }, -- reaches under the chambers
 	within = Draw.ring(32, REACH), edge = "Wall",
 }
