@@ -2,6 +2,22 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## The arena is the game (2026-12-26, `48bbc45`)
+| what | where | result |
+|---|---|---|
+| all tests, with the repaired generator | local | 593 of 606. Three are repaired or being repaired as tests (`Weapons.validate` twice, the random blade pairs); open: guard through the body, Brute's head in a roll, six about how opponents behave, the Colossus' leg |
+| types | local | 0 findings |
+| first act, waves 1 to 5, in the arena, with the player who reacts (`tools/player`) | Studio, solo | gates, mark over the gate, arrow at the edge of the picture, words, fires, defeat and coming back: as meant, no errors. The Gladiator won once and lost once; Raider and Gladiator together lost; the Assassin won |
+| barricade | Studio, film | broke under the longsword, pieces gone after some seconds |
+| camera over the left shoulder, 20 degrees | Studio | weapon, body and feet of the opponent stay visible. Beside walls and pillars not looked at |
+| late attackers, 600 blows per connection, all directions | local model | clean hits that miss on the server at 80 ms: 26 before, 8 now of 365; at 160 ms: 78 and 31 |
+
+Not good yet:
+- The Brute's first blow that lands kills in 22 of 36 simulated bouts.
+- Who comes out of the far gate needs up to 15 s to arrive.
+- The Sentinel's spear hardly kills at 4.5 to 5.5 studs, his own distance.
+- Frame times in the arena not measured yet.
+
 ## Everybody merged, first fights against a player who reacts (2026-12-26, `fbb75e1`)
 | what | where | result |
 |---|---|---|

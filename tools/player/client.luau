@@ -19,10 +19,10 @@ end
 RunService:BindToRenderStep("BotLook", Enum.RenderPriority.Camera.Value + 4, function()
 	local at, foe = here()
 	if not at or not foe then return end
-	local focus = at + Vector3.new(0, 1.5, 0)
+	local focus = at + Vector3.new(0, 2, 0) + CFrame.lookAlong(Vector3.zero, ((foe - at) * Vector3.new(1, 0, 1)).Unit).RightVector * -1.75
 	local flat = (foe - focus) * Vector3.new(1, 0, 1)
 	if flat.Magnitude < 0.5 then return end
-	local look = (flat.Unit + Vector3.new(0, -math.tan(math.rad(14)), 0)).Unit
+	local look = (flat.Unit + Vector3.new(0, -math.tan(math.rad(20)), 0)).Unit
 	workspace.CurrentCamera.CFrame = CFrame.lookAt(focus - look * 12.5, focus)
 end)
 RunService:BindToRenderStep("BotWalk", Enum.RenderPriority.Input.Value + 1, function() player:Move(wish, false) end)
