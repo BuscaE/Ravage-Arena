@@ -48,6 +48,10 @@ type Fields = {
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
 	model: Model?, -- the held weapon, unless the world hides its standing bodies: clients draw it themselves
 	grown: number?, -- how far its weapon has grown (Pose.State), for the next step
+	-- While somebody has hold of it (Grabs): who, for the state; and where it is by the end of the next step, whatever its
+	-- driver says. That one is still asked, so that it knows.
+	held: Pose.Held?, carried: { frame: CFrame, air: number }?,
+	blocked: boolean?, -- its driver ran into something solid with it in this step
 	solved: { [number]: Solved }, solvedPrev: State?, solvedNow: State?, -- poses of the current step, by instant
 	onDrop: ((model: Model, weapon: string) -> ())?,
 }
@@ -147,7 +151,7 @@ end
 function Character.soon(self: Character, from: Vector3, gap: number): Vector3
 	local at = self.now.frame.Position
 	local distance = ((at - from) * Vector3.new(1, 0, 1)).Magnitude
-	if self.late <= 0 or distance <= gap or distance > gap + SOON then
+	if self.late <= 0 or self.held or distance <= gap or distance > gap + SOON then
 		return at
 	end
 	local seen: { Lead.Seen } = {}
@@ -429,6 +433,7 @@ function Character.step(self: Character, dt: number)
 	end
 	local a = self.now
 	local frame, air
+	self.blocked = nil
 	if self.drive then
 		frame, air = self.drive(dt)
 	else
@@ -439,6 +444,10 @@ function Character.step(self: Character, dt: number)
 			self.push = if self.push.Magnitude * left < 0.1 then Vector3.zero else self.push * left
 		end
 	end
+	local carried = self.carried
+	if carried then
+		frame, air, self.push = carried.frame, carried.air, Vector3.zero
+	end
 	local past = self.past
 	if self.prev ~= a then
 		table.insert(past, self.prev)
@@ -448,7 +457,7 @@ function Character.step(self: Character, dt: number)
 	end
 	self.prev, self.dt = a, dt
 	self.now = Pose.advance(a, self.kit, frame, dt, air)
-	self.now.grown = self.grown -- nobody has seen this state yet
+	self.now.grown, self.now.held = self.grown, self.held -- nobody has seen this state yet
 	local s = self.structure
 	s.stepDt = dt
 	local at = self:poseAt(1)

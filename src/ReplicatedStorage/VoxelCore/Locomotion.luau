@@ -75,6 +75,11 @@ local NEW_RIDE = 0.35 -- seconds its action time must fall back to be another ri
 local ROLL_REST = Locomotion.ROLL.time - OVER
 local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER - PUSH_OFF / 2 + ROLL_REST / 2)
 
+-- Out of the hand of somebody who throws it: studs along the ground, seconds until the body lies there, and the height it
+-- starts from. Everybody flies the same. Whoever is only let go of falls from where they are.
+Locomotion.THROW = table.freeze({ distance = 17, time = 0.7, height = 5 })
+local GRAVITY = 60 -- studs/s^2 of both: about that of a hop
+
 -- Share of its speed that is left to a body that moves without all of its legs and does not hop.
 local PACE: { [string]: number } = { Limp = 0.6, Crawl = 0.25, Kneel = 0 }
 
@@ -162,8 +167,35 @@ function Locomotion.roll(t: number): (number, number)
 	return Locomotion.ROLL.distance, 0
 end
 
--- An action that carries the body by itself, whatever the legs want, and holds its facing: a roll, or a dash through the
--- active window of its move. Studs covered at action time t, the speed then, and whether it is carrying the body.
+-- Whether an action is a fall through the air that somebody else began: Thrown or Dropped, two staggers. Nothing changes its
+-- way but a wall, and nothing else can be done in it.
+function Locomotion.airborne(action: Pose.Action?): boolean
+	return action ~= nil and action.kind == "Stagger" and (action.move == "Thrown" or action.move == "Dropped")
+end
+
+-- Seconds to fall from this height.
+function Locomotion.fall(height: number): number
+	return math.sqrt(2 * math.max(height, 0) / GRAVITY)
+end
+
+-- Height of the feet at action time t of such a fall, studs; 0 for every other action. Thrown: in an arc, and straight down
+-- from where a wall stopped it (stopAt). Dropped: its duration says from how high.
+function Locomotion.lifted(action: Pose.Action?, t: number): number
+	if not action or not Locomotion.airborne(action) then
+		return 0
+	end
+	t = math.max(t, 0)
+	if action.move == "Dropped" then
+		return math.max(0, GRAVITY / 2 * (action.duration ^ 2 - t * t))
+	end
+	local throw, stop = Locomotion.THROW, action.stopAt or math.huge
+	local at = math.min(t, stop)
+	local height = (throw.time - at) * (throw.height / throw.time + GRAVITY / 2 * at)
+	return if t < action.duration then math.max(0, height - GRAVITY / 2 * (t - at) ^ 2) else 0
+end
+
+-- An action that carries the body by itself, whatever the legs want, and holds its facing: a roll, a dash through the
+-- active window of its move, or a fall. Studs covered at action time t, the speed then, and whether it is carrying the body.
 function Locomotion.carried(action: Pose.Action?, t: number): (number, number, boolean)
 	if not action then
 		return 0, 0, false
@@ -179,6 +211,11 @@ function Locomotion.carried(action: Pose.Action?, t: number): (number, number, b
 			local under = u > 0 and u < 1 and t < (action.stopAt or math.huge)
 			return dash.distance * math.clamp(u, 0, 1), if under then dash.distance / move.active else 0, under
 		end
+	elseif Locomotion.airborne(action) then
+		local throw = Locomotion.THROW
+		local over = math.min(throw.time, action.stopAt or math.huge)
+		local speed = if action.move == "Thrown" then throw.distance / throw.time else 0
+		return speed * math.clamp(t, 0, over), if t < over then speed else 0, t < action.duration
 	end
 	return 0, 0, false
 end
@@ -190,8 +227,6 @@ function Locomotion.combat(action: Pose.Action?, actionT: number): (number, numb
 		return 1, 0
 	elseif action.kind == "Roll" then
 		return if actionT < Locomotion.ROLL.time then 0 else 1, 0 -- the roll itself moves the body, see carried
-	elseif action.kind == "Held" then
-		return 0, 0 -- whoever holds it decides where it is
 	end
 	local weapon = Weapons.all[action.weapon]
 	local heft = (weapon and weapon.heft) or 0.5
@@ -317,7 +352,7 @@ end
 -- Whether an action is one that Locomotion.carried knows a distance for.
 local function rides(action: Pose.Action): boolean
 	if action.kind ~= "Attack" then
-		return action.kind == "Roll"
+		return action.kind == "Roll" or Locomotion.airborne(action)
 	end
 	local weapon = Weapons.all[action.weapon]
 	local move = weapon and weapon.moves[action.move :: string]
@@ -347,7 +382,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 		s.rideT = reaches
 		local reached, speed, carrying = Locomotion.carried(action, reaches)
 		if carrying or reached > s.ride then
-			local way = Locomotion.direction(s.yaw, if action.kind == "Roll" then action.yaw or 0 else math.pi)
+			local way = Locomotion.direction(s.yaw, if action.kind == "Attack" then math.pi else action.yaw or 0)
 			local travel = math.max(0, reached - s.ride)
 			s.ride += travel
 			s.velocity = way * (if carrying then math.min(speed, p.walk) else RISING) -- what the feet go on with
@@ -508,11 +543,16 @@ function Locomotion.step(s: State, p: Params, input: Input, dt: number): Vector3
 	local moved = Vector3.zero
 	local done = 0
 	local guard = 0
+	local falls = Locomotion.airborne(input.action)
+	if falls and s.mode == "Hop" then
+		enter(s, "Stand") -- whatever hop it was in is over
+		s.momentum = 0
+	end
 	while dt - done > 1e-9 and guard < 1000 do
 		guard += 1
 		local h = math.min(Locomotion.STEP, dt - done)
 		local t = (input.actionT or 0) - dt + done -- actionT is the action's time at the end of this step
-		if s.mode ~= "Hop" then
+		if s.mode ~= "Hop" or falls then
 			moved += walk(s, p, input, wish, t, h)
 		else
 			local travel, used = hopping(s, p, input, wish, math.max(t, 0), h)
@@ -520,6 +560,9 @@ function Locomotion.step(s: State, p: Params, input: Input, dt: number): Vector3
 			h = used
 		end
 		done += h
+	end
+	if falls or s.mode ~= "Hop" then
+		s.air = Locomotion.lifted(input.action, input.actionT or 0)
 	end
 	return moved
 end
