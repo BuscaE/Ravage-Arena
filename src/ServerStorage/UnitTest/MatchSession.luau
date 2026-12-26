@@ -230,6 +230,28 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		want[name] = true
 	end
 
+	-- What players do to each other: blows within reach of the other, and cells that one took off the other.
+	local near, taken = 0, 0
+	local request, damaged = arena.request, arena.listener.damaged
+	arena.request = function(self: any, f: any, intent: any, rtt: number?)
+		local ok, why = request(self, f, intent, rtt)
+		if ok and intent.kind == "Attack" and binding.byId[f.id] then
+			for _, player in Players:GetPlayers() do
+				local o = binding:fighterOf(player)
+				if o and o ~= f and o.status.alive and (o.character.now.frame.Position - f.character.now.frame.Position).Magnitude < 5 then
+					near += 1
+				end
+			end
+		end
+		return ok, why
+	end
+	arena.listener.damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?)
+		if by and by ~= f.id and binding.byId[by] and binding.byId[f.id] then
+			taken += #cells
+		end
+		return damaged(f, cells, velocity, by)
+	end
+
 	local function hall(): boolean
 		if state().stage == "Hall" then
 			return true
@@ -258,12 +280,15 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 				Probe.cut(arena, f.id, "Neck")
 			end
 		end
+		near, taken = 0, 0
+		all({ cmd = "fight", friends = true }) -- before anybody else is there they go for each other
 		if not check("wave 1 comes", wait(40, function() return phase() == "Fight" end), `phase {phase()}, {wave()}`) then
 			return false
 		end
+		task.wait(2)
+		check("two who play together do not harm each other", near > 0 and taken == 0, `{near} blows within reach of the other, {taken} cells lost by them`)
 		all({ cmd = "fight" })
-		task.wait(8)
-		check("two who play together do not harm each other", #falls == 0 or phase() == "Fight", `{#falls} falls`)
+		task.wait(6)
 		behead(b)
 		task.wait(5)
 		local p = person(b)
@@ -364,6 +389,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			return false
 		end
 		table.clear(falls)
+		near, taken = 0, 0
 		wait(15, function() return phase() == "Fight" end)
 		all({ cmd = "fight" })
 		local function returned(): number
@@ -374,6 +400,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			return n
 		end
 		wait(FREE, function() return returned() >= FALLS or phase() ~= "Fight" end)
+		check("against each other blows count", taken > 0, `{near} blows within reach, {taken} cells lost`)
 		check("they fell and came back", returned() > 0, `{#falls} falls, {returned()} returns in at most {FREE} s`)
 		for i, fall in falls do
 			if fall.back then

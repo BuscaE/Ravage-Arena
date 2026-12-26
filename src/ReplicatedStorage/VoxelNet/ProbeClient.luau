@@ -139,6 +139,7 @@ return function(probe: RemoteEvent, client: Client)
 	end
 
 	local mode = "idle"
+	local friends = false -- goes for those on its own side, whom no blow of it can harm, and for nobody else
 	local aim, nextAttack, lowerGuard = 0, 0, math.huge
 	-- Something stands between: whoever has not come nearer for a while goes round it.
 	local closest, closerAt, roundTill, side = math.huge, 0, 0, 1
@@ -168,7 +169,7 @@ return function(probe: RemoteEvent, client: Client)
 		for id, other in world.fighters do
 			-- The newest position received: the drawn one only moves when this client renders.
 			local sample = other.samples[#other.samples]
-			if id ~= world.yourId and other.alive and sample and not (own.side and other.side == own.side) then
+			if id ~= world.yourId and other.alive and sample and (own.side ~= nil and other.side == own.side) == friends then
 				local distance = (sample.pos - root.Position).Magnitude
 				if distance < nearest then
 					target, nearest = sample.pos, distance
@@ -411,7 +412,7 @@ return function(probe: RemoteEvent, client: Client)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "fight" then
-			mode = "fight"
+			mode, friends = "fight", command.friends == true
 		elseif command.cmd == "stop" then
 			mode = "idle"
 			lowerGuard = math.huge
