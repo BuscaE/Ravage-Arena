@@ -6,7 +6,7 @@ return {
 	},
 	body = { size = { 18, 8, 8 }, offset = { 0, 4, 0 } },
 	parts = {
-		{ name = "Body", shape = "Block", size = { 17.4, 7.4, 7.4 }, cf = { 0, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal" },
+		{ name = "Body", shape = "Block", size = { 17.4, 7.4, 7.4 }, cf = { 0, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 68, 128, 110 }, material = "Metal" },
 		{ name = "Rail", shape = "Block", size = { 18, 0.6, 0.5 }, cf = { 0, 0.3, -3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
 		{ name = "Rail", shape = "Block", size = { 18, 0.6, 0.5 }, cf = { 0, 0.3, 3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
 		{ name = "Rail", shape = "Block", size = { 18, 0.6, 0.5 }, cf = { 0, 7.7, -3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
@@ -23,6 +23,6 @@ return {
 		{ name = "Rib", shape = "Block", size = { 0.9, 6.8, 0.2 }, cf = { -1.8, 4, 3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
 		{ name = "Rib", shape = "Block", size = { 0.9, 6.8, 0.2 }, cf = { 1.8, 4, 3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
 		{ name = "Rib", shape = "Block", size = { 0.9, 6.8, 0.2 }, cf = { 5.4, 4, 3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
-		{ name = "Bolt", shape = "Block", size = { 0.3, 6.4, 0.6 }, cf = { 8.8, 4, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal" },
+		{ name = "Bolt", shape = "Block", size = { 0.3, 6.4, 0.6 }, cf = { 8.8, 4, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 154, 160 }, material = "Metal" },
 	},
 }

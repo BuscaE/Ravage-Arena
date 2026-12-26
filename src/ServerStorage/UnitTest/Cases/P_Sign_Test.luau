@@ -1,12 +1,14 @@
 --!strict
--- The sign of danger: it lies round the place that bites, neither inside nor beyond it, over everything that is painted on any ground, and
--- costs little, because ten of them may lie there at once.
+-- The sign of danger: it lies round the place that bites, neither inside nor beyond it, and costs little, because ten of them may lie there at
+-- once. Everything flat has its own height, or it flickers: what is painted on the ground, the plates of the traps on it, the sign on top.
 return function(t)
 	local ArenaSign = require(game:GetService("ReplicatedStorage").VoxelNet.ArenaSign)
 	local ArenaPiece = require(game:GetService("ServerStorage").VoxelLab.ArenaPiece)
 	local expect = t.expect
 
 	local SIZES = { Vector3.new(6, 7, 6), Vector3.new(8, 3, 5), Vector3.new(10, 1, 10), Vector3.new(16, 8, 1), Vector3.new(14, 7, 14), Vector3.new(20, 5, 24) }
+	local PAINT, TOP = 0.0555, 0.115 -- paint ends here, traps begin above it and end here, the sign's teeth lie at 0.13
+	local TRAPS = { "Spikes", "SpikePit", "RingGate", "ElectricFloor", "FireVent", "Steam", "Barrier", "Sweep", "Press", "Crusher", "Bulkhead" }
 	local FLOORS = { "RingFloor", "BrokenFloor", "FallenFloor", "ExecutionFloor", "HallFloor", "CoreDeck", "TwinDeck", "GridDeck", "AshFloor" }
 
 	-- Lowest and highest point of a part along the world's axes.
@@ -48,8 +50,8 @@ return function(t)
 	end
 
 	for _, name in FLOORS do
-		t.test(`sign: it lies over what is painted in {name}`, function()
-			local model, over, highest = ArenaPiece.build(name, CFrame.identity), face(), -math.huge
+		t.test(`sign: what is painted in {name} lies under every trap`, function()
+			local model, highest = ArenaPiece.build(name, CFrame.identity), -math.huge
 			for _, p in model:GetDescendants() do
 				if p:IsA("BasePart") and p.Name ~= "Origin" then
 					local _, high = box(p)
@@ -57,8 +59,25 @@ return function(t)
 				end
 			end
 			model:Destroy()
-			expect.truthy(highest <= over - 0.025, `its highest face is {highest}, the sign's {over}: they would flicker`)
-			return string.format("%.3f below it", over - highest)
+			expect.truthy(highest <= PAINT, `its highest face is {highest}: it would flicker with a trap`)
+			return string.format("%.3f above the ground", highest)
+		end)
+	end
+
+	for _, name in TRAPS do
+		t.test(`sign: what of {name} lies on the ground is over the paint and under the teeth`, function()
+			local model, low, high = ArenaPiece.build(name, CFrame.identity), math.huge, -math.huge
+			for _, p in model:GetDescendants() do
+				if p:IsA("BasePart") and p.Name ~= "Origin" and p.Transparency < 1 and p.Size.Y <= 0.31 then
+					local _, top = box(p)
+					if top.Y > 0 and top.Y < 0.3 then low, high = math.min(low, top.Y), math.max(high, top.Y) end
+				end
+			end
+			model:Destroy()
+			if low == math.huge then return "nothing of it lies flat" end
+			expect.truthy(low > PAINT, `its lowest plate is at {low}`)
+			expect.truthy(high <= TOP and high < face(), `its highest plate is at {high}, the teeth at {face()}`)
+			return string.format("%.3f to %.3f", low, high)
 		end)
 	end
 end

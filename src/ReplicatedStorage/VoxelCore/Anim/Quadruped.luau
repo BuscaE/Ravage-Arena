@@ -285,6 +285,21 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 		return 0
 	end
 
+	-- In a leap it is carried and does not run, nor where a blow has ended one: what is left of its speed is what the legs have to do.
+	local function leaping(s: State, action: Pose.Action, t: number): State
+		local from = action.from
+		if action.kind ~= "Attack" and from then
+			action, t = from, (action.fromT or 0) + t
+		end
+		local move = if action.kind == "Attack" then Weapons.get(action.weapon).moves[action.move :: string] else nil
+		if not move or not move.rush or t <= action.startup or s.vel.Z >= 0 then
+			return s
+		end
+		s = table.clone(s)
+		s.vel = Vector3.new(s.vel.X, 0, math.min(0, s.vel.Z + move.rush.distance / move.active))
+		return s
+	end
+
 	-- out is what an action wants; over the first `into` seconds it comes out of what was there before.
 	local function enter(s: State, action: Pose.Action, t: number, into: number, out: Posture, high: number, depth: number): number
 		if t >= into then
@@ -393,7 +408,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 	end
 
 	posture = function(s: State, action: Pose.Action, t: number, p: Posture, depth: number): number
-		base(s, p)
+		base(leaping(s, action, t), p)
 		if action.kind == "Attack" then
 			return attack(s, action, t, p, depth)
 		elseif action.kind == "Stagger" then

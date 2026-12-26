@@ -5,13 +5,13 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Ash1", shape = "Block", size = { 44, 0.2, 26 }, cf = { -14, -0.07, 12, 0.95106, 0, 0.30902, 0, 1, 0, -0.30902, 0, 0.95106 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
-		{ name = "Ash2", shape = "Block", size = { 38, 0.2, 30 }, cf = { 17, -0.06, -4, 0.85717, 0, -0.51504, 0, 1, 0, 0.51504, 0, 0.85717 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
-		{ name = "Ash3", shape = "Block", size = { 30, 0.2, 20 }, cf = { -10, -0.05, -26, 0.99027, 0, 0.13917, 0, 1, 0, -0.13917, 0, 0.99027 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
-		{ name = "Ash4", shape = "Block", size = { 26, 0.2, 18 }, cf = { 22, -0.04, 27, 0.76604, 0, 0.64279, 0, 1, 0, -0.64279, 0, 0.76604 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
-		{ name = "Burn1", shape = "Block", size = { 13, 0.2, 9 }, cf = { -36, -0.03, -4, 0.91355, 0, 0.40674, 0, 1, 0, -0.40674, 0, 0.91355 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
-		{ name = "Burn2", shape = "Block", size = { 11, 0.2, 14 }, cf = { 38, -0.026, 8, 0.97815, 0, -0.20791, 0, 1, 0, 0.20791, 0, 0.97815 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
-		{ name = "Burn3", shape = "Block", size = { 15, 0.2, 8 }, cf = { 6, -0.022, -40, 0.96593, 0, 0.25882, 0, 1, 0, -0.25882, 0, 0.96593 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
-		{ name = "Burn4", shape = "Block", size = { 10, 0.2, 8 }, cf = { -20, -0.018, 36, 0.64279, 0, 0.76604, 0, 1, 0, -0.76604, 0, 0.64279 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
+		{ name = "Ash1", shape = "Block", size = { 44, 0.2, 26 }, cf = { -14, -0.085, 12, 0.95106, 0, 0.30902, 0, 1, 0, -0.30902, 0, 0.95106 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
+		{ name = "Ash2", shape = "Block", size = { 38, 0.2, 30 }, cf = { 17, -0.078, -4, 0.85717, 0, -0.51504, 0, 1, 0, 0.51504, 0, 0.85717 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
+		{ name = "Ash3", shape = "Block", size = { 30, 0.2, 20 }, cf = { -10, -0.071, -26, 0.99027, 0, 0.13917, 0, 1, 0, -0.13917, 0, 0.99027 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
+		{ name = "Ash4", shape = "Block", size = { 26, 0.2, 18 }, cf = { 22, -0.064, 27, 0.76604, 0, 0.64279, 0, 1, 0, -0.64279, 0, 0.76604 }, color = { 142, 124, 110 }, material = "Sand", shadow = false },
+		{ name = "Burn1", shape = "Block", size = { 13, 0.2, 9 }, cf = { -36, -0.057, -4, 0.91355, 0, 0.40674, 0, 1, 0, -0.40674, 0, 0.91355 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
+		{ name = "Burn2", shape = "Block", size = { 11, 0.2, 14 }, cf = { 38, -0.054, 8, 0.97815, 0, -0.20791, 0, 1, 0, 0.20791, 0, 0.97815 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
+		{ name = "Burn3", shape = "Block", size = { 15, 0.2, 8 }, cf = { 6, -0.051, -40, 0.96593, 0, 0.25882, 0, 1, 0, -0.25882, 0, 0.96593 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
+		{ name = "Burn4", shape = "Block", size = { 10, 0.2, 8 }, cf = { -20, -0.048, 36, 0.64279, 0, 0.76604, 0, 1, 0, -0.76604, 0, 0.64279 }, color = { 84, 70, 66 }, material = "Slate", shadow = false },
 	},
 }
