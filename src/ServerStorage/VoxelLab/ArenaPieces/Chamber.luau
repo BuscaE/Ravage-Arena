@@ -6,7 +6,7 @@ return {
 	},
 	parts = {
 		{ name = "Side", shape = "Block", size = { 1, 20, 18 }, cf = { -9, 10, 16, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 34, 29, 32 }, material = "SmoothPlastic", solid = true },
-		{ name = "Side.001", shape = "Block", size = { 1, 20, 18 }, cf = { 9, 10, 16, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 34, 29, 32 }, material = "SmoothPlastic", solid = true },
+		{ name = "Side", shape = "Block", size = { 1, 20, 18 }, cf = { 9, 10, 16, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 34, 29, 32 }, material = "SmoothPlastic", solid = true },
 		{ name = "Back", shape = "Block", size = { 19, 20, 1 }, cf = { 0, 10, 25.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 34, 29, 32 }, material = "SmoothPlastic", solid = true },
 		{ name = "Roof", shape = "Block", size = { 19, 1, 19 }, cf = { 0, 20.5, 16.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 34, 29, 32 }, material = "SmoothPlastic" },
 		{ name = "Ground", shape = "Block", size = { 17, 0.2, 25 }, cf = { 0, -0.06, 12.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 34, 29, 32 }, material = "SmoothPlastic", shadow = false },
