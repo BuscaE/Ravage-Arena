@@ -63,7 +63,7 @@ CROSSCUT = [
     (0.175, dict(RF=(0.04, 0.60, 0, 0, 0), hips=(0.0, -0.31, 0.12), hips_r=(-8, 8, 0), arc=1)),
     (0.18, dict(chest=(-30, 11, 3), R=(0.42, -0.06, 0.76), RE=24, L=(0.10, -0.30, 0.50), both=0.5)),
     # square to the opponent while the blade is on them; the chest goes on after it
-    (0.235, dict(hips=(-0.01, -0.345, 0.20), hips_r=(10, 8, -2), chest=(-4, 9, -2), R=(-0.05, -0.10, 0.97), RE=20)),
+    (0.235, dict(hips=(-0.01, -0.33, 0.17), hips_r=(10, 7, -2), chest=(-6, 8, -2), R=(-0.05, -0.10, 0.97), RE=20)),
     (0.23, dict(both=0)),
     (0.25, dict(L=(0.38, -0.60, 0.18), LE=44)),
     (0.30, dict(L=(0.40, -0.74, -0.10), LE=60)),

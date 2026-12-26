@@ -80,24 +80,25 @@ local function warp(clip: Clip.Clip, at: number, stance: number): number
 end
 
 -- The clip of the weapon, or the one for empty hands: how one stands then depends on the arms that are left.
-local function clipOf(s: State, name: string, mirror: boolean): Clip.Clip
+local function clipOf(s: State, name: string, mirror: boolean, tuned: boolean?): Clip.Clip
 	if s.weapon then
-		return Library.get(`{s.weapon}_{name}`, mirror)
+		local full = `{s.weapon}_{name}`
+		return (if tuned then Library.tuned(full, mirror) else nil) or Library.get(full, mirror)
 	end
 	local right, left = s.missing.RightArm, s.missing.LeftArm
 	return Library.get((if right and left then "Armless_" elseif right or left then "OneArm_" else "Unarmed_") .. name, mirror)
 end
 
 -- Two legs. Returns how much of the posture is locomotion.
-local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boolean, pace: Pace, p: Posture.Posture): number
+local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boolean, pace: Pace, p: Posture.Posture, tuned: boolean?): number
 	local moving = pace.moving
 	if moving <= 0 then
 		return 0
 	end
 	local at = (s.phase / TAU) % 1
 	local body = if mirror then at + 0.5 else at
-	Clip.sample(clipOf(s, "Walk", mirror), body, walk)
-	Clip.sample(clipOf(s, "Run", mirror), body, run)
+	Clip.sample(clipOf(s, "Walk", mirror, tuned), body, walk)
+	Clip.sample(clipOf(s, "Run", mirror, tuned), body, run)
 	Posture.blend(walk, run, pace.run, walk, 1, 12)
 	-- the weapon is only carried off the fight when running ahead, and only then the other hand may let go of it
 	local carried = pace.run * smooth(pace.ahead * 1.4 - 0.3)
@@ -112,6 +113,9 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	p[7] -= 0.85 * hips
 
 	local walking, running = Library.get("Move_Walk"), Library.get("Move_Run")
+	if tuned then
+		walking, running = Library.tuned("Move_Walk") or walking, Library.tuned("Move_Run") or running
+	end
 	local lift = math.min(1, pace.speed / 1.2)
 	local time = pace.stance / pace.cadence -- seconds a foot stands
 	for _, g in k.legs do
@@ -177,7 +181,8 @@ local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Pos
 		if arm.name ~= s.hand and p[38] < 0.5 then
 			Posture.blend(p, walk, 1, p, first, first + 6)
 		else
-			p[first + 1] += 0.35 * (walk[2] + 0.1)
+			-- a hand that hangs low comes up, or the weapon would touch the ground at every landing
+			p[first + 1] += 0.35 * (walk[2] + 0.1) + 0.7 * math.max(0, -0.3 - p[first + 1])
 		end
 	end
 	Posture.blend(p, walk, 1, p, 27, 36)
@@ -192,16 +197,16 @@ local function hop(k: Skeleton.Skeleton, s: State, left: boolean, p: Posture.Pos
 end
 
 -- Fills in the posture of a body that only stands or goes; vel: what its legs have to walk. Returns the share of it that the legs need for that and
--- that an action must leave alone.
-function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture): number
+-- that an action must leave alone. tuned: hips and feet of the body that decides where a blow goes, see Library.tuned.
+function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture, tuned: boolean?): number
 	-- clips have the weapon in the right hand; those for one arm have lost the right one
 	local mirror = if s.weapon then s.hand == "LeftArm" else s.missing.LeftArm == true and not s.missing.RightArm
-	local idle = clipOf(s, "Idle", mirror)
+	local idle = clipOf(s, "Idle", mirror, tuned)
 	Clip.sample(idle, s.time / idle.length, p)
 	if s.missing.LeftLeg or s.missing.RightLeg then
 		return hop(k, s, s.missing.RightLeg == true, p)
 	end
-	return steps(k, s, vel, mirror, pace, p)
+	return steps(k, s, vel, mirror, pace, p, tuned)
 end
 
 return Gait

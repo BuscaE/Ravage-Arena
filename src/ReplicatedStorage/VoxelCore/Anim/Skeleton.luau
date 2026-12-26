@@ -18,6 +18,7 @@ export type Arm = {
 	upper: number, lower: number, hand: number,
 	restUpper: CFrame, restLower: CFrame, -- inverse frames of the resting segments
 	hold: CFrame, unhold: CFrame, -- the fist's frame in the forearm's rest space
+	grip: Vector3, -- from the joint of the hand to what it holds
 }
 export type Leg = {
 	name: string, side: number, first: number,
@@ -85,6 +86,7 @@ function Skeleton.new(spec: Spec): Skeleton
 			shoulder = root - torso, a = (mid - root).Magnitude, b = (tip - mid).Magnitude, length = (mid - root).Magnitude + (tip - mid).Magnitude,
 			upper = l.upper, lower = l.lower, hand = l.tail :: number,
 			restUpper = segment(mid - root), restLower = restLower, hold = hold, unhold = hold:Inverse(),
+			grip = tip - rig.bones[l.tail :: number].pivot,
 		})
 		local g = spec.limbs[side .. "Leg"]
 		local foot = g.tail :: number
@@ -256,6 +258,14 @@ end
 function Skeleton.hand(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
 	local _, hand = armOf(arm, p, trunk)
 	return hand
+end
+
+-- What an arm holds need not lie on the axis its wrist twists about: how far the grip is from where Skeleton.hand has it.
+function Skeleton.beside(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
+	local _, _, hinge, _, _, lower, side = armOf(arm, p, trunk)
+	local forearm = CFrame.fromMatrix(ZERO, hinge, -lower, side) * arm.restLower
+	local turned = arm.hold * CFrame.fromEulerAnglesYXZ(0, 0, p[arm.first + 4] * arm.side) * arm.unhold
+	return forearm * (turned * arm.grip - arm.grip)
 end
 
 -- Writes down where the free hand is while it holds the handle of what `main` holds, for when it no longer does.

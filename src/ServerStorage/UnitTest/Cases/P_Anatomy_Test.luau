@@ -129,7 +129,7 @@ return function(t)
 		local rng = Random.new(seed)
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local arena = require(game:GetService("ServerStorage").VoxelLab.Arena).new(folder, { looseCubes = false })
-		local v = arena:spawn({ kit = kitOf("Colossus"), frame = CFrame.new(), weapon = "Longsword" })
+		local v = arena:spawn({ kit = kitOf("Colossus"), frame = CFrame.new() }) -- a borrowed sword would give it a swordsman's stance
 		local shin, around = Vector3.new(-2, 0, 0), rng:NextNumber(-0.5, 0.5)
 		local from = shin + Vector3.new(math.sin(around), 0, -math.cos(around)) * rng:NextNumber(2.8, 3.8)
 		local a = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.lookAt(from, shin), weapon = weapon })
