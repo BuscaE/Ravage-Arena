@@ -9,6 +9,10 @@ from mathutils import Matrix, Vector
 OVER = 2  # samples per pixel in each direction
 LIGHTS = (((48, 0, 35), 0.80), ((60, 0, -60), 0.20), ((-55, 0, 20), 0.36))  # charkit/render.py's three suns; only the first casts shadows
 AMBIENT, BACKGROUND = 0.26, (0.20, 0.215, 0.24)
+# A place instead of a review sheet, see Arena/view_arena.py: { "sun": direction to it, "warm": its colour, "shade": colour
+# of the light from everywhere, "haze": (colour, share per stud), "sky": (colour at the horizon, overhead),
+# "lamps": [(point, colour, range)] }, all linear.
+SCENE = {}
 
 
 def _direction(rotation):
@@ -103,6 +107,8 @@ def render(path, width, height):
 
     # Light every face once, then the first sun's shadow pixel by pixel.
     suns = [(_direction(r), e) for r, e in LIGHTS]
+    if SCENE:
+        suns = [(np.array(SCENE["sun"]) / np.linalg.norm(SCENE["sun"]), 1.0)]
     colour = np.array([f[1] for f in kept], dtype=np.float64)
     glow = np.array([f[2] for f in kept])
     normal = np.zeros((len(kept), 3))
@@ -122,11 +128,14 @@ def render(path, width, height):
     depth = 1 / value if perspective else -value
     reach = depth / scale if perspective else 1 / scale
     q = np.column_stack(((xs + 0.5 - w / 2) * reach, (ys + 0.5 - h / 2) * reach, -depth))
-    lit = _sunlit([f[0] for f in kept if not f[3]], q @ turn.T + eye + normal[which] * 0.03, suns[0][0])
+    lit = _sunlit([f[0] for f in kept if not f[3]], q @ turn.T + eye + normal[which] * (0.12 if SCENE else 0.03), suns[0][0], *((3000, 0.2) if SCENE else ()))
     pixels = np.empty((h, w, 3))
     pixels[:] = BACKGROUND
-    light = np.where(glow[which], 1.25, soft[which] + key[which] * lit)
-    pixels[seen] = colour[which] * light[:, None]
+    if SCENE:
+        pixels = _place(pixels, q, turn, eye, which, colour, glow, normal, key[which] * lit, seen, scale)
+    else:
+        light = np.where(glow[which], 1.25, soft[which] + key[which] * lit)
+        pixels[seen] = colour[which] * light[:, None]
     pixels = np.clip(pixels, 0, 1).reshape(height, OVER, width, OVER, 3).mean((1, 3))
     pixels = np.where(pixels <= 0.0031308, pixels * 12.92, 1.055 * pixels ** (1 / 2.4) - 0.055)
 
@@ -135,6 +144,28 @@ def render(path, width, height):
     image.filepath_raw, image.file_format = path, "PNG"
     image.save()
     bpy.data.images.remove(image)
+
+
+def _place(pixels, q, turn, eye, which, colour, glow, normal, sunlight, seen, scale):
+    """The colours of a place: coloured sun and shade, lamps, haze and a sky."""
+    h, w = seen.shape
+    rows, columns = np.mgrid[0:h, 0:w]
+    ray = np.dstack(((columns + 0.5 - w / 2) / scale, (rows + 0.5 - h / 2) / scale, -np.ones((h, w)))) @ turn.T
+    up = np.clip(ray[..., 2] / np.linalg.norm(ray, axis=2), 0, 1)[..., None] ** 0.6
+    low, high = (np.array(c) for c in SCENE["sky"])
+    pixels[:] = low + (high - low) * up
+    n, at = normal[which], q @ turn.T + eye
+    light = np.array(SCENE["shade"]) * (0.8 + 0.2 * n[:, 2:3]) + np.array(SCENE["warm"]) * sunlight[:, None]
+    for point, tint, reach in SCENE["lamps"]:
+        way = np.array(point) - at
+        far = np.linalg.norm(way, axis=1)
+        faces = np.clip((way * n).sum(1) / np.maximum(far, 1e-3), 0, None)
+        light += np.array(tint) * (faces * np.clip(1 - far / reach, 0, 1) ** 2)[:, None]
+    lit = np.where(glow[which][:, None], colour[which] * 1.4, colour[which] * light)
+    tint, share = SCENE["haze"]
+    through = np.exp(-share * np.linalg.norm(q, axis=1))[:, None]
+    pixels[seen] = lit * through + np.array(tint) * (1 - through)
+    return pixels
 
 
 def _clip(q):
@@ -151,7 +182,7 @@ def _clip(q):
     return out, -out[:, 2]
 
 
-def _sunlit(casters, points, sun, size=1400):
+def _sunlit(casters, points, sun, size=1400, slack=0.05):
     if not casters:
         return np.ones(len(points))
     side = np.cross((0, 0, 1), sun)
@@ -170,5 +201,5 @@ def _sunlit(casters, points, sun, size=1400):
     x, y = at[:, 0].astype(int), at[:, 1].astype(int)
     inside = (x >= 0) & (y >= 0) & (x < size) & (y < size)
     lit = np.ones(len(points))
-    lit[inside] = near[y[inside], x[inside]] <= at[inside, 2] + 0.05
+    lit[inside] = near[y[inside], x[inside]] <= at[inside, 2] + slack
     return lit

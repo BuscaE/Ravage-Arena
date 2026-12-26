@@ -115,7 +115,6 @@ def gate():
     # The arena's mark: an iron disc that one blow has split.
     p.cylinder("Disc", 0.6, 4.2, (0, 21.4, -1.2), IRON, "Metal", axes(right=(0, 0, 1), up=(0, 1, 0)))
     p.box("Cut", (0.7, 5.2, 0.8), (0, 21.4, -1.3), PALE, rotation=turn("Z", -32))
-    p.box("Dark", (15, 19, 0.5), (0, 0, 6.6), SHADE)
     for k, x in enumerate((-6, -3, 0, 3, 6)):
         p.box(f"Bar{k + 1}", (0.8, 18.4, 0.8), (x, 0.6, 1.5), IRON, "Metal", solid=True, group="Grille")
     for k, y in enumerate((3.6, 9, 14.4)):
