@@ -58,6 +58,8 @@ local ANSWERS: { [string]: { guard: number, roll: number } } = {
 -- Where it strikes, and where next once iron has stopped a blow: the middle, the legs, the head.
 local AIMS = { -0.15, -0.6, 0.02 }
 
+local QUICK = 0.4 -- seconds of windup up to which a swing slips by as often as `slip` says; hardly anybody misses a slow one
+
 local function draw(rng: Random, range: { number }): number
 	return rng:NextNumber(range[1], range[2])
 end
@@ -229,10 +231,10 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		self.judged = seen.actionId
 		self.reaction = draw(rng, self.skill.reaction)
 		local answers = ANSWERS[self.style]
-		if rng:NextNumber() >= self.skill.slip then
+		if rng:NextNumber() >= self.skill.slip * math.clamp(QUICK / seen.startup, 0.35, 1) then
 			local roll = rng:NextNumber() * (answers.guard + answers.roll)
 			local move = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
-			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < 0.5 + self.skill.reads / 2 then
+			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < 0.7 + self.skill.reads * 0.3 then
 				roll = answers.guard + answers.roll -- most people know what no guard holds
 			end
 			self.answer = if answers.guard + answers.roll == 0 then nil elseif roll < answers.guard then "Guard" else "Roll"

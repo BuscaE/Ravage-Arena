@@ -52,7 +52,8 @@ function Game.new(here, link)
 	local C
 	local player = { Name = "me", DisplayName = "me", UserId = 1, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return up + down end }
 	local early = {} -- what the server says before the client script runs
-	local G = here.serve(function(remote, _, payload)
+	local G = here.serve(function(remote, to, payload)
+		if to ~= player then return end -- somebody else a test lets join, who has no screen
 		back.send(function()
 			if C then C.receive(remote, payload) else table.insert(early, { remote, payload }) end
 		end, remote ~= "Motion")
@@ -60,11 +61,12 @@ function Game.new(here, link)
 	local P = { game = G, arena = G.arena, player = player, wish = Vector3.zero, yaw = 0, zoom = 13, puts = 0, link = link }
 
 	-- The two capsules.
+	local seen = nil -- the last capsule the client has drawn a frame with
 	local known, reports, set, frames, era = nil, {}, nil, 0, 0 -- era: reports from before a test moved the body are void
 	local function part(model) return model and model:FindFirstChild("HumanoidRootPart") end
 	local function follow() -- the server's capsule goes where the client's was
 		local root = part(player.Character)
-		if not root or #reports == 0 then return end
+		if not root or #reports == 0 or player.Character ~= known then return end -- they were about the last one
 		local at = clock - up - BUFFER
 		while reports[2] and reports[2].at <= at do table.remove(reports, 1) end
 		local a, b = reports[1], reports[2]
@@ -106,7 +108,6 @@ function Game.new(here, link)
 		G.step(seconds); clock += seconds
 		hand()
 		C.changed(); back.arrive()
-		if not C.character then return end
 		-- the engine's camera script: behind the point over the shoulder, without what it does at walls
 		local look = CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
 		local own = part(C.character)
@@ -115,6 +116,10 @@ function Game.new(here, link)
 		C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
 		C.camera.CFrame = look + (focus - look.LookVector * P.zoom)
 		C.frame(seconds, P.wish)
+		if C.character ~= seen then -- with a new body the client turns the camera, and the camera script goes on from there
+			seen = C.character
+			P.yaw = math.atan2(-C.camera.CFrame.LookVector.X, -C.camera.CFrame.LookVector.Z)
+		end
 		if frames % REPORT == 0 and part(C.character) then
 			local model, frame, at, then_ = known, part(C.character).CFrame, clock, era
 			out.send(function()
@@ -167,6 +172,10 @@ function Game.new(here, link)
 	end)
 	for _, m in early do C.receive(m[1], m[2]) end
 	P.client = C
+	if link.auto == "Menu" then -- nobody has a body before they have chosen a fight
+		P.run(1)
+		return P
+	end
 	if not P.run(4, function() return P.own() ~= nil and P.own().view ~= nil and P.fighter() ~= nil end) then error("no body", 0) end
 	P.run(0.5)
 	return P

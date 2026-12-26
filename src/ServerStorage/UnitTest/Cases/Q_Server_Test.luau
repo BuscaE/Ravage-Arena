@@ -12,10 +12,10 @@ return function(t)
 	local FLOOR = { CFrame = CFrame.new(0, 19.5, 120), Size = Vector3.new(80, 1, 80) }
 	local LATE = 3 -- frames everything takes
 
-	-- auto: the match that begins by itself, see CombatServer.
+	-- auto: the match that begins by itself, see CombatServer; nil: an Endless run.
 	local function play(auto)
 		local ClientWorld = require(VoxelNet.ClientWorld)
-		workspace:SetAttribute("Auto", auto)
+		workspace:SetAttribute("Auto", auto or "Endless")
 		workspace:SetAttribute("PlainFloor", true)
 		table.insert(here.walls, FLOOR)
 		local P = { clients = {} }
@@ -66,7 +66,7 @@ return function(t)
 			end
 			return until_ == nil
 		end
-		function P.course() return HudModel.course(G.net:GetAttributes()) end
+		function P.course() return SessionModel.read(G.net:GetAttributes()).course end
 		function P.state() return SessionModel.read(G.net:GetAttributes()) end
 		function P.role(c) local p = SessionModel.person(P.state(), c.player.UserId); return p and p.role end
 		function P.phase() return G.net:GetAttribute("Phase") end
@@ -93,7 +93,7 @@ return function(t)
 			G.join(player)
 			C = G.client(player)
 			C.camera.CFrame = CFrame.lookAt(Vector3.new(0, 26, 162), Vector3.new(0, 20, 120))
-			local gui = C.gui:FindFirstChildOfClass("ScreenGui")
+			local gui = C.gui:FindFirstChild("CombatHud")
 			local wish = Vector3.zero
 			local function run(seconds, until_)
 				for _ = 1, math.round(seconds * 60) do
@@ -112,8 +112,8 @@ return function(t)
 			local function text(name) return gui:FindFirstChild(name, true) end
 			local function root() return player.Character:FindFirstChild("HumanoidRootPart") end
 			local function bodies() return workspace:FindFirstChild("CombatView"):FindFirstChild("Bodies") end
-			run(2)
-			expect.equal(gui.Enabled, true); expect.equal(P.phase(), "Breath", "the server knows that this client shows its body")
+			expect.truthy(run(8, function() return P.phase() == "Breath" and gui.Enabled end), "the server knows that this client shows its body, and the curtain rises")
+			run(0.5); expect.equal(C.gui.CombatMenu.Enabled, false, "a match that begins by itself needs no menu")
 			expect.equal(text("Word").Visible, true)
 			local began = root().CFrame.Position
 			wish = Vector3.new(0, 0, -1); run(1); wish = Vector3.zero
@@ -224,11 +224,27 @@ return function(t)
 			local state = P.state(); expect.equal(state.match.mode, "Duel"); expect.equal(state.match.hazards, false); expect.equal(state.course.goal, 2)
 			expect.truthy((at(body(a)) - at(body(b))).Magnitude > 20, "far apart"); expect.equal(P.game.binding:fighterOf(a.player).safe, true)
 			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.1); expect.equal(P.game.binding:fighterOf(a.player).safe, false)
+			-- before the next one b runs, rolls and strikes, and gets nowhere; guard and weapon are free
 			c = P.join("c"); P.run(1); expect.equal(P.role(c), "Queue"); expect.equal(body(c), nil)
 			P.game.probe("cut", b.world.yourId, "Neck"); expect.truthy(P.run(1, function() return P.phase() == "Round" end)); expect.equal(P.state().course.won, a.player.UserId)
 			local first = a.world.yourId
 			expect.truthy(P.run(6, function() return P.phase() == "Ready" end)); P.run(1); expect.truthy(body(a) and body(b) and a.world.yourId ~= first, "both anew")
-			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.5); P.game.probe("cut", b.world.yourId, "Neck")
+			local own = P.game.binding:fighterOf(b.player); local root = b.player.Character.HumanoidRootPart; local from, way = own.character.now.frame.Position, root.CFrame.LookVector
+			local function intend(kind, move, more)
+				b.seq += 1
+				local intent = { seq = b.seq, kind = kind, move = move, pitch = 0 }
+				for k, v in more or {} do intent[k] = v end
+				P.game.fire("Intent", b.player, Protocol.encodeIntent(intent)); P.run(0.1); return own.character.now.action
+			end
+			expect.equal(intend("Roll", 0, { yaw = 0, facing = 0 }), nil); expect.equal(intend("Attack", table.find(Protocol.MOVES, "Slash")), nil)
+			local action = intend("GuardUp", 0); expect.equal(action and action.kind, "Guard"); intend("GuardDown", 0)
+			for _ = 1, 60 do root.CFrame += way * 0.2; P.run(1 / 60) end
+			expect.equal(P.phase(), "Ready"); expect.truthy(((own.character.now.frame.Position - from) * Vector3.new(1, 0, 1)).Magnitude <= 2.1, "nobody leaves their place")
+			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.5)
+			from = own.character.now.frame.Position; for _ = 1, 60 do root.CFrame += way * 0.2; P.run(1 / 60) end
+			expect.truthy(((own.character.now.frame.Position - from) * Vector3.new(1, 0, 1)).Magnitude > 8, "now they do")
+			action = intend("Attack", table.find(Protocol.MOVES, "Slash")); expect.equal(action and action.kind, "Attack", "now it does")
+			P.game.probe("cut", b.world.yourId, "Neck")
 			expect.truthy(P.run(8, function() return P.state().stage == "Results" end), "it is over")
 			local r = P.state().results; expect.equal(r.why, "Goal"); expect.equal(r.winner, a.player.UserId); expect.equal(r.lines[1].rounds, 2); expect.equal(#r.lines, 2)
 			-- somebody has waited: the next one is theirs

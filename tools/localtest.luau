@@ -58,6 +58,7 @@ local services: { [string]: any } = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
+	StarterGui = { SetCoreGuiEnabled = function() end },
 	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
@@ -242,7 +243,8 @@ local function look(folder)
 	end
 end
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
-roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
+-- As large as the real one (seconds since 1970): what says "long ago" with a 0 must be long ago here too.
+roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 1.7e9 + clock end)
 
 -- What the client's own modules touch (tests with t.here).
 roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)

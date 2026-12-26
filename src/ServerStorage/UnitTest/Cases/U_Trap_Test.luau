@@ -166,12 +166,12 @@ return function(t)
 		local size = Vector3.new(8, 2.6, 5)
 		local feet = HazardMotion.spikes(size)
 		for _, foot in feet do
-			expect.truthy(math.abs(foot.X) + 0.3 <= 4 and math.abs(foot.Z) + 0.3 <= 2.5, tostring(foot))
+			expect.truthy(math.abs(foot.X) + 0.4 <= 4 and math.abs(foot.Z) + 0.4 <= 2.5, tostring(foot))
 			expect.equal(HazardMotion.spiked(size, 1, foot + Vector3.new(0, 1, 0)), true)
 			expect.equal(HazardMotion.spiked(size, 0.2, foot + Vector3.new(0, 1, 0)), false, "not that high yet")
 			expect.equal(HazardMotion.spiked(size, 1, foot + Vector3.new(HazardMotion.SPIKE.gap / 2, 1, 0)), false, "between two")
 		end
-		expect.equal(#feet, 5 * 3)
+		expect.equal(#feet, 4 * 3)
 		return `{#feet} spikes`
 	end)
 end

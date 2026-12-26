@@ -5,7 +5,7 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Plate", shape = "Block", size = { 10, 0.2, 10 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 44, 45, 50 }, material = "Metal", shadow = false },
+		{ name = "Plate", shape = "Block", size = { 10, 0.2, 10 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 50, 51, 56 }, material = "Metal", shadow = false },
 		{ name = "Rail1", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { -3.75, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
 		{ name = "Rail2", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { -1.25, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
 		{ name = "Rail3", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { 1.25, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },

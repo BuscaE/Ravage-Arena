@@ -12,9 +12,9 @@ local GateMotion = require(game:GetService("ReplicatedStorage").VoxelNet.GateMot
 
 -- lamp: what every point of a piece whose name begins with Lamp gives, straight down from there. Without shadows: those are the sun's.
 export type Lamp = { color: Color3, brightness: number, range: number, angle: number }
--- shine: what every point named Shine gives to all sides.
+-- shine: what every point named Shine gives to all sides. glow: the same for Glow, if not as below in ArenaLight.glow.
 export type Shine = { color: Color3, brightness: number, range: number }
-export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } }, lamp: Lamp?, shine: Shine? }
+export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } }, lamp: Lamp?, shine: Shine?, glow: Shine? }
 
 local ArenaLight = {}
 
@@ -41,7 +41,7 @@ ArenaLight.LIGHTS = {
 	},
 	-- Under the ground there is no sun. What stands in for it comes weakly and almost straight down through the ceiling, which casts no
 	-- shadow, so that everybody still has one under his feet. The light one sees by falls from the lamps: cold pools with dark
-	-- between them. Six of ten burn (HallCeiling).
+	-- between them. Six of ten burn (HallCeiling). What stands between two pools is painted lighter instead (pillars, pumps).
 	Underground = {
 		air = {
 			ClockTime = 12.5, GeographicLatitude = 18,
@@ -71,6 +71,23 @@ ArenaLight.LIGHTS = {
 		},
 		lamp = { color = Color3.fromRGB(240, 240, 230), brightness = 1.6, range = 50, angle = 100 },
 		shine = { color = Color3.fromRGB(206, 234, 212), brightness = 1.8, range = 34 },
+	},
+	-- A low sun through dust: long shadows over burnt earth, a third of the basin in the shade of the rock. The sky is warm, the light on
+	-- the bodies hardly is, because of the wounds.
+	Wasteland = {
+		air = {
+			ClockTime = 15.3, GeographicLatitude = 47.5,
+			Brightness = 2.5, ExposureCompensation = 0, ColorShift_Top = Color3.fromRGB(13, 10, 7), ColorShift_Bottom = Color3.new(),
+			Ambient = Color3.fromRGB(44, 40, 48), OutdoorAmbient = Color3.fromRGB(104, 100, 112),
+			EnvironmentDiffuseScale = 0.25, EnvironmentSpecularScale = 0.2, GlobalShadows = true, ShadowSoftness = 0.2,
+		},
+		effects = {
+			Atmosphere = { StartDistance = 45, Density = 0.38, Offset = 0.15, Haze = 2.3, Glare = 0.45, Color = Color3.fromRGB(198, 166, 138), Decay = Color3.fromRGB(116, 84, 74) },
+			BloomEffect = { Intensity = 0.55, Size = 22, Threshold = 1.5 },
+			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0, Brightness = 0 },
+			SunRaysEffect = { Intensity = 0.12, Spread = 0.9 },
+		},
+		glow = { color = Color3.fromRGB(255, 206, 150), brightness = 1, range = 18 },
 	},
 } :: { [string]: Light }
 local BLUR = { "DepthOfFieldEffect", "BlurEffect" } -- a fight is no place for them
@@ -159,15 +176,32 @@ function ArenaLight.lamp(at: Attachment, name: string)
 end
 
 -- Where something glows without a flame, as in the mouth of a furnace: the same golden light as a fire's, and it flickers with them.
-function ArenaLight.glow(at: Attachment)
+function ArenaLight.glow(at: Attachment, name: string)
+	local own = (ArenaLight.LIGHTS[name] or error(`there is no light {name}`)).glow or { color = Color3.fromRGB(255, 206, 150), brightness = 1.6, range = 34 }
 	local glow = Instance.new("PointLight")
 	glow.Name = "Glow"
 	glow:AddTag(GateMotion.GLOW)
-	glow.Color, glow.Brightness, glow.Range, glow.Shadows = Color3.fromRGB(255, 206, 150), 1.6, 34, false
+	glow.Color, glow.Brightness, glow.Range, glow.Shadows = own.color, own.brightness, own.range, false
 	glow.Parent = at
 end
 
--- Lights what a piece has named points for: Flame, Lamp..., Glow..., Shine. name: the light of the arena.
+-- What has burned goes on smoking: few large slow clouds, high above everybody's head. A point SmokeFar is a chimney on the horizon.
+function ArenaLight.smoke(at: Attachment)
+	local far = if at.Name == "SmokeFar" then 2.5 else 1
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Name = "Smoke"
+	smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	smoke.Rate, smoke.Lifetime, smoke.Speed = 1.6, NumberRange.new(6, 9), NumberRange.new(2.4 * far, 3.4 * far)
+	smoke.SpreadAngle, smoke.Acceleration = Vector2.new(6, 6), Vector3.new(0.5, 0, 0.2)
+	smoke.Rotation, smoke.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-8, 8)
+	smoke.Size = keys({ { 0, 1.6 * far }, { 1, 7 * far } })
+	smoke.Transparency = keys({ { 0, 1 }, { 0.12, 0.62 }, { 0.6, 0.8 }, { 1, 1 } })
+	smoke.Color = ColorSequence.new(Color3.fromRGB(62, 54, 54))
+	smoke.LightEmission, smoke.LightInfluence = 0, 1
+	smoke.Parent = at
+end
+
+-- Lights what a piece has named points for: Flame, Lamp..., Glow..., Smoke..., Shine. name: the light of the arena.
 function ArenaLight.points(origin: Instance, name: string)
 	for _, at in origin:GetChildren() do
 		if not at:IsA("Attachment") then
@@ -177,7 +211,9 @@ function ArenaLight.points(origin: Instance, name: string)
 		elseif at.Name:sub(1, 4) == "Lamp" then
 			ArenaLight.lamp(at, name)
 		elseif at.Name:sub(1, 4) == "Glow" then
-			ArenaLight.glow(at)
+			ArenaLight.glow(at, name)
+		elseif at.Name:sub(1, 5) == "Smoke" then
+			ArenaLight.smoke(at)
 		elseif at.Name == "Shine" then
 			local shine = (ArenaLight.LIGHTS[name] or error(`there is no light {name}`)).shine
 			if shine then

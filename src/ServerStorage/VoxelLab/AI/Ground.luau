@@ -19,6 +19,8 @@ local OVERLOOKS, LATER = 0.6, { 0.5, 1.1 } -- how much of its blunders it makes 
 local FORGETS = 6 -- seconds after which the same trap can only have begun again
 local BACK, NARROW = 5, 0.2 -- studs behind the other at which a trap is of use, and how near it has to be to that point
 local SHREWD = 0.6 -- insight from which on somebody thinks of that
+local FLIES = 17 -- studs that somebody flies who is thrown
+local REACHES = { 0, 15, -15, 30, -30 } -- degrees it can turn until it lets go
 local PLANS = 0.7 -- seconds for which it keeps to a way round
 local SHOVES, SHOVING = 0.6, 2 -- how likely it then goes for a shove and not for a cut, and for how many seconds it wants to
 
@@ -140,6 +142,27 @@ function Ground.corner(self: Mind.Mind, view: Mind.View, now: number)
 			end
 		end
 	end
+end
+
+-- Which way to throw somebody, of those it can still turn to: into a trap, against a wall, or where it looks anyway.
+function Ground.hurts(self: Mind.Mind): Vector3
+	local at, sense = self.fighter.character.now.frame.Position, self.io.danger
+	local best, most = self.heading, 0
+	for _, degrees in REACHES do
+		local way = Mind.turned(self.heading, degrees)
+		local worth = 0
+		if sense then
+			local there = sense(at + way * FLIES, 1.5, 2)
+			worth = if there then 1 + there.level else 0
+		end
+		if worth == 0 and not self.io.visible(at, at + way * FLIES) then
+			worth = 0.5
+		end
+		if worth > most then
+			best, most = way, worth
+		end
+	end
+	return best
 end
 
 return Ground
