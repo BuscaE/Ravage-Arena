@@ -17,19 +17,19 @@ end
 
 local Strikes: { [string]: { Strike } } = {
 	Longsword = { -- deadly from 3.8 to 5.8, whatever the height: limbs are taken with the tip, or by the chop past the head
-		strike("Chop", -0.3, -20, 2.8, 4.6, 6), -- an arm, or a deep cut
-		strike("Chop", -0.1, 20, 3.8, 6.2, 2), -- the other arm of whoever comes
-		strike("Backslash", -0.2, 20, 5.8, 6.7, 2), -- an arm
+		strike("Chop", -0.3, 20, 2.8, 4.6, 6), -- an arm, or a deep cut
+		strike("Chop", -0.1, -20, 3.8, 6.2, 2), -- the other arm of whoever comes
+		strike("Backslash", -0.2, -20, 5.8, 6.7, 2), -- an arm
 		strike("Slash", -0.4, 0, 6.2, 7, 3), -- an arm, or a cut
-		strike("Slash", -0.2, -20, 6.7, 7.4, 3), -- an arm
-		strike("Backslash", -0.2, -20, 6.3, 7.2, 2), -- an arm
+		strike("Slash", -0.2, 20, 6.7, 7.4, 3), -- an arm
+		strike("Backslash", -0.2, 20, 6.3, 7.2, 2), -- an arm
 		strike("Slash", -0.2, 0, 3.8, 5.5, 2, true),
 		strike("Backslash", -0.2, 0, 3.6, 5, 1, true),
 		strike("Chop", -0.1, 0, 4.4, 5.4, 2, true),
 	},
 	Katana = { -- deadly from 3.8 to 5.8 like the longsword
-		strike("Kesa", -0.6, -35, 3.4, 6.6, 4), -- an arm, or a deep cut
-		strike("Kesa", -0.6, 20, 4, 6.2, 2), -- a leg
+		strike("Kesa", -0.6, 35, 3.4, 6.6, 4), -- an arm, or a deep cut
+		strike("Kesa", -0.6, -20, 4, 6.2, 2), -- a leg
 		strike("Kesa", -0.2, 0, 6.4, 7.4, 3), -- an arm, with the tip
 		strike("Rise", -0.2, 0, 6.4, 7.4, 3), -- an arm
 		strike("Crosscut", -0.2, 0, 6.4, 7.4, 1), -- an arm
@@ -39,10 +39,10 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Crosscut", -0.2, 0, 4, 5.5, 2, true),
 	},
 	Hammer = { -- gaps at the start of the windup: the step into the blow is in them
-		strike("Swing", 0, -35, 2.8, 6.2, 8), -- an arm, or a crushed shoulder
-		strike("Swing", -0.2, -35, 7.1, 8, 2), -- an arm, with the far end
-		strike("Smash", 0, -20, 2.6, 5, 3), -- the slow one, beside the head: an arm
-		strike("Smash", -0.2, 20, 4, 6, 3), -- the other arm
+		strike("Swing", 0, 35, 2.8, 6.2, 8), -- an arm, or a crushed shoulder
+		strike("Swing", -0.2, 35, 7.1, 8, 2), -- an arm, with the far end
+		strike("Smash", 0, 20, 2.6, 5, 3), -- the slow one, beside the head: an arm
+		strike("Smash", -0.2, -20, 4, 6, 3), -- the other arm
 		strike("Swing", 0, 0, 4.5, 7, 2, true),
 		strike("Smash", 0, 0, 3.5, 6, 2, true),
 	},
@@ -50,19 +50,19 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Stab", -0.2, 0, 3.4, 6.6, 6), -- an arm, or a hole
 		strike("Stab", -0.4, 0, 3.4, 5.8, 2), -- a leg, or a hole
 		strike("Stab", 0, 0, 3.6, 6.2, 2), -- an arm
-		strike("Cut", -0.2, -20, 6, 6.9, 3), -- an arm, with the tip
+		strike("Cut", -0.2, 20, 6, 6.9, 3), -- an arm, with the tip
 		strike("Cut", -0.2, 0, 3.4, 5, 2, true),
 		strike("Cleave", -0.1, 0, 3.8, 5, 2, true),
 	},
 	TwinBlades = { -- turned aside or low they take limbs from any gap
 		strike("LeftCut", 0, 0, 2.6, 4, 4), -- an arm
 		strike("RightCut", 0, 0, 2.6, 4, 4), -- an arm
-		strike("Cross", -0.4, -35, 2.6, 4.2, 3), -- an arm
-		strike("Dart", -0.2, -20, 2.8, 5, 3), -- an arm of whoever comes, or a cut
-		strike("LeftCut", -0.2, -20, 5.1, 6, 2), -- an arm, or a cut
+		strike("Cross", -0.4, 35, 2.6, 4.2, 3), -- an arm
+		strike("Dart", -0.2, 20, 2.8, 5, 3), -- an arm of whoever comes, or a cut
+		strike("LeftCut", -0.2, 20, 5.1, 6, 2), -- an arm, or a cut
 		strike("Dart", -0.6, 0, 3, 5.4, 2), -- a leg
-		strike("LeftCut", -0.6, -20, 2.8, 5.2, 1), -- a leg
-		strike("RightCut", -0.6, 20, 2.8, 5.2, 1), -- a leg
+		strike("LeftCut", -0.6, 20, 2.8, 5.2, 1), -- a leg
+		strike("RightCut", -0.6, -20, 2.8, 5.2, 1), -- a leg
 		strike("RightCut", -0.2, 0, 3, 4.4, 2, true),
 		strike("LeftCut", -0.2, 0, 3, 4.4, 2, true),
 		strike("Cross", -0.2, 0, 3, 4.4, 2, true),
@@ -72,11 +72,11 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Thrust", -0.6, 0, 4.6, 6.8, 3), -- a leg
 		strike("Thrust", -0.4, 0, 5.6, 6.8, 2), -- a leg, sometimes the hand before it
 		strike("Thrust", -0.2, 0, 5.2, 7.2, 3), -- a hole in the trunk
-		strike("Thrust", -0.2, -20, 3.8, 4.4, 1), -- an arm
+		strike("Thrust", -0.2, 20, 3.8, 4.4, 1), -- an arm
 		strike("Sweep", -0.6, 0, 5.6, 7.4, 2), -- a leg
-		strike("Sweep", -0.2, -20, 7.2, 8, 2), -- an arm
+		strike("Sweep", -0.2, 20, 7.2, 8, 2), -- an arm
 		strike("Sweep", -0.2, 0, 5.6, 6.2, 1), -- the other arm
-		strike("Sweep", -0.4, -10, 6.2, 6.8, 2, true),
+		strike("Sweep", -0.4, 10, 6.2, 6.8, 2, true),
 		strike("Thrust", 0, 0, 7, 7.6, 1, true),
 	},
 	-- Whatever these touch they crush. Which one comes tells where one stands: the arm goes all the way round, the fists come
@@ -86,11 +86,11 @@ local Strikes: { [string]: { Strike } } = {
 		{ move = "Maul", pitch = -0.4, yaw = 0, near = 3.4, far = 7.2, weight = 1, beside = true },
 	},
 	Cleaver = { -- between the two rims everything it meets is cut in half
-		strike("Execute", -0.2, -20, 3.2, 5, 3), -- an arm
-		strike("Reap", -0.6, -35, 7.4, 8, 2), -- a leg, with the far end
-		strike("Reap", -0.2, -35, 8, 8.6, 2), -- an arm
-		strike("Cleave", -0.6, 10, 7.4, 8.6, 2), -- a leg
-		strike("Cleave", -0.6, 20, 3.2, 4.2, 1), -- a leg, from close up
+		strike("Execute", -0.2, 20, 3.2, 5, 3), -- an arm
+		strike("Reap", -0.6, 35, 7.4, 8, 2), -- a leg, with the far end
+		strike("Reap", -0.2, 35, 8, 8.6, 2), -- an arm
+		strike("Cleave", -0.6, -10, 7.4, 8.6, 2), -- a leg
+		strike("Cleave", -0.6, -20, 3.2, 4.2, 1), -- a leg, from close up
 		strike("Execute", -0.1, 0, 4.6, 7.8, 3, true),
 		strike("Reap", -0.2, 0, 4.6, 7.4, 2, true),
 		strike("Cleave", -0.3, 0, 4.6, 7.4, 2, true),

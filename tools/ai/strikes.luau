@@ -19,11 +19,11 @@ for _, move in moves do for _, pitch in { -0.6, -0.4, -0.2, 0 } do for _, yaw in
 	if i % SHARDS ~= SHARD - 1 then continue end
 	local arena = Arena.new(folder(), { hidden = folder() })
 	local hand = if Weapons.get(weapon).hands == 0 then nil else weapon
-	local e = arena:spawn({ kitName = kit, frame = CFrame.Angles(0, -math.rad(yaw), 0), weapon = hand, tempo = tempo })
+	local e = arena:spawn({ kitName = kit, frame = CFrame.Angles(0, math.rad(yaw), 0), weapon = hand, tempo = tempo })
 	local windup = Weapons.get(weapon).moves[move].startup * tempo
 	local f = arena:spawn({ kitName = if ("__target__"):find("^__") then "Player" else "__target__", frame = CFrame.lookAt(Vector3.new(0, 0, -gap - walk * 12 * (windup + 0.55)), Vector3.zero), weapon = if ("__target__"):find("^__") then "Longsword" else nil })
 	local legs = Legs.new(e.character, { others = function() return { e.character, f.character } end })
-	legs:steer(Vector3.zero, -math.rad(yaw))
+	legs:steer(Vector3.zero, math.rad(yaw))
 	if walk > 0 then
 		local theirs = Legs.new(f.character, { others = function() return { e.character, f.character } end })
 		theirs:steer(Vector3.new(0, 0, walk), math.pi)
