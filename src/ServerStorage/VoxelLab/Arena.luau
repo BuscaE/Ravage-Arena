@@ -571,8 +571,8 @@ end
 -- A blow of a grown weapon destroys whoever it meets. Decided per body and once, not per voxel, so its size costs nothing.
 local function overrun(self: Arena, f: Fighter, attack: Attack.Attack, segments: { Attack.Segment })
 	local growth = f.growth
-	local scale = if growth then Weapons.scale(attack.ultimate, (Ultimates.grown(growth, self.clock))) else 1
-	local boxes = Ultimates.scaled(attack.boxes, scale)
+	local grown = if growth then (Ultimates.grown(growth, self.clock)) else 0
+	local boxes = Ultimates.scaled(attack.boxes, Weapons.scale(attack.ultimate, grown), Weapons.shaft(attack.ultimate, grown))
 	local met = attack.met or {}
 	attack.met = met
 	for _, other in self.fighters do

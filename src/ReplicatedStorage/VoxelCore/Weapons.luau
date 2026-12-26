@@ -42,8 +42,9 @@ export type Grab = { hold: number, throw: number, lift: number } -- seconds, stu
 export type Wave = { kind: "Wave", speed: number, range: number, size: Vector3, targets: number }
 export type Dash = { kind: "Dash", distance: number } -- covered in the active window; untouchable exactly that long
 -- rise, time, sink: seconds to grow, at full size, to shrink. aim: added to the pitch of its blows, because an arc that rises
--- a little passes over everybody's head at ten times the length.
-export type Grow = { kind: "Grow", scale: number, rise: number, time: number, sink: number, aim: number }
+-- a little passes over everybody's head at ten times the length. scale is the size of the head (the first box) and the length
+-- of the rest; `shaft` how many times as thick the rest becomes: in full it would hide its own wielder.
+export type Grow = { kind: "Grow", scale: number, shaft: number, rise: number, time: number, sink: number, aim: number }
 export type Ultimate = Wave | Dash | Grow
 export type Move = {
 	id: string,
@@ -580,7 +581,7 @@ ultimate(Weapons.all.Katana, styled(move("FlashDash", 0.34, 0.18, 0.46, 0.25, 0.
 Weapons.all.Katana.moves.FlashDash.boxes = { { size = Vector3.new(3.6, 0.14, 1), offset = CFrame.new(0, 0, -0.6) } }
 -- The hammer grows as it is raised, and the ground throws everybody near back. What it then does is up to its other moves.
 ultimate(Weapons.all.Hammer, styled(move("Titan", 0.55, 0.1, 0.35, 0.2, 0.4, {}, arc(math.pi / 2, 60, 85, 0, nil, nil, 15), TITAN_BLOW), 0, 1, 20, 0, 0), 0.16,
-	{ kind = "Grow", scale = 10, rise = 0.35, time = 4, sink = 0.4, aim = -0.22 })
+	{ kind = "Grow", scale = 10, shaft = 3, rise = 0.35, time = 4, sink = 0.4, aim = -0.3 })
 Weapons.all.Hammer.moves.Titan.quake = { radius = 8, stagger = 0.35, shove = 14 }
 
 -- How far a weapon has grown, 0..1, t seconds after it began to.
@@ -594,6 +595,11 @@ end
 -- Its size then, as a multiple of its own; it grows away from the grip.
 function Weapons.scale(what: Ultimate?, grown: number?): number
 	return if what and what.kind == "Grow" then 1 + (what.scale - 1) * (grown or 0) else 1
+end
+
+-- How many times as thick everything but the head is then. For whoever draws it and whoever it strikes.
+function Weapons.shaft(what: Ultimate?, grown: number?): number
+	return if what and what.kind == "Grow" then 1 + (what.shaft - 1) * (grown or 0) else 1
 end
 
 -- What a move strikes with.
