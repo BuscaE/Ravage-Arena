@@ -29,6 +29,7 @@ local GLIDE = 0.09 -- seconds an interrupted action runs on
 local MOVED = 1.7 -- leg lengths the pelvis is moved at most
 local LAY = 1.42 -- rad a body on its side is turned over
 local FIRST, EACH = Body.FIRST, Body.EACH
+local HAUNCH = 0.34 -- leg lengths
 
 -- How far each leg is ahead, in cycles, and how long it stands, as a share of one. Order as Body.LEGS: front right, front
 -- left, back right, back left. Walking the four follow one another, trotting two go diagonally, running the hind legs push
@@ -141,6 +142,9 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 			return if count == 0 then 0.2 else if count == 1 then (if gone == 2 then belly * 0.45 else 0.24) else belly + 0.02
 		end
 		local ahead, behind = drop(front), drop(back)
+		if back == 2 then
+			behind -= HAUNCH -- it sits on what is left of its thighs, which are thicker than its belly is low
+		end
 		if gone == 0 then
 			ahead += 0.03 * (1 - run)
 		end

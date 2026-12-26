@@ -32,8 +32,7 @@ return function(t)
 	local function sound(r, what, depth)
 		expect.truthy(r.jump < VOXEL, `{what}: a step stands out by {r.jump} studs: {r.jumpAt}`)
 		for bone, low in r.low do
-			-- boxes around the bones, so whatever is slanted counts as deeper than its voxels are
-			local most = if string.find(bone, "Paw") then 0.06 else depth or 0.45
+			local most = if string.find(bone, "Paw") then 0.06 else depth or 0.15
 			expect.truthy(low > -most, `{what}: {bone} is {-low} studs in the ground`)
 		end
 	end
@@ -79,7 +78,7 @@ return function(t)
 			local g = Gauge.new(kit, missing, GAITS[#(missing or {})])
 			local r = g:run(length, script)
 			expect.equal(g.refused, 0, `{what}: {g.why}`)
-			sound(r, what, 0.6)
+			sound(r, what, 0.25)
 			if r.jump > worst then worst, where = r.jump, `{what}: {r.jumpAt}` end
 		end
 		local function ask(id, pitch) return function(g) g:ask("Attack", id, pitch or 0) end end

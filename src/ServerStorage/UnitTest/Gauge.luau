@@ -18,7 +18,7 @@ local function bodyOf(kit)
 	local b = bodies[kit]
 	if not b then
 		local grid, rig = kit.build(1, 0.3, 1)
-		b = { kit = kit, grid = grid, rig = rig, center = Pose.center(grid.sx, grid.sz, grid.voxelSize), corners = {} }
+		b = { kit = kit, grid = grid, rig = rig, center = Pose.center(grid.sx, grid.sz, grid.voxelSize), corners = {}, cells = {} }
 		local v = grid.voxelSize
 		for _, box in grid:boneBounds() do
 			local list = {}
@@ -86,8 +86,22 @@ local function step(self)
 	sync(self)
 end
 
+-- The lowest point of the cells of a bone.
+local function lowest(b, bone, at)
+	if not b.cells[bone] then
+		local list = {}
+		for _, idx in b.grid:occupied() do
+			if buffer.readu8(b.grid.bone, idx) == bone then table.insert(list, b.grid:center(idx)) end
+		end
+		b.cells[bone] = list
+	end
+	local low = math.huge
+	for _, p in b.cells[bone] do low = math.min(low, (at * p).Y) end
+	return low - b.grid.voxelSize / 2 * (math.abs(at.RightVector.Y) + math.abs(at.UpVector.Y) + math.abs(at.LookVector.Y))
+end
+
 -- script: { { at, function(gauge) } }. watch(gauge, corner, poses, grips) sees every frame.
--- jump: the worst step of a bone that stands out from the steps before and after it, studs. low: how deep each bone's box went
+-- jump: the worst step of a bone that stands out from the steps before and after it, studs. low: how deep each bone went
 -- below the ground, by name. slide: the fastest a foot went over the ground while it stood on it, studs/s; skid: all of it.
 function Gauge:run(length, script, watch)
 	local b = self.body
@@ -117,6 +131,7 @@ function Gauge:run(length, script, watch)
 			local low = math.huge
 			for _, p in list do low = math.min(low, (at * p).Y) end
 			local name = bones[bone].name
+			if low < math.min(0, out.low[name] or 0) then low = lowest(b, bone, at) end -- the box is deeper than what is in it
 			if low < (out.low[name] or math.huge) then out.low[name] = low end
 		end
 		if last then
