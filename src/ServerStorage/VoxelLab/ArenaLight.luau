@@ -10,7 +10,9 @@
 
 local GateMotion = require(game:GetService("ReplicatedStorage").VoxelNet.GateMotion)
 
-export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } } }
+-- lamp: what every point of a piece whose name begins with Lamp gives, straight down from there. Without shadows: those are the sun's.
+export type Lamp = { color: Color3, brightness: number, range: number, angle: number }
+export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } }, lamp: Lamp? }
 
 local ArenaLight = {}
 
@@ -34,6 +36,23 @@ ArenaLight.LIGHTS = {
 			ColorCorrectionEffect = { Contrast = 0.06, Saturation = 0, Brightness = 0 },
 			SunRaysEffect = { Intensity = 0.06, Spread = 0.8 },
 		},
+	},
+	-- Under the ground there is no sun. What stands in for it comes weakly and almost straight down through the ceiling, which casts no
+	-- shadow, so that everybody still has one under his feet. The light one sees by falls from the lamps: cold pools with dark
+	-- between them. Six of ten burn (HallCeiling).
+	Underground = {
+		air = {
+			ClockTime = 12.5, GeographicLatitude = 18,
+			Brightness = 1.05, ExposureCompensation = 0.1, ColorShift_Top = Color3.fromRGB(4, 7, 8), ColorShift_Bottom = Color3.new(),
+			Ambient = Color3.fromRGB(56, 60, 66), OutdoorAmbient = Color3.fromRGB(74, 79, 87),
+			EnvironmentDiffuseScale = 0.05, EnvironmentSpecularScale = 0.2, GlobalShadows = true, ShadowSoftness = 0.25,
+		},
+		effects = {
+			Atmosphere = { StartDistance = 50, Density = 0.34, Offset = 0, Haze = 0.6, Glare = 0, Color = Color3.fromRGB(62, 70, 74), Decay = Color3.fromRGB(24, 28, 32) },
+			BloomEffect = { Intensity = 0.5, Size = 20, Threshold = 1.6 },
+			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
+		},
+		lamp = { color = Color3.fromRGB(216, 232, 236), brightness = 2.6, range = 44, angle = 88 },
 	},
 } :: { [string]: Light }
 local BLUR = { "DepthOfFieldEffect", "BlurEffect" } -- a fight is no place for them
@@ -107,6 +126,42 @@ function ArenaLight.fire(at: Attachment)
 	glow:AddTag(GateMotion.GLOW)
 	glow.Color, glow.Brightness, glow.Range, glow.Shadows = Color3.fromRGB(255, 206, 150), 0.8, 15, false
 	glow.Parent = at
+end
+
+-- A lamp under a ceiling: a pool of light on the ground, none on what hangs beside it.
+function ArenaLight.lamp(at: Attachment, name: string)
+	local lamp = (ArenaLight.LIGHTS[name] or error(`there is no light {name}`)).lamp
+	if not lamp then
+		return
+	end
+	local light = Instance.new("SpotLight")
+	light.Name, light.Face = "Lamp", Enum.NormalId.Bottom
+	light.Color, light.Brightness, light.Range, light.Angle, light.Shadows = lamp.color, lamp.brightness, lamp.range, lamp.angle, false
+	light.Parent = at
+end
+
+-- Where something glows without a flame, as in the mouth of a furnace: the same golden light as a fire's, and it flickers with them.
+function ArenaLight.glow(at: Attachment)
+	local glow = Instance.new("PointLight")
+	glow.Name = "Glow"
+	glow:AddTag(GateMotion.GLOW)
+	glow.Color, glow.Brightness, glow.Range, glow.Shadows = Color3.fromRGB(255, 206, 150), 1.6, 34, false
+	glow.Parent = at
+end
+
+-- Lights what a piece has named points for: Flame, Lamp..., Glow... . name: the light of the arena.
+function ArenaLight.points(origin: Instance, name: string)
+	for _, at in origin:GetChildren() do
+		if not at:IsA("Attachment") then
+			continue
+		elseif at.Name == "Flame" then
+			ArenaLight.fire(at)
+		elseif at.Name:sub(1, 4) == "Lamp" then
+			ArenaLight.lamp(at, name)
+		elseif at.Name:sub(1, 4) == "Glow" then
+			ArenaLight.glow(at)
+		end
+	end
 end
 
 return ArenaLight
