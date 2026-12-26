@@ -27,6 +27,7 @@ local Ultimates = require(script.Parent.Ultimates)
 local Lead = require(script.Parent.Lead)
 local Harm = require(script.Parent.Harm)
 local Grabs = require(script.Parent.Grabs)
+local Climbs = require(script.Parent.Climbs)
 
 export type Fighter = {
 	id: number, kitName: string,
@@ -378,6 +379,17 @@ local function guardLine(self: Arena, f: Fighter): (string?, number?)
 	return CombatState.guardLine(with.id, c.now.frame, threats, if arm == "LeftArm" then -1 else 1)
 end
 
+-- Whether a fighter could go up a wall where it stands, with this move of its own; the yaw at which it would look at it.
+function Arena.climbable(self: Arena, f: Fighter, name: string): number?
+	for _, id in f.character.kit.natural or {} do
+		local move = Weapons.get(id).moves[name]
+		if move and move.rush and move.rush.climb then
+			return Climbs.wall(f.character.now.frame.Position, move.rush.climb, self.walls, self.group)
+		end
+	end
+	return nil
+end
+
 -- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.
 function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (boolean, string?)
 	if type(intent) ~= "table" then
@@ -403,7 +415,8 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 		pitch += (Weapons.get(growth.weapon).moves[growth.move].ultimate :: Weapons.Grow).aim
 	end
 	local ok, why = CombatState.request(f.machine, {
-		kind = intent.kind, move = move, pitch = pitch, yaw = intent.yaw, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+		kind = intent.kind, move = move, pitch = pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+		yaw = if intent.kind == "Attack" and type(move) == "string" then Arena.climbable(self, f, move) else intent.yaw,
 	}, self.clock, capsOf(f))
 	if ok then
 		f.guard = if aimed then { pitch = pitch or 0 } else nil
