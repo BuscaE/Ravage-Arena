@@ -717,6 +717,7 @@ return function(t)
 			spawned = function(f) replicator:spawned(f) end,
 			removed = function(f) replicator:removed(f) end,
 			damaged = function(f, cells, velocity, by) replicator:damaged(f, cells, velocity, by) end,
+			impact = function(e) replicator:impact(e) end,
 		}
 		local function receive(c)
 			while c.queue[1] and c.queue[1].at <= S.clock + 1e-9 do
@@ -734,11 +735,12 @@ return function(t)
 		end
 		function S.join(name, latency)
 			local view = Instance.new("Folder")
+			local told = {} -- blows as they came due on this screen
 			S.clients[name] = {
-				latency = latency or 0, queue = {}, bytes = 0, view = view,
+				told = told, latency = latency or 0, queue = {}, bytes = 0, view = view,
 				world = ClientWorld.new({
 					parent = view, pose = Pose, weapons = Weapons, kit = function() return Humanoid end,
-					baseVoxelSize = 0.3, durability = 1,
+					baseVoxelSize = 0.3, durability = 1, impact = function(e) table.insert(told, { at = S.clock, e = e }) end,
 				}),
 			}
 			replicator:ready(name)
@@ -887,6 +889,60 @@ return function(t)
 			expect.equal(S.clients.watcher.world:wait(Protocol.stamp(now + 20), struck.id, nil, now), 0, `{label}: a wrong clock hides nothing`)
 			S.destroy()
 		end
+	end)
+
+	t.test("client world: the server's word on a blow comes due as the blade touches, for watchers, victim and attacker", function()
+		local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
+		local notes = {}
+		for _, case in {
+			{ weapon = "Sword", move = "Slash", guess = "Flesh", latency = 0.05 }, { weapon = "Longsword", move = "Slash", guess = "Flesh", latency = 0.12 },
+			{ weapon = "Hammer", move = "Swing", guess = "Crush", latency = 0.05 },
+		} do
+			local S = session(2, { weapon = case.weapon, place = function(i)
+				return if i == 1 then CFrame.new(0, 0, 0) else CFrame.new(0, 0, -3) * CFrame.Angles(0, math.pi, 0)
+			end })
+			S.join("watcher", case.latency); S.join("attacker", case.latency)
+			for _ = 1, 20 do S.step() end
+			local striker = S.fighters[1]
+			S.clients.attacker.world.yourId = striker.id
+			expect.truthy(S.arena:request(striker, { kind = "Attack", move = case.move, pitch = -0.1 }))
+			local touched, seen, shows, heard = {}, Feedback.seen(), 0, 0
+			for _ = 1, 70 do
+				S.step()
+				for name, c in S.clients do
+					local f = c.world.fighters[striker.id]
+					local a = f.state.action
+					if a and a.kind == "Attack" then
+						if name == "attacker" then seen:swing(f.startTime, a.id) end
+						if not touched[name] and f.state.actionT >= a.startup and c.world:contact(f) then
+							touched[name] = S.clock
+							if name == "attacker" and seen:guess(S.fighters[2].id, case.guess) then shows += 1 end
+						end
+					end
+				end
+				local told = S.clients.attacker.told
+				while heard < #told do
+					heard += 1
+					local e = told[heard].e
+					if seen:fact(e.swing, e.on, e.kind) ~= "Known" and e.kind == case.guess then shows += 1 end
+				end
+			end
+			local label = `{case.weapon} at {case.latency}`
+			local function first(name)
+				local told = S.clients[name].told
+				expect.truthy(told[1], `{label}: {name} was told`)
+				return told[1]
+			end
+			local w, a = first("watcher"), first("attacker")
+			expect.truthy(touched.watcher and touched.attacker, `{label}: both saw it touch`)
+			expect.near(w.at, touched.watcher, 0.034, `{label}: a watcher hears it as the blade is seen to touch`)
+			expect.equal(a.e.kind, case.guess, `{label}: the guess was right`)
+			expect.equal(shows, 1, `{label}: the attacker is shown the contact once`)
+			expect.truthy(touched.attacker <= a.at + 0.034, `{label}: and not later than the server's word`)
+			table.insert(notes, string.format("%s: watcher %+.0f ms, attacker saw it %.0f ms before the answer", label, (w.at - touched.watcher) * 1000, (a.at - touched.attacker) * 1000))
+			S.destroy()
+		end
+		return table.concat(notes, "; ")
 	end)
 
 	t.test("replicator: a severed piece is marked once with its owner, the striker and the time", function()

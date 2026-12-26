@@ -113,7 +113,8 @@ function Seen.swing(self: Seen, start: number, id: number)
 	end
 end
 
--- Your weapon has just touched that body on screen. False when this swing had touched it before.
+-- Your weapon has just touched that body on screen. False when this swing had touched it before, or the server's word on it
+-- was here first: nothing is to be shown.
 function Seen.guess(self: Seen, on: number, kind: string): boolean
 	local newest = self.swings[1]
 	if not newest or newest.guessed[on] then
@@ -137,6 +138,9 @@ function Seen.fact(self: Seen, swing: number, on: number?, kind: string): "New" 
 	end
 	local guessed = if match and on then match.guessed[on] else nil
 	if not guessed then
+		if match and on then
+			match.guessed[on] = kind
+		end
 		return "New"
 	end
 	local family = FAMILY[kind]
