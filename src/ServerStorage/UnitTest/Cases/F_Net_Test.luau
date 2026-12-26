@@ -18,6 +18,12 @@ return function(t)
 	local function motion(id)
 		return { id = id, pos = Vector3.new(70.5, 0.25, -30), yaw = 1.5, phase = 7, walk = 0.5, time = 12.5, vel = Vector3.new(-6.5, 0, 12), turn = -3.2, air = 0.75 }
 	end
+	-- false in `changes` stands for nil
+	local function impact(changes)
+		local m = { type = "impact", kind = "Parried", stamp = 1234, point = Vector3.new(12.5, 21.25, 120.125), direction = Vector3.new(0.6, 0, -0.8), power = 1, by = 3, on = 4, swing = 200, weapon = "Katana" }
+		for k, v in changes or {} do m[k] = v or nil end
+		return m
+	end
 	local function messages()
 		local occupancy = buffer.create(75)
 		buffer.fill(occupancy, 0, 0xAB)
@@ -28,7 +34,7 @@ return function(t)
 			{ type = "welcome", version = 1, yourId = 40000 },
 			{ type = "spawn", id = 7, rev = 3, kit = "Humanoid", resolution = 1, occupancy = occupancy, cracks = cracks, supports = supports,
 				missing = { "LeftArm" }, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(7),
-				time = 1000.25, startTime = 999.5, action = action(2, action(1)) },
+				time = 1000.25, startTime = 999.5, action = action(2, action(1)), grown = { startTime = 998.125, weapon = "Hammer", move = "Titan" } },
 			{ type = "body", id = 7, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3) },
 			{ type = "body", id = 7, rev = 5, occupancy = occupancy, cracks = cracks, supports = supports, destroyed = {}, velocity = Vector3.zero, flinch = { at = 12.25, yaw = -1.5, power = 0.5 } },
 			{ type = "action", id = 7, time = 7, startTime = 7, action = { id = 4, kind = "Death", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0, duration = 0.75, yaw = 0.5 } },
@@ -38,6 +44,16 @@ return function(t)
 			{ type = "equipped", id = 7 },
 			{ type = "removed", id = 7 },
 			{ type = "shove", velocity = Vector3.new(0, 0, -20) },
+			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 5, kind = "Roll", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.5, yaw = -0.5, from = action(4), fromT = 0.25 } },
+			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 6, kind = "Held", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1, by = 9 } },
+			impact(),
+			impact({ by = false, on = false, weapon = false, kind = "Quake", power = 0, point = Vector3.new(-9000.5, 1200, 0.25) }),
+			{ type = "vitals", stamina = 40, rest = 0.7, meters = { Katana = 1, Hammer = 0.5, Longsword = 0 } },
+			{ type = "vitals", stamina = 0, rest = 0, meters = {} },
+			{ type = "refused", seq = 65535, reason = "stamina" },
+			{ type = "refused", seq = 3, reason = "some reason nobody listed" },
+			{ type = "grown", id = 7, growth = { startTime = 100.5, weapon = "Hammer", move = "Titan" } },
+			{ type = "grown", id = 7 },
 		}
 	end
 
@@ -57,6 +73,100 @@ return function(t)
 		expect.equal(hit.flinch.at, 12.25); expect.equal(hit.flinch.yaw, -1.5); expect.equal(hit.flinch.power, 0.5)
 		expect.equal(Protocol.decode(Protocol.encode(messages()[3])).flinch, nil)
 		expect.equal(Protocol.decode(Protocol.encode(messages()[5])).action.yaw, 0.5)
+		local rolled = Protocol.decode(Protocol.encode(messages()[12])).action
+		expect.equal(rolled.kind, "Roll"); expect.equal(rolled.yaw, -0.5); expect.equal(rolled.weapon, ""); expect.equal(rolled.from.id, 4); expect.equal(rolled.fromT, 0.25); expect.equal(rolled.by, nil)
+		expect.equal(Protocol.decode(Protocol.encode(messages()[13])).action.by, 9)
+		expect.equal(spawn.grown.move, "Titan"); expect.equal(spawn.grown.startTime, 998.125)
+		return `an action is {buffer.len(Protocol.encode(messages()[5]))} B, one that blends out of another {buffer.len(Protocol.encode(messages()[12]))} B`
+	end)
+
+	t.test("protocol: a blow's message keeps its place, direction and the swing it belongs to, in 24 bytes", function()
+		local m = Protocol.decode(Protocol.encode(impact()))
+		expect.equal(buffer.len(Protocol.encode(impact())), 24)
+		expect.near((m.point - Vector3.new(12.5, 21.25, 120.125)).Magnitude, 0, 1e-5); expect.near((m.direction - Vector3.new(0.6, 0, -0.8)).Magnitude, 0, 1e-3)
+		expect.equal(m.kind, "Parried"); expect.equal(m.by, 3); expect.equal(m.on, 4); expect.equal(m.swing, 200); expect.equal(m.weapon, "Katana")
+		m = Protocol.decode(Protocol.encode(impact({ by = false, on = false, weapon = false, swing = 1280 })))
+		expect.equal(m.by, nil); expect.equal(m.on, nil); expect.equal(m.weapon, nil); expect.equal(m.swing, 0)
+		for _, kind in Protocol.IMPACTS do
+			for _, direction in { Vector3.yAxis, -Vector3.yAxis, Vector3.zero, Vector3.new(3, -4, 5) } do
+				local back = Protocol.decode(Protocol.encode(impact({ kind = kind, direction = direction })))
+				expect.equal(back.kind, kind)
+				local want = if direction == Vector3.zero then Vector3.yAxis else direction.Unit
+				expect.near((back.direction - want).Magnitude, 0, 1e-3, `direction {direction}`)
+			end
+		end
+		-- what a client could not use never leaves the decoder
+		local payload = Protocol.encode(impact())
+		for _, bad in { 0, #Protocol.IMPACTS + 1, 255 } do
+			local b = buffer.fromstring(buffer.tostring(payload))
+			buffer.writeu8(b, 1, bad)
+			expect.equal(Protocol.decode(b), nil, `impact kind {bad}`)
+		end
+		local b = buffer.fromstring(buffer.tostring(payload))
+		buffer.writeu8(b, 23, #Protocol.WORDS + 1)
+		expect.equal(Protocol.decode(b), nil, "a word nobody knows")
+		for _, near in { 0, 65.5, 1766000000.123, 1766000032 } do
+			for _, off in { 0, 0.07, -3, 20, -30 } do
+				expect.near(Protocol.unstamp(Protocol.stamp(near + off), near), near + off, 0.0011, "time from two bytes")
+			end
+		end
+	end)
+
+	t.test("protocol: vitals say `ready` only when a meter is full, and stay within their ranges", function()
+		local function trip(stamina, rest, meters) return Protocol.decode(Protocol.encode({ type = "vitals", stamina = stamina, rest = rest, meters = meters })) end
+		local v = trip(33.4, 0.7, { Longsword = 0.999, Katana = 1, Hammer = 0 })
+		expect.near(v.stamina, 33.4, 0.002); expect.near(v.rest, 0.7, 1e-6)
+		expect.truthy(v.meters.Longsword < 1 and v.meters.Longsword > 0.98, "nearly full is not full"); expect.equal(v.meters.Katana, 1); expect.equal(v.meters.Hammer, 0)
+		v = trip(180, 9, { Longsword = 7, Katana = -1 })
+		expect.equal(v.stamina, 100); expect.near(v.rest, 2.55, 1e-6); expect.equal(v.meters.Longsword, 1); expect.equal(v.meters.Katana, 0)
+		local payload = Protocol.encode({ type = "vitals", stamina = 50, rest = 0, meters = { Katana = 1, Hammer = 1, Longsword = 1 } })
+		expect.equal(buffer.len(payload), 11)
+		buffer.writeu8(payload, 7, buffer.readu8(payload, 5))
+		expect.equal(Protocol.decode(payload), nil, "the same meter twice")
+		expect.equal(buffer.len(Protocol.encode({ type = "refused", seq = 9, reason = "stamina" })), 4)
+	end)
+
+	t.test("protocol: a name is one byte when it is known and travels as itself when it is not", function()
+		local seen = {}
+		for _, word in Protocol.WORDS do
+			expect.truthy(not seen[word], `{word} is listed twice`)
+			seen[word] = true
+			expect.equal(Protocol.decode(Protocol.encode({ type = "equipped", id = 1, weapon = word, hand = word })).weapon, word)
+		end
+		local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
+		for id, w in Weapons.all do
+			expect.truthy(seen[id], `weapon {id} is not in Protocol.WORDS`)
+			for name in w.moves do
+				expect.truthy(seen[name], `move {name} is not in Protocol.WORDS`)
+				expect.truthy(table.find(Protocol.MOVES, name), `move {name} is not in Protocol.MOVES: nobody can ask for it`)
+			end
+		end
+		for _, name in { "Zweihander", "x", string.rep("y", 32) } do
+			local m = Protocol.decode(Protocol.encode({ type = "status", id = 1, alive = true, missing = { name, "Head" } }))
+			expect.equal(m.missing[1], name); expect.equal(m.missing[2], "Head")
+		end
+		-- one thing has one spelling
+		local plain = buffer.tostring(Protocol.encode({ type = "equipped", id = 1, weapon = "Sword" }))
+		local spelled = buffer.fromstring(string.sub(plain, 1, 3) .. "\255\5Sword\0")
+		expect.equal(Protocol.decode(spelled), nil, "a known word spelled out")
+		for i, name in { "Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash", "AirSlash", "FlashDash", "Titan" } do
+			expect.equal(Protocol.MOVES[i], name, "MOVES is append only")
+		end
+	end)
+
+	t.test("protocol: a roll carries its direction and nothing else", function()
+		for i = -16, 16 do
+			local yaw = i / 16 * math.pi
+			local payload = Protocol.encodeIntent({ seq = 5, kind = "Roll", move = 0, pitch = 0, yaw = yaw })
+			expect.equal(buffer.len(payload), 5)
+			local back = Protocol.decodeIntent(payload)
+			expect.equal(back.kind, "Roll"); expect.equal(back.move, 0)
+			local off = (back.yaw - yaw + math.pi) % (2 * math.pi) - math.pi
+			expect.truthy(math.abs(off) <= math.rad(0.71), `{math.deg(off)} degrees off`)
+			expect.truthy(back.yaw >= -math.pi and back.yaw <= math.pi)
+		end
+		expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 5, kind = "Roll", move = 0, pitch = 10, yaw = 0 })), nil, "a roll has no pitch")
+		expect.equal(Protocol.decodeIntent(Protocol.encodeIntent({ seq = 5, kind = "Feint", move = 0, pitch = 0 })).yaw, nil)
 	end)
 
 	t.test("protocol: intent and motion round trip, sizes as documented", function()
@@ -77,6 +187,11 @@ return function(t)
 		expect.equal(#back.records, Protocol.MAX_MOTION); expect.equal(back.time, 123.5)
 		expect.near(back.records[1].yaw, 1.5, 1e-3); expect.near(back.records[1].walk, 0.5, 0.01)
 		expect.equal(back.records[1].vel, Vector3.new(-6.5, 0, 12)); expect.near(back.records[1].turn, -3.2, 0.01); expect.equal(back.records[1].air, 0.75)
+		for _, air in { -0.3, 0, 12.5, 200 } do -- a leg that gives, and a monster in mid leap
+			local m = motion(1)
+			m.air = air
+			expect.near(Protocol.decodeMotion(Protocol.encodeMotion(1, 1, { m })).records[1].air, air, 0.004)
+		end
 		return `{Protocol.MAX_MOTION} records = {buffer.len(packet)} B`
 	end)
 
@@ -282,6 +397,7 @@ return function(t)
 		expect.equal(to("Attack", 4).move, "Kick")
 		expect.equal(to("Feint", 0).move, nil)
 		expect.equal(to("Equip", 3).place, 3); expect.equal(to("Equip", 3).move, nil, "a place, not a move")
+		expect.equal(RequestGuard.toRequest({ seq = 1, kind = "Roll", move = 0, pitch = 0, yaw = 1.5 }).yaw, 1.5); expect.equal(to("Roll", 0).move, nil)
 		for _, bad in { { "Attack", 0 }, { "Attack", #Protocol.MOVES + 1 }, { "Feint", 1 } } do
 			local payload = Protocol.encodeIntent({ seq = 1, kind = bad[1], move = bad[2], pitch = 0 })
 			expect.equal(Protocol.decodeIntent(payload), nil, "move index")
