@@ -63,6 +63,7 @@ type Fighter = {
 	elite: boolean?, -- one of the better ones of its kind
 	side: string?, safe: boolean?, -- whom blows go past, see CombatState.spares
 	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
+	hang: { off: Vector3, turn: number, since: number }?, -- your own body went into a hand: how far it was from there on this screen
 	weaponId: string?, weapon: Model?,
 	off: Model?, -- the second of a pair of blades
 	growth: Protocol.Growth?, scale: number, shaft: number, -- of the weapon drawn: its head, the thickness of the rest
@@ -162,7 +163,7 @@ local function spawn(self: ClientWorld, m: any)
 			frame = CFrame.new(mo.pos) * CFrame.Angles(0, mo.yaw, 0), time = mo.time, phase = mo.phase, walk = mo.walk,
 			vel = mo.vel, turn = mo.turn, air = mo.air, rise = 0, landed = options.pose.SETTLED, flinch = nil,
 			action = m.action, actionT = math.max(0, m.time - m.startTime),
-			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports, grown = nil,
+			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports, grown = nil, held = m.held,
 		},
 		samples = { sampleOf(m.time, mo) },
 		actions = {}, changes = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
@@ -234,7 +235,46 @@ local function leaveWeapon(self: ClientWorld, f: Fighter, stamp: number)
 	end
 end
 
--- A body, status, equipped, grown or shove message, now.
+local function angle(a: number, b: number, t: number): number
+	return a + ((b - a + math.pi) % (2 * math.pi) - math.pi) * t
+end
+
+local function interpolate(f: Fighter, at: number)
+	local samples = f.samples
+	local newest = samples[#samples]
+	local a, b = newest, newest
+	for i = #samples - 1, 1, -1 do
+		if samples[i].time <= at then
+			a, b = samples[i], samples[i + 1]
+			break
+		end
+		a, b = samples[i], samples[i]
+	end
+	-- Past the newest packet the body holds still rather than guessing.
+	local t = if b.time > a.time then math.clamp((at - a.time) / (b.time - a.time), 0, 1) else 0
+	local s = f.state
+	s.frame = CFrame.new(a.pos:Lerp(b.pos, t)) * CFrame.Angles(0, angle(a.yaw, b.yaw, t), 0)
+	s.phase = angle(a.phase, b.phase, t)
+	s.walk = a.walk + (b.walk - a.walk) * t
+	s.vel = a.vel:Lerp(b.vel, t)
+	s.turn = a.turn + (b.turn - a.turn) * t
+	s.air = a.air + (b.air - a.air) * t
+	s.rise = if b.time > a.time then (b.air - a.air) / (b.time - a.time) else 0
+	local time = a.clock + (b.clock - a.clock) * t
+	s.landed = if s.air > 0 then 0 else s.landed + math.max(0, time - s.time)
+	s.time = time
+end
+
+-- The frame of a body as the server had it then.
+local function seenAt(f: Fighter, at: number): CFrame
+	local kept = table.clone(f.state)
+	interpolate(f, at)
+	local frame = f.state.frame
+	f.state = kept
+	return frame
+end
+
+-- A body, status, equipped, grown, held or shove message, now.
 local function change(self: ClientWorld, f: Fighter, m: any)
 	if m.type == "body" then
 		body(self, m)
@@ -260,7 +300,16 @@ local function change(self: ClientWorld, f: Fighter, m: any)
 		if f.guessed then
 			f.guessed.untilTime = nil
 		end
-	elseif self.options.shove then
+	elseif m.type == "held" then
+		local held = m.held
+		f.state.held = held
+		f.hang = nil
+		if held and f.id == self.yourId and self.now then
+			f.state.held = { by = held.by, limb = held.limb, at = f.state.time } -- its clock is not that of the others
+			local here, there = f.state.frame, seenAt(f, (self.now :: number) + (self.offset or 0) - ClientWorld.DELAY)
+			f.hang = { off = here.Position - there.Position, turn = Locomotion.yawOf(here.LookVector, 0) - Locomotion.yawOf(there.LookVector, 0), since = self.now :: number }
+		end
+	elseif self.options.shove and m.type == "shove" then
 		self.options.shove(m.velocity)
 	end
 end
@@ -297,7 +346,7 @@ end
 -- yours that was parried or stopped is your own affair and shows at once.
 local OWN_AFFAIR = { Feint = true, Draw = true, Parried = true }
 local function suffered(a: any): boolean
-	return a ~= nil and (a.kind == "Held" or (a.kind == "Stagger" and not OWN_AFFAIR[a.move or ""]))
+	return a ~= nil and a.kind == "Stagger" and not OWN_AFFAIR[a.move or ""]
 end
 
 local function actionChange(self: ClientWorld, m: any)
@@ -373,7 +422,7 @@ function ClientWorld.receive(self: ClientWorld, message: any)
 		refused(self, message)
 	elseif kind == "spawn" then
 		spawn(self, message)
-	elseif kind == "body" or kind == "status" or kind == "equipped" or kind == "shove" or kind == "grown" then
+	elseif kind == "body" or kind == "status" or kind == "equipped" or kind == "shove" or kind == "grown" or kind == "held" then
 		local id = if kind == "shove" then self.yourId else message.id
 		local f = self.fighters[id]
 		if f then
@@ -415,34 +464,26 @@ function ClientWorld.motion(self: ClientWorld, packet: any, now: number)
 	end
 end
 
-local function angle(a: number, b: number, t: number): number
-	return a + ((b - a + math.pi) % (2 * math.pi) - math.pi) * t
+-- Your own body in somebody's hand is where the server has it, seen as late as the hand. It gets there in a moment from where it was.
+local INTO = 0.15 -- seconds
+local function hanging(f: Fighter, shown: number, now: number, passed: number)
+	local s, hang = f.state, f.hang
+	local clock = s.time
+	interpolate(f, shown)
+	s.time = clock + passed
+	local left = if hang then 1 - math.clamp((now - hang.since) / INTO, 0, 1) else 0
+	if hang and left > 0 then
+		s.frame = (s.frame + hang.off * left) * CFrame.Angles(0, ((hang.turn + math.pi) % (2 * math.pi) - math.pi) * left, 0)
+	end
 end
 
-local function interpolate(f: Fighter, at: number)
-	local samples = f.samples
-	local newest = samples[#samples]
-	local a, b = newest, newest
-	for i = #samples - 1, 1, -1 do
-		if samples[i].time <= at then
-			a, b = samples[i], samples[i + 1]
-			break
-		end
-		a, b = samples[i], samples[i]
+-- Where your own body hangs, on the ground under it, and how high; nil: on its own feet.
+function ClientWorld.hung(self: ClientWorld): (CFrame?, number)
+	local f = self.fighters[self.yourId]
+	if f and f.alive and f.view and f.state.held then
+		return f.state.frame, f.state.air
 	end
-	-- Past the newest packet the body holds still rather than guessing.
-	local t = if b.time > a.time then math.clamp((at - a.time) / (b.time - a.time), 0, 1) else 0
-	local s = f.state
-	s.frame = CFrame.new(a.pos:Lerp(b.pos, t)) * CFrame.Angles(0, angle(a.yaw, b.yaw, t), 0)
-	s.phase = angle(a.phase, b.phase, t)
-	s.walk = a.walk + (b.walk - a.walk) * t
-	s.vel = a.vel:Lerp(b.vel, t)
-	s.turn = a.turn + (b.turn - a.turn) * t
-	s.air = a.air + (b.air - a.air) * t
-	s.rise = if b.time > a.time then (b.air - a.air) / (b.time - a.time) else 0
-	local time = a.clock + (b.clock - a.clock) * t
-	s.landed = if s.air > 0 then 0 else s.landed + math.max(0, time - s.time)
-	s.time = time
+	return nil, 0
 end
 
 local function begin(f: Fighter, action: any, now: number, seq: number?)
@@ -458,7 +499,7 @@ end
 -- Whether your own body could roll at all: alive, and on two legs.
 function ClientWorld.canRoll(self: ClientWorld): boolean
 	local f = self.fighters[self.yourId]
-	if not f or not f.alive then
+	if not f or not f.alive or f.state.held then
 		return false
 	end
 	for name, limb in f.kit.limbs or {} do
@@ -509,7 +550,7 @@ function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: n
 	local weapon = if s.weapon then weapons.all[s.weapon] else nil
 	local guard = weapon and weapon.guard
 	local t = math.max(0, now - f.startTime)
-	if not guard or not hand or f.predicted
+	if not guard or not hand or f.predicted or s.held
 		or (a and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and CombatState.rollable(a, t))) then
 		return false
 	end
@@ -581,7 +622,7 @@ end
 -- frame: on the ground under your own capsule; air: how far your feet are above it.
 function ClientWorld.moveOwn(self: ClientWorld, frame: CFrame, dt: number, air: number?)
 	local f = self.fighters[self.yourId]
-	if f and dt > 0 then
+	if f and dt > 0 and not f.state.held then
 		f.state = self.options.pose.advance(f.state, f.kit, frame, dt, air)
 	end
 end
@@ -821,6 +862,9 @@ function ClientWorld.render(self: ClientWorld, now: number)
 				self:roll(wanted.yaw, now, wanted.seq)
 			end
 			s.actionT = shownTime(f, s.actionT)
+			if s.held then
+				hanging(f, shown, now, passed)
+			end
 			-- A server that hangs drops time (Config.MaxStep), this client does not: without this the body would breathe apart
 			-- from the one that blows are judged with, by more after every hitch.
 			local last = f.samples[#f.samples]

@@ -24,7 +24,7 @@ Protocol.MOVES = table.freeze({
 	"Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash",
 	"AirSlash", "FlashDash", "Titan", -- ultimates
 	"Cut", "Cleave", "Stab", "LeftCut", "RightCut", "Cross", "Dart", "Thrust", "Sweep", "Bash", "Execute", "Reap",
-	"Maul", "Slam", "Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike",
+	"Maul", "Slam", "Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike", "Throw",
 })
 -- What a blow did, in the order of the wire; append only. See the plan, "Impact events".
 Protocol.IMPACTS = table.freeze({
@@ -58,6 +58,8 @@ local WORDS = {
 	"Barrier", "FireVent", "CrumblingGround", "Drum", "Ruin", "Abyss",
 	-- sides
 	"Players", "Opponents",
+	-- somebody in a hand
+	"Throw", "Thrown", "Dropped", "held",
 }
 Protocol.WORDS = table.freeze(WORDS)
 Protocol.MAX_LOADOUT = 4
@@ -78,13 +80,15 @@ export type Motion = {
 }
 export type Support = { bone: number, point: Vector3 }
 export type Action = {
-	id: number, kind: "Attack" | "Guard" | "Stagger" | "Death" | "Roll" | "Held",
+	id: number, kind: "Attack" | "Guard" | "Stagger" | "Death" | "Roll",
 	weapon: string, move: string?, limb: string, pitch: number,
 	startup: number, duration: number,
-	stopAt: number?, releasedAt: number?, yaw: number?, by: number?,
+	stopAt: number?, releasedAt: number?, yaw: number?,
 	from: Action?, fromT: number?,
 }
 export type Flinch = { at: number, yaw: number, power: number }
+-- Whose hand holds it, and what State.time it was when that closed (Pose.State.held). Told of whoever is held.
+export type Held = { by: number, limb: string, at: number }
 -- The weapon in hand has been made larger by `move` since startTime (server time). Weapons says how much at any moment.
 export type Growth = { startTime: number, weapon: string, move: string }
 
@@ -94,7 +98,7 @@ export type Spawn = {
 	occupancy: buffer, cracks: buffer, supports: { Support }, missing: { string }, alive: boolean,
 	weapon: string?, hand: string?, motion: Motion,
 	time: number, startTime: number, action: Action?, grown: Growth?,
-	side: string?, safe: boolean, elite: boolean,
+	side: string?, safe: boolean, elite: boolean, held: Held?,
 }
 -- stamp: when it happened, see Protocol.stamp. by: the fighter whose blow it follows from. A client shows such a change when
 -- that blow arrives on its screen.
@@ -111,6 +115,8 @@ export type StatusChange = { type: "status", id: number, stamp: number, by: numb
 export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string? }
 -- Whom blows go past (CombatState.spares), and whether it is one of the better ones of its kind. Told the moment it changes.
 export type Stance = { type: "stance", id: number, side: string?, safe: boolean, elite: boolean }
+-- held: nil: it is free again. by: who has it, or had it.
+export type Grasp = { type: "held", id: number, stamp: number, by: number, held: Held? }
 export type Removed = { type: "removed", id: number }
 export type Shove = { type: "shove", stamp: number, velocity: Vector3 }
 -- What a blow did. by, on: fighters. swing: low byte of the id of the attacker's action,
@@ -126,11 +132,11 @@ export type Vitals = { type: "vitals", stamp: number, stamina: number, rest: num
 -- What you asked for with this sequence number did not happen.
 export type Refused = { type: "refused", seq: number, reason: string }
 export type Grown = { type: "grown", stamp: number, id: number, growth: Growth? } -- nil: back to its own size
-export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout | Stance
+export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout | Stance | Grasp
 
 local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip", "Roll" }
-local ACTIONS = { "Attack", "Guard", "Stagger", "Death", "Roll", "Held" }
-local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove", "impact", "vitals", "refused", "grown", "loadout", "stance" }
+local ACTIONS = { "Attack", "Guard", "Stagger", "Death", "Roll" }
+local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove", "impact", "vitals", "refused", "grown", "loadout", "stance", "held" }
 local MAX_STRING = 32
 local MAX_SUPPORTS = 64
 local MAX_MISSING = 32
@@ -418,14 +424,11 @@ local function writeAction(w: Writer, a: Action, depth: number)
 	local from = if depth < 2 then a.from else nil
 	-- one bit for each value that is there
 	u8(w, (if a.stopAt then 1 else 0) + (if a.releasedAt then 2 else 0) + (if a.fromT then 4 else 0) + (if a.yaw then 8 else 0)
-		+ (if a.by then 16 else 0) + (if from then 32 else 0))
+		+ (if from then 16 else 0))
 	for _, v in { a.stopAt or false, a.releasedAt or false, a.fromT or false, a.yaw or false } :: { any } do
 		if v then
 			f32(w, v)
 		end
-	end
-	if a.by then
-		u16(w, a.by)
 	end
 	if from then
 		writeAction(w, from, depth + 1)
@@ -440,7 +443,7 @@ local function readAction(r: Reader, depth: number): Action
 	local move = rword(r)
 	local limb = rword(r) or ""
 	local pitch, startup, duration = rf32(r), rf32(r), rf32(r)
-	local flags = rflags(r, 63)
+	local flags = rflags(r, 31)
 	local function has(bit: number): boolean
 		return bit32.btest(flags, bit)
 	end
@@ -448,16 +451,15 @@ local function readAction(r: Reader, depth: number): Action
 	local releasedAt = if has(2) then rf32(r) else nil
 	local fromT = if has(4) then rf32(r) else nil
 	local yaw = if has(8) then rf32(r) else nil
-	local by = if has(16) then ru16(r) else nil
 	local from: Action? = nil
-	if has(32) then
+	if has(16) then
 		assert(depth < 2, "action nesting too deep")
 		from = readAction(r, depth + 1)
 	end
 	return {
 		id = id, kind = kind :: any, weapon = weapon, move = move, limb = limb, pitch = pitch, startup = startup,
 		duration = if duration < 0 then math.huge else duration,
-		stopAt = stopAt, releasedAt = releasedAt, from = from, fromT = fromT, yaw = yaw, by = by,
+		stopAt = stopAt, releasedAt = releasedAt, from = from, fromT = fromT, yaw = yaw,
 	}
 end
 
@@ -534,6 +536,21 @@ local function readStance(r: Reader): (string?, boolean, boolean)
 	return side, bit32.btest(flags, 1), bit32.btest(flags, 2)
 end
 
+local function writeHeld(w: Writer, held: Held?)
+	word(w, if held then held.limb else nil)
+	if held then
+		u16(w, held.by); f64(w, held.at)
+	end
+end
+local function readHeld(r: Reader): Held?
+	local limb = rword(r)
+	if not limb then
+		return nil
+	end
+	local by = ru16(r)
+	return { by = by, limb = limb, at = rf64(r) }
+end
+
 -- Server time as two bytes: milliseconds, which wrap round every 65 seconds. unstamp gives the moment nearest to `near`.
 function Protocol.stamp(time: number): number
 	return math.floor(time * 1000 + 0.5) % 65536
@@ -553,9 +570,11 @@ function Protocol.encode(message: Message): buffer
 		u16(w, m.id); u16(w, m.rev % 65536); word(w, m.kit); u8(w, m.resolution)
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports); writeNames(w, m.missing); u8(w, if m.alive then 1 else 0)
 		word(w, m.weapon); word(w, m.hand); writeMotion(w, m.motion)
-		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action); writeGrowth(w, m.grown); writeStance(w, m)
+		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action); writeGrowth(w, m.grown); writeStance(w, m); writeHeld(w, m.held)
 	elseif m.type == "stance" then
 		u16(w, m.id); writeStance(w, m)
+	elseif m.type == "held" then
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by); writeHeld(w, m.held)
 	elseif m.type == "body" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u16(w, m.rev % 65536)
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
@@ -643,7 +662,7 @@ function readers.spawn(r)
 	return {
 		type = "spawn", id = id, rev = rev, kit = kit, resolution = resolution, occupancy = occupancy, cracks = cracks,
 		supports = supports, missing = missing, alive = alive, weapon = weapon, hand = hand, motion = motion,
-		time = time, startTime = startTime, action = action, grown = grown, side = side, safe = safe, elite = elite,
+		time = time, startTime = startTime, action = action, grown = grown, side = side, safe = safe, elite = elite, held = readHeld(r),
 	}
 end
 -- The id of a fighter, 0 for none.
@@ -696,6 +715,10 @@ function readers.stance(r)
 	local id = ru16(r)
 	local side, safe, elite = readStance(r)
 	return { type = "stance", id = id, side = side, safe = safe, elite = elite }
+end
+function readers.held(r)
+	local id, stamp, by = ru16(r), ru16(r), ru16(r)
+	return { type = "held", id = id, stamp = stamp, by = by, held = readHeld(r) }
 end
 function readers.removed(r)
 	return { type = "removed", id = ru16(r) }

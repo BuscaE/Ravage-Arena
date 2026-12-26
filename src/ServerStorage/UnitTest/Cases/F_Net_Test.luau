@@ -34,7 +34,7 @@ return function(t)
 			{ type = "welcome", version = 1, yourId = 40000 },
 			{ type = "spawn", id = 7, rev = 3, kit = "Humanoid", resolution = 1, occupancy = occupancy, cracks = cracks, supports = supports,
 				missing = { "LeftArm" }, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(7),
-				time = 1000.25, startTime = 999.5, action = action(2, action(1)), grown = { startTime = 998.125, weapon = "Hammer", move = "Titan" }, side = "Players", safe = true, elite = false },
+				time = 1000.25, startTime = 999.5, action = action(2, action(1)), grown = { startTime = 998.125, weapon = "Hammer", move = "Titan" }, side = "Players", safe = true, elite = false, held = { by = 9, limb = "RightArm", at = 1000.125 } },
 			{ type = "body", id = 7, stamp = 100, by = 3, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3), pieces = 3, fates = cracks },
 			{ type = "body", id = 7, stamp = 65535, rev = 5, occupancy = occupancy, cracks = cracks, supports = supports, destroyed = {}, velocity = Vector3.zero, flinch = { at = 12.25, yaw = -1.5, power = 0.5 } },
 			{ type = "action", id = 7, time = 7, startTime = 7, action = { id = 4, kind = "Death", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0, duration = 0.75, yaw = 0.5 } },
@@ -45,7 +45,8 @@ return function(t)
 			{ type = "removed", id = 7 },
 			{ type = "shove", stamp = 9, velocity = Vector3.new(0, 0, -20) },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 5, kind = "Roll", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.5, yaw = -0.5, from = action(4), fromT = 0.25 } },
-			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 6, kind = "Held", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1, by = 9 } },
+			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 6, kind = "Stagger", move = "Thrown", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.7, yaw = 1 } },
+			{ type = "held", id = 7, stamp = 12, by = 9, held = { by = 9, limb = "LeftArm", at = 77.5 } }, { type = "held", id = 7, stamp = 13, by = 9 },
 			impact(),
 			impact({ by = false, on = false, weapon = false, kind = "Quake", power = 0, point = Vector3.new(-9000.5, 1200, 0.25) }),
 			{ type = "vitals", stamp = 77, stamina = 40, rest = 0.7, meters = { Katana = 1, Hammer = 0.5, Longsword = 0 } },
@@ -68,7 +69,7 @@ return function(t)
 		end
 		local spawn = Protocol.decode(Protocol.encode(messages()[2]))
 		expect.equal(spawn.action.from.id, 1); expect.equal(spawn.missing[1], "LeftArm"); expect.equal(spawn.hand, "RightArm")
-		expect.equal(spawn.side, "Players"); expect.equal(spawn.safe, true); expect.equal(spawn.elite, false)
+		expect.equal(spawn.side, "Players"); expect.equal(spawn.safe, true); expect.equal(spawn.elite, false); expect.equal(spawn.held.by, 9); expect.equal(spawn.held.at, 1000.125)
 		expect.near(spawn.motion.phase, 7 - 2 * math.pi, 1e-3, "phase is sent modulo a turn")
 		local guard = Protocol.decode(Protocol.encode(messages()[6]))
 		expect.equal(guard.action.duration, math.huge); expect.equal(guard.action.move, nil)
