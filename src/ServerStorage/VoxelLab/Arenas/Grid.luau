@@ -524,14 +524,19 @@ end
 
 -- The nodes in a box (at: the middle of its lower face), and those less than `more` studs beside it.
 function Grid.inside(self: Grid, at: CFrame, size: Vector3, more: number?): { number }
-	local out = {}
-	local x, z, far = size.X / 2 + (more or 0), size.Z / 2 + (more or 0), size.Magnitude + (more or 0)
-	local p = at.Position
-	for n = 1, self.count do
-		if math.abs(self.x[n] - p.X) < far and math.abs(self.z[n] - p.Z) < far then
-			local q = at:PointToObjectSpace(Vector3.new(self.x[n], self.y[n], self.z[n]))
-			if math.abs(q.X) <= x and math.abs(q.Z) <= z and q.Y <= size.Y and q.Y >= -Grid.DOWN then
-				table.insert(out, n)
+	local out: { number } = {}
+	local x, z, high = size.X / 2 + (more or 0), size.Z / 2 + (more or 0), size.Y
+	local p, r, u, l = at.Position, at.RightVector, at.UpVector, at.LookVector
+	local px, py, pz, rx, ry, rz, ux, uy, uz, lx, ly, lz = p.X, p.Y, p.Z, r.X, r.Y, r.Z, u.X, u.Y, u.Z, l.X, l.Y, l.Z
+	local CELL, far = Grid.CELL, math.sqrt(x * x + z * z) + high
+	for row = math.max(0, (pz - far - self.near) // CELL), math.min(self.rows - 1, (pz + far - self.near) // CELL) do
+		for column = math.max(0, (px - far - self.left) // CELL), math.min(self.columns - 1, (px + far - self.left) // CELL) do
+			for _, n in self.stack[row * self.columns + column + 1] do
+				local dx, dy, dz = self.x[n] - px, self.y[n] - py, self.z[n] - pz
+				local up = dx * ux + dy * uy + dz * uz
+				if up <= high and up >= -Grid.DOWN and math.abs(dx * rx + dy * ry + dz * rz) <= x and math.abs(dx * lx + dy * ly + dz * lz) <= z then
+					table.insert(out, n)
+				end
 			end
 		end
 	end

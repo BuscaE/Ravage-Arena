@@ -9,7 +9,7 @@ return function(t)
 	local Rotation = require(Lab.Arenas.Rotation)
 	local Colosseum = require(Lab.Arenas.Colosseum)
 	local expect = t.expect
-	local DEFINITIONS = { Colosseum } -- every arena there is
+	local DEFINITIONS = { Colosseum, require(Lab.Arenas.Underground) } -- every arena there is
 	local SEEDS = 200
 	local MAN, STALKER, GIANT = { radius = 1.1, heavy = false }, { radius = 2.6, heavy = false }, { radius = 3, heavy = true }
 	local HALF = CFrame.Angles(0, math.pi, 0)
@@ -318,7 +318,7 @@ return function(t)
 				local plain, drawn, sets, traps, history, thrown = 0, 0, {}, {}, {}, {}
 				for seed = 1, SEEDS do
 					local wish = { danger = 0.25 + seed % 4 * 0.25, entrances = 1 + seed % 3, largest = if seed % 2 == 0 then 3 else 1.1, duel = layout.duel ~= nil and seed % 5 == 0 or nil, layout = layout.name }
-					local c, report = Configure.pick(d, seed, history, wish, kind)
+					local c, report = Configure.pick(d, seed, history, wish, { kind = kind })
 					history = Rotation.note(history, c)
 					plain += if report.plain then 1 else 0
 					drawn += report.attempts
@@ -343,7 +343,7 @@ return function(t)
 		local wish = { danger = 0.8, entrances = 2, largest = 3 }
 		local history, seen, before = {}, {}, nil
 		for seed = 1, 40 do
-			local a, b = Configure.pick(Colosseum, seed, history, wish, kind), Configure.pick(Colosseum, seed, history, wish, kind)
+			local a, b = Configure.pick(Colosseum, seed, history, wish, { kind = kind }), Configure.pick(Colosseum, seed, history, wish, { kind = kind })
 			expect.equal(a.layout, b.layout); expect.equal(a.trapSet, b.trapSet); expect.equal(#a.traps, #b.traps); expect.equal(#a.entrances, #b.entrances)
 			for i, trap in a.traps do expect.equal(b.traps[i].id, trap.id) end
 			for i, e in a.entrances do expect.equal(b.entrances[i].id, e.id) end
@@ -368,13 +368,13 @@ return function(t)
 		d.layouts = { layout }
 		local plain = 0
 		for seed = 1, 6 do
-			local c, report = Configure.pick(d, seed, {}, { danger = 1, entrances = 1, largest = 3 }, kind)
+			local c, report = Configure.pick(d, seed, {}, { danger = 1, entrances = 1, largest = 3 }, { kind = kind })
 			expect.equal(c.trapSet, "Plain")
 			if report.plain then plain += 1; expect.equal(report.attempts, 20) end
 			expect.truthy(#report.faults > 0 or report.attempts == 1)
 		end
 		layout.traps = { layout.traps[1], layout.traps[1] }
-		local c, report = Configure.pick(d, 1, {}, { danger = 0, entrances = 1, largest = 3 }, kind)
+		local c, report = Configure.pick(d, 1, {}, { danger = 0, entrances = 1, largest = 3 }, { kind = kind })
 		expect.equal(report.plain, true, "nothing is as harmless as wished"); expect.equal(c.trapSet, "Plain")
 	end)
 
