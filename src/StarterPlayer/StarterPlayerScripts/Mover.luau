@@ -45,6 +45,8 @@ local RADIUS = Locomotion.RADIUS -- studs between the middle of the capsule and 
 local STEP_UP, DROP = 1.5, 0.6 -- studs of ground rising or falling away that a hopper takes in its stride
 local THERE, LATEST = 0.12, 0.25 -- studs from its end at which a ride hands over, and seconds after which it does so anyway
 local FASTEST = 110 -- studs/s
+local PHYSICS = 1 / 240 -- seconds of one step of the engine's physics
+local LONGEST = 0.3 -- seconds of a frame that are made up for; what hung longer than that goes on from where it stands
 local FEET = { Vector3.zero, Vector3.new(0.8, 0, 0), Vector3.new(-0.8, 0, 0), Vector3.new(0, 0, 0.4), Vector3.new(0, 0, -0.4) }
 
 local function bind(self: Mover): (BasePart?, Humanoid?)
@@ -182,7 +184,7 @@ local function input(self: Mover, dt: number)
 	if driven(self) then
 		return
 	end
-	dt = math.min(dt, 0.1)
+	dt = math.min(dt, LONGEST)
 	local travel, rode = advance(self, dt, 0)
 	if rode then -- all of it fell between two frames: the capsule is brought there as at the end of any other
 		self.due, self.late = root.Position * MovementFrame + travel, 0
@@ -213,15 +215,16 @@ local function drive(self: Mover, dt: number)
 		humanoid.EvaluateStateMachine = false
 		self.footing = root.Position.Y - ROOT_HEIGHT
 	end
-	dt = math.min(dt, 0.1)
+	-- What is set here holds for as long as the physics runs now, which after a long frame is long: a capsule that is held up
+	-- against less gravity than comes would be thrown into the air.
 	local feet = root.Position.Y - ROOT_HEIGHT - self.state.air
 	local info = self.provide()
 	-- the next frame shows the body where this step takes it, so it must be there by then
-	local travel, rode = advance(self, dt, dt)
+	local travel, rode = advance(self, math.min(dt, LONGEST), math.min(dt, LONGEST))
 	local riding = rode or carried(info) -- never let go of at the speed of a ride: the Humanoid would slide on for studs
 	local velocity = travel / math.max(dt, 1e-4)
 	local ground = groundUnder(self, root, feet)
-	if ground and not self.falling and ground >= feet - DROP then
+	if ground and not self.falling and ground >= feet - (if riding or self.due then STEP_UP else DROP) then
 		self.footing = ground
 	else
 		self.falling = true
@@ -231,16 +234,16 @@ local function drive(self: Mover, dt: number)
 			self.footing, self.falling, self.fall = ground, false, 0
 		end
 	end
-	if self.falling then
+	if self.falling and not riding then
 		velocity = self.drift -- nothing stops a falling body mid air
-	else
-		self.drift = velocity
+	else -- a ride goes its own way and no farther, over an edge as well, and leaves the body no more speed than a walk
+		self.drift = if riding then self.state.velocity else velocity
 	end
 	local move = apart(self, root, velocity * dt, dt)
 	local at = root.Position * MovementFrame
 	self.late = if riding then 0 else self.late + dt
 	local due = if riding then self.due or at else self.due
-	if due and (self.falling or mode(self, info) == "Hop" or (not riding and ((due - at).Magnitude < THERE or self.late > LATEST))) then
+	if due and (mode(self, info) == "Hop" or (not riding and (self.falling or (due - at).Magnitude < THERE or self.late > LATEST))) then
 		due = nil -- over; what is set now is the speed of the feet
 	end
 	if due then
@@ -254,8 +257,9 @@ local function drive(self: Mover, dt: number)
 	end
 	local height = self.footing + ROOT_HEIGHT + self.state.air
 	local vertical = math.clamp((height - root.Position.Y) / dt, -80, 30)
-	-- gravity takes its share during this step before the capsule moves
-	root.AssemblyLinearVelocity = Vector3.new(velocity.X, vertical + workspace.Gravity * dt, velocity.Z)
+	-- Gravity pulls all the while: so much faster upwards, and at the end of the step it is where it should be. (All of g * dt,
+	-- as it was, threw the capsule 0.9 studs up in a frame of 0.13 s, and it sailed on for three studs at the speed of the dash.)
+	root.AssemblyLinearVelocity = Vector3.new(velocity.X, vertical + workspace.Gravity * (dt + PHYSICS) / 2, velocity.Z)
 	root.AssemblyAngularVelocity = Vector3.zero
 	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, self.state.yaw, 0)
 end

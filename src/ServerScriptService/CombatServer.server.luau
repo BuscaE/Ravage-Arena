@@ -31,6 +31,7 @@ local ABYSS = 40 -- studs under the middle of the arena at which somebody is out
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
 
 local INSIDE, STEP_IN = 4, 9 -- studs beyond its threshold at which somebody is through a gate, and to which they walk
+local BARS = 3.5 -- studs behind it at which they wait for the bars to rise
 local GIANT = 2 -- Kit.weight of a body that goes through barricades instead of round them, as ArenaPlace has it
 
 Players.CharacterAutoLoads = false
@@ -91,7 +92,7 @@ end
 
 PlayerBinding.setupCollisions()
 if not plain then
-	place = ArenaPlace.build(Configure.of(Colosseum), CENTER, folder, { group = PlayerBinding.VOXEL_GROUP })
+	place = ArenaPlace.build(Configure.of(Colosseum), CENTER, folder, { fence = PlayerBinding.FENCE_GROUP, group = PlayerBinding.VOXEL_GROUP })
 end
 -- The first use of a kit takes a good part of a second; not in the middle of a fight.
 local function prepare(kit: string)
@@ -169,6 +170,9 @@ local function isOpponent(f: any): boolean
 end
 
 binding = PlayerBinding.new({
+	holds = if place then function(at: Vector3): boolean
+		return (place :: ArenaPlace.Place):holds(at)
+	end else nil,
 	arena = arena, replicator = replicator, kit = "Player", loadout = LOADOUT, groundAt = groundAt,
 	spawnFrame = function()
 		return Places.choose(placesOf(Places.PLAYER, 30, 12, 0), standing(isOpponent), standing(isPlayer))
@@ -295,6 +299,7 @@ local function sweep()
 end
 
 if not testing then
+	local introduction = false
 	encounters = Encounters.new({
 		exists = function(kind: string): boolean
 			return Archetypes[kind] ~= nil
@@ -309,17 +314,24 @@ if not testing then
 				entrance = {
 					gate = gate,
 					to = (through.frame * CFrame.new(through.frame:PointToObjectSpace(frame.Position).X, 0, -STEP_IN)).Position,
+					bars = function(): Vector3?
+						return if through.up
+							then (through.frame * CFrame.new(through.frame:PointToObjectSpace(frame.Position).X, 0, if large then BARS + 3 else BARS)).Position
+							else nil
+					end,
 					passes = function(): boolean
 						return through.up and not through.bar.CanCollide
 					end,
 					inside = function(at: Vector3): boolean
 						return through.frame:PointToObjectSpace(at).Z < -INSIDE
 					end,
+					runs = not introduction, -- the very first one walks in, to be looked at
 				}
 			end
 			return director:add({ kind = kind, frame = frame, entrance = entrance })
 		end,
 		call = if gates then function(fight: any, kinds: { string }, round: number)
+			introduction = round == 0 and fight.act == 1 and fight.wave == 1;
 			(gates :: Gates.Gates):call(Gates.many(fight.act, round, #kinds), eyes())
 		end else nil,
 		begin = if gates then function()

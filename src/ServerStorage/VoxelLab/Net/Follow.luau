@@ -36,6 +36,7 @@ export type Follow = typeof(setmetatable({} :: Fields, Follow))
 
 local FLAT = Vector3.new(1, 0, 1)
 local LATE = 1.2 -- seconds the body waits for its capsule
+local WATCHED = 0.6 -- seconds after its end in which more of it may arrive than there was
 local NEAR = 0.3 -- studs of the way that may be missing when the capsule counts as arrived
 local QUIET, SHORT = 0.25, 2.5 -- one that has stood still so long, no farther away than this, has stopped somewhere else
 local FAR = 4 -- studs between the two after that time that are not walked off: the capsule is put where the body is
@@ -92,13 +93,14 @@ local function carry(self: Follow, input: Input, capsule: Vector3, dt: number): 
 	return CFrame.new(r.at) * CFrame.Angles(0, r.yaw, 0)
 end
 
--- After a ride: where the body is as long as the capsule (standing at `frame`) is somewhere else. Second result: the
--- capsule has to be put there.
-local function meet(ride: Ride, frame: CFrame, dt: number): (CFrame?, boolean)
+-- After a ride: where the body is as long as the capsule (standing at `frame`) is somewhere else; nil: they are together. Second
+-- result: the capsule has to be put there. pace: studs/s that somebody may walk. A capsule that has gone farther than the ride
+-- (its machine hung in the middle of it, or it cheats) does not take the body along any faster than that.
+local function meet(ride: Ride, frame: CFrame, dt: number, pace: number): (CFrame?, boolean)
+	ride.over += dt
 	local gap = ride.gap
 	if not gap then
 		local to = (ride.at - frame.Position) * FLAT
-		ride.over += dt
 		if (frame.Position - ride.seen).Magnitude > 0.02 then
 			ride.seen, ride.quiet = frame.Position, 0
 		else
@@ -115,11 +117,14 @@ local function meet(ride: Ride, frame: CFrame, dt: number): (CFrame?, boolean)
 		gap = to
 	end
 	local left = (gap :: Vector3).Magnitude - EASE * dt
-	if left <= 0 then
-		return nil, false
+	local rest = if left > 0 then (gap :: Vector3).Unit * left else Vector3.zero
+	ride.gap = rest
+	local body = frame + rest
+	local beyond = (body.Position - ride.at):Dot(ride.way) - pace * ride.over
+	if beyond > 0 then
+		return body - ride.way * beyond, false
 	end
-	ride.gap = (gap :: Vector3).Unit * left
-	return frame + ride.gap :: Vector3, false
+	return if left > 0 or ride.over < WATCHED then body else nil, false
 end
 
 -- The ground frame of the body for this step, and how high its feet are above it.
@@ -134,7 +139,7 @@ function Follow.step(self: Follow, dt: number, input: Input): (CFrame, number)
 	if not ride then
 		return frame, air
 	end
-	local between, put = meet(ride, frame, dt)
+	local between, put = meet(ride, frame, dt, Locomotion.params(self.character.kit.name).walk * MovementGuard.SLACK)
 	if put and between then
 		local position = between.Position + Vector3.yAxis * MovementGuard.ROOT_HEIGHT
 		root.CFrame = CFrame.new(position) * root.CFrame.Rotation

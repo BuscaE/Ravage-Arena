@@ -50,6 +50,7 @@ type Fields = {
 	fences: Folder,
 	starts: { CFrame }, solids: { Solid },
 	loose: Folder, -- splinters: no wall and no ground to anybody
+	named: { [string]: { model: Model, solid: Solid } }, -- obstacles with an id
 	barricades: { Barricade }, splinters: { Splinters }, last: { [any]: Vector3 }, bodies: { any }, restore: (() -> ())?,
 }
 
@@ -198,9 +199,11 @@ end
 local function entrance(self: Place, e: Schema.Entrance): Gate
 	local at = self.center * e.at
 	local model = ArenaPiece.build(e.piece, at)
-	local bars = model:FindFirstChild("Grille")
-	if bars then
-		hollow(bars)
+	for _, name in Footprint.moves(e.piece) do
+		local group = model:FindFirstChild(name)
+		if group then
+			hollow(group)
+		end
 	end
 	local bar = unseen("Bar", Vector3.new(e.width, e.height, BAR), at * CFrame.new(0, e.height / 2, INTO))
 	bar.Parent = model
@@ -225,6 +228,9 @@ end
 local function raise(self: Place, b: Barricade)
 	b.model, b.strength, b.wanted = put(self, b.piece, b.at), 1, false
 	table.insert(self.solids, b.solid)
+	if b.solid.id then
+		self.named[b.solid.id] = { model = b.model :: Model, solid = b.solid }
+	end
 	tell(b)
 end
 
@@ -248,7 +254,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 	local self: Place = setmetatable({
 		configuration = configuration, center = center, folder = parent, model = model, ground = {}, options = o,
 		radius = Within.depth(configuration.within, Vector3.zero), gates = {}, thresholds = {}, fences = fences, starts = {}, solids = {}, loose = loose,
-		barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil,
+		named = {}, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil,
 	} :: Fields, ArenaPlace)
 	local breathe = pacer(o.budget)
 	loose.Parent, fences.Parent = model, model
@@ -269,8 +275,11 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 			table.insert(self.barricades, b)
 			raise(self, b)
 		else
-			put(self, item.piece, at)
-			table.insert(self.solids, solidOf(item, at))
+			local made, solid = put(self, item.piece, at), solidOf(item, at)
+			table.insert(self.solids, solid)
+			if item.id then
+				self.named[item.id] = { model = made, solid = solid }
+			end
 		end
 		breathe()
 	end
@@ -299,6 +308,23 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		self:shine(if type(o.light) == "string" then o.light else nil)
 	end
 	return self
+end
+
+-- An obstacle that a trap belongs to (Trap.of): its model, to do with as the trap pleases (one that breaks gets a new one with
+-- mend), and what it counts as.
+function ArenaPlace.obstacle(self: Place, id: string): { model: Model, solid: Solid }?
+	return self.named[id]
+end
+
+-- What stands there is no longer in anybody's way, or is again (stands). The model is the caller's business.
+function ArenaPlace.count(self: Place, id: string, stands: boolean)
+	local o = assert(self.named[id], `there is no obstacle {id}`)
+	local at = table.find(self.solids, o.solid)
+	if stands and not at then
+		table.insert(self.solids, o.solid)
+	elseif not stands and at then
+		table.remove(self.solids, at)
+	end
 end
 
 -- Sets the arena's light until clear. While another arena still stands: build with light = false, clear the other one, then this;
@@ -519,7 +545,7 @@ function ArenaPlace.clear(self: Place, budget: number?)
 	for _, slab in self.ground do
 		slab:Destroy()
 	end
-	for _, list in { self.ground, self.solids, self.barricades, self.splinters, self.gates, self.thresholds, self.starts, self.last, self.bodies } :: { { [any]: any } } do
+	for _, list in { self.ground, self.solids, self.barricades, self.splinters, self.gates, self.thresholds, self.named, self.starts, self.last, self.bodies } :: { { [any]: any } } do
 		table.clear(list)
 	end
 	if self.restore then
