@@ -29,6 +29,7 @@ VoxelGrid.ARMOR = 130 -- whatever is tougher than this is armour: no blade takes
 
 VoxelGrid.Region = { Head = 1, Torso = 2, LeftArm = 3, RightArm = 4, LeftLeg = 5, RightLeg = 6 }
 VoxelGrid.RegionCount = 6
+VoxelGrid.PLATE = 16 -- regions from here on are armour plates and shields: they lie on a body and are none of its flesh
 
 type Fields = {
 	sx: number, sy: number, sz: number,
@@ -46,7 +47,7 @@ type Fields = {
 	revision: number,
 }
 -- Colours of a body: shared by a body and everything cut from it. flesh = the entry that cut surfaces show.
-export type Look = { palette: { { color: Color3, material: Enum.Material } }, flesh: number }
+export type Look = { palette: { { color: Color3, material: Enum.Material, plate: string? } }, flesh: number }
 export type VoxelGrid = typeof(setmetatable({} :: Fields, VoxelGrid))
 -- Rest-pose cell bounds (inclusive) of everything one bone carries.
 export type BoneBounds = { bone: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number }
@@ -120,6 +121,12 @@ function VoxelGrid.armored(self: VoxelGrid, idx: number): boolean
 	return buffer.readu8(self.tough, idx) > VoxelGrid.ARMOR
 end
 
+-- Name of the plate that a cell belongs to; nil for flesh.
+function VoxelGrid.plateAt(self: VoxelGrid, idx: number): string?
+	local look = self.look
+	return if look and buffer.readu8(self.region, idx) >= VoxelGrid.PLATE then look.palette[buffer.readu8(self.paint, idx)].plate else nil
+end
+
 -- Applies damage once. Returns true only when this call destroyed the voxel.
 function VoxelGrid.damage(self: VoxelGrid, idx: number, amount: number): boolean
 	if buffer.readu8(self.state, idx) ~= 1 then
@@ -186,10 +193,14 @@ function VoxelGrid.occupied(self: VoxelGrid): { number }
 	return list
 end
 
-function VoxelGrid.boneBounds(self: VoxelGrid): { BoneBounds }
+-- fleshOnly: without armour plates.
+function VoxelGrid.boneBounds(self: VoxelGrid, fleshOnly: boolean?): { BoneBounds }
 	local byBone: { [number]: BoneBounds } = {}
 	local list: { BoneBounds } = {}
 	for _, idx in self:occupied() do
+		if fleshOnly and buffer.readu8(self.region, idx) >= VoxelGrid.PLATE then
+			continue
+		end
 		local bone = buffer.readu8(self.bone, idx)
 		local x, y, z = self:coords(idx)
 		local b = byBone[bone]

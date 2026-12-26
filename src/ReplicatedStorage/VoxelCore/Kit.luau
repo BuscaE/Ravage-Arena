@@ -13,7 +13,7 @@ export type Data = {
 	name: string, voxel: number, size: { number },
 	bones: { { any } }, -- name, parent, pivot in cells
 	grips: { [string]: { number } },
-	palette: { { any } }, flesh: number, -- r, g, b, material, toughness (1..255, default FLESH)
+	palette: { { any } }, flesh: number, -- r, g, b, material, toughness (1..255, default FLESH), name of a plate
 	cells: string,
 }
 type Run = { count: number, bone: number, paint: number }
@@ -27,6 +27,7 @@ local REGIONS: { [string]: number } = {
 	RightThigh = R.RightLeg, RightShin = R.RightLeg, RightFoot = R.RightLeg,
 }
 local LINK_KEEP, LIMB_KEEP, TIP_KEEP = 1 / 3, 1 / 3, 0.4 -- shares that must remain, as for the first humanoid
+local PLATE_KEEP = 0.4
 
 local FLESH = VoxelGrid.FLESH
 
@@ -53,19 +54,32 @@ local function decode(data: Data): { Run }
 	return runs
 end
 
+-- Plates in the order in which the palette names them; each has a region of its own.
+local function platesOf(data: Data): { string }
+	local names: { string } = {}
+	for _, p in data.palette do
+		if p[6] and not table.find(names, p[6]) then
+			table.insert(names, p[6])
+		end
+	end
+	return names
+end
+
 local function fill(data: Data, runs: { Run }, look: VoxelGrid.Look, durability: number): VoxelGrid.VoxelGrid
 	local sx, sy, sz = data.size[1], data.size[2], data.size[3]
 	local grid = VoxelGrid.new(sx, sy, sz, data.voxel)
 	grid.look = look
 	-- A sound voxel of a tougher paint has that much more to lose.
-	local sound: { number } = {}
+	local sound: { number }, plate: { [number]: number } = {}, {}
+	local plates = platesOf(data)
 	for i, p in data.palette do
 		sound[i] = math.clamp(math.round(durability * toughnessOf(p) / FLESH), 1, 255)
+		plate[i] = if p[6] then VoxelGrid.PLATE - 1 + table.find(plates, p[6]) :: number else nil :: any
 	end
 	local at = 0
 	for _, run in runs do
 		if run.bone > 0 then
-			local region = REGIONS[data.bones[run.bone][1]]
+			local region = plate[run.paint] or REGIONS[data.bones[run.bone][1]]
 			for i = at, at + run.count - 1 do
 				grid:fill(i % sx, i // sx % sy, i // (sx * sy), region, sound[run.paint], run.bone, run.paint)
 			end
@@ -108,7 +122,7 @@ function Kit.load(data: Data): Pose.Kit
 	for i, p in data.palette do
 		local toughness = toughnessOf(p)
 		assert(toughness % 1 == 0 and toughness >= 1 and toughness <= 255, `{data.name}: toughness of paint {i}`)
-		palette[i] = { color = Color3.fromRGB(p[1], p[2], p[3]), material = (Enum.Material :: any)[p[4]] }
+		palette[i] = { color = Color3.fromRGB(p[1], p[2], p[3]), material = (Enum.Material :: any)[p[4]], plate = p[6] }
 	end
 	local look: VoxelGrid.Look = { palette = palette, flesh = data.flesh }
 	local index: { [string]: number } = {}
@@ -116,8 +130,14 @@ function Kit.load(data: Data): Pose.Kit
 		index[b[1]] = i
 	end
 	local bounds: { [number]: VoxelGrid.BoneBounds } = {}
-	for _, b in fill(data, runs, look, 1):boneBounds() do
+	-- Of the flesh: a shield says nothing about where its arm is.
+	for _, b in fill(data, runs, look, 1):boneBounds(true) do
 		bounds[b.bone] = b
+	end
+	local body = plan(bounds, index)
+	for i, name in platesOf(data) do
+		local part: Integrity.Part = { name = name, kind = "Plate", region = VoxelGrid.PLATE - 1 + i, keep = PLATE_KEEP }
+		table.insert(body.parts, part)
 	end
 
 	local bones: { Rig.Bone } = {}
@@ -158,7 +178,7 @@ function Kit.load(data: Data): Pose.Kit
 			return fill(data, runs, look, durability), rig
 		end,
 		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift, fall = animator.fall,
-		limbs = limbs, body = plan(bounds, index), CORE_REGION = R.Torso,
+		limbs = limbs, body = body, CORE_REGION = R.Torso,
 	}
 end
 

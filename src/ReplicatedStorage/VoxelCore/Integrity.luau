@@ -7,13 +7,14 @@
 -- that would have to be removed to separate them (minimum vertex cut, by augmenting paths). That is the thinnest
 -- cross-section of whatever material is left, at any height and in any shape. A link weaker than its share of the
 -- undamaged strength breaks right there: weakCells() returns those voxels and connectivity then sees a real separation.
--- Voxels that a blunt blow left WEAK carry nothing: they still hang together, but a link must do without them.
+-- Voxels that a blunt blow left WEAK carry nothing: they still hang together, but a link must do without them. So do the
+-- voxels of armour plates, which only lie on a body.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 
 -- Cells at resolution 1, max exclusive; with `bone`, only the cells that bone carries.
 export type CellBox = { min: Vector3, max: Vector3, bone: number? }
-export type Kind = "Vital" | "Arm" | "Leg" | "Other"
+export type Kind = "Vital" | "Arm" | "Leg" | "Plate" | "Other" -- Plate: below its share, what is left of it falls off
 export type Link = { from: CellBox, to: CellBox, keep: number } -- keep: fraction of the intact strength
 export type Part = {
 	name: string, kind: Kind,
@@ -35,7 +36,8 @@ export type Body = { plan: Plan, bound: { Bound }, proofs: Proofs }
 export type Status = {
 	revision: number,
 	alive: boolean, cause: string?,
-	limbs: { [string]: boolean }, -- every part by name: does it still work
+	limbs: { [string]: boolean }, -- every part by name, plates excepted: does it still work
+	plates: { [string]: boolean }, -- armour plates and shields by name: is it still on
 	arms: number, legs: number,
 	locomotion: "Normal" | "Hop" | "Dead",
 	canKick: boolean,
@@ -44,7 +46,7 @@ export type Status = {
 
 local Integrity = {}
 
-local WEAK = VoxelGrid.WEAK
+local WEAK, PLATE = VoxelGrid.WEAK, VoxelGrid.PLATE
 
 local function cellsIn(grid: VoxelGrid.VoxelGrid, box: CellBox, scale: number): { number }
 	local a, b = box.min * scale, box.max * scale
@@ -53,7 +55,7 @@ local function cellsIn(grid: VoxelGrid.VoxelGrid, box: CellBox, scale: number): 
 		for y = a.Y, b.Y - 1 do
 			for x = a.X, b.X - 1 do
 				local idx = grid:index(x, y, z)
-				if grid:isOccupied(idx) and (not box.bone or buffer.readu8(grid.bone, idx) == box.bone) then
+				if grid:isOccupied(idx) and buffer.readu8(grid.region, idx) < PLATE and (not box.bone or buffer.readu8(grid.bone, idx) == box.bone) then
 					table.insert(list, idx)
 				end
 			end
@@ -67,7 +69,7 @@ end
 -- Every cell may carry one path. States of the search: 2*cell = entering it, 2*cell+1 = leaving it.
 -- Third result, when the limit is reached: every cell of the paths, ends included.
 function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number): (number, { number }?, { number }?)
-	local state, mark, offsets, cells = grid.state, grid.mark, grid.offsets, grid.cells
+	local state, mark, region, offsets, cells = grid.state, grid.mark, grid.region, grid.offsets, grid.cells
 	local target = buffer.create(cells)
 	for _, idx in to do
 		buffer.writeu8(target, idx, buffer.readu8(state, idx) == 1 and 1 or 0)
@@ -121,7 +123,7 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 							buffer.writeu32(parent, n * 4, s + 1)
 							reached = n
 							break
-						elseif buffer.readu8(mark, n // 2) < WEAK then
+						elseif buffer.readu8(mark, n // 2) < WEAK and buffer.readu8(region, n // 2) < PLATE then
 							buffer.writeu32(parent, n * 4, s + 1)
 							tail += 1
 							queue[tail] = n
@@ -227,14 +229,14 @@ local function stillBears(grid: VoxelGrid.VoxelGrid, list: { number }): boolean
 	return true
 end
 
--- Weak cells that would still join the two ends of a link once the cells of `cut` are gone.
+-- Cells that bear nothing but would still join the two ends of a link once the cells of `cut` are gone.
 local function bridging(grid: VoxelGrid.VoxelGrid, b: Bound, cut: { number }): { number }
-	local state, mark, offsets = grid.state, grid.mark, grid.offsets
+	local state, mark, region, offsets = grid.state, grid.mark, grid.region, grid.offsets
 	local gone = buffer.create(grid.cells)
 	for _, idx in cut do
 		buffer.writeu8(gone, idx, 1)
 	end
-	-- Everything the near end holds on to by sound cells, and the weak cells around that.
+	-- Everything the near end holds on to by bearing cells, and the others around that.
 	local border: { number } = {}
 	local queue: { number } = {}
 	for _, idx in b.from do
@@ -251,7 +253,7 @@ local function bridging(grid: VoxelGrid.VoxelGrid, b: Bound, cut: { number }): {
 			local n = idx + off
 			if buffer.readu8(state, n) == 1 and buffer.readu8(gone, n) == 0 then
 				buffer.writeu8(gone, n, 1)
-				table.insert(if buffer.readu8(mark, n) >= WEAK then border else queue, n)
+				table.insert(if buffer.readu8(mark, n) >= WEAK or buffer.readu8(region, n) >= PLATE then border else queue, n)
 			end
 		end
 	end
@@ -346,6 +348,23 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 	return cells
 end
 
+-- Plates that hold on to a body with less than their share: their regions, nil when there are none. held: cells per region
+-- in the piece that is the body.
+function Integrity.loosePlates(body: Body, held: { [number]: number }): { [number]: boolean }?
+	local loose: { [number]: boolean }? = nil
+	for _, b in body.bound do
+		if b.part.kind == "Plate" then
+			local left = held[b.part.region] or 0
+			if left > 0 and left / b.total < b.part.keep then
+				local list: { [number]: boolean } = loose or {}
+				list[b.part.region] = true
+				loose = list
+			end
+		end
+	end
+	return loose
+end
+
 -- One verdict for the grid as it is now. Voxels only ever disappear, so nothing that stopped working works again.
 function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proofs?): Status
 	local counts: { [number]: number } = {}
@@ -353,12 +372,16 @@ function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proof
 		local r = buffer.readu8(grid.region, idx)
 		counts[r] = (counts[r] or 0) + 1
 	end
-	local limbs, integrity = {}, {}
+	local limbs, integrity, plates = {}, {}, {}
 	local arms, legs = 0, 0
 	local cause: string? = nil
 	for _, b in body.bound do
 		local part = b.part
 		local share = if b.total > 0 then (counts[part.region] or 0) / b.total else 0
+		if part.kind == "Plate" then
+			plates[part.name] = share >= part.keep
+			continue
+		end
 		local works = share >= part.keep
 			and endWorks(grid, b)
 			and (linkStrength(grid, b, proofs)) >= b.need
@@ -375,7 +398,7 @@ function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proof
 	end
 	local alive = cause == nil
 	return {
-		revision = grid.revision, alive = alive, cause = cause, limbs = limbs, arms = arms, legs = legs,
+		revision = grid.revision, alive = alive, cause = cause, limbs = limbs, plates = plates, arms = arms, legs = legs,
 		locomotion = if not alive then "Dead" elseif legs >= body.plan.legsToWalk then "Normal" else "Hop",
 		canKick = alive, integrity = integrity,
 	}
