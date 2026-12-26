@@ -30,6 +30,7 @@ local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local MenuModel = require(ReplicatedStorage.VoxelNet.MenuModel)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
+local Veil = require(ReplicatedStorage.VoxelNet.Veil)
 local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
 local CombatVeil = require(script.Parent.CombatVeil)
@@ -265,7 +266,7 @@ local function readSession()
 	end
 end
 
--- Tells the server once that a new own body is in sight: opponents wait for that.
+-- Tells the server once that a new own body is in sight: opponents and the countdown wait for that. Behind the curtain it is not.
 local seen = 0
 local function tellSeen(camera: Camera?)
 	local own = world.fighters[world.yourId]
@@ -328,7 +329,7 @@ local function room(from: Vector3, way: Vector3): number
 	return free(from, way, veil.models)
 end
 
--- The middle of the nearest one who still fights.
+-- Where the nearest one stands who still fights.
 local function nearestTo(own: any): Vector3?
 	local best, least = nil, math.huge
 	for _, f in world.fighters do
@@ -340,6 +341,17 @@ local function nearestTo(own: any): Vector3?
 		end
 	end
 	return best
+end
+
+-- The bones of the limb that a fighter strikes with now.
+local limbBones: { [any]: { [number]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+local function striking(f: any): { [number]: boolean }?
+	local action = f.state.action
+	local limb = if action and action.kind == "Attack" and f.kit.limbs then f.kit.limbs[action.limb] else nil
+	if limb and not limbBones[limb] then
+		limbBones[limb] = { [limb.upper] = true, [limb.lower] = true, [limb.tail or limb.lower] = true }
+	end
+	return if limb then limbBones[limb] else nil
 end
 
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
@@ -377,7 +389,6 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	else
 		mover:hang(world:hung())
 	end
-	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
 	waves:frame(now)
 	scenery:frame(now)
@@ -387,6 +398,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	local role = SessionModel.person(state, me)
 	-- the curtain rises on a body that stands; who has none sees the others
 	curtain:frame(state, not role or role.role ~= "In" or (own ~= nil and own.alive and own.view ~= nil), dt)
+	tellSeen(if humanoid and not curtain.changing then camera else nil)
 	results:frame(MenuModel.results(state, me, now), dt)
 	menu:frame(state, me, now, dt)
 	local busy = curtain.at > 0.5 or results.open or (menu.open and menu.view ~= nil)
@@ -414,7 +426,9 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 			-- the only place that sets the field of view; what else wants to change it adds to this
 			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
 		end
-		veil:frame(lens.Position, if seen then seen.state.frame.Position else nil, if seen then nearestTo(seen) else nil, dt)
+		local foe = if seen then nearestTo(seen) else nil
+		veil:frame(lens.Position, if seen then seen.state.frame.Position + Veil.MIDDLE else nil, if foe then foe + Veil.MIDDLE else nil, dt)
+		veil:others(lens.Position, seen, world.fighters, striking, dt)
 		if seen and seen.view and not watched and not held then
 			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y
 			veil:own(seen.view.model, Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)

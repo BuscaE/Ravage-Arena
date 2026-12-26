@@ -80,7 +80,7 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 		s.Scale = press
 	end
 	self.strip.frame.Position = if self.small then UDim2.new(1, -12, 0, 8 + 46 * press) else UDim2.new(1, -12 - 46 * press, 0, 8)
-	self.strip.frame.Size = UDim2.fromOffset(230, if self.small then 30 else 40)
+	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 30) else UDim2.fromOffset(230, 40)
 end
 
 local function bodyOf(parent: Instance, at: UDim2, scale: number): (Frame, Limbs)

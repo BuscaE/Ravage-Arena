@@ -12,6 +12,7 @@ return function(t)
 	local PHONES = { Vector2.new(667, 375), Vector2.new(740, 360), Vector2.new(844, 390), Vector2.new(932, 430) }
 	local OTHERS = { Vector2.new(1024, 768), Vector2.new(1280, 720), Vector2.new(1366, 768), Vector2.new(1920, 1080), Vector2.new(2560, 1080), Vector2.new(3840, 2160) }
 	local FINGER, READ = 32, 8.5 -- points: what a finger hits, and letters (capital and what hangs below) that can still be read
+	local AIR = 6 -- points between letters and the frame of a button beside them
 
 	local function within(a, b, slack) return a.x0 >= b.x0 - slack and a.x1 <= b.x1 + slack and a.y0 >= b.y0 - slack and a.y1 <= b.y1 + slack end
 	local function touch(a, b, slack) return a.x0 < b.x1 - slack and b.x0 < a.x1 - slack and a.y0 < b.y1 - slack and b.y0 < a.y1 - slack end
@@ -33,7 +34,7 @@ return function(t)
 				if letters.high / Screen.LINE < READ then wrong(`"{letters.text}" is {letters.high / Screen.LINE} points small`) end
 				-- letters are lower than their line
 				local middle, half = (letters.y0 + letters.y1) / 2, letters.high / Screen.LINE / 2
-				letters.y0, letters.y1 = middle - half, middle + half
+				letters.y0, letters.y1, letters.of = middle - half, middle + half, g
 				table.insert(texts, letters)
 			end
 			if g:IsA("TextButton") and g.Name ~= "Pick" then
@@ -45,6 +46,11 @@ return function(t)
 		for i, a in texts do
 			for k = i + 1, #texts do
 				if touch(a, texts[k], 0.5) then wrong(`"{a.text}" and "{texts[k].text}" lie over each other`) end
+			end
+		end
+		for _, a in texts do
+			for _, b in buttons do
+				if a.of ~= b.instance and not a.of:IsDescendantOf(b.instance) and touch(a, { x0 = b.x0 - AIR, x1 = b.x1 + AIR, y0 = b.y0, y1 = b.y1 }, 0) then wrong(`"{a.text}" touches {b.instance.Name}`) end
 			end
 		end
 		for i, a in buttons do
