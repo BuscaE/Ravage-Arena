@@ -152,6 +152,15 @@ the arm. For 3 s nobody can seize them again.
   Whoever moves the body reports a wall once; that sets `stopAt`, and they fall straight down from there. Nothing else ends such a fall.
 - `Listener.held(fighter, by?)` tells when it begins and when it ends (`by` nil). The impact `Grab` comes once, with `on`.
 
+### Moves that carry their body along
+`Move.rush = { distance, lift, crash }`: through its active window the body covers `distance` straight ahead, in an arc `lift` high. Its boxes
+are in the frame of the body, from the ground between its feet, not in that of a hand. It aims while it warns and holds its line
+shortly before it starts. It goes through other bodies and strikes each of them once and at once (`World.hold`, as with a danger).
+- `DamageProfile.fells`: whoever is struck lies on their back (`Knockdown`), except from a weight of 2 on.
+- **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
+  `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
+- With a leg lost it is refused ("needs all legs").
+
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
