@@ -446,6 +446,24 @@ function World.crush(self: World, attack: Attack.Attack, s: Structure, middle: V
 	contacts[s], left[s] = hits, false
 end
 
+-- Cubic studs of flesh among what a weapon has touched of a body and not yet harmed.
+function World.wound(_: World, s: Structure, hits: BladeSweep.Hits): number
+	local n = 0
+	for _, idx in hits.order do
+		n += if s.grid:isOccupied(idx) and not s.grid:plateAt(idx) and not s.grid:armored(idx) then 1 else 0
+	end
+	return n * s.grid.voxelSize ^ 3
+end
+
+-- This attack has nothing to do with that body any more, whatever it has touched of it.
+function World.pass(self: World, attack: Attack.Attack, s: Structure)
+	local contacts, left = self.contacts[attack], self.left[attack] or {}
+	if contacts then
+		contacts[s] = nil :: any
+	end
+	left[s], self.left[attack] = true, left
+end
+
 -- Whether the weapon has left a body whose cut has not been committed yet.
 function World.landed(self: World, attack: Attack.Attack): boolean
 	for _, committed in self.left[attack] or {} do

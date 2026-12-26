@@ -54,6 +54,7 @@ type Fields = {
 	giant: boolean?, -- made with a grown weapon: it is not swept against voxels
 	spares: boolean?, -- goes through loose pieces without touching them
 	most: number?, met: { [any]: boolean }?, -- how many bodies it may harm, and those it has
+	touchedAt: { [any]: number }, -- when it first touched each body, on the clock of whoever runs it
 	told: { [number]: { [string]: boolean } }, -- kinds of impact already told, by body
 }
 export type Attack = typeof(setmetatable({} :: Fields, Attack))
@@ -62,7 +63,7 @@ function Attack.new(id: number, swing: Swing, frame: CFrame): Attack
 	return setmetatable({
 		id = id, swing = swing, frame = frame, elapsed = 0, tick = 0,
 		startup = Attack.STARTUP, active = Attack.ACTIVE, recovery = Attack.RECOVERY,
-		boxes = { Attack.BLADE }, profile = Weapons.SCRIPTED, stepStart = 0, stepDt = 0, told = {},
+		boxes = { Attack.BLADE }, profile = Weapons.SCRIPTED, stepStart = 0, stepDt = 0, touchedAt = {}, told = {},
 	} :: Fields, Attack)
 end
 
