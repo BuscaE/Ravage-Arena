@@ -31,7 +31,8 @@ Everything is written for the right hand; the runtime mirrors it. While `arc=1` 
 |---|---|
 | `Longsword` | `Idle`, `Walk`, `Run`, `Guard`; `Slash` level from the right, `Backslash` back again, `Chop` straight down |
 | `Katana` | `Idle`, `Walk`, `Run`, `Guard`; `Kesa` falling diagonal, `Rise` back up along it, `Crosscut` one-handed lunge |
-| `Hammer` | `Idle`, `Walk`, `Run`, `Guard`; `Swing` level, dragging the body along, `Smash` from overhead |
+| `Hammer` | `Idle`, `Walk`, `Run`, `Guard`; `Swing` level, dragging the body along, `Smash` from overhead; `Rest` with nobody near |
+| `Cleaver` | `Idle` on the shoulder, `Walk`, `Run`; `Execute` slanting from overhead and `Reap` level, both with a step back, `Cleave` diagonal with a step forward |
 | `Unarmed`, `OneArm`, `Armless` | `Idle`, `Walk`, `Run` each: fists up; right arm gone, good shoulder first; low, balancing |
 | `Move` | `Walk`, `Run`: how the feet lift and roll, for all sets |
 | `Hop` | on the right leg: `Idle` armed, `Unarmed` lower with hands up, `Cycle` landing, push and flight |
@@ -43,7 +44,7 @@ Everything is written for the right hand; the runtime mirrors it. While `arc=1` 
 after) the hand of whatever body the clip poses is brought to where the body stored there has it, so a clip can be redesigned
 without moving a single hit. `J_Animation_Test` holds middle and tip of the weapon against `VoxelLab/BladePaths.luau` (0.1 studs).
 The clip still has to get its shoulder within reach: where the arm is too short the hips are pulled along. A move without a
-`_Strike` goes where its clip goes. Another way for a blow is a decision about the fight: delete its `_Strike` and write the paths
+`_Strike` takes that of the move it is modelled on (`MOVE_LIKE` in `Library.luau`), or goes where its clip goes. Another way for a blow is a decision about the fight: delete its `_Strike` and write the paths
 anew with `strikes.luau`. Stances matter to hits as well, as the target: keep head and trunk where they are (0.1 studs).
 
 **A new weapon or move:** 1. Its data in `VoxelCore/Weapons.luau`. 2. A stance, and `clips/<weapon>.py` with `<Weapon>_Idle`,

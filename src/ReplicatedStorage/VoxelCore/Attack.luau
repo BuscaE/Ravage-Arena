@@ -54,6 +54,7 @@ type Fields = {
 	live: boolean?, -- its active window has begun
 	giant: boolean?, -- made with a grown weapon: it is not swept against voxels
 	spares: boolean?, -- goes through loose pieces without touching them
+	danger: string?, -- no hand behind it: the kind of danger of the arena that this is (Harm)
 	most: number?, met: { [any]: boolean }?, -- how many bodies it may harm, and those it has
 	touchedAt: { [any]: number }, -- when it first touched each body, on the clock of whoever runs it
 	told: { [number]: { [string]: boolean } }, -- kinds of impact already told, by body

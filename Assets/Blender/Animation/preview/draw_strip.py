@@ -207,9 +207,14 @@ def shade(scene):
 
 # The camera of the game: over the player's left shoulder, looking down on them.
 BEHIND, ABOVE, ASIDE, DOWN, FOV = 11.0, 6.7, -1.75, math.radians(20), math.radians(70)
+COLUMNS = 6
 WIDE, TALL = 0.50, 0.56  # of a moment: cut out of the middle of a screen that is 1 high
 LOW, RIGHT = 0.16, 0.10  # how far below and to the right of the middle of the screen that cut lies
-COLUMNS = 6
+FOE = float(os.environ.get("FOE") or 6)  # studs: the same for an opponent who stands so far ahead of the player and faces them
+if "foe" in os.environ.get("VIEWS", ""):
+    LOW, RIGHT = -0.10, 0.07
+    if FOE > 8:  # a monster: nearly the whole screen
+        WIDE, TALL, LOW, RIGHT, COLUMNS = 1.0, 0.86, -0.05, 0.05, 4
 LIGHT = Vector((-0.35, 0.85, 0.40)).normalized()
 
 
@@ -276,7 +281,8 @@ def compare(dumps, kit_name, out):
     for row, (trail, shots) in enumerate(loaded):
         for i, s in enumerate(shots[:count]):
             centre = ((i % columns) * WIDE, -((i // columns) * (len(dumps) * TALL + 0.03) + row * TALL))
-            camera = s["ground"] @ Matrix.Translation((ASIDE, ABOVE, 0)) @ Matrix.Rotation(-DOWN, 4, "X") @ Matrix.Translation((0, 0, BEHIND))
+            viewer = s["ground"] if LOW > 0 else shots[0]["ground"] @ Matrix.Translation((0, 0, -FOE)) @ Matrix.Rotation(math.pi, 4, "Y")
+            camera = viewer @ Matrix.Translation((ASIDE, ABOVE, 0)) @ Matrix.Rotation(-DOWN, 4, "X") @ Matrix.Translation((0, 0, BEHIND))
             here = s["ground"].translation
             draw(tiles, Matrix.Translation(Vector((round(here.x / 2) * 2, 0, round(here.z / 2) * 2))), camera, centre, True)
             for number, m in s["bones"].items():
@@ -331,7 +337,7 @@ def compare(dumps, kit_name, out):
 args = sys.argv[sys.argv.index("--") + 1:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 for at in range(0, len(args), 3):
-    if "|" in args[at] or os.environ.get("VIEWS") == "camera":
+    if "|" in args[at] or os.environ.get("VIEWS") in ("camera", "foe"):
         compare(args[at].split("|"), *args[at + 1:at + 3])
     else:
         strip(*args[at:at + 3])
