@@ -99,6 +99,23 @@ return function(t)
 		end)
 	end)
 
+	t.test("arena: nobody is out of reach on a platform: opponents of a run find the ramp", function()
+		return played(function(P, place, net)
+			expect.truthy(P.run(12, function() return net:GetAttribute("Phase") == "Fight" end)); local began = P.now()
+			P.place(place.center:PointToWorldSpace(Vector3.new(27, 5, -6)) - C, 0); P.run(0.5)
+			local own = P.fighter(); local high = own.character.now.frame.Position.Y; expect.truthy(high - place.center.Y > 3, "the player is up there")
+			local whole = own.character.structure.grid.count
+			expect.truthy(P.run(30, function()
+				for _, f in others(P) do
+					local away = f.character.now.frame.Position - own.character.now.frame.Position
+					if math.abs(away.Y) < 1.5 and (away * FLAT).Magnitude < 12 then return true end
+				end
+				return own.character.structure.grid.count < whole
+			end), "somebody comes up")
+			return string.format("%.1f s after the fight began", P.now() - began)
+		end, "FallenArena")
+	end)
+
 	t.test("arena: the first one walks in, the others run, and nobody gets stuck on the way to a player who goes behind pillars and barricades", function()
 		return played(function(P, place, net)
 			-- behind a pillar, behind a barricade, beside a gate, in the middle

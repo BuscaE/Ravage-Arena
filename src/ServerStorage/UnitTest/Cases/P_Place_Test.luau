@@ -10,7 +10,7 @@ return function(t)
 	local Colosseum = require(Lab.Arenas.Colosseum)
 	local Configure = require(Lab.Arenas.Configure)
 	local Places = require(Lab.Encounters.Places)
-	local Kit = require(Core.Kit)
+	local Kit, Locomotion = require(Core.Kit), require(Core.Locomotion)
 	local expect = t.expect
 	local CENTER = CFrame.new(300, 40, -200) * CFrame.Angles(0, 0.3, 0) -- anywhere, and turned
 	local DT = 1 / 60
@@ -402,6 +402,56 @@ return function(t)
 		return table.concat(said, "; ")
 	end)
 
+	t.test("ground: a ledge is a step or a wall, whatever its height: nobody ends up inside it", function()
+		if not t.here then return "see Studio" end
+		local Arena, Legs = require(Lab.Arena), require(Lab.Legs)
+		local ledges = table.clone(OLD)
+		ledges.items, ledges.obstacles, ledges.entrances, ledges.closed = {}, {}, {}, {}
+		local HIGH = { 0.5, 1.4, 1.5, 1.53, 1.58, 1.62, 1.75, 1.9, 2.05, 3 }
+		ledges.ground = { { at = CFrame.identity, size = Vector3.new(130, 4, 60) } }
+		for i, high in HIGH do -- slabs, up to their middle in the floor
+			table.insert(ledges.ground, { at = CFrame.new(-60 + 10 * i, high, -14), size = Vector3.new(8, 4, 16) })
+		end
+		-- the side of a ramp, 1.75 high where somebody meets it, and its foot
+		local lean = math.atan2(5, 16)
+		table.insert(ledges.ground, { at = CFrame.new(0, 1.75, 16) * CFrame.Angles(0, 0, lean), size = Vector3.new(math.sqrt(281), 1, 8) })
+		return with(function(place, folder)
+			t.here.look(folder)
+			local bodies = Instance.new("Folder"); bodies.Parent = workspace
+			local arena = Arena.new(bodies, { looseCubes = false })
+			local function walk(from, way, n, ahead)
+				local f = arena:spawn({ kit = Kit.get("Player"), frame = place.center * CFrame.new(from), weapon = "Longsword" })
+				local legs = Legs.new(f.character, { exclude = arena.walls, group = arena.group })
+				legs:steer(place.center:VectorToWorldSpace(way), nil, ahead)
+				local aside = 0
+				for _ = 1, n * 60 do
+					arena:step(DT)
+					local p = (place.center:PointToObjectSpace(f.character.now.frame.Position) - from) * Vector3.new(1, 0, 1)
+					aside = math.max(aside, (p - way * p:Dot(way)).Magnitude)
+				end
+				local at = place.center:PointToObjectSpace(f.character.now.frame.Position)
+				arena:remove(f)
+				return at, aside
+			end
+			for i, high in HIGH do
+				local at = walk(Vector3.new(-60 + 10 * i, 0, 0), Vector3.new(0, 0, -1), 1.5)
+				if high <= 1.55 then
+					expect.near(at.Y, high, 0.02, `a step {high} high: {at}`); expect.truthy(at.Z < -8, `{high}: {at}`)
+				else
+					expect.near(at.Y, 0, 0.02, `a wall {high} high: {at}`); expect.truthy(at.Z > -6 + Locomotion.RADIUS - 0.05, `{high}: in front of it, at {at}`)
+				end
+			end
+			local side = walk(Vector3.new(0, 0, 26), Vector3.new(0, 0, -1), 2)
+			expect.near(side.Y, 0, 0.02, `{side}`); expect.truthy(side.Z > 20 + Locomotion.RADIUS - 0.05, `beside the ramp, at {side}`)
+			-- a ramp is no wall to walk round
+			local up, aside = walk(Vector3.new(-16, 0, 16), Vector3.new(1, 0, 0), 1.9, 7)
+			expect.truthy(up.Y > 2 and aside < 0.3, `up the ramp, at {up}, {aside} aside`)
+			arena:clear(); bodies:Destroy()
+			t.here.look(Instance.new("Folder"))
+			return `stops at {side.Z - 20} before the side, at {up} on the ramp`
+		end, CFrame.new(0, 300, 900), ledges)
+	end)
+
 	t.test("configure: a pit that is not in the game is closed", function()
 		local plug = { at = CFrame.new(5, 0, 5), size = Vector3.new(6, 1, 6) }
 		local pit = { id = "Pit1", kind = "Pit", at = CFrame.new(5, 0, 5), size = Vector3.new(6, 6, 6), plug = plug }
@@ -679,6 +729,48 @@ return function(t)
 			expect.equal(played("snap"), 2); expect.truthy(dust > 0)
 			ArenaView.new(nil, nil, find):frame(now) -- without effects and sound
 		end)
+	end)
+
+	t.test("view: every door opens the way its piece says and shuts again, bars and leaves, whichever way the gate looks", function()
+		local ArenaView = require(game:GetService("StarterPlayer").StarterPlayerScripts.ArenaView)
+		local HazardMotion = require(game:GetService("ReplicatedStorage").VoxelNet.HazardMotion)
+		local ArenaPiece = require(Lab.ArenaPiece)
+		local told = {}
+		for _, name in { "Gate", "FortGate", "SideDoor", "HallDoor", "HallUpperDoor", "HallDock", "BlastDoor", "ShaftDoor", "Cleft" } do
+			local at = CFrame.new(40, 7, -90) * CFrame.Angles(0, 0.8, 0)
+			local gate = ArenaPiece.build(name, at)
+			local folder = Instance.new("Folder"); gate.Parent = folder
+			gate:SetAttribute("Up", false); gate:SetAttribute("Since", 0)
+			local heard = {}
+			local view = ArenaView.new(nil, { play = function(_, what) table.insert(heard, what) end }, function(tag) return if tag == GateMotion.TAG then { gate } else {} end)
+			local rest, moving = {}, {}
+			for _, d in gate:GetDescendants() do
+				if d:IsA("BasePart") then
+					rest[d] = d.CFrame
+					local group = d.Parent
+					local move = { by = group:GetAttribute("by"), about = group:GetAttribute("about"), axis = group:GetAttribute("axis"), turn = group:GetAttribute("turn") }
+					if group ~= gate and (move.by or move.turn) then
+						moving[d] = at * HazardMotion.moved(move, 1) * at:Inverse() * d.CFrame
+					elseif group.Name == "Grille" then
+						moving[d] = d.CFrame + Vector3.yAxis * GateMotion.LIFT
+					end
+				end
+			end
+			expect.truthy(next(moving) ~= nil, `{name}: something of it moves`)
+			local function run(since, seconds) for i = 0, math.round(seconds * 60) do view:frame(since + i / 60) end end
+			local function off(part, wanted) return (part.CFrame.Position - wanted.Position).Magnitude + (part.CFrame.LookVector - wanted.LookVector).Magnitude end
+			run(100, 0.1)
+			for d, home in rest do expect.near(off(d, home), 0, 1e-3, `{name}: shut`) end
+			gate:SetAttribute("Up", true); gate:SetAttribute("Since", 200); run(200, GateMotion.RISE + 0.1)
+			local count = 0
+			for d, home in rest do expect.near(off(d, moving[d] or home), 0, 1e-2, `{name}: {d.Name} when it is open`); count += if moving[d] then 1 else 0 end
+			local opened = #heard; expect.truthy(opened > 0, `{name}: it is heard`)
+			gate:SetAttribute("Up", false); gate:SetAttribute("Since", 300); run(300, GateMotion.FALL + 0.1)
+			for d, home in rest do expect.near(off(d, home), 0, 1e-2, `{name}: shut again`) end
+			expect.truthy(#heard > opened, `{name}: it is heard as it shuts`)
+			table.insert(told, `{name} {count}`)
+		end
+		return `parts that move: {table.concat(told, ", ")}`
 	end)
 
 	-- With real fighters, who are only held up by what t.here.walls says outside Studio.

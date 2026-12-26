@@ -7,6 +7,7 @@
 local Posture = require(script.Parent.Posture)
 local Skeleton = require(script.Parent.Skeleton)
 local Gait = require(script.Parent.Gait)
+local Library = require(script.Parent.Library)
 local Strain = require(script.Parent.Strain)
 local Moves = require(script.Parent.Moves)
 local Rig = require(script.Parent.Parent.Rig)
@@ -21,6 +22,7 @@ export type Animator = {
 	gait: ((State, Vector3, number, number) -> number)?,
 	STRIDE: number, shift: number?, -- studs by which bones are moved besides being turned, in all
 	fall: number?, -- seconds a dying body is posed before physics takes over
+	beats: ((State) -> { [string]: number })?, crash: ((Pose.Action) -> number?)?, -- see Pose.Kit
 }
 
 local MOVED = 0.55 -- leg lengths the pelvis is moved at most, in all
@@ -51,6 +53,9 @@ local Biped = {}
 
 function Biped.new(spec: Spec): Animator
 	local k = Skeleton.new(spec)
+	if spec.name and Library.own(spec.name .. "_Idle") then
+		k.kind = spec.name
+	end
 	local accel = Locomotion.params(spec.name or "").brake
 
 	local function animate(s: State): (Rig.Poses, number?, { [string]: CFrame }?)
@@ -64,10 +69,11 @@ function Biped.new(spec: Spec): Animator
 				vel -= carried * (math.clamp(vel:Dot(carried) / speed, 0, speed) / speed)
 			end
 		end
-		local pace = Gait.pace(k.leg, vel, s.turn)
+		local pace = Gait.pace(k, vel, s.turn)
 		Strain.of(s, pace, strain)
 		local legs = Gait.base(k, s, vel, pace, base)
 		Strain.add(strain, base)
+		Gait.knuckles(k, s, vel, pace, base)
 		local p = base
 		if action then
 			p = now
@@ -78,14 +84,32 @@ function Biped.new(spec: Spec): Animator
 		return locals, if #s.supports > 0 then low else 0, grips
 	end
 
+	-- Second in which a monster's weight comes down on the ground in this action.
+	local function crash(a: Pose.Action): number?
+		local name = if a.kind == "Attack" then `{a.weapon}_{a.move}` elseif a.kind == "Death" then `{k.kind}_Death` else nil
+		if not k.kind or not name or not Library.own(name) then
+			return nil
+		end
+		local down = Library.get(name).info.Down
+		if not down or a.kind == "Death" then
+			return down
+		end
+		local struck = a.startup + Weapons.get(a.weapon).moves[a.move :: string].active
+		return struck + (down - 2) * (a.duration - struck)
+	end
+
 	return {
 		animate = animate,
+		beats = function(s: State): { [string]: number }
+			return Gait.beats(k, s)
+		end,
+		crash = crash,
 		gait = function(state: State, _move: Vector3, _turn: number, dt: number): number
-			return Gait.advance(k.leg, state.vel, state.turn, dt)
+			return Gait.advance(k, state.vel, state.turn, dt)
 		end,
 		STRIDE = 1.8 * k.leg,
 		shift = MOVED * k.leg,
-		fall = FALL,
+		fall = if k.kind and Library.own(`{k.kind}_Death`) then Library.get(`{k.kind}_Death`).length else FALL,
 	}
 end
 

@@ -224,16 +224,73 @@ return function(t)
 			local state = P.state(); expect.equal(state.match.mode, "Duel"); expect.equal(state.match.hazards, false); expect.equal(state.course.goal, 2)
 			expect.truthy((at(body(a)) - at(body(b))).Magnitude > 20, "far apart"); expect.equal(P.game.binding:fighterOf(a.player).safe, true)
 			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.1); expect.equal(P.game.binding:fighterOf(a.player).safe, false)
+			-- before the next one b runs, rolls and strikes, and gets nowhere; guard and weapon are free
 			c = P.join("c"); P.run(1); expect.equal(P.role(c), "Queue"); expect.equal(body(c), nil)
 			P.game.probe("cut", b.world.yourId, "Neck"); expect.truthy(P.run(1, function() return P.phase() == "Round" end)); expect.equal(P.state().course.won, a.player.UserId)
 			local first = a.world.yourId
 			expect.truthy(P.run(6, function() return P.phase() == "Ready" end)); P.run(1); expect.truthy(body(a) and body(b) and a.world.yourId ~= first, "both anew")
-			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.5); P.game.probe("cut", b.world.yourId, "Neck")
+			local own = P.game.binding:fighterOf(b.player); local root = b.player.Character.HumanoidRootPart; local from, way = own.character.now.frame.Position, root.CFrame.LookVector
+			local function intend(kind, move, more)
+				b.seq += 1
+				local intent = { seq = b.seq, kind = kind, move = move, pitch = 0 }
+				for k, v in more or {} do intent[k] = v end
+				P.game.fire("Intent", b.player, Protocol.encodeIntent(intent)); P.run(0.1); return own.character.now.action
+			end
+			expect.equal(intend("Roll", 0, { yaw = 0, facing = 0 }), nil); expect.equal(intend("Attack", table.find(Protocol.MOVES, "Slash")), nil)
+			local action = intend("GuardUp", 0); expect.equal(action and action.kind, "Guard"); intend("GuardDown", 0)
+			for _ = 1, 60 do root.CFrame += way * 0.2; P.run(1 / 60) end
+			expect.equal(P.phase(), "Ready"); expect.truthy(((own.character.now.frame.Position - from) * Vector3.new(1, 0, 1)).Magnitude <= 2.1, "nobody leaves their place")
+			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.5)
+			from = own.character.now.frame.Position; for _ = 1, 60 do root.CFrame += way * 0.2; P.run(1 / 60) end
+			expect.truthy(((own.character.now.frame.Position - from) * Vector3.new(1, 0, 1)).Magnitude > 8, "now they do")
+			action = intend("Attack", table.find(Protocol.MOVES, "Slash")); expect.equal(action and action.kind, "Attack", "now it does")
+			P.game.probe("cut", b.world.yourId, "Neck")
 			expect.truthy(P.run(8, function() return P.state().stage == "Results" end), "it is over")
 			local r = P.state().results; expect.equal(r.why, "Goal"); expect.equal(r.winner, a.player.UserId); expect.equal(r.lines[1].rounds, 2); expect.equal(#r.lines, 2)
 			-- somebody has waited: the next one is theirs
 			expect.truthy(P.run(20, function() return P.role(c) == "In" end), "the third one's turn")
 			return `{#P.game.arena.fighters} bodies at the end`
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
+	t.test("server: what a player's own blows and guard do is counted: limbs once each, parries, and nothing for a limb lost otherwise", function()
+		local P = play("Duel")
+		local ok, why = pcall(function()
+			local a, b = P.join("a"), P.join("b")
+			expect.truthy(P.run(12, function() return P.phase() == "Fight" end)); P.run(0.2)
+			local G, arena = P.game, P.game.arena
+			local me, tally = G.binding:fighterOf(a.player), G.host.session.tally.entries
+			local function before(weapon)
+				return arena:spawn({ kit = me.character.kit, kitName = "Player", frame = me.character.now.frame * CFrame.new(0, 0, -3.5) * CFrame.Angles(0, math.pi, 0), weapon = weapon })
+			end
+			-- blows that take arms and legs
+			local taken, dead = 0, 0
+			for _, move in { "Backslash", "Slash", "Chop" } do
+				local other = before("Longsword"); P.run(0.2)
+				for _ = 1, 3 do
+					if other.status.alive then arena:request(me, { kind = "Attack", move = move, pitch = 0.3 }, 0.001); P.run(1.6) end
+				end
+				for _, works in other.status.limbs do taken += if works then 0 else 1 end
+				dead += if other.status.alive then 0 else 1
+				arena:remove(other); P.run(0.2)
+			end
+			expect.truthy(taken > 0, "a limb was taken"); expect.equal(tally[a.player.UserId].limbs, taken); expect.equal(tally[a.player.UserId].kills, dead)
+			-- a guard raised as the blow comes
+			local met, impact = 0, arena.listener.impact
+			arena.listener.impact = function(e) met += if e.kind == "Parried" and e.on == me.id then 1 else 0; impact(e) end
+			for i = 1, 12 do
+				local other = before("Longsword"); P.run(0.3)
+				arena:request(other, { kind = "Attack", move = "Slash", pitch = 0 }); P.run(0.1 + i * 0.04)
+				arena:request(me, { kind = "GuardUp", move = "Left", pitch = 0 }, 0.001); P.run(0.8)
+				arena:request(me, { kind = "GuardDown" }, 0.001); arena:remove(other); P.run(0.6)
+				if met > 1 then break end
+			end
+			expect.truthy(met > 0, "one was parried"); expect.equal(tally[a.player.UserId].parries, met); expect.equal(tally[b.player.UserId].parries, 0)
+			G.probe("cut", G.binding:fighterOf(b.player).id, "LeftForearm"); P.run(0.2); expect.equal(tally[a.player.UserId].limbs, taken, "nobody's")
+			return `{taken} limbs, {dead} felled, {met} parried`
 		end)
 		P.stop()
 		if not ok then error(why, 0) end

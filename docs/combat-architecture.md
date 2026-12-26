@@ -152,6 +152,15 @@ the arm. For 3 s nobody can seize them again.
   Whoever moves the body reports a wall once; that sets `stopAt`, and they fall straight down from there. Nothing else ends such a fall.
 - `Listener.held(fighter, by?)` tells when it begins and when it ends (`by` nil). The impact `Grab` comes once, with `on`.
 
+### Moves that carry their body along
+`Move.rush = { distance, lift, crash }`: through its active window the body covers `distance` straight ahead, in an arc `lift` high. Its boxes
+are in the frame of the body, from the ground between its feet, not in that of a hand. It aims while it warns and holds its line
+shortly before it starts. It goes through other bodies and strikes each of them once and at once (`World.hold`, as with a danger).
+- `DamageProfile.fells`: whoever is struck lies on their back (`Knockdown`), except from a weight of 2 on.
+- **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
+  `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
+- With a leg lost it is refused ("needs all legs").
+
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
@@ -195,12 +204,14 @@ the player looks (protocol 5), and the ride starts where the player is by then, 
 long as the clock says, so a ride's time never goes back, and the capsule goes back to the Humanoid only in a step that holds
 nothing of the ride any more: either mistake was worth a stud and more on a busy machine.
 
-**A player in somebody's hand** (`Grabs`, message `held` of protocol 6): the server alone says where the body is. The client
+**A player in somebody's hand** (`Grabs`, message `held`): the server alone says where the body is. The client
 draws its own body from the server's motion, like everybody else's, and puts its capsule there every frame (`Mover.hang`), so
 the camera goes along and a throw begins from the right place. `Follow` takes the capsule for where it is (`MovementGuard.trust`)
 as long as the body is held, thrown or falling: it comes a round trip later. A throw is a ride like a dash and ends the same
 way; whoever is more than 4 studs off then is put where the body is. A body whose capsule is gone falls all the same
-(`Follow.alone`).
+(`Follow.alone`). When it is let go of, the server says where that was and which way it looked (`held` without a hand, `from`,
+protocol 7), together with the fall: the way of a throw is told from the body's own facing, and in the hand that turns half
+round in a tenth of a second. A client that went by its own picture, one long frame old, threw the capsule 32 studs away.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
@@ -294,6 +305,42 @@ a wave's targets, no giant's blow, no quake, no guard, no parry; two swings pass
 
 A quake throws everybody on the ground within its radius, except who is in the air or has rolled: from `evadeFrom` of a roll until
 0.35 s after it. Such blows are announced for about a second, so the roll that answers them is over when they land.
+
+### What a blow shows
+`Feedback.KINDS` has one recipe per kind; `CombatFeel` carries it out on every screen, with the direction of the blow. Heavier weapons
+sound lower and louder and hang longer (x 0.75 at heft 0, x 1.25 at 1). `Q_Feedback_Test` holds any two kinds apart: always by ear, and by
+eye or hand as well, in at least 3 of 8 ways.
+
+| what happens | ear (recording at its speed) | eye | the weapon hangs | camera of the striker | struck body, if nothing came off | shown to the striker |
+|---|---|---|---|---|---|---|
+| light blade, flesh | cut 1.15 | 3 sparks, the wound itself | 45 ms | in, 0.5 | - | at the touch |
+| heavy blade (heft from 0.5) | cut 0.85, crush 1.3 | 5 sparks, 3 dust | 90 | in, 1 | - | at the touch |
+| hammer | crush 0.9 | 2 sparks, 10 dust | 110 | in, 1.3, ground 0.15 | - | at the touch |
+| armour | clash 1.35, snap 1.5 | 14 sparks, small ring | 50 | thrown back, 0.9 | sways 0.25 | at the touch |
+| plate breaks off | snap 0.7, crush 1.15 | 12 sparks, 16 chips, 10 dust, wide ring | 80 | in, 1.1, ground 0.25 | - | server |
+| shield | crush 1.25, clash 0.7 | 5 sparks, 8 dust | 70 | back, 1 | sways 0.45 | at the touch |
+| block | clash 0.85, step 0.8 | 10 sparks | 60 | back, 0.7 | sways 0.35 | when steel meets steel |
+| parry | clash 1.75, snap 1.7 | 18 sparks, ring, the brightest flash | 120, both | back, 0.8 | stagger of the striker | as a block, then the server |
+| clash | clash 1.15, draw 1.5 | 22 sparks, flash | 80, both | back, 1 | both sway 0.3 | when steel meets steel, else server |
+| limb off | cut 0.7, crush 1.55, snap 0.8 | 30 chips, 5 dust, ring | 140 | in, 1.5, ground 0.35 | - | server |
+| stuck in a monster | crush 0.75, draw 0.55 | 4 chips, 4 dust | 130 | back, 0.9 | - | as a cut, then the server |
+| danger of the arena | as its kind, and a thud no weapon has; what burns hisses | as its kind, 8 dust more, ground 0.15 more | - | - | - | server |
+
+Whoever is struck gets the jolt with 1.7 instead of 1, along the blow. Watchers see and hear the same, without a jolt; the ground's part
+fades over 45 studs, sound over 90. Everybody but the striker is shown a blow in the moment in which the blade is drawn touching.
+
+**The striker does not wait.** `Contact` looks for the first body, armour, shield, guard or live blade on the way of the drawn weapon since
+the frame before, and that is shown at once. A guard that is still rising here, but will be up when the blow is judged, counts as
+steel. Then:
+- At what will most likely stop it (steel, iron that endures it, a blunt blow, flesh that clings) the weapon hangs until the
+  server's word, at most 0.12 s. A word that says otherwise lets it go on, and it makes good the time.
+- If the server says the same kind, nothing is shown again. If it says another, only what that has more is shown: sounds not heard yet,
+  the missing sparks, the rest of the jolt. A blow that throws back jolts in full even after one that fell in.
+- A swing that was stopped has gone on here for a moment. The recoil starts from where the weapon is drawn, and the difference
+  is lost in it over 0.2 s.
+- What cannot be taken back is never guessed: a wound, a limb, a broken plate, a parry come from the server only.
+- A loose piece is heard at half volume and holds nothing: a blow that missed must not feel like a hit.
+Hanging, swaying and recoil are pictures; no time of the server moves.
 
 ## Decisions
 Taken by the lead where the specification left room; none was confirmed by the user. Each can be changed on its own.

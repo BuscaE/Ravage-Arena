@@ -5,7 +5,8 @@
 --
 -- The game never waits for it. What has been done is known here at once and written when the store lets it; it is added to
 -- whatever stands there (UpdateAsync), so it does not matter whether that had been read before, or what another server wrote.
--- Where nothing can be saved (Studio without access, an unpublished place) it lasts as long as the server.
+-- Where nothing can be saved (Studio without access, an unpublished place) it lasts as long as the server; that is found out
+-- with one call, because the engine writes a warning for every one that fails.
 
 export type Kept = {
 	version: number,
@@ -19,6 +20,7 @@ export type Io = {
 	store: Store?, -- nil: nothing can be saved
 	now: () -> number, wait: (seconds: number) -> (), spawn: (() -> ()) -> (),
 	warn: (text: string) -> (),
+	doubtful: boolean?, -- perhaps nothing can be saved here at all: if the first call fails, no other is made
 }
 -- What one player has done.
 export type Deed = { mode: string, difficulty: string, wave: number, kills: number, monsters: number, won: boolean }
@@ -27,7 +29,9 @@ type Person = {
 	undone: { Deed }, -- not written yet
 	writing: boolean, wrote: number, reading: boolean,
 }
-type Fields = { io: Io, people: { [number]: Person }, told: boolean, closing: boolean }
+type Fields = { io: Io, people: { [number]: Person }, told: boolean, closing: boolean,
+	asking: boolean, sure: boolean, shut: boolean, -- where it is doubtful: somebody finds out; it works; it does not
+}
 
 local Records = {}
 Records.__index = Records
@@ -40,7 +44,7 @@ Records.PAUSE = 6 -- seconds between two writes for the same player
 local AGAIN = 2 -- seconds until the next try, and twice as long each time
 
 function Records.new(io: Io): Records
-	return setmetatable({ io = io, people = {}, told = false, closing = false } :: Fields, Records)
+	return setmetatable({ io = io, people = {}, told = false, closing = false, asking = false, sure = not io.doubtful, shut = false } :: Fields, Records)
 end
 
 function Records.key(id: number): string
@@ -97,6 +101,21 @@ end
 
 -- Tries until it works. False: it did not.
 local function try(self: Records, what: () -> ()): boolean
+	while self.asking do
+		self.io.wait(0.1)
+	end
+	if self.shut then
+		return false
+	end
+	if not self.sure then
+		self.asking = true
+		local ok, reason = pcall(what)
+		self.asking, self.sure, self.shut = false, ok, not ok
+		if not ok then
+			self.io.warn(`nothing is saved here: {reason}`)
+		end
+		return ok
+	end
 	local pause, why = AGAIN, nil :: any
 	for _ = 1, Records.TRIES do
 		local ok
@@ -107,7 +126,7 @@ local function try(self: Records, what: () -> ()): boolean
 		self.io.wait(pause)
 		pause *= 2
 	end
-	if not self.told then -- once is enough: in Studio it is always so
+	if not self.told then -- once is enough
 		self.told = true
 		self.io.warn(`records are not saved: {why}`)
 	end
@@ -117,7 +136,7 @@ end
 -- A player has come: what is known of them. Returns at once.
 function Records.load(self: Records, id: number)
 	local store, p = self.io.store, person(self, id)
-	if not store or p.reading then
+	if not store or self.shut or p.reading then
 		return
 	end
 	p.reading = true
@@ -138,7 +157,7 @@ end
 
 local function write(self: Records, id: number, p: Person)
 	local store = self.io.store
-	if not store or p.writing or #p.undone == 0 then
+	if not store or self.shut or p.writing or #p.undone == 0 then
 		return
 	end
 	p.writing = true
@@ -198,7 +217,7 @@ function Records.finish(self: Records, seconds: number): boolean
 			write(self, id, p)
 			open = open or p.writing
 		end
-		if not open or not self.io.store then
+		if not open or not self.io.store or self.shut then
 			return true
 		elseif self.io.now() >= ends then
 			return false
@@ -229,7 +248,7 @@ function Records.open(): Records
 		warn("[Records] nothing is saved here:", found)
 	end
 	return Records.new({
-		store = store, now = os.clock, spawn = task.spawn :: any,
+		store = store, now = os.clock, spawn = task.spawn :: any, doubtful = game:GetService("RunService"):IsStudio(),
 		wait = function(seconds: number)
 			task.wait(seconds)
 		end,
