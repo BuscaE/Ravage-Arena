@@ -15,6 +15,7 @@ Source conventions, all optional, stored in the .blend:
   object["kit_paint"]   closed shell that only recolours cells (I-pose space); object["kit_bone"] limits it
   scene["kit_hide"]     space separated bones whose skinned cells are dropped, to be replaced by parts
   material["srgb"] = [r, g, b], material["roblox"] = Enum.Material name
+  material["toughness"] = 1 to 255, material["plate"] = name of the armour plate   (contract: "Toughness", "Plate")
 """
 import argparse
 import json
@@ -85,7 +86,17 @@ def paint_of(material):
     else:
         bsdf = next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
         rgb = tuple(linear_to_srgb(v) for v in bsdf.inputs["Base Color"].default_value[:3])
-    return (*rgb, str(material.get("roblox", "SmoothPlastic")))
+    paint = (*rgb, str(material.get("roblox", "SmoothPlastic")))
+    # Entries of ordinary paint stay four fields long, so nothing changes for a kit without armour.
+    toughness, plate = material.get("toughness"), str(material.get("plate", ""))
+    if toughness is None and not plate:
+        return paint
+    toughness = 100 if toughness is None else int(toughness)
+    if not 1 <= toughness <= 255:
+        raise KitError(f"{material.name}: toughness {toughness} is not between 1 and 255")
+    if plate and not plate.isalnum():
+        raise KitError(f"{material.name}: plate '{plate}' is not a plain name")
+    return (*paint, toughness, plate) if plate else (*paint, toughness)
 
 
 # --- Source ------------------------------------------------------------------------------------
@@ -338,6 +349,33 @@ def contacts(cells, inner, outer):
                for n in neighbours(k) if n in cells and NAMES[cells[n][0]] in outer)
 
 
+def plate_of(paint):
+    return paint[5] if len(paint) > 5 else None
+
+
+def check_plates(cells):
+    """A plate falls off as one piece, and nothing but the plate falls: it is one patch on one bone, and the body
+    underneath is whole without it. Joints are measured without plates, which hold nothing on."""
+    broken, plates = [], {}
+    for key, (bone, paint) in cells.items():
+        if plate_of(paint):
+            plates.setdefault(plate_of(paint), {})[key] = NAMES[bone]
+    for name, mine in sorted(plates.items()):
+        if len(components(mine)) > 1:
+            broken.append(f"plate {name} is {[len(p) for p in components(mine)]} separate patches")
+        if len(set(mine.values())) > 1:
+            broken.append(f"plate {name} spans the bones {sorted(set(mine.values()))}")
+        rest = components({k: v for k, v in cells.items() if k not in mine})
+        if len(rest) > 1:
+            broken.append(f"without plate {name} the body falls apart: " + ", ".join(
+                f"{len(p)} cells ({NAMES[cells[p[0]][0]]} at {p[0]})" for p in rest[1:5]))
+    flesh = {k: v for k, v in cells.items() if not plate_of(v[1])}
+    for joint, n in cross_sections(flesh).items():
+        if n < 6:
+            broken.append(f"{joint} has {n} faces of flesh under the plates (need 6)")
+    return broken, {name: len(mine) for name, mine in sorted(plates.items())}
+
+
 def cross_sections(cells):
     core = {"Pelvis", "Torso"}
     out = {}
@@ -451,6 +489,32 @@ def assemble(cells, pos, ground, size, flesh):
             "cells": " ".join(runs), "grid": grid}
 
 
+def count_parts(grid):
+    """Boxes the game covers the undamaged body with: the merging of VoxelView.cover (x, then y, then z)."""
+    todo, count = dict(grid), 0
+    for x, y, z in sorted(grid, key=lambda k: (k[2], k[1], k[0])):
+        look = todo.get((x, y, z))
+        if look is None:
+            continue
+        sx = sy = sz = 1
+        while todo.get((x + sx, y, z)) == look:
+            sx += 1
+        while all(todo.get((x + i, y + sy, z)) == look for i in range(sx)):
+            sy += 1
+        while all(todo.get((x + i, y + j, z + sz)) == look for i in range(sx) for j in range(sy)):
+            sz += 1
+        for i in range(sx):
+            for j in range(sy):
+                for k in range(sz):
+                    todo[(x + i, y + j, z + k)] = None
+        count += 1
+    return count
+
+
+def field(v):
+    return f'"{v}"' if isinstance(v, str) else str(v)
+
+
 def number(v):
     return str(int(v)) if v == int(v) else str(v)
 
@@ -466,7 +530,7 @@ def write_module(path, name, size, data):
     lines += ["\t},", "\tgrips = {"]
     lines += [f"\t\t{hand} = {{ {triple(c)} }}," for hand, c in data["grips"].items()]
     lines += ["\t},", "\tpalette = {"]
-    lines += [f'\t\t{{ {r}, {g}, {b}, "{m}" }},' for r, g, b, m in data["palette"]]
+    lines += [f"\t\t{{ {', '.join(field(v) for v in paint)} }}," for paint in data["palette"]]
     lines += ["\t},", f"\tflesh = {data['flesh']},", f'\tcells = "{data["cells"]}",', "}", ""]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
@@ -486,6 +550,8 @@ def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2
     def build(cell):
         cells, ground = voxelize(solids, decals, heads, rot, pos, cell, hidden)
         result = check(cells, pos, ground, cell)
+        broken, result["plates"] = check_plates(cells)
+        result["broken"] += broken
         result["joint_cores"] = plug_joints(cells, pos, ground, cell) if cores else {}
         late = enforce_gaps(dict(cells), pos, ground, cell)
         if late:
@@ -504,6 +570,7 @@ def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2
     data = assemble(cells, pos, ground, size, flesh)
     result["grid"] = list(data["size"])
     result["palette"] = len(data["palette"])
+    result["parts"] = count_parts(data["grid"])
     result["height_studs"] = round(data["size"][1] * size, 2)
     if len(data["palette"]) > 100:
         result["broken"].append("palette has more than 100 entries")
@@ -513,8 +580,8 @@ def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2
         os.makedirs(os.path.dirname(report_path), exist_ok=True)
         with open(report_path, "w", encoding="utf-8") as fh:
             json.dump(report, fh, indent=1)
-    summary = {k: result[k] for k in ("voxel", "occupied", "exposed", "grid", "palette", "carved_for_gaps",
-                                      "specks_removed", "cross_sections", "broken")}
+    summary = {k: result[k] for k in ("voxel", "occupied", "exposed", "grid", "palette", "parts", "height_studs", "carved_for_gaps",
+                                      "specks_removed", "cross_sections", "plates", "broken")}
     print("KIT", name, json.dumps(summary))
     for o in report["other_sizes"]:
         print("KIT_SIZE", o["voxel"], o["occupied"], o["carved_for_gaps"], o["broken"] or "rules hold")

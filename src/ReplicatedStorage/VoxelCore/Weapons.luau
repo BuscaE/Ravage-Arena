@@ -5,7 +5,7 @@
 export type Box = { size: Vector3, offset: CFrame }
 export type DamageProfile = {
 	id: string, kind: "Cut" | "Blunt",
-	damage: number, -- durability removed per contacted voxel (a sound one has 100); blades take 255 and so destroy
+	damage: number, -- durability removed per contacted voxel: flesh has 100, armour more (toughness of its paint)
 	minSpeed: number, -- studs/s of blade relative to the voxel; slower contact does nothing
 	mass: number, impulse: number, -- striking mass and the 0..1 share of momentum passed to loose bodies
 	stagger: number, -- seconds the struck fighter is staggered; 0 = only the damage matters
@@ -283,12 +283,14 @@ local KIT_BLOCKS = table.clone(SWORD_BLOCKS)
 KIT_BLOCKS.Kesa = "Diagonal"
 -- END fitted guard tables
 
-local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
-local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
-local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 255, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
+-- Flesh goes at once; armour of 200 cracks under the first cut and gives way to the second at the same place.
+local BLADE = 130
+local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
+local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
+local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 100, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
 
-local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
-local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
+local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
+local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
 local HAMMER_HEAD = 1.7 * 0.72 * 0.72 -- cubic studs
 local HAMMER_SWING: DamageProfile = {
 	id = "HammerSwing", kind = "Blunt", damage = 100, minSpeed = 10, mass = 9, impulse = 1, stagger = 0.6, shove = 18,

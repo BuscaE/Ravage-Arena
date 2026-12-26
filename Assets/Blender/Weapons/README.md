@@ -18,6 +18,16 @@ blender --background --factory-startup --python-exit-code 1 --python export_weap
 blender --background --factory-startup --python-exit-code 1 --python review.py -- Katana
 ```
 
+`../blender.sh Katana/build.py` does the same with less noise.
+
+| weapon | bearer | main grip, second hand | what it is |
+|---|---|---|---|
+| Longsword, Katana, Hammer | player, Champion | see `Weapons.luau` | |
+| Gladius | Gladiator | one hand | broad leaf blade, tip at 3.2 |
+| TwinBlades | Assassin | one in each hand, same model | bends 17 degrees into the cut (+X), tip at 2.4 |
+| Spear | Sentinel | one hand; 2.4 of wood and iron stick out behind | leaf head from 3.5 to 5.0 |
+| Cleaver | Executioner | two, the second 1.15 behind | widens to a weighted end at 5.5 |
+
 A change made by hand in the `.blend` is exported too, but the next run of `build.py` overwrites it.
 
 The exporter refuses anything that is not an exact Block, Wedge or Cylinder: modifiers, parents, object scale, moved
