@@ -82,12 +82,16 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		end
 		return self:stateAt(alpha, rewind).frame.Position
 	end
+	-- As with a guard, it counts in either view: now, or in the past that the attacker saw.
 	structure.evades = function(alpha: number, rewind: number?): boolean
-		if not self.now.action and not self.prev.action and (rewind or 0) == 0 then
+		local now = self:stateAt(alpha)
+		if CombatState.evading(now.action, now.actionT) then
+			return true
+		elseif (rewind or 0) == 0 then
 			return false
 		end
-		local state = self:stateAt(alpha, rewind)
-		return CombatState.evading(state.action, state.actionT)
+		local seen = self:stateAt(alpha, rewind)
+		return CombatState.evading(seen.action, seen.actionT)
 	end
 	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
 	-- Without its head a body on its feet still folds up; one cut in two or without legs simply falls.

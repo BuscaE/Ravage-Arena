@@ -118,11 +118,13 @@ return function(t)
 
 	t.test("roll: a blade that arrives inside its window misses for good, before and after it cuts", function()
 		local out = {}
-		for rtt, first in { [0] = -2, [0.16] = -14 } do -- a distant attacker sees the past, so there one has to roll earlier
+		-- round trip, the first wait to try, and how far back the attacker's targets are posed (capped by Config.MaxRewind)
+		for _, case in { { 0, -2, 0 }, { 0.08, -8, 0.11 }, { 0.16, -11, 0.15 } } do
+			local rtt, first, rewind = case[1], case[2], case[3]
 			local windows = {}
 			-- the victim stays where it is, so only the window can save it
 			local row = {}
-			for wait = first, first + 21 do
+			for wait = first, first + 20 + math.ceil(rewind / DT) do
 				local s = duel(3.3)
 				local function attack() assert(s.arena:request(s.a, { kind = "Attack", move = "Slash", pitch = -0.1 }, rtt)) end
 				local function roll() s.arena:request(s.v, { kind = "Roll", yaw = 0 }) end -- refused when the blade was faster
@@ -132,14 +134,18 @@ return function(t)
 				s.run(40)
 				expect.truthy(s.evaded <= 1, "told once")
 				expect.equal(s.lost > 0, s.touched > 0)
+				-- o: missed for good; x: hit; +: hit, and the rest of the swing evaded
 				table.insert(row, if s.evaded > 0 and s.lost == 0 then "o" elseif s.evaded > 0 then "+" else "x")
 				if s.evaded > 0 and s.lost == 0 then table.insert(windows, wait) end
 				s.done()
 				if wait % 8 == 0 then task.wait() end
 			end
 			local size = #windows * DT
-			-- the blade's touch is one moment: every start from evadeTo to evadeFrom before it saves the body
-			expect.near(size, ROLL.evadeTo - ROLL.evadeFrom, 0.035, `rtt {rtt}: {table.concat(row)}`)
+			-- The blade's touch is one moment in each of the two views: a roll saves the body when it was in its window in
+			-- either, and in no other case.
+			local most = ROLL.evadeTo - ROLL.evadeFrom + rewind
+			expect.truthy(size <= most + DT and size >= most - 0.05, `rtt {rtt}: {size} s of {most}: {table.concat(row)}`)
+			expect.truthy(row[1] ~= "o" and row[#row] ~= "o", `rtt {rtt}: too early and too late are hit: {table.concat(row)}`)
 			expect.equal(windows[#windows] - windows[1] + 1, #windows, "without holes")
 			table.insert(out, `rtt {rtt}: {table.concat(row)}`)
 		end
