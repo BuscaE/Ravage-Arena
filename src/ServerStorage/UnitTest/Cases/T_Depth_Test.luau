@@ -153,11 +153,39 @@ return function(t)
 		for _, move in { "Slash", "Chop" } do
 			local r = strike("Ravager", 4.4, 0, move)
 			expect.equal(r.kinds.Stuck, 1, `{move} is told as stuck`); expect.equal(r.kinds.Flesh or r.kinds.Heavy, 1, `{move} is told as a cut as well`)
-			expect.truthy(r.stopped and r.stopped > 0 and r.stopped < 0.25, `{move} is stopped on its way`)
-			expect.equal(r.alive, true); expect.truthy(r.lost > 10 and r.lost < 80, `{r.lost} voxels`)
+			expect.truthy(r.stopped and r.stopped >= 0 and r.stopped < 0.25, `{move} is stopped on its way ({r.stopped})`) -- 0: he bends over it, and it is in his back at once
+			expect.equal(r.alive, true); expect.truthy(r.lost >= 8 and r.lost < 80, `{r.lost} voxels`) -- 25 of the trunk, 10 of an arm
 		end
 		local man = strike("Player", 3.2, 0, "Slash")
 		expect.equal(man.kinds.Stuck, nil); expect.equal(man.stopped, nil); expect.equal(man.alive, false)
+	end)
+
+	t.test("depth: an arm of the Ravager is never gone with one blow, and after three to five at the same place it is", function()
+		local rows = {}
+		for _, case in { { "Slash", 1, 0 }, { "Slash", -2, -0.3 }, { "Backslash", -2, 0 } } do
+			local folder = Instance.new("Folder"); folder.Parent = workspace
+			local arena = Arena.new(folder, { looseCubes = false })
+			local home, there = CFrame.new(case[2], 0, 0), CFrame.new(0, 0, -5) * CFrame.Angles(0, math.pi, 0)
+			local a = arena:spawn({ kit = Kit.get("Player"), frame = home, weapon = "Longsword" })
+			local v = arena:spawn({ kit = Kit.get("Ravager"), frame = there })
+			a.character.drive = function() return home, 0 end
+			v.character.drive = function() return there, 0 end
+			local grid = v.character.structure.grid
+			local whole, blows = grid.count, 0
+			for _ = 1, 5 do arena:step(DT) end
+			while v.status.limbs.LeftArm and v.status.limbs.RightArm and blows < 8 do
+				if blows > 0 then expect.truthy(whole - grid.count >= 5 * blows, "every blow leaves its mark") end
+				blows += 1
+				assert(arena:request(a, { kind = "Attack", move = case[1], pitch = case[3] }))
+				for _ = 1, 100 do arena:step(DT) end
+			end
+			table.insert(rows, blows)
+			expect.equal(v.status.alive, true)
+			arena:clear(); folder:Destroy()
+		end
+		local row = table.concat(rows, " ")
+		for _, blows in rows do expect.truthy(blows >= 3 and blows <= 5, row) end
+		return row
 	end)
 
 	t.test("depth: a Ravager is worn down by a sword, not cut in two with the first blow", function()

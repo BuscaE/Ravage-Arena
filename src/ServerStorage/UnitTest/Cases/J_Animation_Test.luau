@@ -440,6 +440,58 @@ return function(t)
 		add("no arm", nil, 0.95, { { 0.1, roll(math.pi) } }, { missing = { "LeftArm", "RightArm" } })
 		return cases
 	end)
+	t.test("a step is heard when the limb comes down, whoever takes it and however fast", function()
+		local worst, where = 0, ""
+		for _, case in {
+			{ "Player", "Longsword", { 6, 14 }, { RightLeg = true, LeftLeg = true } }, { "Brute", "Hammer", { 5, 11 }, { RightLeg = true, LeftLeg = true } },
+			{ "Ravager", nil, { 5, 9, 18 }, { RightLeg = true, LeftLeg = true, RightArm = true, LeftArm = true } },
+		} do
+			local b = bodyOf(case[1])
+			-- the flesh from the ankle or the wrist on, as corners of its box
+			local corners = {}
+			for limb in case[4] do
+				local l = b.kit.limbs[limb]
+				local bone, min, max = l.tail or l.lower, Vector3.one * math.huge, Vector3.one * -math.huge
+				for _, idx in b.grid:occupied() do
+					if buffer.readu8(b.grid.bone, idx) == bone then
+						local c = b.grid:center(idx)
+						min, max = min:Min(c), max:Max(c)
+					end
+				end
+				local half = b.grid.voxelSize / 2
+				corners[limb] = {}
+				for i = 0, 7 do
+					corners[limb][i + 1] = Vector3.new(if i % 2 == 0 then min.X - half else max.X + half, min.Y - half, if i // 2 % 2 == 0 then min.Z - half else max.Z + half)
+				end
+			end
+			for _, speed in case[3] do
+				for _, way in { Vector3.new(0, 0, -1), Vector3.new(1, 0, 0), Vector3.new(0, 0, 1) } do
+					local s = Pose.rest(CFrame.identity, b.rig.supports)
+					s.weapon, s.hand, s.walk, s.vel = case[2], if case[2] then "RightArm" else nil, 1, way * speed
+					local function height(limb, share)
+						s.phase = share * 2 * math.pi
+						local corner, poses = Pose.solve(b.kit, b.rig, b.center, s)
+						local l, low = b.kit.limbs[limb], math.huge
+						for _, c in corners[limb] do low = math.min(low, (corner * poses[l.tail or l.lower] * c).Y) end
+						return low
+					end
+					local beats = table.clone(b.kit.beats(s))
+					local heard = 0.05 * b.kit.gait(s, way * speed, 0, 1) / (2 * math.pi) -- nobody hears that a foot is 0.05 s late
+					for limb in case[4] do
+						local at = beats[limb]
+						expect.truthy(at, `{case[1]} {limb}`)
+						local before, on, top = height(limb, at - 0.08), height(limb, at + heard), -math.huge
+						for i = 0, 40 do top = math.max(top, height(limb, i / 40)) end
+						local off = math.abs(on - height(limb, at + heard + 0.06))
+						expect.truthy(off < 0.1 + 0.2 * (top - on) and before > on + 0.05, `{case[1]} {limb} at {speed} {way}: {before} just before, {on} as it comes down, {top} at most, {off} away from there later`)
+						if off > worst then worst, where = off, `{case[1]} {limb} at {speed}` end
+					end
+				end
+			end
+		end
+		return string.format("%.2f studs off the ground at worst (%s)", worst, where)
+	end)
+
 	t.test("a roll goes over the back, on the ground and not through it", function()
 		local deepest, bladeLow, where = 0, math.huge, ""
 		for _, kit in { "Player", "Raider", "Brute", "Champion", "Executioner", "Sentinel", "Gladiator" } do
