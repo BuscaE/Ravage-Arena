@@ -1,7 +1,7 @@
 """Standing and getting about with empty hands. The feet of Move_Walk and Move_Run serve every weapon: only how a foot is
 lifted and rolls is used, its way over the ground follows the real speed. Phase 0 is the touch-down of the right foot."""
-from . import Clip, mirrored, shifted
-from .stances import ARMLESS, ONE_ARM, UNARMED, breathing
+from . import Clip, merged, mirrored, shifted
+from .stances import ARMLESS, ONE_ARM, READY, UNARMED, breathing
 
 WALK, RUN = 1.0, 0.65  # seconds of a cycle
 WALK_STANCE, RUN_STANCE = 0.62, 0.38
@@ -88,7 +88,23 @@ def empty(name, stance, walk, run, pumping, sway, **idle):
     ]
 
 
+# Over the shoulder, as if the body stayed upright: Moves.roll turns it over while it is a ball, and sets the feet down where
+# they stay. The weapon lies across the way of the roll, so that it turns about itself.
+ACROSS = dict(R=(0.0, -0.36, 0.46), RE=40, RB=(-88, 4, "D"), L=(-0.10, -0.40, 0.46), LE=40, LT=0)
+ROLL = [
+    (0.00, merged(READY, ACROSS)),
+    (0.06, dict(hips=(0, -0.30, 0.08), hips_r=(-14, 26, 4), chest=(18, 34, 8), head=(0, 34, 0), RF=(0.06, -0.30, 24, 40), LF=(0.05, 0.22, 4))),
+    # a ball: knees at the chest, chin on it, one shoulder in front
+    (0.13, dict(hips=(0, -0.42, 0.0), hips_r=(-16, 34, 6), chest=(20, 50, 8), head=(0, 126, 0), RF=(0.02, 0.06, 6, 20, 0.18), LF=(0.02, 0.18, 6, 10, 0.19))),
+    (0.29, dict(hips=(0, -0.42, 0.0), hips_r=(-14, 34, 4), chest=(16, 50, 6), head=(0, 122, 0), RF=(0.02, 0.06, 6, 20, 0.18), LF=(0.02, 0.20, 6, 0, 0.18))),
+    # the left foot comes down first and takes the weight
+    (0.41, dict(hips=(0, -0.36, 0.0), hips_r=(-22, 16, 0), chest=(-4, 26, 2), head=(0, 10, 0), LF=(0.05, 0.27, 4, 0, 0), RF=(0.09, -0.16, 24, 34, 0.04))),
+    (0.47, dict(hips=(0, -0.27, 0.02), RF=(0.09, -0.27, 34, 24, 0))),
+    (0.55, merged(READY, ACROSS)),
+]
+
 CLIPS = [
+    Clip("Move_Roll", (0.55,), ROLL),
     *empty("Unarmed", UNARMED, dict(hips=(0, -0.07, 0.02), hips_r=(-8, 5, 0), chest=(-6, 9, 0), head=(0, 2, 0)),
            dict(hips=(0, -0.03, 0.02), hips_r=(0, 4, 0), chest=(0, 6, 0), head=(0, 2, 0), R=(0, 0.10, 0.04), L=(0, 0.10, 0.04)), "RL", 0.014,
            length=2.6, chest=2.5, rise=0.014),

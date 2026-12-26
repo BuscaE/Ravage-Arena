@@ -8,7 +8,7 @@ local BY_LINE = {
 	High = { { "Longsword", "Chop" }, { "Hammer", "Smash" } },
 }
 local KNOTS = { -0.6, -0.3, 0, 0.25, 0.5 }
-local PITCHES = { -0.5, -0.35, -0.22, -0.08, 0.04, 0.18, 0.3 }
+local PITCHES = { -0.5, -0.25, -0.08, 0.1, 0.3 }
 local started = os.clock()
 local w = Weapons.get(WEAPON)
 local guard = w.guard
@@ -65,7 +65,7 @@ local function record(kitName, leftSide, distance, pitch)
 	return { attack = leftSide, key = key, kit = kitName, pitch = pitch, at = at, body = body, segments = segments, boxes = Weapons.get("Katana").boxes }
 end
 local scenes = {}
-for _, kitName in { "Player", "Raider" } do
+for _, kitName in { "Player", "Raider", "Brute" } do
 	for _, leftSide in if WEAPON == "Hammer" then { "attacker" } else { "defender", "attacker" } do
 		for _, distance in { 2.5, 3.5, 4.5 } do
 			for _, pitch in PITCHES do
@@ -94,7 +94,7 @@ local function score(list)
 		-- the recorded grip belongs to a defender standing at another distance
 		local o = s.offset
 		if not o then o = s.at - defenders[s.key].at; s.offset = o end
-		if stoppedBy(w.boxes, s, grips[key], o.X, o.Y, o.Z) then n += if s.kit == "Brute" then 0.5 else 1 end
+		if stoppedBy(w.boxes, s, grips[key], o.X, o.Y, o.Z) then n += 1 end
 	end
 	return n
 end
@@ -112,7 +112,7 @@ local function byKit()
 	for _, kitName in { "Player", "Raider", "Brute" } do
 		local list = {}
 		for _, s in scenes do if s.kit == kitName then table.insert(list, s) end end
-		local n = score(list) * (if kitName == "Brute" then 2 else 1)
+		local n = score(list)
 		table.insert(parts, `{kitName} {n}/{#list}`)
 	end
 	return table.concat(parts, " ")
@@ -125,12 +125,12 @@ for i = 1, 5 do
 		if s.pitch > (KNOTS[i - 1] or -9) and s.pitch < (KNOTS[i + 1] or 9) then table.insert(affected[i], s) end
 	end
 end
-optimize(knots, affected, score, rough, clearance(WEAPON, LINE), tonumber("@T@"))
+optimize(knots, affected, score, rough, clearance(WEAPON, LINE), tonumber("@T@"), { @S@ })
 local out = {}
 for i = 1, 5 do
 	table.insert(out, string.format("\t\t{ %.2f, %.2f, %.2f, %.2f, %.2f },", table.unpack(knots[i])))
 end
-print("after", byKit(), "rounds", round, os.clock() - started)
+print("after", byKit(), os.clock() - started)
 local by, order = {}, {}
 for _, s in scenes do
 	if not by[s.attack] then by[s.attack] = {}; table.insert(order, s.attack) end
@@ -138,7 +138,7 @@ for _, s in scenes do
 end
 for _, name in order do
 	local n = 0
-	for _, s in by[name] do n += score({ s }) * (if s.kit == "Brute" then 2 else 1) end
+	for _, s in by[name] do n += score({ s }) end
 	print("ATTACK", name, n, #by[name])
 end
 print("KNOTS " .. WEAPON .. " " .. LINE)

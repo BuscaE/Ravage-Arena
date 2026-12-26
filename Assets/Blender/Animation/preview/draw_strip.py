@@ -15,7 +15,9 @@ from mathutils import Matrix, Vector  # noqa: E402
 import animkit as kit  # noqa: E402
 
 STEP, HIGH = 7.0, 7.6  # studs between figures and between rows
-VIEWS = (("front", 35), ("side", 90))
+# Name: (turn about the vertical, further tilt from above), degrees. player: roughly the camera of the game.
+ANGLES = {"front": (35, 0), "side": (90, 0), "player": (172, 14), "left": (-90, 0)}
+VIEWS = [ANGLES[name] for name in os.environ.get("VIEWS", "front,side").split(",")]
 PER_LINE = 7
 
 
@@ -156,9 +158,10 @@ def strip(dump, kit_name, out):
         # tiles stay with the world: sliding feet show against them
         snap = Vector((here.x % 2, 0, here.z % 2))
         line, column = i // PER_LINE, i % PER_LINE
-        for view, (_, azimuth) in enumerate(VIEWS):
+        for view, (azimuth, tilted) in enumerate(VIEWS):
             row = line * len(VIEWS) + view
-            place = Matrix.Translation((column * STEP, 0, -row * high)) @ Matrix.Rotation(math.radians(azimuth), 4, "Z") @ B4 \
+            place = Matrix.Translation((column * STEP, 0, -row * high)) @ Matrix.Rotation(math.radians(tilted), 4, "X") \
+                @ Matrix.Rotation(math.radians(azimuth), 4, "Z") @ B4 \
                 @ Matrix.Translation(-here)
             for number, m in s["bones"].items():
                 add(meshes[number], place @ m)

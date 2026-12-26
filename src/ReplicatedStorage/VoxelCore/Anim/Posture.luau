@@ -27,7 +27,10 @@ Posture.RightLeg = 27 -- x, y, z, pitch, yaw
 Posture.LeftLeg = 32
 Posture.Arc = 37 -- how much the weapon follows the arc of the move instead of the wrist's own numbers
 Posture.Both = 38 -- how much the free hand holds the handle
-Posture.COUNT = 38
+-- The whole body, after everything above, turned over its middle: by the length of (OverX, 0, OverZ) radians about that
+-- axis, having first turned by Spin to the left. It then lies on whatever is lowest. Only actions use these, no clip.
+Posture.OverX, Posture.OverZ, Posture.Spin = 39, 40, 41
+Posture.COUNT = 41
 Posture.ARM, Posture.LEG = 7, 5
 
 -- Track names in clip modules.
@@ -42,7 +45,7 @@ Posture.NAMES = {
 }
 
 -- Channels that change sign when left and right are exchanged; limbs only swap places.
-local SIDED = { 1, 4, 6, 7, 9, 10, 12 }
+local SIDED = { 1, 4, 6, 7, 9, 10, 12, 40, 41 }
 
 function Posture.new(): Posture
 	return table.create(Posture.COUNT, 0)
@@ -50,14 +53,14 @@ end
 
 -- out = a + (b - a) * k over channels first..last. out may be a or b.
 function Posture.blend(a: Posture, b: Posture, k: number, out: Posture, first: number?, last: number?)
-	for i = first or 1, last or 38 do
+	for i = first or 1, last or 41 do
 		local x = a[i]
 		out[i] = x + (b[i] - x) * k
 	end
 end
 
 function Posture.copy(from: Posture, out: Posture)
-	table.move(from, 1, 38, 1, out)
+	table.move(from, 1, 41, 1, out)
 end
 
 -- Exchanges left and right in place.

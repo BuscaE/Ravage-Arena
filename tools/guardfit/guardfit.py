@@ -7,8 +7,10 @@
 #   guardfit.py clear <weapon>                                   how deep each guard goes into the body that holds it
 #   guardfit.py sheet <weapon>                                   pictures of every guard line (Player, front and side)
 #   guardfit.py wrong <weapon>                                   what a guard on a wrong line still stops
-# Results go to $GUARDFIT_OUT (default: <temp>/guardfit). A fit takes 3 to 12 minutes and one core, so the jobs can
-# run side by side; run them all before "apply", and again when a strike path or a Guard clip changes.
+#   guardfit.py seed                                             the shapes below as if they were fits, to look at them
+# Results go to $GUARDFIT_OUT (default: <temp>/guardfit). A fit takes about 3 minutes and one core, so the jobs can run
+# side by side; run them all before "apply", and again when a strike path, a Guard clip or Moves.braced changes.
+# $GUARDFIT_SHAPE (default 0.08): the share of the blows that a squared radian away from the shape has to win.
 # Hammer has no LeftOff/RightOff/HighOff: its defender needs both arms.
 import os, re, subprocess, sys, tempfile
 
@@ -17,6 +19,24 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 WEAPONS_LUAU = os.path.join(REPO, "src", "ReplicatedStorage", "VoxelCore", "Weapons.luau")
 OUT = os.environ.get("GUARDFIT_OUT") or os.path.join(tempfile.gettempdir(), "guardfit")
 ROW = r"^\t\t\{.*\},$"
+PITCHES = (-0.6, -0.3, 0, 0.25, 0.5)
+# What a guard should look like, for the right hand, positive yaw = to the right: hand yaw, hand pitch, blade yaw, blade
+# pitch, elbow bend, and how much of the aim the hand's pitch follows. The search starts here and pays for every step away.
+# "Off" lines look like the ones they stand in for.
+SHAPES = {
+    "Longsword": {
+        "Left": (-1.10, -0.25, -1.30, 0.95, 0.50, 0.5), "Right": (0.45, -0.35, 1.00, 1.10, 0.90, 0.5),
+        "High": (0.30, 0.95, -1.42, 0.30, 0.47, 0.2), "Diagonal": (-0.70, 0.15, -1.45, 0.70, 0.55, 0.4),
+    },
+    "Katana": {
+        "Left": (-1.05, -0.15, -1.10, 1.05, 0.55, 0.5), "Right": (0.30, -0.25, 0.80, 1.10, 0.90, 0.5),
+        "High": (0.35, 0.80, -1.45, -0.20, 0.50, 0.4), "Diagonal": (-0.35, 0.40, -1.50, 0.35, 0.60, 0.4),
+    },
+    "Hammer": {
+        "Left": (-0.90, -0.45, -1.30, 0.75, 0.70, 0.5), "Right": (0.45, -0.50, 0.90, 1.05, 0.80, 0.5),
+        "High": (0.35, 0.60, -1.50, 0.05, 0.50, 0.4), "Diagonal": (-0.20, 0.10, -1.40, 0.60, 0.60, 0.4),
+    },
+}
 
 def read(path):
     with open(path, "rb") as f:
@@ -24,11 +44,12 @@ def read(path):
 
 def run(name, template, subs):
     body = read(os.path.join(HERE, template))
-    for key, value in subs.items():
+    body = read(os.path.join(HERE, "common.tpl")) + body
+    for key, value in {"F": os.environ.get("GUARDFIT_SHAPE", "0.08"), **subs}.items():
         body = body.replace("@%s@" % key, value)
     script = os.path.join(OUT, name + ".luau")
     with open(script, "w", newline="\n") as f:
-        f.write(read(os.path.join(HERE, "common.tpl")) + body)
+        f.write(body)
     lune = os.environ.get("LUNE", "lune")
     done = subprocess.run([lune, "run", "tools/localtest.luau", "--script", script], cwd=REPO, capture_output=True, text=True)
     text = done.stdout + done.stderr
@@ -37,9 +58,23 @@ def run(name, template, subs):
     print(text if template != "sheet.tpl" else "")
     return done.returncode
 
+def shape(weapon, line):
+    yaw, pitch, *rest, follows = SHAPES[weapon][line.replace("Off", "")]
+    return [(yaw, round(pitch + follows * aim, 2), *rest) for aim in PITCHES]
+
+def seed():
+    """The shapes themselves as if they were fits, to look at them with "apply" and the film strips."""
+    for weapon in SHAPES:
+        for line in SHAPES[weapon]:
+            for name in (line, line + "Off"):
+                with open(os.path.join(OUT, "fit_%s_%s.txt" % (weapon, name)), "w", newline="\n") as f:
+                    f.write("".join("\t\t{ %s },\n" % ", ".join("%.2f" % v for v in row) for row in shape(weapon, name)))
+    return 0
+
 def fit(weapon, line, seconds):
     template = "fitoff.tpl" if line == "DiagonalOff" else "fitmix.tpl" if line.endswith("Off") else "fit.tpl"
-    return run("fit_%s_%s" % (weapon, line), template, {"W": weapon, "L": line, "T": seconds})
+    return run("fit_%s_%s" % (weapon, line), template, {"W": weapon, "L": line, "T": seconds,
+        "S": ", ".join("{ %s }" % ", ".join("%.2f" % v for v in row) for row in shape(weapon, line))})
 
 def apply():
     crlf = b"\r\n" in open(WEAPONS_LUAU, "rb").read()
@@ -67,7 +102,9 @@ if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     mode, args = sys.argv[1], sys.argv[2:]
     if mode == "fit":
-        code = fit(args[0], args[1], args[2] if len(args) > 2 else "220")
+        code = fit(args[0], args[1], args[2] if len(args) > 2 else "90")
+    elif mode == "seed":
+        code = seed()
     elif mode == "apply":
         code = apply()
     elif mode == "duels":
