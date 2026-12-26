@@ -32,10 +32,11 @@ unless a line here says otherwise. State of the work: `ravage-progress.md`.
 ## Contracts
 Types are in `Pose.luau` and `Weapons.luau` already. Change a contract only through the lead.
 
-**Actions.** `Attack`, `Guard`, `Stagger`, `Roll`, `Held`, `Death`. A stagger's `move` names its cause: `LimbLost`, `WeaponLost`, `Feint`,
-`Draw`, `Parried`, `Knockdown`, `ArmorBreak`, nil for a plain blow. Knocked down is a stagger with a prone pose: 1.3 s, may be hit, cannot act.
+**Actions.** `Attack`, `Guard`, `Stagger`, `Roll`, `Death`. A stagger's `move` names its cause: `LimbLost`, `WeaponLost`, `Feint`,
+`Draw`, `Parried`, `Knockdown`, `ArmorBreak`, `Thrown`, `Dropped`, nil for a plain blow. Knocked down is a stagger with a prone pose: 1.3 s, may be hit, cannot act.
 A roll: 0.55 s, travel 7 studs, evades from 0.06 to 0.30 s; the curve is one pure function `Locomotion.roll(t)` used by client, guard and
 server. Evading means: no weapon contact counts, if the body was evading in the attacker's view or in its own (as with a guard).
+Being held is no action but `State.held = { by, limb, at }`: whoever hangs in a hand may still strike, and an action would have to end for that.
 A stagger is divided by `kit.weight`; below 0.12 s there is none. A lost limb staggers everybody.
 
 **Vitals** (`VoxelCore/Vitals.luau`, pure): stamina and meters of one fighter. `max 100, roll 30, regen 22/s after 0.7 s without use`; hooks for
@@ -79,7 +80,7 @@ Limb names of monsters: Ravager as bipeds; Stalker `FrontLeftLeg, FrontRightLeg,
 
 Clip names stay `<Weapon>_<Move>`; new sets start as `Library.LIKE` of the nearest existing one so that the game always loads.
 
-**Protocol** is version 5 (impacts, vitals, pieces drawn by the client until the engine has them, rides along a server path with the look of the fighter). It goes up again with `held`. `MOVES` is append only.
+**Protocol** is version 6 (impacts, vitals, pieces drawn by the client until the engine has them, rides along a server path with the look of the fighter, sides, who holds whom). `MOVES` is append only.
 
 ## The roster, and what each one asks of the player
 | fighter | the question it asks | the answer |
