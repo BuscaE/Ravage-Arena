@@ -27,7 +27,7 @@ type Barricade = { at: CFrame, model: Model?, solid: Solid, strength: number, wa
 type Splinters = { parts: { BasePart }, age: number, sinking: boolean }
 export type Options = {
 	group: string?, -- collision group of what flies about
-	light: boolean?, -- false: leaves Lighting alone
+	light: (string | boolean)?, -- a name of ArenaLight.LIGHTS; nil: the first of them, false: leaves Lighting alone
 }
 type Fields = {
 	center: CFrame, folder: Instance, model: Model, floor: Part, options: Options,
@@ -42,6 +42,7 @@ export type Place = typeof(setmetatable({} :: Fields, ArenaPlace))
 
 local FLAT = Vector3.new(1, 0, 1)
 local GROUND = Vector3.new(154, 20, 154) -- studs; reaches under the chambers
+-- The ground: a few large quiet shapes. Feet and shadows are read on it, and a pattern would flicker under a moving camera.
 local SAND, PAVING, SEAM = Color3.fromRGB(172, 148, 114), Color3.fromRGB(132, 120, 108), Color3.fromRGB(80, 72, 70)
 local DARK = Color3.fromRGB(34, 29, 32)
 
@@ -82,7 +83,7 @@ end
 
 local function ground(self: Place)
 	local center, model = self.center, self.model
-	self.floor = box("Floor", GROUND, center * CFrame.new(0, -GROUND.Y / 2, 0), PAVING, true, Enum.Material.Slate)
+	self.floor = box("Floor", GROUND, center * CFrame.new(0, -GROUND.Y / 2, 0), PAVING, true)
 	self.floor.Parent = self.folder
 	local function disc(name: string, radius: number, lift: number, color: Color3, material: Enum.Material?)
 		local p = box(name, Vector3.new(0.2, radius * 2, radius * 2), center * CFrame.new(0, lift - 0.1, 0) * CFrame.Angles(0, 0, math.pi / 2), color, false, material)
@@ -93,13 +94,13 @@ local function ground(self: Place)
 	disc("Kerb", 43.5, 0.02, SEAM)
 	disc("Sand", 42.5, 0.04, SAND, Enum.Material.Sand)
 	for i = 1, ArenaPlan.GATES do -- the way in from every gate
-		local way = box("Way", Vector3.new(ArenaPlan.PATH * 2, 0.2, ArenaPlan.INSIDE - 11), ArenaPlan.gate(i) * CFrame.new(0, -0.04, -(ArenaPlan.INSIDE - 11) / 2), PAVING, false, Enum.Material.Slate)
+		local way = box("Way", Vector3.new(ArenaPlan.PATH * 2, 0.2, ArenaPlan.INSIDE - 11), ArenaPlan.gate(i) * CFrame.new(0, -0.04, -(ArenaPlan.INSIDE - 11) / 2), PAVING, false)
 		way.CFrame = center * way.CFrame
 		way.CastShadow = false
 		way.Parent = model
 	end
 	disc("Ring", 12, 0.08, SEAM)
-	disc("Middle", 11.2, 0.1, PAVING, Enum.Material.Slate)
+	disc("Middle", 11.2, 0.1, PAVING)
 end
 
 local function chamber(self: Place, i: number)
@@ -210,7 +211,7 @@ function ArenaPlace.build(center: CFrame, parent: Instance, options: Options?): 
 	loose.Parent = model
 	model.Parent = parent
 	if o.light ~= false then
-		self.restore = ArenaLight.set()
+		self.restore = ArenaLight.set(if type(o.light) == "string" then o.light else nil)
 	end
 	return self
 end

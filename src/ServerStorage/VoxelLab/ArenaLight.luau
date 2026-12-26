@@ -1,58 +1,67 @@
 --!strict
 -- Light and air of the arena, and the fire in its braziers.
 --
--- A hazy afternoon behind high walls: one warm sun from the side, high enough (about 45 degrees) that the walls' shadow
--- never covers more than the edge of the ring, and cool, rather dark shade. So every voxel shows three different faces, and
--- what glows by itself (cuts, eyes, the core of the Colossus) is brighter than anything the sun lights.
+-- Every light has a name, so that another hour can be added as data. Properties of Lighting itself stand in `air`; of each
+-- class in `effects` there is one in Lighting while the arena stands, and what was there before waits outside.
 
 local GateMotion = require(game:GetService("ReplicatedStorage").VoxelNet.GateMotion)
 
+export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } } }
+
 local ArenaLight = {}
 
-local AIR: { [string]: any } = {
-	ClockTime = 14.4, GeographicLatitude = 53.5,
-	Brightness = 2.4, ExposureCompensation = 0, ColorShift_Top = Color3.fromRGB(46, 26, 4), ColorShift_Bottom = Color3.new(),
-	Ambient = Color3.fromRGB(38, 36, 48), OutdoorAmbient = Color3.fromRGB(104, 100, 116),
-	EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.4, GlobalShadows = true, ShadowSoftness = 0.15,
-}
--- Of each class there is one in Lighting; what was there before waits outside.
-local EFFECTS: { [string]: { [string]: any } } = {
-	Atmosphere = { -- a little: the far wall is paler than the near one, nobody in between is
-		Density = 0.32, Offset = 0.1, Haze = 1.9, Glare = 0.25, Color = Color3.fromRGB(206, 184, 160), Decay = Color3.fromRGB(112, 92, 100),
+ArenaLight.DEFAULT = "Afternoon"
+ArenaLight.LIGHTS = {
+	-- One warm sun from the side, high enough (about 45 degrees) that the walls' shadow covers no more than the edge of the
+	-- ring, and cool, rather dark shade. So every voxel shows three different faces, and what glows by itself (cuts, eyes,
+	-- the core of the Colossus) is brighter than anything the sun lights.
+	Afternoon = {
+		air = {
+			ClockTime = 14.4, GeographicLatitude = 53.5,
+			Brightness = 2.4, ExposureCompensation = 0, ColorShift_Top = Color3.fromRGB(46, 26, 4), ColorShift_Bottom = Color3.new(),
+			Ambient = Color3.fromRGB(38, 36, 48), OutdoorAmbient = Color3.fromRGB(104, 100, 116),
+			EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.4, GlobalShadows = true, ShadowSoftness = 0.15,
+		},
+		effects = {
+			Atmosphere = { -- begins beyond every opponent: one 40 studs away is as clear as one at 10, only the far wall is paler
+				StartDistance = 60, Density = 0.3, Offset = 0.1, Haze = 1.4, Glare = 0.2, Color = Color3.fromRGB(206, 184, 160), Decay = Color3.fromRGB(112, 92, 100),
+			},
+			BloomEffect = { Intensity = 0.55, Size = 22, Threshold = 1.5 }, -- what is Neon, not what is merely bright
+			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
+			SunRaysEffect = { Intensity = 0.06, Spread = 0.8 },
+		},
 	},
-	BloomEffect = { Intensity = 0.55, Size = 22, Threshold = 1.5 }, -- what is Neon, not what is merely bright
-	ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
-	SunRaysEffect = { Intensity = 0.06, Spread = 0.8 },
-}
+} :: { [string]: Light }
 local BLUR = { "DepthOfFieldEffect", "BlurEffect" } -- a fight is no place for them
 
 -- Sets the light. What it returns puts everything back as it was.
-function ArenaLight.set(service: any?): () -> ()
+function ArenaLight.set(name: string?, service: any?): () -> ()
+	local light = assert(ArenaLight.LIGHTS[name or ArenaLight.DEFAULT], `there is no light {name}`)
 	local lighting: any = service or game:GetService("Lighting")
 	local before: { [string]: any } = {}
-	for name, value in AIR do
-		before[name] = lighting[name]
-		lighting[name] = value
+	for property, value in light.air do
+		before[property] = lighting[property]
+		lighting[property] = value
 	end
 	local waiting: { Instance }, made: { Instance } = {}, {}
 	for _, child in lighting:GetChildren() do
-		if EFFECTS[child.ClassName] or table.find(BLUR, child.ClassName) then
+		if light.effects[child.ClassName] or table.find(BLUR, child.ClassName) then
 			table.insert(waiting, child)
 			child.Parent = nil
 		end
 	end
-	for class, values in EFFECTS do
+	for class, values in light.effects do
 		local effect: any = Instance.new(class :: any)
 		effect.Name = "Arena" .. class
-		for name, value in values do
-			effect[name] = value
+		for property, value in values do
+			effect[property] = value
 		end
 		effect.Parent = lighting
 		table.insert(made, effect)
 	end
 	return function()
-		for name, value in before do
-			lighting[name] = value
+		for property, value in before do
+			lighting[property] = value
 		end
 		for _, effect in made do
 			effect:Destroy()

@@ -137,6 +137,57 @@ return function(t)
 		end)
 	end)
 
+	-- Which share of a gate's opening is seen from a point, past everything that stands about.
+	local function seen(place, g, eye)
+		local boxes = {}
+		for _, p in parts(place.model) do
+			if p.CanCollide and p.CFrame.Position.Y < CENTER.Y + 9 and (p.CFrame.Position - CENTER.Position).Magnitude < ArenaPlan.INSIDE - 3 then table.insert(boxes, p) end
+		end
+		expect.equal(#boxes, 20)
+		local free, all = 0, 0
+		for x = -6, 6, 6 do
+			for y = 2, 17, 5 do
+				local to = (g.frame * CFrame.new(x, y, 0)).Position
+				local clear = true
+				for _, p in boxes do
+					local from, way, half = p.CFrame:PointToObjectSpace(eye), p.CFrame:VectorToObjectSpace(to - eye), p.Size / 2
+					local enter, leave = 0, 1
+					for _, axis in { "X", "Y", "Z" } do
+						if math.abs(way[axis]) < 1e-9 then
+							if math.abs(from[axis]) > half[axis] then enter = 2 end
+						else
+							local a, b = (-half[axis] - from[axis]) / way[axis], (half[axis] - from[axis]) / way[axis]
+							enter, leave = math.max(enter, math.min(a, b)), math.min(leave, math.max(a, b))
+						end
+					end
+					if enter <= leave then clear = false; break end
+				end
+				all += 1
+				if clear then free += 1 end
+			end
+		end
+		return free / all
+	end
+	t.test("place: all four gates are in sight from the middle, and at least three from every start", function()
+		return with(function(place)
+			local eye = Vector3.new(0, 6.5, 0)
+			local least = 1
+			for i, g in place.gates do
+				local share = seen(place, g, CENTER.Position + eye)
+				least = math.min(least, share)
+				expect.truthy(share > 0.95, `gate {i} from the middle: {share}`)
+			end
+			local worst = 4
+			for _, s in place.starts do
+				local n = 0
+				for _, g in place.gates do if seen(place, g, s.Position + eye) > 0.9 then n += 1 end end
+				worst = math.min(worst, n)
+			end
+			expect.truthy(worst >= 3, `only {worst} gates from a start`)
+			return `{worst} gates from every start`
+		end)
+	end)
+
 	t.test("gate: bodies pass once the bars are high; it falls only when nobody is under or behind it", function()
 		with(function(place)
 			local g = place.gates[2]
@@ -215,16 +266,29 @@ return function(t)
 	end)
 
 	t.test("light: set, and put back as it was", function()
-		local lighting = Instance.new("Lighting")
-		lighting.ClockTime, lighting.Brightness = 9, 1.25
-		local sky, blur = Instance.new("Sky"), Instance.new("DepthOfFieldEffect")
-		sky.Parent, blur.Parent = lighting, lighting
-		local restore = ArenaLight.set(lighting)
-		expect.near(lighting.ClockTime, 14.4, 1e-3)
-		expect.equal(blur.Parent, nil); expect.equal(sky.Parent, lighting); expect.truthy(lighting:FindFirstChildOfClass("Atmosphere"))
+		-- Lighting cannot be made in the engine, so there it is the place's own, which gets everything back in the same step.
+		local lighting = if t.here then Instance.new("Lighting") else game:GetService("Lighting")
+		if t.here then
+			lighting.ClockTime, lighting.Brightness = 9, 1.25
+			Instance.new("Sky").Parent = lighting; Instance.new("DepthOfFieldEffect").Parent = lighting
+		end
+		local before, children = {}, lighting:GetChildren()
+		for property in ArenaLight.LIGHTS.Afternoon.air do before[property] = lighting[property] end
+		local restore = ArenaLight.set("Afternoon", lighting)
+		local ok, why = pcall(function()
+			expect.near(lighting.ClockTime, 14.4, 1e-3); expect.equal(lighting:FindFirstChildOfClass("DepthOfFieldEffect"), nil, "nothing is blurred")
+			local air = lighting:FindFirstChildOfClass("Atmosphere")
+			expect.truthy(air and air.StartDistance >= 45, "an opponent across the ring stands in the haze")
+			local atmospheres = 0
+			for _, c in lighting:GetChildren() do if c:IsA("Atmosphere") then atmospheres += 1 end end
+			expect.equal(atmospheres, 1)
+		end)
 		restore()
-		expect.near(lighting.ClockTime, 9, 1e-3); expect.near(lighting.Brightness, 1.25, 1e-3)
-		expect.equal(blur.Parent, lighting); expect.equal(#lighting:GetChildren(), 2)
+		if not ok then error(why, 0) end
+		for property, value in before do if lighting[property] ~= value then error(`{property} was {value}, now {lighting[property]}`) end end
+		expect.equal(#lighting:GetChildren(), #children)
+		for _, c in children do expect.equal(c.Parent, lighting) end
+		expect.equal(pcall(ArenaLight.set, "Midnight", lighting), false, "a light that does not exist")
 	end)
 
 	t.test("view: the client slides the bars by what the server wrote, also when it joins late; fires flicker a little", function()
@@ -286,7 +350,7 @@ return function(t)
 				table.insert(results, `{case[1]} {if case[3] then "breaks" else "stops"}`)
 				arena:clear(); folder:Destroy()
 				if t.here then table.clear(t.here.walls) end
-			end, CFrame.new(0, 0, 0))
+			end, CFrame.new(0, 300, 900))
 		end
 		return table.concat(results, ", ")
 	end)

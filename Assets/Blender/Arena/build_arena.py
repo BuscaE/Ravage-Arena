@@ -126,19 +126,20 @@ def gate():
 
 
 def pillar():
-    p = Piece("Pillar", "A pier 7 x 7, 16 high, flat on all sides: the Stalker climbs it and stands on it.")
-    p.box("Shaft", (7, 16, 7), (0, 0, 0), BASALT, solid=True)  # the one body that anything meets
-    p.box("Foot", (7.6, 1.8, 7.6), (0, 0, 0), SOOT)
-    p.box("Head", (7.5, 1.7, 7.5), (0, 14.4, 0), ASH)
-    for k, y in enumerate((4.4, 11.2)):
-        p.box(f"Band{k + 1}", (7.36, 0.8, 7.36), (0, y, 0), IRON, "Metal")
+    p = Piece("Pillar", "A pier 7 x 7, 12 high, flat on all sides: the Stalker climbs it and stands on it. No higher, so that the gates and the "
+                        "ring behind it stay in sight.")
+    p.box("Shaft", (7, 12, 7), (0, 0, 0), BASALT, solid=True)  # the one body that anything meets
+    p.box("Foot", (7.6, 1.6, 7.6), (0, 0, 0), SOOT)
+    p.box("Head", (7.5, 1.5, 7.5), (0, 10.6, 0), ASH)
+    for k, y in enumerate((3, 8.9)):
+        p.box(f"Band{k + 1}", (7.36, 0.7, 7.36), (0, y, 0), IRON, "Metal")
     # Where claws went up before.
-    for k, (x, y, h) in enumerate(((-1.5, 6.2, 3.6), (-0.6, 6.7, 3.9), (0.3, 6.0, 3.3))):
+    for k, (x, y, h) in enumerate(((-1.5, 4.5, 3.2), (-0.6, 4.9, 3.5), (0.3, 4.3, 3))):
         p.box(f"Claw{k + 1}", (0.28, h, 0.2), (x, y + h / 2, -3.48), SHADE, rotation=turn("Z", -9))
-    for k, (z, y, h) in enumerate(((0.6, 6.4, 3.2), (1.5, 5.8, 3.8))):
+    for k, (z, y, h) in enumerate(((0.6, 4.7, 2.9), (1.5, 4.2, 3.4))):
         p.box(f"Claw{k + 4}", (0.2, h, 0.28), (3.48, y + h / 2, z), SHADE, rotation=turn("X", 10))
-    p.box("StoneA", (0.3, 1.6, 3), (-3.45, 7.6, 1), ASH)
-    p.box("StoneB", (2.8, 1.6, 0.3), (1, 7.2, 3.45), SOOT)
+    p.box("StoneA", (0.3, 1.6, 3), (-3.45, 5.6, 1), ASH)
+    p.box("StoneB", (2.8, 1.6, 0.3), (1, 5.2, 3.45), SOOT)
     p.finish()
 
 

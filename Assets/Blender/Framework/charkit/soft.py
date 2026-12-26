@@ -10,7 +10,7 @@ OVER = 2  # samples per pixel in each direction
 LIGHTS = (((48, 0, 35), 0.80), ((60, 0, -60), 0.20), ((-55, 0, 20), 0.36))  # charkit/render.py's three suns; only the first casts shadows
 AMBIENT, BACKGROUND = 0.26, (0.20, 0.215, 0.24)
 # A place instead of a review sheet, see Arena/view_arena.py: { "sun": direction to it, "warm": its colour, "shade": colour
-# of the light from everywhere, "haze": (colour, share per stud), "sky": (colour at the horizon, overhead),
+# of the light from everywhere, "haze": (colour, share per stud, studs from which on), "sky": (colour at the horizon, overhead),
 # "lamps": [(point, colour, range)], "rooms": [(low corner, high corner)] with a roof, where only a fifth of the shade
 # arrives }, all linear.
 SCENE = {}
@@ -166,8 +166,8 @@ def _place(pixels, q, turn, eye, which, colour, glow, normal, sunlight, seen, sc
         faces = np.clip((way * n).sum(1) / np.maximum(far, 1e-3), 0, None)
         light += np.array(tint) * (faces * np.clip(1 - far / reach, 0, 1) ** 2)[:, None]
     lit = np.where(glow[which][:, None], colour[which] * 1.4, colour[which] * light)
-    tint, share = SCENE["haze"]
-    through = np.exp(-share * np.linalg.norm(q, axis=1))[:, None]
+    tint, share, begins = SCENE["haze"]
+    through = np.exp(-share * np.clip(np.linalg.norm(q, axis=1) - begins, 0, None))[:, None]
     pixels[seen] = lit * through + np.array(tint) * (1 - through)
     return pixels
 

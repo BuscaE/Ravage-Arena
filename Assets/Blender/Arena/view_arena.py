@@ -25,8 +25,8 @@ SUN = Vector((-0.51, 0.70, -0.40))  # ArenaLight's afternoon, reckoned from its 
 # (kit, weapon, x, z, degrees it is turned to the left of -Z)
 CAST = {
     "start": [("Player", "Longsword", -4, 10, 180), ("Colossus", None, 0, 65, 0)],
-    "fight": [("Player", "Longsword", -4, 10, 180), ("Raider", "Longsword", 2, 21, 20), ("Sentinel", "Spear", -15, 40, -10),
-              ("Colossus", None, 0, 47, 0), ("Stalker", None, -18, 23, 30)],
+    "fight": [("Player", "Longsword", -4, 10, 180), ("Raider", "Longsword", 2, 21, 20), ("Sentinel", "Spear", -15, 41, -10),
+              ("Colossus", None, 0, 47, 0), ("Stalker", None, -19, 24, 30)],
 }
 CAST["above"] = CAST["side"] = CAST["fight"]
 
@@ -62,7 +62,7 @@ def main():
     if "-- COUNT" not in text:
         raise SystemExit("the parts are not complete")
     for kit, weapon, x, z, turn in CAST[args.view]:
-        fighter(kit, weapon, x, z, turn, 16 if kit == "Stalker" else 0)
+        fighter(kit, weapon, x, z, turn, 12 if kit == "Stalker" else 0)
 
     lamps = [SWAP @ Vector((float(a), 5.4, float(c))) for a, _, c in re.findall(r"-- LAMP (\S+) (\S+) (\S+)", text)]
     rooms = []
@@ -73,7 +73,7 @@ def main():
     soft.SCENE.update(
         rooms=rooms,
         sun=tuple(SWAP @ SUN), warm=(1.0, 0.86, 0.66), shade=linear((150, 146, 164)),
-        haze=(linear((206, 184, 160)), 0.0026), sky=(linear((214, 192, 168)), linear((120, 138, 164))),
+        haze=(linear((206, 184, 160)), 0.003, 60), sky=(linear((214, 192, 168)), linear((120, 138, 164))),
         lamps=[(tuple(p), linear((255, 166, 84), 1.3), 24) for p in lamps],
     )
     cam = bpy.context.scene.camera
