@@ -136,6 +136,7 @@ return function(t)
 				local met = 0
 				for _ = 1, 600 do
 					brain.guardAt, brain.guardLine, brain.rollAt = nil, nil, nil
+					brain.pressed, brain.lastBlow, brain.punishUntil = 0, nil, 0 -- every one is the first in a while
 					Defence.answer(brain, of, seen, "Longsword", clock)
 					met += if brain.guardAt and brain.guardLine == right then 1 else 0
 				end

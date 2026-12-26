@@ -3,6 +3,7 @@
 -- striking back at a blow that it felt stop on its own guard.
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
+local CombatState = require(Core.CombatState)
 local Locomotion = require(Core.Locomotion)
 local Vitals = require(Core.Vitals)
 local Weapons = require(Core.Weapons)
@@ -15,6 +16,7 @@ local Defence = {}
 
 local GUARD_HOLD = 0.3 -- keeps a guard up this long after the last threat
 local GUARD_MOST = 1.8
+local STEP = 0.7 -- share of its speed at which it steps back
 local GUARDED = 4.8 -- studs at which a guard covers best
 local CAUGHT = 0.8 -- how surely the wrong expectation misleads
 local AGAIN = 2 -- seconds within which the same blow counts as the same again
@@ -44,6 +46,19 @@ function Defence.fresh(self: Mind.Mind): boolean
 	return self.fighter.status.legs == 2 and Vitals.affords(self.fighter.vitals, Vitals.ROLL)
 end
 
+-- Studs by which a step back would leave it out of reach of a blow that is live in `remaining` seconds; less than 0: caught.
+local function clearance(self: Mind.Mind, seen: Perception.Seen, swing: Weapons.Move, remaining: number): number
+	local here = self.fighter.character.now.frame.Position
+	local to = (seen.position - here) * Mind.FLAT
+	if to.Magnitude < 1e-3 then
+		return -math.huge
+	end
+	local _, far = Weapons.reach(Weapons.get(seen.actionWeapon :: string), 2.5)
+	local time = math.max(remaining, 0) + swing.active * 0.5
+	local coming = math.max(-seen.velocity:Dot(to.Unit), 0)
+	return to.Magnitude - far + (Locomotion.params(self.fighter.character.kit.name).walk * STEP - coming) * time
+end
+
 -- A swing coming this way is judged once: guard it, step out of it, or take the chance.
 function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon: string?, now: number)
 	local here = self.fighter.character.now.frame.Position
@@ -53,7 +68,8 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 	end
 	local swing = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
 	self.threatAt = now + math.max(remaining, 0) -- the guard stays up past the moment the blow is due
-	self.nextAttack = math.min(self.nextAttack, now + 0.15) -- it has been attacked: no more sizing up
+	-- it has been attacked: no more sizing up
+	self.nextAttack, self.met[by] = math.min(self.nextAttack, now + 0.15), math.min(self.met[by] or math.huge, now + 0.15)
 	local temper, roll = self.temper, self.rng:NextNumber()
 	local fresh = Defence.fresh(self)
 	local action = self.fighter.machine.action
@@ -88,6 +104,8 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 	end
 	local over = now + math.max(remaining, 0) + swing.active -- from then on whoever has struck at nothing is open
 	self.pressed, self.pressedAt, self.lastBlow = Mind.pressure(self, now) + 1, now, seen.move
+	-- where a step is enough nobody rolls: it costs no breath, and it is back in time
+	local step = clearance(self, seen, swing, remaining) > 0
 	if weapon and (guarding or roll < guard) then
 		self.guardLine = lineFor(self, weapon, seen, wrong, instead)
 		self.guardPitch = seen.pitch
@@ -96,13 +114,13 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 			wait = math.max(wait, remaining + ARRIVES * swing.active - PARRIED)
 		end
 		self.guardAt = if self.guardLine then now + wait else nil
-	elseif fresh and roll < guard + dodge then
+	elseif fresh and not step and roll < guard + dodge then
 		self.rollAt, self.rollFrom = now + math.max(remaining + ARRIVES * swing.active - EVADED, 0), by
-	elseif roll < guard + (if fresh then dodge else 0) + temper.backstep then
+	elseif roll < guard + (if fresh or step then dodge else 0) + temper.backstep then
 		-- a step out of reach, and a blow into what they leave open
 		self.retreatUntil = over
-		if self.rng:NextNumber() < temper.punish then
-			self.punishUntil, self.nextAttack, self.breathUntil = over + 0.6, over, now
+		if self.rng:NextNumber() < Adaptation.towards(temper.punish, insight) then
+			self.punishUntil, self.nextAttack, self.breathUntil, self.stillUntil = over + 0.6, over, now, now
 		end
 	end
 end
@@ -124,7 +142,13 @@ local function rollNow(self: Mind.Mind, now: number)
 	local direction = to.Unit
 	local across = Vector3.new(-direction.Z, 0, direction.X) * self.side
 	local way = rng:NextNumber()
-	local past = if self.rollAside then 0 else self.archetype.past or 0
+	-- into their back only if they are still busy with this blow when it is on its feet again and strikes
+	local weapon = self.fighter.character.now.weapon
+	local strikes = if weapon then self.archetype.strikes[weapon] else nil
+	local windup = if strikes then CombatState.windup(Weapons.get(weapon :: string), Weapons.get(weapon :: string).moves[strikes[1].move], false, self.archetype.tempo, self.archetype.tells) else 0
+	local theirs = known.weapon and Weapons.get(known.weapon)
+	local busy = known.over + (if theirs then theirs.moves[theirs.openers[1]].startup else 0) > now + Locomotion.ROLL.time + windup
+	local past = if self.rollAside or not busy then 0 else self.archetype.past or 0
 	way = if self.rollAside then 0 else way
 	self.rollAside = false
 	local gone = way >= past + (1 - past) * 0.6 -- too far off to make anything of it
@@ -133,9 +157,17 @@ local function rollNow(self: Mind.Mind, now: number)
 		-- on its feet again it goes for whoever has just struck at nothing
 		self.guardAt = nil
 		self.nextAttack = now + Locomotion.ROLL.time
-		if not gone and rng:NextNumber() < self.temper.punish then
+		if not gone and busy and rng:NextNumber() < self.temper.punish then
 			self.punishUntil = now + Locomotion.ROLL.time + 0.5
 		end
+	end
+end
+
+-- Takes its guard where it can be seen, for a while.
+function Defence.show(self: Mind.Mind, view: Mind.View, now: number, time: number)
+	local own = view.weapon and Weapons.get(view.weapon)
+	if own and own.guard and self.io.request({ kind = "GuardUp", move = own.guard.default, pitch = -0.1 }) then
+		self.guardSince, self.wardUntil = now, now + time
 	end
 end
 
@@ -224,7 +256,12 @@ function Defence.hold(self: Mind.Mind, view: Mind.View, now: number)
 	local action = self.fighter.machine.action
 	-- neither at the distance where the tip of a blade gets round a guard, nor chest to chest
 	local off = view.distance - GUARDED
-	self.state, self.move = "Guard", if math.abs(off) > 0.4 and off < 2.5 then view.direction * (math.clamp(off, -1, 1) * temper.walk) else Vector3.zero
+	self.state = "Guard"
+	if off >= 2.5 then
+		self.move = Vector3.new(-view.direction.Z, 0, view.direction.X) * self.side * temper.circle -- circles behind it
+	else
+		self.move = if math.abs(off) > 0.4 then view.direction * (math.clamp(off, -1, 1) * temper.walk) else Vector3.zero
+	end
 	if not action.releasedAt and ((now >= self.wardUntil and now - self.threatAt > GUARD_HOLD) or now - self.guardSince > GUARD_MOST) then
 		if self.io.request({ kind = "GuardDown" }) and self.rng:NextNumber() < temper.punish then
 			self.punishUntil = now + 0.8

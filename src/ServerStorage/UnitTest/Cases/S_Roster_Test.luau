@@ -128,6 +128,36 @@ return function(t)
 		return report
 	end)
 
+	for _, kind in { "Gladiator", "Raider" } do
+		t.test(`{kind}: takes the measure of a newcomer from a few steps away, and does not strike out of a run`, function()
+			local soonest, fastest, struck, guarded = math.huge, 0, 0, 0
+			for i, style in { "Wanderer", "Wanderer", "Wanderer", "Masher", "Masher", "Masher" } do
+				local near, attacked, last, speed, shown = nil :: number?, false, nil :: Vector3?, 0, false
+				Bouts.fight({ kind = kind, style = style, seed = i, seconds = 9, distance = 24, sparring = true, each = function(clock, opponent, person)
+					local f, at = opponent.fighter, opponent.fighter.character.now.frame.Position
+					local before = last
+					last = at
+					speed = if before then speed * 0.8 + ((at - before) * Vector3.new(1, 0, 1)).Magnitude * 60 * 0.2 else 0
+					if attacked then return end
+					near = near or if (at - person.fighter.character.now.frame.Position).Magnitude < 10.5 then clock else nil
+					shown = shown or (f.machine.action ~= nil and f.machine.action.kind == "Guard")
+					local theirs = person.fighter.machine.action
+					if theirs and theirs.kind == "Attack" then
+						attacked = true -- whoever is attacked may answer
+					elseif f.machine.action and f.machine.action.kind == "Attack" then
+						attacked = true
+						struck += 1
+						soonest, fastest = math.min(soonest, clock - (near :: number)), math.max(fastest, speed)
+					end
+				end })
+				guarded += if shown then 1 else 0
+			end
+			local report = string.format("%d first blows, the soonest %.1f s after it came near, at most at %.1f studs/s, guard shown in %d of 6", struck, soonest, fastest, guarded)
+			expect.truthy(struck >= 3 and soonest >= 1.1 and fastest <= 8.5 and guarded >= 5, report)
+			return report
+		end)
+	end
+
 	t.test("Champion: uses an ultimate he has earned, and shows somebody who repeats himself that he has read him", function()
 		local used, nodded = nil :: string?, nil :: number?
 		Bouts.fight({ kind = "Champion", style = "Still", seed = 1, seconds = 8, distance = 13, sparring = true, each = function(clock, opponent)

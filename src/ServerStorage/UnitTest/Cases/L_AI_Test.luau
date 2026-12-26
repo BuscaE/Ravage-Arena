@@ -347,24 +347,30 @@ return function(t)
 		return string.format("noticed after %.1f .. %.1f s", out[1], out[#out])
 	end)
 
+	-- While one of them recovers the next may already draw back: what counts are blows that can still land.
 	t.test("turns: two opponents do not swing at one fighter at the same moment", function()
-		local s = setup("Raider", 6)
+		local both, total, attacks = 0, 0, 0
+		local function threatens(f: any): boolean
+			local a = f and f.machine.action
+			return a ~= nil and a.kind == "Attack" and not a.stopAt and f.machine.since + a.startup + Weapons.get(a.weapon).moves[a.move].active > f.machine.since + f.character.now.actionT
+		end
+		for seed = 5, 7 do
+		local s = setup("Raider", seed)
 		local a, b = s.add("Raider", CFrame.new(-3, 0, 0)), s.add("Raider", CFrame.new(3, 0, 0))
 		local p = player(s.arena, CFrame.new(0, 0, -10), nil)
-		local both, total = 0, 0
-		run(s, 30, function()
+		run(s, 15, function()
 			if not p.f.status.alive then -- one blow can end a bout: the next one stands in, so turns are still watched
 				s.arena:remove(p.f)
 				p = player(s.arena, CFrame.new(0, 0, -10), nil)
 			end
-			local one, two = a.fighter and a.fighter.machine.action, b.fighter and b.fighter.machine.action
-			if one and two and one.kind == "Attack" and two.kind == "Attack" then both += 1 end
+			if threatens(a.fighter) and threatens(b.fighter) then both += 1 end
 			total += 1
 		end)
-		expect.truthy(s.attacks > 1, "they attacked")
-		expect.truthy(both / total < 0.02, `both swinging {both / total}`)
-		local share = string.format("%d attacks, both swinging %.1f%% of the time", s.attacks, 100 * both / total)
+		attacks += s.attacks
 		s.done()
+		end
+		local share = string.format("%d attacks, both swinging %.1f%% of the time", attacks, 100 * both / total)
+		expect.truthy(attacks >= 6 and both / total < 0.01, share)
 		return share
 	end)
 

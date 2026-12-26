@@ -20,6 +20,8 @@ local Watch = require(script.Parent.Watch)
 
 export type Io = Mind.Io
 
+local SHOWN = 0.3 -- whoever guards at least this readily greets a newcomer with it
+
 local Brain = {}
 Brain.__index = Brain
 export type Brain = typeof(setmetatable({} :: Mind.Mind, Brain))
@@ -41,15 +43,24 @@ local function respite(self: Mind.Mind, view: Mind.View, now: number)
 	self.limbs[view.target] = view.whole
 end
 
--- Is it ready to attack? A newcomer is sized up first.
-local function rested(self: Mind.Mind, target: any, now: number): boolean
-	local ready = now >= self.respiteUntil and now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
-	if not self.met[target] then
-		self.met[target] = true
-		self.nextAttack = math.max(self.nextAttack, now + Mind.draw(self.rng, self.temper.greet))
-		return false
+local MEASURE = 10.5 -- studs at which it stops coming and takes the measure of a newcomer
+
+-- Somebody new has come near: it takes its guard and looks at them, so that they can look at it.
+local function greet(self: Mind.Mind, view: Mind.View, now: number)
+	if self.met[view.target] or view.distance > math.max(MEASURE, view.reach + 2.5) then
+		return
 	end
-	return ready and Offence.dares(self, now)
+	local taken = Mind.draw(self.rng, self.temper.greet)
+	self.met[view.target] = now + taken
+	if self.temper.guard >= SHOWN then
+		Defence.show(self, view, now, taken * self.rng:NextNumber(0.4, 0.7))
+	end
+end
+
+-- Is it ready to attack?
+local function rested(self: Mind.Mind, target: any, now: number): boolean
+	return now >= self.respiteUntil and now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
+		and Mind.sized(self, target, now) and Offence.dares(self, now)
 end
 
 local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: number)
@@ -57,6 +68,9 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	self.face = view.direction
 	respite(self, view, now)
 
+	if not self.fighter.machine.action then
+		greet(self, view, now)
+	end
 	local action = self.fighter.machine.action
 	if action then
 		if action.kind == "Guard" then

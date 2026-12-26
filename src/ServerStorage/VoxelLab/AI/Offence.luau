@@ -29,7 +29,7 @@ function Offence.finish(self: Mind.Mind, now: number)
 		return
 	end
 	self.swing, self.daring = nil, false
-	self.careful = self.rng:NextNumber() < (self.archetype.care or 0)
+	self.careful, self.charging = self.rng:NextNumber() < (self.archetype.care or 0), self.rng:NextNumber() < self.temper.charge
 	if self.memory then
 		Adaptation.learn(self.memory, swing.target, "Answer", swing.met, now)
 	end
@@ -123,6 +123,9 @@ local function followUp(self: Mind.Mind, view: Mind.View, finishing: boolean, no
 	local move = swing.plan[swing.step + 1]
 	if not move or swing.asked > swing.step or action.stopAt or now < self.respiteUntil or distance > view.reach + 0.8 then
 		return
+	end
+	if view.seen.look:Dot(-view.direction) < 0 and self.io.crowded(view.target) then
+		return -- it has turned to another of us: nobody strikes on into its back
 	end
 	local running = Weapons.get(action.weapon).moves[action.move :: string]
 	if now - self.fighter.machine.since >= action.startup + running.active + math.max(running.chainAt - 0.18, 0.02) then -- late enough to have seen what the last one did
