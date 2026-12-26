@@ -32,7 +32,7 @@ export type Entrance = {
 }
 
 -- One choice of traps for a layout. of: those that may be active. least, most: how many of them are taken. danger: 0..1, how much
--- it asks of a player with all of them.
+-- it asks of a player with `most` of them; with fewer it is less in proportion.
 export type TrapSet = { name: string, of: { Trap }, least: number, most: number, danger: number }
 
 -- Made by hand and tried out.
@@ -65,8 +65,9 @@ export type Configuration = {
 	starts: { CFrame }, duel: { CFrame }?, within: { Vector3 }, edge: Edge,
 }
 
--- What is asked of the choice. largest: radius (Kit.radius) of the largest body that has to get about.
-export type Wish = { danger: number, entrances: number, largest: number, duel: boolean? }
+-- What is asked of the choice. danger: at most so much. entrances: so many or more, if the layout has them. largest: radius (Kit.radius)
+-- of the largest body that has to get about. duel: fair for two. layout: only this one, to try it out.
+export type Wish = { danger: number, entrances: number, largest: number, duel: boolean?, layout: string? }
 
 -- What was played lately, newest last.
 export type Played = { arena: string, layout: string, trapSet: string, entrances: { string } }
