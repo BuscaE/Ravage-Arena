@@ -238,6 +238,28 @@ return function(t)
 		W.win(1); expect.truthy(W.phase("Move")); expect.equal(a.alive, true); expect.equal(W.moves, 1); expect.truthy(W.phase("Breath")); expect.equal(W.state.course.wave, 2)
 	end)
 
+	t.test("session: the next wave comes sooner when all in the run are ready for it, and never because of one", function()
+		local W = world(); local a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		local ready = { kind = "ready", yes = true }
+		local function left() return W.state.course.ends - W.clock end
+		local function shown(p) return SessionModel.hurries(W.state, p.id, W.clock) end
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.ask(b, { kind = "join" }); W.run(0.1); expect.equal(shown(a), false)
+		W.ask(a, ready); W.ask(b, ready); W.phase("Breath"); W.run(0.2)
+		expect.truthy(left() > SessionModel.HURRY + 1, "ready for the match is not ready for the wave"); expect.equal(shown(a), true); expect.equal(shown(c), false)
+		W.phase("Fight"); expect.equal(shown(a), false); expect.equal(select(2, W.ask(a, ready)), "begun")
+		W.win(1); W.phase("Breath"); W.run(0.2); expect.truthy(left() > 9)
+		expect.equal(W.ask(a, ready), true); W.run(1); expect.truthy(left() > 8, "one is not ready"); expect.equal(shown(a), false); expect.equal(shown(b), true)
+		expect.equal(select(2, W.ask(c, ready)), "outside"); W.ask(a, { kind = "ready", yes = false }); W.ask(b, ready); W.run(1); expect.truthy(left() > 7, "they have thought better of it")
+		W.ask(a, ready); W.run(0.1); expect.near(left(), SessionModel.HURRY, 0.16); expect.equal(W.state.people[1].ready, true)
+		W.run(SessionModel.HURRY); expect.equal(W.state.course.phase, "Fight"); expect.equal(W.state.people[1].ready, false, "every breath anew")
+		-- one falls in the fight: back with the breath, and asked too
+		W.fall(b); W.win(1); W.phase("Breath"); W.ask(a, ready); W.run(2); expect.equal(b.alive, true); expect.truthy(left() > 7); expect.equal(shown(b), true)
+		-- the one all wait for goes
+		W.ask(b, { kind = "leave" }); W.run(0.1); expect.near(left(), SessionModel.HURRY, 0.16)
+		-- somebody comes in who has not said it: what has been cut short stays so
+		W.ask(c, { kind = "join" }); W.run(0.5); expect.equal(W.role(c), "In"); expect.truthy(left() < SessionModel.HURRY); W.phase("Fight"); expect.equal(c.alive, true)
+	end)
+
 	t.test("session: a vote: the arena most want, and one of the best when they are even", function()
 		local seen = {}
 		for try = 1, 12 do
