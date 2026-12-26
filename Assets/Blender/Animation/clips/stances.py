@@ -57,7 +57,7 @@ CLEAVER = dict(
 # down, it is meant for somebody.
 SPEAR = dict(
     hips=(-0.01, -0.085, -0.01), hips_r=(-28, 3, 1), chest=(-14, 4, 1), head=(0, 3, 0),
-    R=(0.26, -0.64, 0.40), RE=24, RB=(-24, 68, "R"), L=(-0.36, -0.70, 0.08), LE=-59, LT=101,
+    R=(0.26, -0.64, 0.40), RE=24, RB=(-24, 68, "R"), L=(-0.12, -0.94, 0.18), LE=-107, LT=155,
     RF=(0.12, -0.29, 40, 0), LF=(0.07, 0.27, 4), arc=0, both=0)
 
 # On the right leg alone.

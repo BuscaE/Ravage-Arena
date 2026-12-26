@@ -1,6 +1,6 @@
 """What blows, clashes and losses do to a fighter. One stretch each, stretched over the length of the stagger."""
 from . import Clip, merged
-from .stances import BALANCE, ONE_ARM, READY, UNARMED
+from .stances import BALANCE, ONE_ARM, READY, SPEAR, UNARMED
 
 T = 0.6  # seconds these are written for
 
@@ -53,6 +53,20 @@ PARRIED = [
     (0.53, dict(chest=(-22, 14, 2), hips=(0.02, -0.18, -0.10), hips_r=(-34, 8, 0), R=(0.42, -0.48, 0.24), RB=(-70, 8, "D"), L=(0.20, -0.44, 0.44), RF=(0.12, -0.46, 44, 0, 0.05))),
     (0.61, dict(RF=READY["RF"])),
     (0.65, merged(READY, dict(R=(0.02, -0.52, 0.48), RB=(8, 40)))),
+]
+# A heavy blow has gone into the shield: the arm that carries it is torn out and back and turns the whole man with it. He stands
+# there like an open door, and the door comes back last.
+SHIELD_OPEN = [
+    (0.00, merged(SPEAR, dict(L=(0.10, -0.20, 0.50), LE=-60, LT=110))),
+    (0.06, dict(chest=(10, -16, -8), hips=(0.01, -0.10, -0.12), hips_r=(-16, -10, 0), head=(0, -10, 0), L=(0.78, 0.10, 0.36), LE=-20, LT=40, R=(0.44, -0.40, 0.44), RB=(-40, 44, "R"))),
+    (0.10, dict(RF=(0.11, -0.46, 42, 0, 0.07), LF=(0.06, 0.24, 6, -22, 0))),
+    (0.17, dict(chest=(36, -24, -12), hips=(0.03, -0.15, -0.26), hips_r=(4, -13, -2), head=(-6, -14, 0), L=(0.86, 0.26, -0.26), LE=10, LT=10, RF=(0.13, -0.74, 50, 0, 0))),
+    (0.19, dict(R=(0.62, -0.30, 0.34), RE=40, RB=(-72, 30, "R"))),
+    (0.32, dict(chest=(38, -8, -10), hips=(0.03, -0.26, -0.29), hips_r=(6, -2, -2), head=(-4, 6, 0), L=(0.84, -0.02, -0.34), LF=(0.06, 0.20, 6, 0, 0))),
+    (0.46, dict(chest=(32, 6, -6), hips=(0.02, -0.25, -0.22), hips_r=(0, 4, 0), L=(0.70, -0.40, -0.36), LE=0, LT=10, R=(0.44, -0.54, 0.40), RE=30, RB=(-44, 48, "R"))),
+    (0.58, dict(chest=(18, 8, -2), hips=(0.01, -0.18, -0.12), hips_r=(-14, 6, 0), L=(0.44, -0.74, -0.20), LE=-20, LT=40, RF=(0.12, -0.46, 44, 0, 0.05))),
+    (0.68, dict(RF=SPEAR["RF"], LF=SPEAR["LF"])),
+    (0.75, merged(SPEAR, dict(chest=(0, 6, 0), L=(0.12, -0.90, 0.0), LE=-60, LT=90))),
 ]
 # Knocked off its feet. The runtime turns the body over in the direction it is pushed, from FALL to the ground and from RISE
 # up again (Moves.knockdown), so that it always lands on its back or its face, and lies it on whatever is lowest; these are the
@@ -147,5 +161,5 @@ REFUSED = [
 ]
 
 CLIPS = [Clip("React_" + name, (keys[-1][0],), keys) for name, keys in dict(
-    DownBack=DOWN_BACK, DownFront=DOWN_FRONT, Back=BACK, Front=FRONT, Side=SIDE, Parried=PARRIED, ArmLost=ARM, LegLost=LEG, WeaponLost=DISARMED, Draw=DRAW,
+    DownBack=DOWN_BACK, DownFront=DOWN_FRONT, Back=BACK, Front=FRONT, Side=SIDE, Parried=PARRIED, ShieldOpen=SHIELD_OPEN, ArmLost=ARM, LegLost=LEG, WeaponLost=DISARMED, Draw=DRAW,
     Refused=REFUSED).items()]

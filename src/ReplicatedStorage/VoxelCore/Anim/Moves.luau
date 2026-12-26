@@ -135,8 +135,6 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 	end
 end
 
-local HANDLE = 0.7 -- studs from the hand to the middle of a shield
-
 -- A stab: the weapon lies on the line of aim and the hand travels along it.
 local function stab(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, t: number, weight: number)
 	local k = scene.k
@@ -145,10 +143,10 @@ local function stab(scene: Scene, p: Posture.Posture, action: Action, move: Weap
 	local trunk = Skeleton.trunk(k, p)
 	local origin = k.pelvis + k.torso + arm.shoulder
 	if Weapons.get(action.weapon).strapped then
-		-- a shield goes flat along the line, the hand as far below its middle as that is above the hand
-		local up = (Vector3.yAxis - dir * dir.Y).Unit
-		local from = Vector3.new(k.pelvis.X + (origin.X - k.pelvis.X) * 0.4, origin.Y, origin.Z)
-		Skeleton.place(arm, p, trunk, Skeleton.hand(arm, p, trunk):Lerp(from + dir * along - up * HANDLE, weight))
+		-- a shield lies across the line: the body pushes it, and the arm goes where its clip has it, up and down with the aim
+		local shoulder = trunk.torsoAt + trunk.torso * arm.shoulder
+		local tilt = CFrame.Angles(math.asin(dir.Y), 0, 0)
+		Skeleton.place(arm, p, trunk, shoulder + CFrame.identity:Lerp(tilt, weight) * (Skeleton.hand(arm, p, trunk) - shoulder))
 		Skeleton.face(arm, p, trunk, dir, weight)
 		return
 	end
@@ -505,7 +503,7 @@ end
 
 local REACTIONS: { [string]: string } = {
 	Parried = "React_Parried", ArmLost = "React_ArmLost", LegLost = "React_LegLost", WeaponLost = "React_WeaponLost",
-	Draw = "React_Draw", Refused = "React_Refused",
+	Draw = "React_Draw", Refused = "React_Refused", ShieldOpen = "React_ShieldOpen",
 }
 
 -- Knocked off its feet: turned over in the direction it is pushed until it lies on whatever is lowest, and up again. A push
@@ -592,6 +590,9 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	if not why and not action.yaw and action.from and action.from.stopAt then
 		why = "Parried" -- a blow that the defender stopped, not one that arrived
 	end
+	if not why and action.from and action.from.kind == "Guard" and Weapons.get(action.from.weapon).strapped and not missing[action.from.limb] then
+		why = "ShieldOpen" -- nothing but a blow that no shield holds goes through it
+	end
 	if (why == "LimbLost" or why == "WeaponLost") and missing[action.limb] then
 		why = if action.limb == "LeftLeg" or action.limb == "RightLeg" then "LegLost" else "ArmLost"
 	elseif why == "LimbLost" then
@@ -650,8 +651,9 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	if t < 3 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (3 * into))
 	end
-	if s > 0.6 then
-		pass(scene, out, scene.base, (s - 0.6) / 0.4, out)
+	local back = if why == "ShieldOpen" then 0.82 else 0.6
+	if s > back then
+		pass(scene, out, scene.base, (s - back) / (1 - back), out)
 	end
 end
 

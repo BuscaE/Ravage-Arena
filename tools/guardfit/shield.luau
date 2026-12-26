@@ -25,10 +25,11 @@ return function(here)
 	local arm = { [index.LeftUpperArm] = true, [index.LeftForearm] = true, [index.LeftHand] = true }
 	local spear = { [index.RightUpperArm] = true, [index.RightForearm] = true, [index.RightHand] = true }
 	local corner, poses = Pose.solve(kit, rig, center, s)
-	local CELL, cells, points = 0.25, {}, {}
+	local CELL, cells, points, shoulder = 0.25, {}, {}, {}
 	local function key(p) return math.floor(p.X / CELL + 0.5) * 1000003 + math.floor(p.Y / CELL + 0.5) * 1009 + math.floor(p.Z / CELL + 0.5) end
 	for i, idx in grid:occupied() do
 		local bone = buffer.readu8(grid.bone, idx)
+		if bone == index.LeftUpperArm and i % 5 == 0 then table.insert(shoulder, grid:center(idx)) end
 		if not arm[bone] then
 			local p = corner * poses[bone] * grid:center(idx)
 			cells[key(p)] = true
@@ -64,7 +65,8 @@ return function(here)
 					end
 				end
 				for _, distance in if id == "Spear" then { 3.4, 4.3 } else { 2.7, 3.4 } do
-					for _, yaw in { -0.25, 0, 0.25 } do
+					for _, yaw in { -0.25, 0, 0.25, math.pi } do
+						if yaw == math.pi and (line == "High" or id == "Spear") then continue end
 						local at = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw)) * distance
 						local frame = CFrame.lookAt(at, Vector3.zero)
 						local moved, touched = {}, nil
@@ -86,7 +88,7 @@ return function(here)
 								end
 								table.insert(last, flat)
 							end
-							table.insert(blows, { name = `{id} {name}`, line = line, knot = i, path = last, weight = if name == "Thrust" then 3 else 1, open = Weapons.open(W, name, if move.limb == "LeftArm" then -1 else 1), yaw = yaw, distance = distance })
+							table.insert(blows, { name = `{id} {name}`, line = line, knot = i, path = last, weight = if name == "Thrust" then 3 else 1, open = yaw == math.pi or Weapons.open(W, name, if move.limb == "LeftArm" then -1 else 1), yaw = yaw, distance = distance })
 						end
 					end
 				end
@@ -101,7 +103,13 @@ return function(here)
 	local function place(k)
 		for j = 1, 5 do knot[j] = k[j] end
 		local corner, poses = Pose.solve(kit, rig, center, s)
-		return corner * poses[limb.lower] * CFrame.new(limb.tip * kit.unit) * W.strapped * box.offset
+		local at, through = corner * poses[limb.lower] * CFrame.new(limb.tip * kit.unit) * W.strapped * box.offset, 0
+		-- the arm that carries it, with the plate on its shoulder, is to stay behind it
+		for _, p in shoulder do
+			local o = at:PointToObjectSpace(corner * poses[index.LeftUpperArm] * p)
+			if math.abs(o.X) < 0.9 and math.abs(o.Y) < 1.2 and o.Z < 0.3 then through += 1 / #shoulder end
+		end
+		return at, through
 	end
 	local function inside(o, room) return math.abs(o.X) < half.X + room and math.abs(o.Y) < half.Y + room and math.abs(o.Z) < half.Z + room end
 	-- ticks by which the shield is met before the body; negative: after it, or never
@@ -120,14 +128,15 @@ return function(here)
 	end
 	local FACING = 0.8 -- how much it looks to the front at least
 	local rng = Random.new(7)
-	local LOW, HIGH = { -1.6, -1.4, -0.9, -0.4, 0.2 }, { 0.6, 0.9, 1.0, 1.0, 2.2 }
+	local LOW, HIGH = { -0.6, -1.4, -0.9, -0.4, 0.2 }, { 2.6, 0.9, 1.0, 1.0, 2.2 }
 	local function judge(k, list, near)
-		local at = place(k)
+		local at, through = place(k)
 		local own = 0
 		for _, p in points do own += if inside(at:PointToObjectSpace(p), -0.05) then 1 else 0 end
 		local v = -0.4 * own - 2 * math.max(0, 0.93 - at.UpVector.Y) - 3 * math.max(0, FACING + at.LookVector.Z) -- a wall, not a wing
 		if near and near.over then v = -0.4 * own - 2 * math.max(0, 0.6 - at.UpVector.Y) end -- over the head it lies as it likes
 		if near then for j = 1, 5 do v -= 0.03 * math.abs(k[j] - near[j]) end end
+		v -= 0.8 * through
 		if v < -3 then return v end
 		local held, let, holds, lets = 0, 0, 0, 0
 		for _, b in list do
@@ -135,16 +144,17 @@ return function(here)
 			if b.open then lets += 1; let += if m < 0 then 1 else 0
 			else holds += b.weight; held += b.weight * (if m >= 1 then 1 elseif m == 0 then 0.4 else 0) end
 		end
-		return v + 4 * held / math.max(1, holds) + 2 * let / math.max(1, lets), at, held / math.max(1, holds), let / math.max(1, lets), own
+		return v + 4 * held / math.max(1, holds) + 2 * let / math.max(1, lets), at, held / math.max(1, holds), let / math.max(1, lets), own, through
 	end
 	local function fit(name, line, i, near)
 		local list = {}
 		for _, b in blows do
-			if b.knot == i and (b.line == "High") == (line == "High") then table.insert(list, b) end
+			-- from behind nobody looks to where he aims it
+			if (b.knot == i or (b.yaw == math.pi and math.abs(b.knot - i) == 1)) and (b.line == "High") == (line == "High") then table.insert(list, b) end
 		end
 		local best, bv = nil, -math.huge
 		local above = near and near.over
-		for n = 1, 420 do
+		for n = 1, 600 do
 			local k = {}
 			for j = 1, 5 do
 				k[j] = if near and n % 2 == 0 then math.clamp(near[j] + rng:NextNumber(-0.4, 0.4), LOW[j], HIGH[j]) else rng:NextNumber(LOW[j], HIGH[j])
@@ -158,10 +168,10 @@ return function(here)
 			local v = judge(k, list, near)
 			if v > bv then best, bv = k, v end
 		end
-		local _, at, held, let, own = judge(best, list, near)
+		local _, at, held, let, own, through = judge(best, list, near)
 		local p, n, up = at.Position, at.LookVector, at.UpVector
-		print(string.format("%s %.2f { %.2f, %.2f, %.2f, %.2f, %.2f } holds %.0f%% lets by %.0f%% of %d | at %.2f %.2f %.2f faces %.2f %.2f %.2f up %.2f %.2f %.2f, %d in himself",
-			name, PITCHES[i], best[1], best[2], best[3], best[4], best[5], held * 100, let * 100, #list, p.X, p.Y, p.Z, n.X, n.Y, n.Z, up.X, up.Y, up.Z, own))
+		print(string.format("%s %.2f { %.2f, %.2f, %.2f, %.2f, %.2f } holds %.0f%% lets by %.0f%% of %d | at %.2f %.2f %.2f faces %.2f %.2f %.2f up %.2f %.2f %.2f, %d in himself, shoulder %.0f%% before it",
+			name, PITCHES[i], best[1], best[2], best[3], best[4], best[5], held * 100, let * 100, #list, p.X, p.Y, p.Z, n.X, n.Y, n.Z, up.X, up.Y, up.Z, own, through * 100))
 		local wrong = {}
 		for _, b in list do
 			local m = margin(at, b)
@@ -171,12 +181,12 @@ return function(here)
 		best.over = above
 		return best
 	end
-	local over = fit("High", "High", 3, { -0.7, -0.2, -0.3, 0.5, 1.8, over = true })
+	local over = fit("High", "High", 3, { 0.9, 0.4, 0.3, 0.5, 2, over = true })
 	fit("High", "High", 2, over)
 	fit("High", "High", 4, over)
 	fit("High", "High", 1, over)
 	fit("High", "High", 5, over)
-	local mid = fit("Front", "Front", 3, nil)
+	local mid = fit("Front", "Front", 3, { 2.3, -0.65, 0.6, 0.15, 1.4 })
 	local low = fit("Front", "Front", 2, mid)
 	fit("Front", "Front", 1, low)
 	local up = fit("Front", "Front", 4, mid)
