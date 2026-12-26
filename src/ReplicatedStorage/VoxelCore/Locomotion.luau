@@ -14,6 +14,7 @@ export type Mode = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel" | "Dead" -- as 
 export type Stage = "Stand" | "Load" | "Flight" | "Land"
 export type Params = {
 	walk: number, accel: number, brake: number, turn: number, -- two legs: studs/s, studs/s^2, rad/s
+	run: number?, -- studs/s for a wish longer than 1, up to run / walk; nil: it knows no more than its walk
 	back: number, side: number, -- shares of the speed when moving backwards or sideways
 	load: number, flight: number, land: number, -- seconds of one hop
 	speed: number, height: number, -- studs/s in flight, studs at the top
@@ -21,7 +22,7 @@ export type Params = {
 	crouch: number, -- studs the body sinks while loading
 }
 export type Input = {
-	wish: Vector3, -- world, planar, length 0..1
+	wish: Vector3, -- world, planar, length 0..1, for a body that runs up to run / walk
 	face: number?, -- yaw to turn to; nil: stay
 	mode: Mode,
 	action: Pose.Action?, actionT: number?, -- what the fighter is doing: slows, lunges, hop kicks
@@ -81,6 +82,13 @@ local HUMAN: Params = {
 	load = 0.14, flight = 0.32, land = 0.1, speed = 9.6, height = 0.75,
 	turnPlanted = 6, turnAir = 2.2, crouch = 0.2,
 }
+local function monster(own: { [string]: number }): Params
+	local p = table.clone(HUMAN) :: any
+	for key, value in own do
+		p[key] = value
+	end
+	return p
+end
 local KITS: { [string]: Params } = {
 	Humanoid = HUMAN,
 	Player = HUMAN,
@@ -90,6 +98,11 @@ local KITS: { [string]: Params } = {
 		load = 0.16, flight = 0.32, land = 0.11, speed = 8.7, height = 0.6,
 		turnPlanted = 4.5, turnAir = 1.6, crouch = 0.22,
 	},
+	-- The monsters. None of them hops, so what belongs to a hop is that of a man. Whoever circles close around a heavy one
+	-- gets behind it: at 5 studs a man walks 2.4 rad/s around it.
+	Ravager = monster({ walk = 9, run = 24, accel = 32, brake = 45, turn = 5, back = 0.6, side = 0.75 }),
+	Stalker = monster({ walk = 9, run = 18, accel = 50, brake = 65, turn = 8, back = 0.6, side = 0.8 }),
+	Colossus = monster({ walk = 6.5, accel = 14, brake = 22, turn = 2.2, back = 0.6, side = 0.7 }),
 }
 
 function Locomotion.params(kit: string): Params
@@ -477,8 +490,11 @@ function Locomotion.step(s: State, p: Params, input: Input, dt: number): Vector3
 	local length = wish.Magnitude
 	if length < WISH or length ~= length then
 		wish = Vector3.zero
-	elseif length > 1 then
-		wish = wish.Unit
+	else
+		local most = if p.run then p.run / p.walk else 1
+		if length > most then
+			wish = wish.Unit * most
+		end
 	end
 	local moved = Vector3.zero
 	local done = 0

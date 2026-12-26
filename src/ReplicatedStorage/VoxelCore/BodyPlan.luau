@@ -35,6 +35,10 @@ export type Anatomy = {
 	eyes: string, -- the bone it sees with
 	radius: number, -- studs around its middle that belong to it
 	weight: number, -- 1 = a human; a blow shoves a body that much less
+	-- How firmly its flesh holds a blade: one sticks after DamageProfile.depth / clings square studs. nil, as in everybody of
+	-- a man's size: it passes through.
+	clings: number?,
+	dense: number?, -- how many times as much a blunt blow must be worth to crush the same of it; nil: 1
 }
 
 local BodyPlan = {}
