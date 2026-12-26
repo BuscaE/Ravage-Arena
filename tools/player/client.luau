@@ -4,6 +4,7 @@ local RunService, Players = game:GetService("RunService"), game:GetService("Play
 local REACTION, REACH = 0.25, 5.2
 local HEAVY = { "Slam", "Smash", "Execute", "Stomp", "Crush", "Pounce", "Charge" } -- to be avoided, not to be guarded
 local MIDDLE, OUT = Vector3.new(0, 0, 120), 43 -- of the arena; nobody is followed farther out than that
+local NEXT = Vector3.new(400, 0, 0) -- from there to the second site: the arena changes between the two
 local player = Players.LocalPlayer
 local actions = player:WaitForChild("Combat")
 local log = {}
@@ -18,6 +19,7 @@ local wish = Vector3.zero
 local function here(): (Vector3?, Vector3?)
 	local c, foe = player.Character, workspace:GetAttribute("Foe")
 	local root = c and c.PrimaryPart
+	if root then MIDDLE = Vector3.new(0, 0, 120) + (if root.Position.X > 200 then NEXT else Vector3.zero) end
 	return root and root.Position, foe
 end
 RunService:BindToRenderStep("BotLook", Enum.RenderPriority.Camera.Value + 4, function()

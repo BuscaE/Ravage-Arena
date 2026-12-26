@@ -203,13 +203,18 @@ return function(t)
 			return model
 		end
 		local near, far = piece(Vector3.new(0, 2.5, 3)), piece(Vector3.new(0, 2.5, -30))
+		local coal, flame = Instance.new("Part"), Instance.new("ParticleEmitter")
+		coal.Material, coal.Size, coal.CanCollide, coal.LocalTransparencyModifier = Enum.Material.Neon, Vector3.one, false, 0
+		coal.CFrame, coal.Parent, flame.Parent = CFrame.new(0, 5, 3), near, coal
 		local there = { near, far }
 		local veil = CombatVeil.new(function() return there end)
 		local lens, body = Vector3.new(0, 9, 12), Vector3.new(0, 3, 0)
 		for _ = 1, 20 do veil:frame(lens, body, nil, DT) end
 		for _, p in near:GetChildren() do
-			expect.near(p.LocalTransparencyModifier, Veil.CLEAR, 1e-6); expect.equal(p.Transparency, 0)
+			expect.near(p.LocalTransparencyModifier, if p == coal then 0.95 else Veil.CLEAR, 1e-6, "coals still shine at what is enough for stone")
+			expect.equal(p.Transparency, 0)
 		end
+		expect.near(flame.LocalTransparencyModifier, 0.95, 1e-6)
 		expect.equal(near:GetChildren()[1].CanCollide, true)
 		for _, p in far:GetChildren() do expect.equal(p.LocalTransparencyModifier, 0) end
 		expect.equal(#veil.models, 2)
@@ -217,7 +222,40 @@ return function(t)
 		plank.Parent = folder; there = { far }; near.Parent = nil
 		for _ = 1, 40 do veil:frame(lens, body, nil, DT) end
 		expect.equal(plank.LocalTransparencyModifier, 0, "a plank that flies about is solid")
+		expect.equal(coal.LocalTransparencyModifier, 0); expect.equal(flame.LocalTransparencyModifier, 0)
 		veil:own(near, 1); expect.near(near:GetChildren()[1].LocalTransparencyModifier, 0.5, 1e-6)
 		veil:own(near, -3); expect.equal(near:GetChildren()[1].LocalTransparencyModifier, 0)
+	end)
+
+	t.test("camera: an arena that is taken down in front of the lens is forgotten, and one that arrives in parts clears as a whole", function()
+		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
+		local folder, there = Instance.new("Folder"), {}
+		local function part(model, size, y)
+			local p = Instance.new("Part"); p.Size, p.CFrame, p.CanCollide, p.LocalTransparencyModifier = size, CFrame.new(0, y, 3), true, 0
+			p.Parent = model
+			return p
+		end
+		local pillar = Instance.new("Model"); pillar.Parent = folder
+		part(pillar, Vector3.new(9.6, 5, 1.6), 2.5)
+		there[1] = pillar
+		local veil = CombatVeil.new(function() return there end)
+		local lens, body = Vector3.new(0, 9, 12), Vector3.new(0, 3, 0)
+		local function run(n) for _ = 1, n do veil:frame(lens, body, nil, DT) end end
+		run(40)
+		expect.near(pillar:GetChildren()[1].LocalTransparencyModifier, Veil.CLEAR, 1e-6)
+		local late = part(pillar, Vector3.new(3, 1, 0.4), 5.5)
+		run(40)
+		expect.near(late.LocalTransparencyModifier, Veil.CLEAR, 1e-6, "what came later as well")
+		-- between two looks, and while the engine still names it
+		for _, named in { true, false } do
+			pillar:Destroy()
+			if not named then table.clear(there) end
+			run(40)
+			expect.equal(next(veil.pieces), nil); expect.equal(#veil.models, 0)
+			pillar = Instance.new("Model"); pillar.Parent = folder
+			part(pillar, Vector3.new(9.6, 5, 1.6), 2.5); there[1] = pillar
+			run(40); expect.truthy(veil.pieces[pillar], "and the next one is there")
+		end
+		folder:Destroy()
 	end)
 end

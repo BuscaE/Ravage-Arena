@@ -394,16 +394,16 @@ return function(t)
 		if not ok then error(why, 0) end
 	end)
 
-	t.test("knocked down or held, a body does not walk", function()
+	t.test("knocked down or let fall, a body does not walk", function()
 		local p = Locomotion.params("Player")
-		for _, action in { { id = 1, kind = "Stagger", move = "Knockdown", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1.3 }, { id = 1, kind = "Held", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1, by = 2 } } do
+		for _, action in { { id = 1, kind = "Stagger", move = "Knockdown", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1.3 }, { id = 1, kind = "Stagger", move = "Dropped", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.6 } } do
 			local s, clock = Locomotion.new(0), 0
 			local travel = 0
 			for _ = 1, 30 do
 				clock += 1 / 60
 				travel += Locomotion.step(s, p, { wish = FORWARD, mode = "Normal", action = action, actionT = clock }, 1 / 60).Magnitude
 			end
-			expect.equal(travel, 0, action.kind)
+			expect.equal(travel, 0, action.move)
 		end
 	end)
 

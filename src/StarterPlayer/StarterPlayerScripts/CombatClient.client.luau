@@ -295,6 +295,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		world:moveOwn(frame, dt, air)
 	end
 	world:render(now)
+	mover:hang(world:hung())
 	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
 	waves:frame(now)
