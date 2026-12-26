@@ -129,7 +129,8 @@ return function(t)
 			return core
 		end
 		for _, id in ARSENAL do
-			for move in Weapons.get(id).moves do
+			for move, what in Weapons.get(id).moves do
+				if what.ultimate then continue end -- needs a full meter, see P_Ultimate_Test
 				for _, distance in { 3, 4 } do -- the hammer: haft at 3, head at 4
 					local core = cut(id, move, distance)
 					expect.truthy(core > 0, `{id} {move} at {distance}: nothing`)

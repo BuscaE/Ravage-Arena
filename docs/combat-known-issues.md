@@ -24,8 +24,8 @@ Accepted limits
 - Rewinding for latency stops at 150 ms. A player with a slower connection must lead their target.
 - Sparks and dust of a hit are drawn by clients only and have no effect on the simulation.
 - Blade clashes count in the active window only; weapons pass through each other in windup and recovery.
-- Two fighters closer than about 4 studs who swing the same move at the same moment both get hurt: their sword hands are
-  already past each other, so the blades never touch. Swings from the same side (Slash against Backslash) always clash.
+- Two fighters who strike within about 20 ms of each other usually both get hurt: the blades reach the bodies before they
+  reach each other. In 300 random exchanges the blades passed within half a stud of each other in only one of twenty.
 - Local tests (Lune) have no physics engine. Physics and raycast tests run only in Studio.
 - Real clients: at most 3 at once were tested. Each test client is a whole Studio process of about 1.6 GB, and this
   computer has 16 GB. Larger fights are measured with fighters driven by the server, not with 8 or 16 real players.
