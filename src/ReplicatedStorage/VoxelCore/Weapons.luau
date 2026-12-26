@@ -332,8 +332,9 @@ local BLADE = 130
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
 local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
 local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 100, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
--- The same foot when there is nothing else left to fight with: the whole weight goes behind it.
-local DRIVE: DamageProfile = { id = "Drive", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 1, stagger = 0.6, maxCells = 18, shove = 18, unblockable = true }
+-- The same foot when there is nothing else left to fight with: the whole weight goes behind it. About nine clean ones finish a
+-- body, and whoever is hit by one goes down: against a blade that is the only moment somebody without arms gets.
+local DRIVE: DamageProfile = { id = "Drive", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 1, stagger = 0.6, maxCells = 18, shove = 18, unblockable = true, fells = true }
 
 local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
 local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
