@@ -37,6 +37,9 @@ return {
 	MaxFragments = 24, -- beyond this pieces are removed, crumbs first, then the oldest, never one made by the cut just resolved
 	FragmentLifetime = 60, -- seconds
 	ShatterPieces = 12, ShatterSpeed = 40, -- chunks of a body that bursts, and the most a chunk gets from it, studs/s
+	-- Parts that the chunks of one body have together, and those of all bodies that burst within ShatterWindow seconds: each
+	-- gets at most ShatterShare of what is left of that, so five in a row get 300, 240, 144, 86 and 52.
+	ShatterParts = 300, ShatterPartsTogether = 900, ShatterShare = 0.4, ShatterWindow = 5,
 	CrumbVoxels = 4, CrumbLifetime = 2.5, -- pieces this small are gone soon
 	MaxDrops = 8, DropLifetime = 60, -- weapons lying around
 	MaxLooseCubesPerCut = 12, -- destroyed voxels shown as loose cubes; the remainder is counted, not shown

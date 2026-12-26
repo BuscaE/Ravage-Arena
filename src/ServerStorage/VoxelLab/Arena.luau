@@ -342,6 +342,7 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			byId[s.fighter.id] = s.fighter
 			table.insert(list, {
 				id = s.fighter.id, kind = "Swing" :: "Swing", owner = s.fighter, boxes = s.attack.boxes,
+				flesh = if s.attack.weapon then Weapons.get(s.attack.weapon).flesh else nil,
 				pose = s.attack.gripAt :: (number) -> CFrame, from = segments[1].alpha0, to = segments[#segments].alpha1, knots = knots,
 				-- Two who strike at each other. Once a blade is in the other's body only a real meeting stops it.
 				room = function(id: number): number

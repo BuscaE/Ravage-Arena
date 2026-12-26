@@ -1,0 +1,112 @@
+--!strict
+-- Light and air of the arena, and the fire in its braziers.
+--
+-- One rule stands above the mood: orange belongs to wounds. Open flesh is Neon and keeps its colour in any light, so whatever
+-- warms skin, brass, sand and wood hides cuts. The sun is therefore nearly white and the fires are golden, not red, and reach
+-- no farther than they must. Assets/Blender/Arena/measure_wounds.py says how far every paint stays from it; run it after a change.
+--
+-- Every light has a name, so that another hour can be added as data. Properties of Lighting itself stand in `air`; of each
+-- class in `effects` there is one in Lighting while the arena stands, and what was there before waits outside.
+
+local GateMotion = require(game:GetService("ReplicatedStorage").VoxelNet.GateMotion)
+
+export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } } }
+
+local ArenaLight = {}
+
+ArenaLight.DEFAULT = "Afternoon"
+ArenaLight.LIGHTS = {
+	-- One sun from the side, high enough (about 45 degrees) that the walls' shadow covers no more than the edge of the
+	-- ring, and cool, rather dark shade. So every voxel shows three different faces, and what glows by itself (cuts, eyes,
+	-- the core of the Colossus) is brighter than anything the sun lights.
+	Afternoon = {
+		air = {
+			ClockTime = 14.4, GeographicLatitude = 53.5,
+			Brightness = 2.4, ExposureCompensation = 0, ColorShift_Top = Color3.fromRGB(14, 11, 8), ColorShift_Bottom = Color3.new(),
+			Ambient = Color3.fromRGB(38, 36, 48), OutdoorAmbient = Color3.fromRGB(100, 102, 122),
+			EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.4, GlobalShadows = true, ShadowSoftness = 0.15,
+		},
+		effects = {
+			Atmosphere = { -- begins beyond every opponent: one 40 studs away is as clear as one at 10, only the far wall is paler
+				StartDistance = 60, Density = 0.3, Offset = 0.1, Haze = 1.4, Glare = 0.2, Color = Color3.fromRGB(206, 184, 160), Decay = Color3.fromRGB(112, 92, 100),
+			},
+			BloomEffect = { Intensity = 0.55, Size = 22, Threshold = 1.5 }, -- what is Neon, not what is merely bright
+			ColorCorrectionEffect = { Contrast = 0.06, Saturation = 0, Brightness = 0 },
+			SunRaysEffect = { Intensity = 0.06, Spread = 0.8 },
+		},
+	},
+} :: { [string]: Light }
+local BLUR = { "DepthOfFieldEffect", "BlurEffect" } -- a fight is no place for them
+
+-- Sets the light. What it returns puts everything back as it was.
+function ArenaLight.set(name: string?, service: any?): () -> ()
+	local light = assert(ArenaLight.LIGHTS[name or ArenaLight.DEFAULT], `there is no light {name}`)
+	local lighting: any = service or game:GetService("Lighting")
+	local before: { [string]: any } = {}
+	for property, value in light.air do
+		before[property] = lighting[property]
+		lighting[property] = value
+	end
+	local waiting: { Instance }, made: { Instance } = {}, {}
+	for _, child in lighting:GetChildren() do
+		if light.effects[child.ClassName] or table.find(BLUR, child.ClassName) then
+			table.insert(waiting, child)
+			child.Parent = nil
+		end
+	end
+	for class, values in light.effects do
+		local effect: any = Instance.new(class :: any)
+		effect.Name = "Arena" .. class
+		for property, value in values do
+			effect[property] = value
+		end
+		effect.Parent = lighting
+		table.insert(made, effect)
+	end
+	return function()
+		for property, value in before do
+			lighting[property] = value
+		end
+		for _, effect in made do
+			effect:Destroy()
+		end
+		for _, child in waiting do
+			child.Parent = lighting
+		end
+		table.clear(made)
+		table.clear(waiting)
+	end
+end
+
+local function keys(points: { { number } }): NumberSequence
+	local list = {}
+	for _, p in points do
+		table.insert(list, NumberSequenceKeypoint.new(p[1], p[2]))
+	end
+	return NumberSequence.new(list)
+end
+
+-- One small flame and one light without shadows at a point.
+function ArenaLight.fire(at: Attachment)
+	local flame = Instance.new("ParticleEmitter")
+	flame.Name = "Fire"
+	flame.Texture = "rbxasset://textures/particles/fire_main.dds"
+	flame.Rate, flame.Lifetime, flame.Speed = 16, NumberRange.new(0.45, 0.8), NumberRange.new(3, 5)
+	flame.SpreadAngle, flame.Acceleration = Vector2.new(9, 9), Vector3.new(0, 5, 0)
+	flame.Rotation, flame.RotSpeed = NumberRange.new(-25, 25), NumberRange.new(-50, 50)
+	flame.Size = keys({ { 0, 1.5 }, { 0.35, 2.1 }, { 1, 0.3 } })
+	flame.Transparency = keys({ { 0, 0.55 }, { 0.2, 0.15 }, { 0.7, 0.5 }, { 1, 1 } })
+	flame.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 190)), ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 204, 104)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 112, 62)),
+	})
+	flame.LightEmission, flame.LightInfluence = 0.9, 0
+	flame.Parent = at
+	local glow = Instance.new("PointLight")
+	glow.Name = "Glow"
+	glow:AddTag(GateMotion.GLOW)
+	glow.Color, glow.Brightness, glow.Range, glow.Shadows = Color3.fromRGB(255, 206, 150), 0.8, 15, false
+	glow.Parent = at
+end
+
+return ArenaLight

@@ -16,6 +16,8 @@ export type Data = {
 	tracks: { [string]: Track }, -- by Posture.NAMES; missing = 0
 	info: { [string]: number }?,
 }
+-- What the rows of a clip are, for a body that is not a Posture.
+export type Layout = { NAMES: { string }, new: () -> { number }, mirror: ({ number }) -> () }
 export type Clip = { rows: { Posture.Posture }, stretches: number, loop: boolean, marks: { number }, length: number, info: { [string]: number } }
 
 local ROWS = 24 -- per stretch
@@ -44,20 +46,21 @@ local function value(track: Track, t: number): number
 		+ (3 * u2 - 2 * u3) * track[i + 4] + (u3 - u2) * h * track[i + 5]
 end
 
-function Clip.load(data: Data, mirrored: boolean?): Clip
+function Clip.load(data: Data, mirrored: boolean?, layout: Layout?): Clip
+	local make: Layout = layout or Posture
 	local rows = {}
 	local start = 0
 	for stretch, stop in data.marks do
 		for r = if stretch == 1 then 0 else 1, ROWS do
-			local row = Posture.new()
-			for i, name in Posture.NAMES do
+			local row = make.new()
+			for i, name in make.NAMES do
 				local track = data.tracks[name]
 				if track then
 					row[i] = value(track, start + (stop - start) * r / ROWS)
 				end
 			end
 			if mirrored then
-				Posture.mirror(row)
+				make.mirror(row)
 			end
 			table.insert(rows, row)
 		end
@@ -72,7 +75,7 @@ function Clip.sample(clip: Clip, s: number, out: Posture.Posture, first: number?
 	local i = math.min(math.floor(x), clip.stretches * ROWS - 1)
 	local k = x - i
 	local a, b = clip.rows[i + 1], clip.rows[i + 2]
-	for c = first or 1, last or COUNT do
+	for c = first or 1, last or math.min(COUNT, #a) do
 		local v = a[c]
 		out[c] = v + (b[c] - v) * k
 	end

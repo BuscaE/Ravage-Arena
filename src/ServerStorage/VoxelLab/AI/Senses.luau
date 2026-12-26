@@ -44,7 +44,11 @@ function Senses.feel(self: Mind.Mind, now: number)
 		self.face = state.frame:VectorToWorldSpace(Vector3.new(math.sin(flinch.yaw), 0, -math.cos(flinch.yaw)))
 		self.idle, self.waitUntil, self.spot = true, now + 2, nil
 	end
-	if self.rng:NextNumber() < self.archetype.rage then
+	self.respiteUntil = 0 -- whoever strikes on after losing a limb has had their respite
+	-- the more often somebody strikes, the surer the answer
+	local rage = self.archetype.rage
+	rage += (if rage > 0 then 1 - rage else 0) * math.clamp((Mind.pressure(self, now) - 1) / 1.5, 0, 1)
+	if self.rng:NextNumber() < rage then
 		-- struck: whoever stays to do it again gets the answer
 		self.nextAttack, self.breathUntil, self.stillUntil = now, now, now
 		self.punishUntil = now + 1

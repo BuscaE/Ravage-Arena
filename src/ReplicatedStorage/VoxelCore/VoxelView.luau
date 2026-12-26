@@ -15,6 +15,7 @@
 -- the rig data, so nothing here can act as a limb joint that breaks or holds a limb on.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
+local Boxes = require(script.Parent.Boxes)
 
 export type Mode = "Greedy" | "Voxel" | "Bare" | "Drawn"
 type Box = { x: number, y: number, z: number, sx: number, sy: number, sz: number, bone: number, part: Part, weld: Weld }
@@ -38,16 +39,6 @@ function VoxelView.color(region: number): Color3
 end
 
 local CRACK = 0.55 -- brightness of a cracked voxel
-
--- What boxes may merge over: palette entry and crack for a painted body, else the region. Up to 9 bits.
-local function lookOf(grid: VoxelGrid.VoxelGrid, idx: number): number
-	local look = grid.look
-	if not look then
-		return buffer.readu8(grid.region, idx)
-	end
-	local mark = buffer.readu8(grid.mark, idx)
-	return (if mark % 2 == 1 then look.flesh else buffer.readu8(grid.paint, idx)) + (if mark >= 2 then 256 else 0)
-end
 
 local function dress(part: Part, grid: VoxelGrid.VoxelGrid, key: number)
 	local look = grid.look
@@ -150,12 +141,9 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 	if self.mode == "Bare" then
 		return
 	end
-	-- look + 512*bone + 2^17*plate; 0 = done. Boxes merge only equal keys, and never a plate with what it lies on: their cut
-	-- surfaces look the same, but a plate can fall off.
-	local todo = buffer.create(grid.cells * 4)
+	local todo = buffer.create(grid.cells * 4) -- 0 = done
 	for _, idx in list do
-		local region = buffer.readu8(grid.region, idx)
-		buffer.writeu32(todo, idx * 4, lookOf(grid, idx) + 512 * buffer.readu8(grid.bone, idx) + (if region >= VoxelGrid.PLATE then 131072 * region else 0))
+		buffer.writeu32(todo, idx * 4, Boxes.key(grid, idx))
 	end
 	local px, pxy = grid.px, grid.px * grid.py
 	local size = grid.voxelSize
@@ -169,26 +157,7 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 		end
 		local sx, sy, sz = 1, 1, 1
 		if greedy then
-			while buffer.readu32(todo, (idx + sx) * 4) == region do
-				sx += 1
-			end
-			local grow = true
-			while grow do
-				for i = 0, sx - 1 do
-					if buffer.readu32(todo, (idx + i + px * sy) * 4) ~= region then grow = false; break end
-				end
-				if grow then sy += 1 end
-			end
-			grow = true
-			while grow do
-				for j = 0, sy - 1 do
-					for i = 0, sx - 1 do
-						if buffer.readu32(todo, (idx + i + px * j + pxy * sz) * 4) ~= region then grow = false; break end
-					end
-					if not grow then break end
-				end
-				if grow then sz += 1 end
-			end
+			sx, sy, sz = Boxes.grow(todo, px, pxy, idx, region)
 		end
 
 		local x, y, z = grid:coords(idx)

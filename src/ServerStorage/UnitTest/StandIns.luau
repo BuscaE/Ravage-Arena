@@ -28,6 +28,7 @@ export type StandIn = {
 	used: number, -- the last action of the other that was weighed as an opening
 	riposte: number, combo: number, height: number, turn: number,
 	rolls: number, -- how often it rolled
+	aim: number, stuck: number, -- how high it strikes; the last blow of its own that iron has stopped
 	rollAt: number?, rollWay: Vector3, -- a roll that is due, and where to in the world
 }
 
@@ -53,6 +54,9 @@ local ANSWERS: { [string]: { guard: number, roll: number } } = {
 	Spammer = { guard = 0, roll = 0 }, -- the same quick blow without a pause
 	Varied = { guard = 0.5, roll = 0.5 },
 }
+
+-- Where it strikes, and where next once iron has stopped a blow: the middle, the legs, the head.
+local AIMS = { -0.15, -0.6, 0.02 }
 
 local function draw(rng: Random, range: { number }): number
 	return rng:NextNumber(range[1], range[2])
@@ -84,7 +88,7 @@ function StandIns.new(arena: any, fighter: any, style: string, skill: string, se
 			return list
 		end }),
 		history = {}, reaction = draw(rng, s.reaction), nextAttack = 0, side = 1, sideAt = 0, depth = 0,
-		used = 0, judged = 0, answer = nil, answerUntil = 0, riposte = 0, combo = 0, height = 0, turn = 0, rolls = 0, rollAt = nil, rollWay = Vector3.xAxis,
+		used = 0, judged = 0, answer = nil, answerUntil = 0, riposte = 0, combo = 0, height = 0, turn = 0, rolls = 0, aim = AIMS[1], stuck = 0, rollAt = nil, rollWay = Vector3.xAxis,
 	}
 end
 
@@ -118,7 +122,7 @@ local function blow(self: StandIn, seen: Perception.Seen?): (string, number)
 		self.height = if self.height > -0.2 then rng:NextNumber(-0.55, -0.3) else rng:NextNumber(-0.1, 0.2)
 		return openers[self.turn], self.height
 	end
-	local move, pitch = openers[rng:NextInteger(1, #openers)], -0.15 + rng:NextNumber(-1, 1) * (0.1 + self.skill.aim)
+	local move, pitch = openers[rng:NextInteger(1, #openers)], self.aim + rng:NextNumber(-1, 1) * (0.1 + self.skill.aim)
 	if seen and seen.action == "Guard" and not seen.lowered and rng:NextNumber() < self.skill.reads then
 		-- round the guard: a blow that this line does not meet
 		for _ = 1, 4 do
@@ -184,6 +188,12 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		end
 		if drop and not action and (drop - here).Magnitude < Config.PickupReach - 1 then
 			arena:request(fighter, { kind = "Pickup" })
+		end
+	end
+	if action and action.kind == "Attack" and action.stopAt and self.stuck ~= action.id then
+		self.stuck = action.id
+		if seen.action ~= "Guard" and rng:NextNumber() < self.skill.reads then
+			self.aim = AIMS[(table.find(AIMS, self.aim) :: number) % #AIMS + 1] -- there is iron: somewhere else, then
 		end
 	end
 	if self.style == "Still" then

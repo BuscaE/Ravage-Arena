@@ -6,16 +6,20 @@ local Core = game:GetService("ReplicatedStorage").VoxelCore
 local Locomotion = require(Core.Locomotion)
 local Character = require(script.Parent.Character)
 local Obstacles = require(script.Parent.Obstacles)
+local Route = require(script.Parent.Route)
 
 export type Options = {
 	others: (() -> { Character.Character })?, -- bodies to keep apart from (this one may be among them)
 	exclude: { Instance }?, -- never walls or floor: fighters, fragments, dropped weapons
 	group: string?, -- collision group of bodies and weapons
 	params: Locomotion.Params?,
+	within: ((Vector3) -> boolean)?, -- places it may walk to of its own will
+	through: (() -> { Instance })?, -- what it does not walk round, because it breaks it
 }
 type Fields = {
 	character: Character.Character, options: Options, params: Locomotion.Params, state: Locomotion.State,
-	wish: Vector3, face: number?,
+	wish: Vector3, face: number?, ahead: number?,
+	route: Route.Route,
 	radius: number, -- studs it keeps between its middle and a wall
 }
 
@@ -25,6 +29,8 @@ export type Legs = typeof(setmetatable({} :: Fields, Legs))
 
 local WAIST = 2 -- studs above the ground at which walls are looked for
 local STEP_UP, STEP_DOWN = 1.5, 2.5
+local FLAT = Vector3.new(1, 0, 1)
+local SHOULDERS = { 0, math.rad(50), math.rad(-50) } -- beside the way it goes: there it feels for walls too, or it would graze into them
 
 local function floorAt(self: Legs, position: Vector3): number?
 	local params = RaycastParams.new()
@@ -68,13 +74,22 @@ local function allowed(self: Legs, from: Vector3, move: Vector3): Vector3
 		return Vector3.zero
 	end
 	local result = move
-	if not open(self, from, move) then
-		result = Vector3.zero
-		for _, part in { Vector3.new(move.X, 0, 0), Vector3.new(0, 0, move.Z) } do
-			if part.Magnitude > 1e-6 and part.Magnitude > result.Magnitude and open(self, from, part) then
-				result = part
+	local waist = from + Vector3.yAxis * WAIST
+	for _ = 1, 2 do -- a corner is two walls
+		for _, angle in SHOULDERS do
+			if result.Magnitude < 1e-6 then
+				break
+			end
+			local way = CFrame.Angles(0, angle, 0) * result.Unit
+			local normal = Obstacles.normal(waist, waist + (if angle == 0 then result else Vector3.zero) + way * self.radius, self.options.exclude or {}, self.options.group)
+			local out = if normal then normal * FLAT else Vector3.zero
+			if out.Magnitude > 0.1 then
+				result -= out.Unit * math.min(0, result:Dot(out.Unit)) -- along the wall
 			end
 		end
+	end
+	if result.Magnitude < 1e-6 or not open(self, from, result) then
+		return Vector3.zero
 	end
 	if result.Magnitude > 1e-6 and floorAt(self, from) and not floorAt(self, from + result + result.Unit * 0.5) then
 		return Vector3.zero
@@ -102,14 +117,20 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		c.push = Vector3.zero
 	end
 	local action = c.now.action
+	local wish = self.wish
+	if self.ahead then
+		wish = self.route:turn(frame.Position + Vector3.yAxis * WAIST, wish, self.ahead, dt)
+	end
 	local moved = Locomotion.step(s, self.params, {
-		wish = self.wish, face = self.face, mode = if status then status.locomotion else "Normal",
+		wish = wish, face = self.face, mode = if status then status.locomotion else "Normal",
 		action = action, actionT = c.now.actionT + dt,
 	}, dt)
 	local dashing = action ~= nil and action.kind == "Attack" and select(3, Locomotion.carried(action, c.now.actionT + dt)) == true
 	local to, held = self:travel(frame.Position, moved, dt, dashing) -- a dash goes through the others
-	if held then
-		s.velocity, s.knock = Vector3.zero, Vector3.zero -- it ran into something
+	if held then -- it ran into something: only what goes along that is left
+		local went = (to - frame.Position) * FLAT
+		local along = if went.Magnitude > 1e-4 then went.Unit else Vector3.zero
+		s.velocity, s.knock = along * math.max(0, s.velocity:Dot(along)), along * math.max(0, s.knock:Dot(along))
 	end
 	return CFrame.new(to) * CFrame.Angles(0, s.yaw, 0), s.air
 end
@@ -117,10 +138,22 @@ end
 -- Takes over character.drive. The body stands still until it is steered.
 function Legs.new(character: Character.Character, options: Options?): Legs
 	local o: Options = options or {}
+	local radius = character.kit.radius or Locomotion.RADIUS
+	local route = Route.new({ radius = radius, free = function(from: Vector3, to: Vector3): boolean
+		if o.within and not o.within(to) and o.within(from) then
+			return false
+		end
+		local exclude = o.exclude or {}
+		if o.through then
+			exclude = table.clone(exclude)
+			table.move(o.through(), 1, #o.through(), #exclude + 1, exclude)
+		end
+		return Obstacles.normal(from, to, exclude, o.group) == nil
+	end })
 	local self: Legs = setmetatable({
 		character = character, options = o, params = o.params or Locomotion.params(character.kit.name),
 		state = Locomotion.new(Locomotion.yawOf(character.now.frame.LookVector, 0)),
-		wish = Vector3.zero, face = nil, radius = character.kit.radius or Locomotion.RADIUS,
+		wish = Vector3.zero, face = nil, ahead = nil, route = route, radius = radius,
 	} :: Fields, Legs)
 	character.drive = function(dt: number)
 		return drive(self, dt)
@@ -129,10 +162,10 @@ function Legs.new(character: Character.Character, options: Options?): Legs
 end
 
 -- wish: world, planar, length 0..1 (share of full speed). face: yaw to turn to, nil to keep the current one. Both hold
--- until the next call.
-function Legs.steer(self: Legs, wish: Vector3, face: number?)
+-- until the next call. ahead: it finds its way round what stands there, up to so many studs away; nil: straight on.
+function Legs.steer(self: Legs, wish: Vector3, face: number?, ahead: number?)
 	self.wish = if wish == wish then wish else Vector3.zero
-	self.face = face
+	self.face, self.ahead = face, ahead
 end
 
 return Legs

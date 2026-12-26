@@ -12,15 +12,27 @@ local Legs = require(script.Parent.Parent.Legs)
 local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Brain = require(script.Parent.Brain)
+local Perception = require(script.Parent.Perception)
 
 export type Options = {
 	seed: number?,
 	attackers: number?, -- how many may go for the same target at once
 	visible: ((from: Vector3, to: Vector3) -> boolean)?,
 	isTarget: ((fighter: any) -> boolean)?, -- default: anyone this director does not run
+	-- The place it all happens in, if there is more to it than a floor:
+	within: ((Vector3) -> boolean)?, -- nobody walks out of it of their own will
+	through: ((fighter: any) -> { Instance })?, -- what this one breaks instead of walking round it
+	rouse: boolean?, -- whoever has lost all targets hears where the nearest one is
 	onRequest: ((fighter: any, intent: any, ok: boolean, why: string?) -> ())?,
 }
+-- Somebody who waits behind a gate and comes in through it when it is open. Until then nothing else counts.
+export type Entrance = {
+	to: Vector3, -- a point on the ground inside
+	passes: () -> boolean, -- it can be walked through
+	inside: (at: Vector3) -> boolean, -- it is through
+}
 export type Spawn = {
+	entrance: Entrance?,
 	kind: string, -- an archetype
 	personality: string?, -- of Personalities; nil: the archetype's own
 	adapts: Adaptation.Options?, -- learns what its targets do; nil: as the archetype says
@@ -33,6 +45,8 @@ export type Opponent = {
 	nextThink: number, again: number?, -- respawn due, or removal of the body
 	turnAt: number, -- when it last had a turn, or lost one
 	struckAt: number, -- when it last was seen striking during its turn
+	entrance: Entrance?, -- not through it yet
+	alone: number, -- since when it has known of nobody
 }
 export type Stats = { thinks: number, thinkTime: number, steps: number, stepTime: number, worstStep: number }
 
@@ -44,8 +58,12 @@ local NEAR = 24 -- studs from which on it thinks quickly
 local GAP = 0.4 -- seconds between the end of one opponent's last blow and the next one going in
 local HOLD = 3.5 -- seconds a turn lasts without a blow
 local FRESH = 0.12 -- so long somebody who asked for the turn counts as asking
-local WAITED, UNSEEN = 8, 3 -- most seconds of waiting that count, and what a flanker's blind side is worth in them
+local WAITED, UNSEEN = 30, 3 -- most seconds of waiting that count, and what a flanker's blind side is worth in them
 local ARC, APART = math.rad(150), math.rad(70) -- the part of the circle in front of a target that is shared, and the most that one takes
+local GREETED = 10 -- studs at which somebody in its way is dealt with in the gate
+local ROOM = 1.5 -- studs between it and its target that no way round has to look into
+local ALONE = 1.5 -- seconds without a target after which it hears of one (Options.rouse)
+local BLIND = 12 -- studs ahead that matter for the way, when it goes nowhere in particular
 local LINGER = 8 -- a dead body stays this long when nothing respawns
 
 type Fields = {
@@ -206,7 +224,10 @@ end
 local function legsFor(self: Director, fighter: any): Legs.Legs
 	local arena = self.arena
 	return Legs.new(fighter.character, {
-		exclude = arena.walls, group = arena.group,
+		exclude = arena.walls, group = arena.group, within = self.options.within,
+		through = if self.options.through then function(): { Instance }
+			return (self.options.through :: any)(fighter)
+		end else nil,
 		others = function()
 			local list = {}
 			for _, f in arena.fighters do
@@ -233,6 +254,7 @@ local function enter(self: Director, o: Opponent)
 	o.again = nil
 	o.nextThink = self.clock + (self.spawned % 4) * THINK / 4
 	o.turnAt, o.struckAt = self.clock, self.clock
+	o.entrance, o.alone = o.spawn.entrance, -math.huge
 	o.brain = Brain.new(fighter, archetype, Random.new(self.seed * 7919 + self.spawned), {
 		request = function(intent: any): (boolean, string?)
 			local ok, why = arena:request(fighter, intent)
@@ -297,7 +319,7 @@ end
 
 -- A lasting place for one opponent; it is there at once and, with `respawn`, comes back after dying.
 function Director.add(self: Director, spawn: Spawn): Opponent
-	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0 }
+	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, entrance = nil, alone = 0 }
 	table.insert(self.opponents, o)
 	enter(self, o)
 	return o
@@ -369,6 +391,55 @@ local function pause(self: Director, fighter: any, brain: Brain.Brain): number
 	return IDLE
 end
 
+local function nearest(self: Director, fighter: any): (any?, number)
+	local best, least = nil, math.huge
+	for _, f in self.arena.fighters do
+		if f ~= fighter and f.status.alive and f.character.active then
+			local wanted = if self.options.isTarget then (self.options.isTarget :: (any) -> boolean)(f) else not self:owns(f)
+			local away = (f.character.now.frame.Position - fighter.character.now.frame.Position).Magnitude
+			if wanted and away < least then
+				best, least = f, away
+			end
+		end
+	end
+	return best, least
+end
+
+-- Whether it is still on its way in and does nothing else.
+local function entering(self: Director, o: Opponent): boolean
+	local entrance, fighter = o.entrance, o.fighter
+	if not entrance then
+		return false
+	end
+	local at = fighter.character.now.frame.Position
+	if entrance.inside(at) then
+		o.entrance = nil;
+		(o.brain :: any).post = at -- where it strolls about when it has nobody
+		return false
+	end
+	local passes = entrance.passes()
+	if passes and select(2, nearest(self, fighter)) < GREETED then
+		return false -- somebody stands in the gateway
+	end
+	local way = (entrance.to - at) * Vector3.new(1, 0, 1)
+	;(o.legs :: Legs.Legs):steer(if passes then way.Unit else Vector3.zero, math.atan2(-way.X, -way.Z))
+	return true
+end
+
+-- In an arena everybody hears where the fight is: whoever has known of nobody for a while learns where the nearest one stands
+-- now. It still has to go there and see for itself.
+local function rouse(self: Director, o: Opponent)
+	local brain = o.brain :: Brain.Brain
+	if next(brain.tracks) ~= nil then
+		o.alone = self.clock
+	elseif self.clock - o.alone > ALONE then
+		local other = nearest(self, o.fighter)
+		if other then
+			brain.tracks[other] = { fighter = other, history = { Perception.look(other, self.clock) }, sensed = self.clock, visible = false, felt = nil }
+		end
+	end
+end
+
 function Director.step(self: Director, dt: number)
 	local started = os.clock()
 	self.clock += math.min(dt, 0.1)
@@ -401,7 +472,13 @@ function Director.step(self: Director, dt: number)
 			end
 			continue
 		end
+		if entering(self, o) then
+			continue
+		end
 		if now >= o.nextThink then
+			if self.options.rouse then
+				rouse(self, o)
+			end
 			o.nextThink = math.max(o.nextThink + pause(self, fighter, brain), now)
 			local before = os.clock()
 			brain:think(now)
@@ -410,7 +487,9 @@ function Director.step(self: Director, dt: number)
 		end
 		brain:react(now)
 		local move, facing = brain:steer(dt)
-		legs:steer(move, math.atan2(-facing.X, -facing.Z))
+		local target = brain.target
+		local away = if target then (target.character.now.frame.Position - fighter.character.now.frame.Position).Magnitude - ROOM else BLIND
+		legs:steer(move, math.atan2(-facing.X, -facing.Z), if self.options.within then away else nil)
 	end
 	local took = os.clock() - started
 	self.stats.steps += 1

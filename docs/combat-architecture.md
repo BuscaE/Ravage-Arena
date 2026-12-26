@@ -116,7 +116,9 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 Ultimates (`Ultimates.luau`) take part in the same step. A wave is an attack without a hand: it is swept like a blade, meets no
 weapon, and ends at its third body, at its range or at anything solid. A dash is a swing whose blade goes with the body. A
 grown weapon is tested against each body as a capsule and destroys a bounded ball of its voxels; whoever dies of that bursts
-into chunks (`World:shatter`) in the next step, one body in a step. All three go past guards.
+into chunks (`World:shatter`) in the next step, one body in a step. The chunks of a body have at most 300 parts, those of
+all bodies within 5 s at most 900 (`Config.Shatter*`): `Rubble` paints specks of colour over, and what is still too much
+breaks off as loose cubes. All three go past guards.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell

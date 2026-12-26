@@ -72,7 +72,12 @@ function Library.names(): { string }
 end
 
 -- Any weapon may be picked up in a fight: what is missing has to show now, not then.
+-- Limbs of other anatomies are moved by their own animators.
+local BIPED = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }
 for id, w in Weapons.all do
+	if not BIPED[w.limbs[1]] then
+		continue
+	end
 	for move in w.moves do
 		assert(Library.has(`{id}_{move}`), `there is no clip for {id} {move}`)
 	end

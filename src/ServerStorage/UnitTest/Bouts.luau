@@ -178,7 +178,8 @@ end
 export type Group = {
 	time: number, won: boolean, -- the opponents have
 	left: number, -- opponents standing at the end
-	blows: { { at: number, live: number, by: number, kind: string, near: boolean, behind: boolean } }, -- started, and live: when it can first touch
+	-- started, and live: when it can first touch; behind: begun in its back (a combo that goes on is not begun)
+	blows: { { at: number, live: number, by: number, kind: string, near: boolean, behind: boolean } },
 	most: number, -- opponents with a blow under way at once
 	apart: number, -- mean angle between an opponent and the nearest other, seen from the target, degrees
 	waiting: number, -- mean gap between those who wait and the target, studs
@@ -209,7 +210,7 @@ function Bouts.group(o: { kinds: { string }, style: string, skill: string?, seed
 	arena.listener.damaged = function(f: any, cells: { number }, _, by: number?)
 		r.crossfire += if f ~= fighter and by and by ~= fighter.id and #cells > 0 then 1 else 0
 	end
-	local last: { [any]: number }, angles, waits, met = {}, 0, 0, false
+	local last: { [any]: number }, swinging: { [any]: boolean }, angles, waits, met = {}, {}, 0, 0, false
 	for _ = 1, math.floor((o.seconds or 40) / DT) do
 		local enemy, nearest = nil :: any, math.huge
 		for _, foe in opponents do
@@ -235,12 +236,14 @@ function Bouts.group(o: { kinds: { string }, style: string, skill: string?, seed
 			if attacking and last[f] ~= action.id then
 				last[f] = action.id
 				table.insert(r.blows, {
-					at = r.time, live = r.time + action.startup, by = i, kind = o.kinds[i], near = to.Magnitude < 11, behind = frame.LookVector:Dot(to.Unit) < -0.2,
+					at = r.time, live = r.time + action.startup, by = i, kind = o.kinds[i], near = to.Magnitude < 11,
+					behind = not swinging[f] and frame.LookVector:Dot(to.Unit) < -0.2,
 				})
 			elseif not attacking and met then
 				r.waiting += to.Magnitude
 				waits += 1
 			end
+			swinging[f] = attacking
 		end
 		r.most = math.max(r.most, now)
 		if met and #bearings > 1 then

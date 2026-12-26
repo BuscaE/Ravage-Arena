@@ -31,6 +31,12 @@ function Obstacles.hit(from: Vector3, to: Vector3, exclude: { Instance }, group:
 	return if hit then hit.Position else nil
 end
 
+-- Which way the first solid surface on a path looks; nil: there is none, or the path begins inside of one.
+function Obstacles.normal(from: Vector3, to: Vector3, exclude: { Instance }, group: string?): Vector3?
+	local hit = cast(from, to, exclude, group)
+	return if hit then hit.Normal else nil
+end
+
 -- Is there nothing solid between the two points? Cast both ways, because a ray does not report a part it starts in.
 function Obstacles.visible(from: Vector3, to: Vector3, exclude: { Instance }, group: string?): boolean
 	return cast(from, to, exclude, group) == nil and cast(to, from, exclude, group) == nil

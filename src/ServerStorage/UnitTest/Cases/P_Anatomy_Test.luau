@@ -9,13 +9,14 @@ return function(t)
 	local World = require(game:GetService("ServerStorage").VoxelLab.World)
 	local Character = require(game:GetService("ServerStorage").VoxelLab.Character)
 	local UnitTest = game:GetService("ServerStorage").UnitTest
+	local Legs = require(game:GetService("ServerStorage").VoxelLab.Legs)
 	local Support = require(UnitTest.Support)
 	local Monsters = require(UnitTest.Monsters)
 	local expect = t.expect
 
 	local kits = {}
 	local function kitOf(name: string)
-		kits[name] = kits[name] or Kit.load(Monsters[name]())
+		kits[name] = kits[name] or Kit.get(name)
 		return kits[name]
 	end
 	local function lab(name: string)
@@ -82,7 +83,7 @@ return function(t)
 		b.close()
 		b = lab("Stalker")
 		local layer = {}
-		for _, c in Support.boneCells(b.c, "Spine") do if c[3] == 15 then table.insert(layer, c) end end
+		for _, c in Support.boneCells(b.c, "Spine") do if c[3] == b.s.grid.sz // 2 then table.insert(layer, c) end end
 		Support.cutCells(b.w, b.s, layer)
 		expect.equal(state(b), "dead:TorsoSplit")
 		b.close()
@@ -124,21 +125,30 @@ return function(t)
 		b.close()
 	end)
 
-	-- A Player with real moves in front of the left leg of a standing Colossus. Blows until it kneels, and whether the plate fell.
+	-- A Player with real moves and legs who goes at the left leg of a standing Colossus, from the front corner to the side, as near
+	-- as the two bodies let each other. Blows until it kneels.
 	local function fell(weapon: string, move: string, seed: number): number
 		local rng = Random.new(seed)
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local arena = require(game:GetService("ServerStorage").VoxelLab.Arena).new(folder, { looseCubes = false })
-		local v = arena:spawn({ kit = kitOf("Colossus"), frame = CFrame.new() }) -- a borrowed sword would give it a swordsman's stance
-		local shin, around = Vector3.new(-2, 0, 0), rng:NextNumber(-0.5, 0.5)
-		local from = shin + Vector3.new(math.sin(around), 0, -math.cos(around)) * rng:NextNumber(2.8, 3.8)
+		local v = arena:spawn({ kit = kitOf("Colossus"), frame = CFrame.new() })
+		local shin, around = Vector3.new(-2, 0, 0), rng:NextNumber(0, 1)
+		local from = Vector3.new(-math.cos(around), 0, -math.sin(around)) * rng:NextNumber(4.2, 5)
 		local a = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.lookAt(from, shin), weapon = weapon })
-		for _ = 1, 10 do arena:step(1 / 60) end
+		local legs = Legs.new(a.character, { others = function() return { v.character } end })
+		local function run(steps: number)
+			for _ = 1, steps do
+				local to = (shin - a.character.now.frame.Position) * Vector3.new(1, 0, 1)
+				legs:steer(if to.Magnitude > 2.4 then to.Unit else Vector3.zero, math.atan2(-to.X, -to.Z))
+				arena:step(1 / 60)
+			end
+		end
+		run(10)
 		local blows = 0
 		while v.status.legs == 2 and blows < 12 do
 			blows += 1
 			arena:request(a, { kind = "Attack", move = move, pitch = rng:NextNumber(-0.75, -0.45) })
-			for _ = 1, 100 do arena:step(1 / 60) end
+			run(100)
 		end
 		expect.equal(v.status.alive, true); expect.equal(v.status.locomotion, "Kneel")
 		arena:clear(); folder:Destroy()
@@ -152,9 +162,9 @@ return function(t)
 		end
 		local row = `sword {table.concat(sword, " ")}, hammer {table.concat(hammer, " ")}`
 		for seed = 1, 4 do
-			expect.truthy(sword[seed] >= 3 and sword[seed] <= 8 and hammer[seed] >= 2 and hammer[seed] <= 4, row)
+			expect.truthy(sword[seed] >= 3 and sword[seed] <= 8 and hammer[seed] <= 3, row)
 		end
-		expect.truthy(more >= 4, row)
+		expect.truthy(more >= 8, row)
 		return row
 	end)
 

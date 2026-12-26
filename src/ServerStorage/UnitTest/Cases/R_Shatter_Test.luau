@@ -12,14 +12,10 @@ return function(t)
 	local World = require(Lab.World)
 	local Character = require(Lab.Character)
 	local Support = require(UnitTest.Support)
-	local Monsters = require(UnitTest.Monsters)
 	local expect = t.expect
 
-	local loaded = {}
-	local function kitOf(name: string)
-		loaded[name] = loaded[name] or if Monsters[name] then Kit.load(Monsters[name]()) else Kit.get(name)
-		return loaded[name]
-	end
+	local KITS = { "Player", "Assassin", "Raider", "Gladiator", "Sentinel", "Champion", "Executioner", "Brute", "Ravager", "Stalker", "Colossus" }
+	local kitOf = Kit.get
 	local AT = CFrame.new(1500, 0, 1500)
 	local function lab(name: string, hidden: boolean)
 		local folder = Instance.new("Folder"); folder.Parent = workspace
@@ -30,7 +26,6 @@ return function(t)
 	end
 
 	t.test("shatter: every voxel is in one connected chunk, never more chunks than asked for, the same ones every time", function()
-		local rows = {}
 		for _, name in { "Player", "Brute", "Stalker", "Colossus" } do
 			local grid = kitOf(name).build(1, 0.3, 100)
 			local all = grid:occupied()
@@ -48,20 +43,141 @@ return function(t)
 					expect.equal(#Connectivity.label(alone).components, 1, "one piece")
 				end
 				expect.equal(total, grid.count)
-				if pieces == 12 then
-					local least, most = math.huge, 0
-					for _, c in found.components do least, most = math.min(least, c.count), math.max(most, c.count) end
-					table.sort(found.components, function(a, b)
-						return (grid:center(a.cells[1]) - grid:center(at)).Magnitude < (grid:center(b.cells[1]) - grid:center(at)).Magnitude
-					end)
-					local near, far = 0, 0
-					for i = 1, 4 do near += found.components[i].count; far += found.components[13 - i].count end
-					expect.truthy(near < far, `smaller near the blow: {near} against {far}`)
-					table.insert(rows, `{name} {grid.count}: {near // 4} near the blow, {far // 4} far away, {least} to {most}`)
-				end
 			end
 		end
+	end)
+
+	t.test("shatter: chunks near the blow are smaller than those far from it, wherever it lands on whichever body", function()
+		local rows = {}
+		for _, name in KITS do
+			local grid = kitOf(name).build(1, 0.3, 100)
+			local all = grid:occupied()
+			local near, far = 0, 0
+			for i = 1, 10 do -- of a single blow it may be untrue: the chunk around a hand holds no more than the hand
+				local at = all[#all * i // 10]
+				local list = {}
+				for _, c in Shatter.chunks(grid, at, 12).components do
+					local middle = Vector3.zero
+					for _, idx in c.cells do middle += grid:center(idx) end
+					table.insert(list, { count = c.count, away = (middle / c.count - grid:center(at)).Magnitude })
+				end
+				table.sort(list, function(a, b) return a.away < b.away end)
+				for k = 1, 4 do near += list[k].count; far += list[13 - k].count end
+			end
+			expect.truthy(near < far, `{name}: {near} near, {far} far`)
+			table.insert(rows, `{name} {near // 40}:{far // 40}`)
+		end
+		return table.concat(rows, ", ")
+	end)
+
+	local function burst(w, c, share: number, velocity: Vector3?)
+		local s = c.structure
+		local all = s.grid:occupied()
+		local r = w:shatter(s, World.cellPosition(s, all[math.max(1, math.floor(#all * share))]), velocity or Vector3.new(0, 0, 300))
+		return r
+	end
+	local function partsOf(structures)
+		local parts, instances = 0, 0
+		for _, piece in structures do
+			parts += piece.view.boxCount
+			instances += #piece.view.model:GetDescendants()
+		end
+		return parts, instances
+	end
+
+	t.test("shatter: whatever body bursts, wherever it is struck, its chunks have no more parts than the budget and lose nothing", function()
+		local rows = {}
+		for _, name in KITS do
+			local most, engine = 0, 0
+			for _, share in { 0.15, 0.4, 0.65, 0.9 } do
+				local w, c, s, close = lab(name, true)
+				c:step(1 / 60)
+				local voxels = s.grid.count
+				local r = burst(w, c, share)
+				local parts, instances = partsOf(w.structures)
+				expect.truthy(parts <= Config.ShatterParts, `{name} struck at {share}: {parts} parts`)
+				expect.equal(#w.structures, Config.ShatterPieces); expect.equal(r.destroyed, 0, name)
+				Support.check(w, voxels, 0.03)
+				most, engine = math.max(most, parts), math.max(engine, instances)
+				close()
+			end
+			table.insert(rows, `{name} {most} ({engine})`)
+		end
+		return "parts (instances) at most: " .. table.concat(rows, ", ")
+	end)
+
+	t.test("shatter: bodies that burst in a row share a budget; the later ones break off more, in pieces that still hold together", function()
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local store = Instance.new("Folder"); store.Parent = workspace
+		local w = World.new(folder, "Greedy", { hidden = store })
+		local rows, sum, voxels = {}, 0, 0
+		for i, name in { "Brute", "Colossus", "Raider", "Ravager", "Stalker" } do
+			local c = Character.new(w, kitOf(name), AT * CFrame.new(20 * i, 0, 0), 1)
+			c:step(1 / 60)
+			local size = c.structure.grid.count
+			voxels += size
+			for _, b in w.bursts do b.at = os.clock() end
+			local before = {}
+			for _, other in w.structures do before[other] = true end
+			before[c.structure] = nil
+			local loose = #w.looseCubes:GetChildren()
+			local r = burst(w, c, 0.6)
+			local fresh = {}
+			for _, other in w.structures do if not before[other] then table.insert(fresh, other) end end
+			local parts = partsOf(fresh)
+			local allowed = math.min(Config.ShatterParts, math.floor((Config.ShatterPartsTogether - sum) * Config.ShatterShare))
+			expect.truthy(parts <= allowed, `{name}: {parts} of {allowed}`)
+			expect.equal(w.bursts[#w.bursts].parts, parts, "as many as were counted")
+			expect.equal(r.destroyed, #r.cells)
+			if r.destroyed > 0 then expect.truthy(#w.looseCubes:GetChildren() > loose or loose >= Config.MaxLooseCubes - Config.MaxLooseCubesPerCut, "seen as loose cubes") end
+			expect.truthy(#fresh >= 5, "still chunks")
+			sum += parts
+			Support.check(w, voxels, 0.03)
+			table.insert(rows, `{name} {parts} in {#fresh}, {100 * r.destroyed // size} % lost`)
+		end
+		expect.truthy(sum <= Config.ShatterPartsTogether, `{sum}`)
+		-- and later on there is room again
+		for _, b in w.bursts do b.at -= Config.ShatterWindow + 1 end
+		local c = Character.new(w, kitOf("Raider"), AT * CFrame.new(0, 0, 30), 1)
+		c:step(1 / 60)
+		expect.equal(burst(w, c, 0.5).destroyed, 0)
+		w:clear(); folder:Destroy(); store:Destroy()
 		return table.concat(rows, "; ")
+	end)
+
+	t.test("shatter: the parts into which a blow has cut a body share its budget by the chunks they make", function()
+		local w, c, s, close = lab("Executioner", true)
+		c:step(1 / 60)
+		local voxels = s.grid.count
+		w:shatter(s, World.cellPosition(s, s.grid:occupied()[1500]), Vector3.zero, 3)
+		for _, b in w.bursts do b.at -= Config.ShatterWindow + 1 end
+		local halves, rows = table.clone(w.structures), {}
+		for _, half in halves do
+			local pieces = math.max(2, math.round(Config.ShatterPieces * half.grid.count / voxels))
+			w:shatter(half, half.view.root.CFrame.Position, Vector3.new(0, 0, 60), pieces)
+			table.insert(rows, `{pieces}`)
+		end
+		local parts = partsOf(w.structures)
+		expect.truthy(parts <= Config.ShatterParts * 1.1, `{parts} parts`) -- each of them is rounded up
+		Support.check(w, voxels, 0.03)
+		close()
+		return `{parts} parts in {table.concat(rows, " + ")} chunks`
+	end)
+
+	t.test("shatter: a body that was cut up and cracked before is kept within the budget too", function()
+		local rng = Random.new(3)
+		local w, c, s, close = lab("Brute", true)
+		c:step(1 / 60)
+		local voxels = s.grid.count
+		for _, idx in s.grid:occupied() do
+			if rng:NextNumber() < 0.15 then s.grid:damage(idx, 40) end
+		end
+		local r = burst(w, c, 0.7)
+		local parts = partsOf(w.structures)
+		expect.truthy(parts <= Config.ShatterParts, `{parts}`)
+		Support.check(w, voxels, 0.03)
+		close()
+		return `{parts} parts, {r.destroyed} of {voxels} cells lost`
 	end)
 
 	t.test("shatter: a tiny body breaks into no more chunks than it has blocks, a body in two parts stays within the number", function()
@@ -89,9 +205,8 @@ return function(t)
 				expect.equal(s.status.alive, false); expect.equal(s.status.locomotion, "Dead"); expect.truthy(s.status.cause)
 				expect.equal(s.standing, false); c:step(1 / 60); expect.equal(c.active, false, "nobody poses it any more")
 				Support.check(w, voxels, 0.03)
-				local parts = 0
-				for _, piece in w.structures do parts += piece.view.boxCount end
-				expect.truthy(parts <= 400, `{parts} parts`)
+				local parts = partsOf(w.structures)
+				expect.truthy(parts <= Config.ShatterParts, `{parts} parts`)
 				local fastest, forward = 0, 0
 				for _, piece in w.structures do
 					local root = piece.view.root
