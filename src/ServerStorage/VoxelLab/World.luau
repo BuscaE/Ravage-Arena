@@ -949,6 +949,9 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	end
 
 	if #components == 0 then
+		if s.body and s.status and s.status.alive then
+			s.status = Integrity.evaluate(s.body, grid) -- nothing left of it is a death like any other
+		end
 		self:remove(s)
 		debug.profileend()
 		report.ms.total = (os.clock() - t0) * 1000
