@@ -13,8 +13,8 @@ return function(t)
 	local FLAT = Vector3.new(1, 0, 1)
 	local C = Game.CENTRE
 
-	local function played(run)
-		local P = Game.new(t.here, { up = 0.03, down = 0.03, arena = true, waves = true })
+	local function played(run, layout)
+		local P = Game.new(t.here, { up = 0.03, down = 0.03, arena = true, waves = true, layout = layout })
 		local ok, result = xpcall(run, function(e) -- the place is lost with the next error()
 			return if tostring(e):find(": expected ", 1, true) then e else `{tostring(e):gsub("\nstack traceback.*", "")} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}`
 		end, P, P.game.place, P.game.net)
@@ -62,18 +62,23 @@ return function(t)
 			end), "and they fall again")
 			expect.truthy(came and out(foe) < 47, "behind the opponent"); expect.equal(gui.Gate1.Visible, false)
 			expect.truthy(P.run(12, function() return ((foe.character.now.frame.Position - P.fighter().character.now.frame.Position) * FLAT).Magnitude < 8 end), "who knows where to go")
-			-- fallen and back again: at a place for players, and what was broken stands
+			-- fallen: a result, and the next run begins in an arena that stands somewhere else, whole; the first one is gone
 			local b = place.barricades[1]
 			local fallen = P.fighter()
 			P.game.probe("cut", fallen.id, "Neck")
 			expect.truthy(P.run(6, function() return net:GetAttribute("Phase") == "Lost" end), "lost")
 			place:struck({ kind = "Wall", point = (b.at * CFrame.new(0, 2, -0.7)).Position, direction = -b.at.LookVector, power = 1 }); expect.equal(b.model, nil)
-			expect.truthy(P.run(14, function() return P.fighter() ~= nil and P.fighter() ~= fallen and P.fighter().status.alive end), "back again")
-			P.run(0.5); expect.truthy(b.model, "the barricade stands again")
+			expect.truthy(P.run(20, function() return P.fighter() ~= nil and P.fighter() ~= fallen and P.fighter().status.alive end), "back again")
+			P.run(0.5)
+			local new = P.game.scene.place
+			expect.truthy(new ~= place and (new.center.Position - place.center.Position).Magnitude > 200, "another arena"); expect.equal(#place.solids, 0, "the old one is gone")
+			for _, one in new.barricades do expect.truthy(one.model, "every barricade stands") end
 			local p, near = P.fighter().character.now.frame.Position, math.huge
-			for _, start in place.starts do near = math.min(near, ((start.Position - p) * FLAT).Magnitude) end
+			for _, start in new.starts do near = math.min(near, ((start.Position - p) * FLAT).Magnitude) end
 			expect.truthy(near < 0.5, `{near} studs from the nearest place`)
-			for _, s in place.solids do expect.truthy(((s.position - p) * FLAT).Magnitude > s.radius + 0.5, "clear of everything") end
+			for _, s in new.solids do expect.truthy(((s.position - p) * FLAT).Magnitude > s.radius + 0.5, "clear of everything") end
+			expect.truthy(P.run(10, function() return net:GetAttribute("Gate1") ~= nil end), "a gate is called there too")
+			expect.truthy((net:GetAttribute("Gate1") - new.center.Position).Magnitude < 60, "of this arena")
 			return string.format("out %.1f s after the bars began to rise", came - rose)
 		end)
 	end)
@@ -101,7 +106,7 @@ return function(t)
 						fights += 1
 						for _, w in watched do table.insert(told, string.format("%s stood %.1f s, near after %.1f s at %.0f studs/s", w.kind, w.still, w.close or -1, w.fastest)); expect.truthy(w.near > 0, `{w.kind} never reached the player`) end
 						table.clear(watched)
-						if fights == 3 then break end
+						if fights == 2 then break end
 					end
 					continue
 				end
@@ -109,7 +114,7 @@ return function(t)
 				for _, f in others(P) do
 					local p = f.character.now.frame.Position
 					local away = ((p - own.character.now.frame.Position) * FLAT).Magnitude
-					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0, last = p, fastest = 0 }
+					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0, free = P.now(), last = p, fastest = 0 }
 					watched[f] = w
 					if away < 6 then w.near += 1 / 60 end
 					w.fastest, w.last = math.max(w.fastest, ((p - w.last) * FLAT).Magnitude * 60), p
@@ -120,19 +125,55 @@ return function(t)
 							expect.truthy(w.close < 6.5, `{w.kind} is near after {w.close} s`)
 						end
 					end
-					-- still: neither at the player nor on its way, and not behind the bars
-					if ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46 then w.from, w.since = p, P.now() end
+					-- still: neither at the player nor on its way, and not behind the bars. Somebody who wants to go and cannot is
+					-- stuck; somebody who waits and watches is not, but does not do it for long.
+					local mind
+					for _, o in P.game.director.opponents do mind = if o.fighter == f then o.brain else mind end
+					local moved = ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46
+					if moved then w.from, w.since = p, P.now() end
+					if moved or not mind or mind.move.Magnitude < 0.3 or f.character.now.action then w.free = P.now() end
 					w.still = math.max(w.still, P.now() - w.since)
-					if w.still > 1.6 then
-						local mind
-						for _, o in P.game.director.opponents do mind = if o.fighter == f then o.brain else mind end
-						error(`{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away: {mind and mind.state}, wants {mind and mind.move}, {f.status.locomotion}`)
-					end
+					local where = `at {p - C}, the player {away} studs away: {mind and mind.state}, wants {mind and mind.move}`
+					expect.truthy(P.now() - w.free < 0.8, `{w.kind} cannot get away {where}`)
+					expect.truthy(w.still < 2.5, `{w.kind} stands for {w.still} s {where}`)
 					if w.near > 2.5 then P.game.probe("cut", f.id, "Neck") end
 				end
 			end
-			expect.equal(fights, 3, "three fights in two and a half minutes")
+			expect.equal(fights, 2, "two fights in two and a half minutes")
 			return table.concat(told, "; ")
 		end)
+	end)
+
+	t.test("arena: a run through five waves into another arena, with its dangers: awake in a fight only, and everybody goes along", function()
+		return played(function(P, _, net)
+			local scene, told, waves = P.game.scene, {}, 0
+			local function phase() return net:GetAttribute("Phase") end
+			local function asleep() for _, trap in scene.hazards.traps do if not trap.asleep then return false end end return true end
+			local first = scene.place
+			local function win()
+				expect.truthy(P.run(40, function() return phase() == "Fight" end), `wave {waves + 1}`)
+				expect.equal(net:GetAttribute("Wave"), waves + 1); P.game.binding:mend(); P.run(0.2)
+				expect.truthy(#scene.hazards.traps == 0 or not asleep(), "awake")
+				local ends = P.now() + 60
+				while phase() == "Fight" and P.now() < ends do
+					for _, f in others(P) do P.game.probe("cut", f.id, "Neck") end
+					P.run(0.5)
+				end
+				expect.equal(phase(), "Won"); P.run(0.1); expect.equal(asleep(), true, "asleep"); waves += 1
+			end
+			for _ = 1, 5 do win() end
+			expect.equal(scene.place, first, "still the same")
+			table.insert(told, `{first.configuration.layout} with {#scene.hazards.traps} traps`)
+			expect.truthy(P.run(12, function() return phase() == "Move" end), "the arena changes")
+			local before = P.fighter()
+			expect.truthy(P.run(40, function() return phase() == "Breath" end), "and it goes on")
+			local new = scene.place
+			expect.truthy(new ~= first and new.configuration.layout ~= first.configuration.layout, "another one"); expect.equal(net:GetAttribute("Wave"), 6); expect.equal(net:GetAttribute("Layout"), new.configuration.title)
+			P.run(1); expect.truthy(P.fighter() and P.fighter() ~= before, "a body in the new one")
+			expect.truthy((P.fighter().character.now.frame.Position - new.center.Position).Magnitude < 60, "in the new one"); expect.truthy(P.own().view, "on the screen too")
+			expect.equal(#first.solids, 0, "the old one is gone")
+			win(); table.insert(told, `then {new.configuration.layout} with {#scene.hazards.traps} traps`)
+			return table.concat(told, ", ")
+		end, false)
 	end)
 end

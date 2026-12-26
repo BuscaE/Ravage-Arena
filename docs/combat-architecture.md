@@ -46,6 +46,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
 | S.Character [main] | one posed body: motion, history, supports, held weapon |
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
+| S.Grabs [destruction] | taking hold of a body, carrying it, letting go of it: every way in which it ends |
 | S.Harm [main] | shapes and attacks without a hand: what hazards hand to the arena |
 | S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
 | S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
@@ -75,6 +76,7 @@ export type State = {
 	landed: number, flinch: Flinch?,
 	rested: number?,                -- seconds it has stood still with nobody in sight; counted by the client alone (nil = 0 on the server)
 	action: Action?, actionT: number,
+	held: { by: number, limb: string, at: number }?, -- somebody carries it: id, their limb, State.time when it closed
 	weapon: string?, hand: string?, -- held weapon and the limb holding it
 	missing: { [string]: boolean }, -- limbs that no longer work
 	supports: { Rig.Support },
@@ -136,6 +138,20 @@ as `weapon` and no `by`. A shape is a function from a point in the world to a ra
 takes only what lies open. Damage below the toughness of a voxel adds up, so fire of 25 needs four touches for flesh and eight for iron.
 **A voxel that has lost half no longer holds anything together**: fire all around a neck or an ankle severs it after two of the four.
 
+### Being held and thrown
+Two moves of a weapon (`VoxelLab/Grabs.luau`): one with `Move.grab` takes hold of the first body its hand meets, on a contact with
+the volume of the body and not its voxels, and turns by itself into the one with `Move.throws`, which carries the body through its windup
+and lets go of it. Neither harms anybody. No guard helps against it; a roll, a wall between them, being on the same side, or a
+weight above 1.2 does. Whatever ends that second move opens the hand too: a stagger, a wall, death, or `throws.breaks` cubic studs cut out of
+the arm. For 3 s nobody can seize them again.
+- **Held is a state and not an action**, because whoever is held may strike, and that has its own action with a clock that runs on.
+  `State.held` says who holds them; `frame` and `air` come from the hand (`Character.carried`), in the same step, after the holder has moved.
+  The feet do not walk. Everything but `Attack` is refused, ultimates as well.
+- **Let go of, they fall by a formula** that every client works out alike: the staggers `Thrown` (`Locomotion.THROW`: 17 studs in 0.7 s, then
+  `Knockdown`) and `Dropped` (straight down, on their feet). `Locomotion.carried` gives the way, `Locomotion.lifted` the height of the feet.
+  Whoever moves the body reports a wall once; that sets `stopAt`, and they fall straight down from there. Nothing else ends such a fall.
+- `Listener.held(fighter, by?)` tells when it begins and when it ends (`by` nil). The impact `Grab` comes once, with `on`.
+
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
@@ -179,18 +195,31 @@ the player looks (protocol 5), and the ride starts where the player is by then, 
 long as the clock says, so a ride's time never goes back, and the capsule goes back to the Humanoid only in a step that holds
 nothing of the ride any more: either mistake was worth a stud and more on a busy machine.
 
+**A player in somebody's hand** (`Grabs`, message `held` of protocol 6): the server alone says where the body is. The client
+draws its own body from the server's motion, like everybody else's, and puts its capsule there every frame (`Mover.hang`), so
+the camera goes along and a throw begins from the right place. `Follow` takes the capsule for where it is (`MovementGuard.trust`)
+as long as the body is held, thrown or falling: it comes a round trip later. A throw is a ride like a dash and ends the same
+way; whoever is more than 4 studs off then is put where the body is. A body whose capsule is gone falls all the same
+(`Follow.alone`).
+
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
 draws those, a corpse or a dropped weapon itself until the real ones are complete (attribute `Parts`), at most 0.8 s.
 
-**Encounters** (`VoxelLab/Encounters`): `Acts` names who fights in which order and skips kinds without an archetype, so waves
-grow as opponents are finished. `Encounters` is the course (Breath, Fight, Won or Lost) and knows no engine; `CombatServer`
-hands it the arena. The state goes to clients as attributes of the net folder (see `Protocol`). The arena tells where people
-enter with tagged parts: `PlayerSpawn` and `OpponentSpawn` (the foot of the part, looking along its front; attribute `Large`
-where a monster fits). Player and opponent places should be 25 studs or more apart. Without such parts two circles are used.
-Opponents go for a player 3 s after its client has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+**Sessions and matches** (`VoxelLab/Modes`). `Session` is the only one that starts and ends a match: Hall, Gather, Loading,
+Match, Results, and from there once more or back. It knows no engine; what everybody may know of it, what a client may ask and
+who may do what stand in `VoxelNet/SessionModel` (attributes of the net folder, asks over the remote `Session`). A match is a
+`Course`: `Endless`, `FreeForAll`, `Duel`, pure as well. `Host` joins them to players and remotes, `Scene` is what they need of
+the world: the arena that stands, gates, opponents, dangers. The next arena is built on a second site 400 studs away while the
+last one is still played in (`Scene.prepare`, `ready`, `swap`). `CombatServer` brings all of it together and steps it.
+The workspace attribute `Auto`, set before the start, says what begins without a menu ("Endless", "Endless:Hard", "Menu", "Free").
 
-**The arena and its gates.** `CombatServer` builds `ArenaPlace` at its `CENTER`; the workspace attribute `PlainFloor = true`
+**Encounters** (`VoxelLab/Encounters`) is the course of an endless run: Breath, Fight, Won, Move, Lost. Who comes is asked of
+`Modes/Waves`, wave by wave. An opponent that has had nothing to do with any player for 25 s comes in by another way; after 60 s,
+if the player has stayed where they were, it is taken out and written to the log. Opponents go for a player 3 s after its client
+has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+
+**The arena and its gates.** `Scene` builds `ArenaPlace` from a Configuration at one of its two sites; the workspace attribute `PlainFloor = true`
 (set before the start) or a test session gives a bare floor instead. `Gates` (pure) chooses who comes from where: the gate in
 view and 40 to 60 studs from the players, never the one behind a lone player as long as there is another; one gate in the first act,
 two in the second, three later. 3 s before a fight (`Encounters.CALL`) the opponents stand behind the bars and the clients

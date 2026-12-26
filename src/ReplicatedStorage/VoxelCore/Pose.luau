@@ -9,7 +9,7 @@ local Rig = require(script.Parent.Rig)
 -- One thing a fighter is doing. Never mutated: a change (stopped, released) is a clone with the same id.
 export type Action = {
 	id: number,
-	-- Roll: over the shoulder along `yaw`. Held: carried by the fighter `by` (a grab), which moves the body.
+	-- Roll: over the shoulder along `yaw`. Held: nobody starts it any more, see State.held.
 	kind: "Attack" | "Guard" | "Stagger" | "Roll" | "Held" | "Death",
 	weapon: string, move: string?, limb: string, -- Stagger: move names the cause (LimbLost, Knockdown, Parried, ...)
 	pitch: number, -- aim, radians, positive = up
@@ -28,6 +28,9 @@ export type Flinch = {
 	yaw: number, -- as in Action
 	power: number, -- 0..1, a light cut to a heavy blow
 }
+-- Somebody has taken hold of the body and carries it; what it does with its arms is still its own affair. by: id of that
+-- fighter, limb: the one of theirs that holds; at: State.time when it closed.
+export type Held = { by: number, limb: string, at: number }
 -- Every numeric field interpolates linearly, so a pose exists for every instant of a step.
 export type State = {
 	frame: CFrame, -- ground under the body, and its facing (-Z)
@@ -43,6 +46,7 @@ export type State = {
 	rested: number?,
 	flinch: Flinch?,
 	action: Action?, actionT: number, -- seconds since the action started
+	held: Held?, -- its feet are off the ground then, `air` studs above it, and do not walk
 	weapon: string?, hand: string?, -- held weapon and the limb that holds it
 	grown: number?, -- 0 or nil: the weapon has its own size .. 1: that of its Grow ultimate (Weapons.scale)
 	missing: { [string]: boolean }, -- limbs that no longer work; replaced, never mutated
@@ -77,7 +81,7 @@ export type Kit = {
 	-- (studs), how hard it is to push (1 = a human), and the weapons that are part of the body.
 	anatomy: string?, radius: number?, weight: number?, eye: number?, natural: { string }?,
 	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
-	dense: number?, -- how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
+	dense: { [number]: number }?, -- by bone, how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
 	steady: number?, -- cubic studs of wound that break a blow it is winding up or swinging; nil: CombatState.STEADY
 }
 
@@ -111,7 +115,7 @@ function Pose.mix(a: State, b: State, t: number): State
 	return {
 		frame = a.frame:Lerp(b.frame, t), time = n(a.time, b.time), phase = n(a.phase, b.phase), walk = n(a.walk, b.walk),
 		action = from.action, actionT = if same then n(a.actionT, b.actionT) else a.actionT + (b.time - a.time) * t,
-		weapon = from.weapon, hand = from.hand, missing = from.missing, supports = from.supports,
+		held = a.held, weapon = from.weapon, hand = from.hand, missing = from.missing, supports = from.supports,
 		vel = a.vel:Lerp(b.vel, t), turn = n(a.turn, b.turn), air = n(a.air, b.air), rise = n(a.rise, b.rise),
 		landed = if b.landed >= a.landed then n(a.landed, b.landed) else b.landed, flinch = if same then b.flinch else a.flinch,
 		grown = if a.grown or b.grown then n(a.grown or 0, b.grown or 0) else nil,
@@ -130,11 +134,11 @@ function Pose.advance(state: State, kit: Kit, frame: CFrame, dt: number, air: nu
 	local turn = math.abs(turned)
 	local distance = move.Magnitude
 	local travel = if move.Z > 0.5 * distance then -distance else distance -- backwards when mostly backwards
-	local goal = math.clamp(math.max(distance / dt / 6, turn / dt / 5), 0, 1)
+	local goal = if state.held then 0 else math.clamp(math.max(distance / dt / 6, turn / dt / 5), 0, 1)
 	local new = table.clone(state)
 	new.frame = frame
 	new.time += dt
-	new.phase += if kit.gait then kit.gait(state, move, turned, dt) else 2 * math.pi * (travel + 0.6 * turn) / kit.STRIDE
+	new.phase += if state.held then 0 elseif kit.gait then kit.gait(state, move, turned, dt) else 2 * math.pi * (travel + 0.6 * turn) / kit.STRIDE
 	new.walk += math.clamp(goal - state.walk, -6 * dt, 6 * dt)
 	new.actionT += dt
 	local k = 1 - math.exp(-SMOOTHING * dt)

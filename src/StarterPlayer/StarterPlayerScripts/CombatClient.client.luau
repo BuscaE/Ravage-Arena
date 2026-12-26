@@ -16,6 +16,7 @@ local Locomotion = require(Core.Locomotion)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local ArenaView = require(script.Parent.ArenaView)
+local HazardView = require(script.Parent.HazardView)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
@@ -123,6 +124,7 @@ local sound = CombatSound.new(particles)
 feel = CombatFeel.new(world, shown, sound)
 waves = CombatWaves.new(world, particles)
 local scenery = ArenaView.new(shown, sound)
+local dangers = HazardView.new(shown, sound)
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
@@ -293,10 +295,12 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		world:moveOwn(frame, dt, air)
 	end
 	world:render(now)
+	mover:hang(world:hung())
 	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
 	waves:frame(now)
 	scenery:frame(now)
+	dangers:frame(now)
 	if hud then
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
@@ -310,7 +314,12 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		local own = world.fighters[watched or world.yourId]
 		-- a camera that something else holds has no focus of its own
 		local held = camera.CameraType ~= Enum.CameraType.Custom
-		lens = if held then level else Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
+		if held then
+			lens = level
+		else
+			-- the only place that sets the field of view; what else wants to change it adds to this
+			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
+		end
 		veil:frame(lens.Position, if own then own.state.frame.Position else nil, if own then nearestTo(own) else nil, dt)
 		if own and own.view and not watched and not held then
 			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y

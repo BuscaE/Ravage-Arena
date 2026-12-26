@@ -172,6 +172,35 @@ return function(t)
 		return table.concat(told, ", ")
 	end)
 
+	t.test("late: after the machine has hung the own body stands on the screen as it does on the server", function()
+		-- the server drops what is longer than a step of its own (Config.MaxStep), the client does not
+		local P = Game.new(t.here, FAIR)
+		local function apart()
+			local ch, own, worst = P.fighter().character, P.own(), 0
+			local corner, poses = ch:solve(ch.now)
+			for _, box in ch.structure.grid:boneBounds() do
+				for _, x in { box.x0, box.x1 + 1 } do for _, y in { box.y0, box.y1 + 1 } do for _, z in { box.z0, box.z1 + 1 } do
+					local p = Vector3.new(x, y, z) * ch.structure.grid.voxelSize
+					worst = math.max(worst, (corner * poses[box.bone] * p - own.corner * own.poses[box.bone] * p).Magnitude)
+				end end end
+			end
+			return worst, math.abs(ch.now.time - own.state.time)
+		end
+		P.place()
+		for _ = 1, 6 do P.step(0.3); P.run(0.1) end
+		P.run(6) -- it catches up too slowly to be seen
+		local far, clock = 0, 0
+		for _ = 1, 30 do
+			P.run(0.1)
+			local d, c = apart()
+			far, clock = math.max(far, d), math.max(clock, c)
+		end
+		P.stop()
+		expect.truthy(clock < 0.15, `the clocks are {clock} s apart`)
+		expect.truthy(far < 0.1, `{far} studs apart`)
+		return string.format("%.3f studs, clocks %.2f s apart", far, clock)
+	end)
+
 	t.test("late: two blows that cross meet as often as on a good line", function()
 		for _, line in { FAIR, BAD } do
 			local P = Game.new(t.here, line)

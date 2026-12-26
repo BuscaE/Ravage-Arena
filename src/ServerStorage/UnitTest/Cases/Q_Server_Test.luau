@@ -7,13 +7,15 @@ return function(t)
 	end
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local Core, VoxelNet = ReplicatedStorage.VoxelCore, ReplicatedStorage.VoxelNet
-	local Protocol, HudModel = require(VoxelNet.Protocol), require(VoxelNet.HudModel)
+	local Protocol, HudModel, SessionModel = require(VoxelNet.Protocol), require(VoxelNet.HudModel), require(VoxelNet.SessionModel)
 	local Kit, Pose, Weapons, Config = require(Core.Kit), require(Core.Pose), require(Core.Weapons), require(Core.Config)
 	local FLOOR = { CFrame = CFrame.new(0, 19.5, 120), Size = Vector3.new(80, 1, 80) }
 	local LATE = 3 -- frames everything takes
 
-	local function play()
+	-- auto: the match that begins by itself, see CombatServer.
+	local function play(auto)
 		local ClientWorld = require(VoxelNet.ClientWorld)
+		workspace:SetAttribute("Auto", auto)
 		workspace:SetAttribute("PlainFloor", true)
 		table.insert(here.walls, FLOOR)
 		local P = { clients = {} }
@@ -23,7 +25,8 @@ return function(t)
 		end)
 		P.game, P.frame = G, 0
 		function P.join(name)
-			local player = { Name = name, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+			P.ids = (P.ids or 0) + 1
+			local player = { Name = name, DisplayName = name, UserId = P.ids, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
 			local view = Instance.new("Folder")
 			local c = { player = player, queue = {}, view = view, seq = 0, seen = nil }
 			c.world = ClientWorld.new({ parent = view, pose = Pose, weapons = Weapons, kit = Kit.get, baseVoxelSize = Config.BaseVoxelSize, durability = Config.VoxelDurability, impact = function() end })
@@ -41,6 +44,8 @@ return function(t)
 					local m = table.remove(c.queue, 1)
 					if m.remote == "Motion" then
 						c.world:motion(assert(Protocol.decodeMotion(m.payload), "motion decodes"), G.now())
+					elseif m.remote == "Session" then
+						c.refused = m.payload
 					else
 						local message = assert(Protocol.decode(m.payload), "message decodes")
 						if message.type ~= "vitals" and message.type ~= "refused" and message.type ~= "shove" then c.world:receive(message) end
@@ -62,6 +67,8 @@ return function(t)
 			return until_ == nil
 		end
 		function P.course() return HudModel.course(G.net:GetAttributes()) end
+		function P.state() return SessionModel.read(G.net:GetAttributes()) end
+		function P.role(c) local p = SessionModel.person(P.state(), c.player.UserId); return p and p.role end
 		function P.phase() return G.net:GetAttribute("Phase") end
 		-- everybody on this screen who is no player
 		function P.opponents(c)
@@ -71,7 +78,7 @@ return function(t)
 			end
 			return list
 		end
-		function P.stop() G.stop(); table.clear(here.walls) end
+		function P.stop() G.stop(); table.clear(here.walls); workspace:SetAttribute("Auto", nil) end
 		return P
 	end
 
@@ -81,7 +88,7 @@ return function(t)
 			workspace.Gravity = 196.2
 			local G = P.game
 			local queue, C = {}, nil
-			local player = { Name = "me", Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+			local player = { Name = "me", DisplayName = "me", UserId = 1, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
 			P.clients[player] = { queue = queue, player = player, script = true }
 			G.join(player)
 			C = G.client(player)
@@ -139,10 +146,13 @@ return function(t)
 	t.test("server: the script itself runs the waves for players who come, fall and go", function()
 		local P = play()
 		local ok, why = pcall(function()
-			expect.truthy(P.run(1)); expect.truthy(P.phase() == nil or P.phase() == "Empty", `nobody here: {P.phase()}`)
+			P.run(1); expect.equal(P.state().stage, "Hall", "nobody here"); expect.equal(P.phase(), "Empty")
 			local a = P.join("a")
+			local function shown(c) local f = c.world.fighters[c.world.yourId]; return f ~= nil and f.view ~= nil and f.alive end
 			expect.truthy(P.run(3, function() return P.phase() == "Breath" end), "the first breath")
-			expect.truthy(a.world.fighters[a.world.yourId].view, "a body on the screen")
+			expect.truthy(P.run(1, function() return shown(a) end), "a body on the screen")
+			local match = P.state().match
+			expect.equal(match.mode, "Endless"); expect.equal(match.difficulty, "Normal"); expect.equal(match.host, a.player.UserId)
 			local course = P.course()
 			expect.equal(course.wave, 1); expect.truthy(#course.kinds >= 1)
 			expect.equal(#P.opponents(a), 0)
@@ -152,12 +162,12 @@ return function(t)
 			for _, id in P.opponents(a) do
 				expect.truthy((a.world.fighters[id].state.frame.Position - own.state.frame.Position).Magnitude > 20, "far away")
 			end
-			-- a second player joins in the fight; the opponents fall, and the next wave comes
+			-- a second player joins in the fight: watches it, and is in with the next wave
 			local b = P.join("b")
-			P.run(1); expect.truthy(b.world.fighters[b.world.yourId], "a body for the second")
+			P.run(1); expect.equal(P.role(b), "Next"); expect.equal(shown(b), false); expect.truthy(#P.opponents(b) > 0, "sees the fight")
 			local waves = {}
 			local function fight() return `{P.course().title} {P.course().wave}` end
-			for _ = 1, 3 do
+			for i = 1, 3 do
 				local began = fight()
 				expect.truthy(P.run(60, function()
 					for _, id in P.opponents(a) do P.game.probe("cut", id, "Neck") end
@@ -166,22 +176,115 @@ return function(t)
 				expect.truthy(P.run(3, function() return #P.opponents(a) == 0 end), "they lie on this screen too")
 				expect.truthy(P.run(30, function() return P.phase() == "Fight" end), "and another begins")
 				expect.truthy(fight() ~= began, `after {began} comes {fight()}`)
+				expect.equal(P.course().wave, i + 1)
+				expect.equal(P.role(b), "In"); expect.truthy(shown(a) and shown(b), "both have a body")
 				table.insert(waves, fight())
 			end
-			-- both fall: lost, and the same fight begins again with whole bodies
-			local lost = fight()
+			-- one falls: watches, and is back, whole, with the next wave
+			P.game.probe("calm"); P.game.probe("cut", b.world.yourId, "Neck"); P.run(8); P.game.probe("calm")
+			expect.equal(P.phase(), "Fight"); expect.equal(shown(b), false, "not in the middle of it")
+			P.run(60, function() for _, id in P.opponents(a) do P.game.probe("cut", id, "Neck") end; return P.phase() == "Breath" end)
+			expect.truthy(P.run(4, function() return shown(b) end), "back")
+			expect.truthy(P.run(30, function() return P.phase() == "Fight" end))
+			-- both fall: the run is over, and there is a result
+			local reached = P.course().wave
 			P.game.probe("cut", a.world.yourId, "Neck"); P.game.probe("cut", b.world.yourId, "Neck")
-			local fallen = a.world.yourId
 			expect.truthy(P.run(5, function() return P.phase() == "Lost" end), "lost")
-			expect.truthy(P.run(15, function() return P.phase() == "Breath" end), "another try")
-			expect.truthy(P.run(10, function() return a.world.yourId ~= fallen and a.world.fighters[a.world.yourId] ~= nil and a.world.fighters[a.world.yourId].alive end), "whole again")
-			expect.equal(fight(), lost, "the same fight once more")
+			expect.truthy(P.run(10, function() return P.state().stage == "Results" end), "a result")
+			local r = P.state().results
+			expect.equal(r.why, "Fallen"); expect.equal(r.wave, reached); expect.equal(#r.lines, 2); expect.truthy(r.seconds > 30)
+			for _, line in r.lines do expect.equal(line.falls, if line.name == "b" then 2 else 1, line.name) end
+			-- and the next one begins from the start, on a clean floor, with whole bodies
+			expect.truthy(P.run(15, function() return P.phase() == "Breath" and P.state().stage == "Match" end), "another run")
+			expect.truthy(P.run(2, function() return shown(a) and shown(b) end), "whole again")
+			expect.equal(P.course().wave, 1); expect.equal(#P.opponents(a), 0)
+			expect.equal(P.state().people[1].kills, 0)
 			P.leave(b); P.run(1)
 			local bodies = 0
 			for _, f in a.world.fighters do bodies += if f.kit.name == "Player" then 1 else 0 end
 			expect.equal(bodies, 1, "the one who left is gone")
-			P.leave(a); expect.truthy(P.run(3, function() return P.phase() == "Empty" end), "nobody here")
+			P.leave(a); expect.truthy(P.run(10, function() return P.state().stage == "Hall" and P.phase() == "Empty" end), "nobody here")
 			return table.concat(waves, ", ")
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
+	-- Somebody's own id and body in this world, or nil.
+	local function body(c) local f = c.world.fighters[c.world.yourId]; return if f and f.view and f.alive then f else nil end
+	local function at(f) return f.state.frame.Position end
+
+	t.test("server: a duel: whole bodies at both ends for every round, nobody can be hurt before it, and the best of three wins", function()
+		local P = play("Duel")
+		local ok, why = pcall(function()
+			local a, b = P.join("a"), P.join("b")
+			local c -- a third one, later
+			expect.truthy(P.run(5, function() return P.phase() == "Ready" and body(a) ~= nil and body(b) ~= nil end), "both stand there")
+			local state = P.state(); expect.equal(state.match.mode, "Duel"); expect.equal(state.match.hazards, false); expect.equal(state.course.goal, 2)
+			expect.truthy((at(body(a)) - at(body(b))).Magnitude > 20, "far apart"); expect.equal(P.game.binding:fighterOf(a.player).safe, true)
+			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.1); expect.equal(P.game.binding:fighterOf(a.player).safe, false)
+			c = P.join("c"); P.run(1); expect.equal(P.role(c), "Queue"); expect.equal(body(c), nil)
+			P.game.probe("cut", b.world.yourId, "Neck"); expect.truthy(P.run(1, function() return P.phase() == "Round" end)); expect.equal(P.state().course.won, a.player.UserId)
+			local first = a.world.yourId
+			expect.truthy(P.run(6, function() return P.phase() == "Ready" end)); P.run(1); expect.truthy(body(a) and body(b) and a.world.yourId ~= first, "both anew")
+			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.5); P.game.probe("cut", b.world.yourId, "Neck")
+			expect.truthy(P.run(8, function() return P.state().stage == "Results" end), "it is over")
+			local r = P.state().results; expect.equal(r.why, "Goal"); expect.equal(r.winner, a.player.UserId); expect.equal(r.lines[1].rounds, 2); expect.equal(#r.lines, 2)
+			-- somebody has waited: the next one is theirs
+			expect.truthy(P.run(20, function() return P.role(c) == "In" end), "the third one's turn")
+			return `{#P.game.arena.fighters} bodies at the end`
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
+	t.test("server: free for all: far from the others, back after four seconds and safe then, and it goes on when somebody leaves", function()
+		local P = play("FreeForAll")
+		local ok, why = pcall(function()
+			local all = { P.join("a"), P.join("b"), P.join("c") }
+			expect.truthy(P.run(12, function() return P.phase() == "Fight" end)); P.run(2)
+			local near = math.huge
+			for i, x in all do for j = i + 1, #all do near = math.min(near, (at(body(x)) - at(body(all[j]))).Magnitude) end end
+			expect.truthy(near > 25, `{near} studs apart`)
+			local b = all[2]
+			P.game.probe("cut", b.world.yourId, "Neck"); P.run(3.5); expect.equal(body(b), nil)
+			expect.truthy(P.run(1.5, function() return body(b) ~= nil end), "back"); expect.equal(P.game.binding:fighterOf(b.player).safe, true)
+			P.run(2); expect.equal(P.game.binding:fighterOf(b.player).safe, false)
+			P.leave(all[1]); P.run(1); expect.equal(P.phase(), "Fight"); P.leave(all[3])
+			expect.truthy(P.run(6, function() return P.state().stage == "Results" end)); expect.equal(P.state().results.winner, b.player.UserId); expect.equal(P.state().results.why, "Left")
+			return string.format("%.0f studs apart", near)
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
+	t.test("server: with a menu nothing begins by itself; what clients ask over the remote is done or refused, and nonsense is neither", function()
+		local P = play("Menu")
+		local ok, why = pcall(function()
+			local G, a, b = P.game, P.join("a"), P.join("b")
+			local function ask(c, payload) c.refused = nil; G.fire("Session", c.player, payload); P.run(0.2) end
+			P.run(5); expect.equal(P.state().stage, "Hall"); expect.truthy(body(a) and body(b), "they walk about in the hall"); expect.equal(G.binding:fighterOf(a.player).safe, true)
+			for _, odd in { false, 5, "open", {}, { kind = 7 }, { kind = "open", mode = {} }, { kind = "stop" }, { kind = "open", mode = string.rep("x", 99) } } do ask(a, odd); expect.equal(a.refused, nil) end
+			P.run(3); ask(a, { kind = "open", mode = "Nothing" }); expect.equal(a.refused.why, "unknown"); expect.equal(a.refused.refused, "open")
+			ask(a, { kind = "open", mode = "Endless", difficulty = "Hard", open = true }); expect.equal(a.refused, nil); expect.equal(P.state().stage, "Gather"); expect.truthy(body(a), "still in the hall")
+			ask(b, { kind = "open", mode = "Duel" }); expect.equal(b.refused.why, "running"); ask(b, { kind = "join" }); expect.equal(P.role(b), "In")
+			ask(b, { kind = "start" }); expect.equal(b.refused.why, "host"); ask(b, { kind = "change", difficulty = "Easy" }); expect.equal(P.state().match.difficulty, "Hard")
+			-- one who asks a thousand times is heard no more often than anybody, and harms nobody
+			for _ = 1, 1000 do G.fire("Session", b.player, { kind = "ready", yes = true }) end
+			b.refused = nil; G.fire("Session", b.player, { kind = "start" }); P.run(0.2); expect.equal(b.refused, nil, "not heard"); P.run(3)
+			ask(a, { kind = "start" }); expect.equal(P.state().stage, "Loading"); P.run(0.3); expect.equal(body(a), nil)
+			expect.truthy(P.run(5, function() return P.phase() == "Breath" and body(a) ~= nil and body(b) ~= nil end)); local fighter = G.binding:fighterOf(a.player)
+			expect.equal(fighter.side, "Players"); expect.equal(fighter.safe, false)
+			-- a client throws its capsule out of the world: the same body gets another one
+			G.probe("cut", fighter.id, "LeftForearm"); P.run(0.5); local left = fighter.character.structure.grid.count
+			a.player.Character:FindFirstChild("HumanoidRootPart"):Destroy(); P.run(6)
+			expect.equal(G.binding:fighterOf(a.player), fighter); expect.equal(fighter.character.structure.grid.count, left); expect.truthy(a.player.Character:FindFirstChild("HumanoidRootPart"), "a new capsule")
+			ask(a, { kind = "leave" }); expect.equal(P.role(a), "Hall"); expect.equal(body(a), nil, "watches"); expect.equal(P.state().stage, "Match")
+			ask(b, { kind = "leave" }); expect.truthy(P.run(8, function() return P.state().stage == "Hall" and body(a) ~= nil and body(b) ~= nil end), "back in the hall")
+			return nil
 		end)
 		P.stop()
 		if not ok then error(why, 0) end

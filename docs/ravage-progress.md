@@ -2,6 +2,32 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Endless as one shared run, arenas from data, traps (2026-12-26, `6ae85ec`)
+Plan: `ravage-modes-plan.md`.
+| what | where | result |
+|---|---|---|
+| all tests at `c83b360` | local | 619 of 622 |
+| all tests at `83f38ff` (builder merged, before hazards and modes) | local | 678 of 683, and one file did not load. Repaired since: the camera test, the gate bars. Open: guard through the body (756 of 1665 poses), Colossus' leg (sword 4 3 2 6, hammer 4 5 6 5), the Champion's nod (1 of 4), a crash in the see-through code when a piece is gone |
+| types at `6ae85ec` | local | 0 findings |
+| two real clients, simulated line, ping about 125 ms, at `8ffa5e9` | Studio, StudioTestService | 57 of 61. Rolls 7.1 three times, dashes 9.5, 9.2, 9.1, nobody put back. Failed: four standing poses up to 0.58 studs off (limit 0.25); a clock that stayed behind after a hitch was repaired (`58639fc`), the session was not repeated yet |
+| fences at an open gate | Studio, solo | walking, a roll and the katana's dash stop at the threshold, the same on client and server |
+| traps | Studio, server | 12 of 12 tests; ten fields of spikes at once under eight bodies 2.6 ms a step, 0.01 at rest, with the computer busy |
+| a run of Endless | Studio, solo; waves 1 to 5 cut down by the probe | six waves, new arena after the fifth, real fight in wave 6, death, results, next run; no errors |
+| opponents that do nothing | Studio, solo | come in again by another gate after a while, logged |
+| Executioner against the player who reacts | Studio, solo | all five moves; the player rolled clear of the first three Executes and lost the sword after 35 s |
+| server's scripts | Studio, solo, wave 8, two opponents | 1.3 ms a frame |
+
+Found by playing it, not by a test: after a change of arena no player existed for the server, because taking the old one down emptied the
+list of fighters (`6ae85ec`, with a test).
+
+Not good yet:
+- The screen still shows the texts of the old waves ("Wave 1 / 0", "The wave begins again"); menu, run display and results are in work.
+- Only one layout can be played. More are drawn and checked by computation, not yet seen in the game.
+- No trap has been seen in play yet: the only layout has none.
+- The Ravager's Seize works on the server only and is not merged.
+- Free For All, Duel, records and watching do not exist yet.
+- The Colossus in a gate, and several players in one run, not tested.
+
 ## The arena is the game (2026-12-26, `48bbc45`)
 | what | where | result |
 |---|---|---|
