@@ -12,7 +12,7 @@ local GLOWING = 0.95 / Veil.CLEAR
 local HALF = 0.5 -- transparency of the own body when it is in the way
 local STEP = 0.05 -- a smaller change of it is not worth hundreds of parts
 
-type Piece = { box: Veil.Box, veil: Veil.Veil, parts: { BasePart }, glowing: { Instance }, shown: number }
+type Piece = { box: Veil.Box, veil: Veil.Veil, count: number, parts: { BasePart }, glowing: { Instance }, shown: number } -- count: of all that is in the model
 type Fields = {
 	find: () -> { any }, pieces: { [any]: Piece }, looked: number,
 	body: Instance?, bodyShown: number,
@@ -33,7 +33,9 @@ end
 
 local function show(parts: { any }, amount: number)
 	for _, part in parts do
-		part.LocalTransparencyModifier = amount
+		if part.Parent then -- else it is gone: arenas are taken down in the middle of a match
+			part.LocalTransparencyModifier = amount
+		end
 	end
 end
 
@@ -85,18 +87,27 @@ local function look(self: CombatVeil)
 	local there: { [any]: boolean } = {}
 	table.clear(self.models)
 	for _, model in self.find() do
+		if not model.Parent then
+			continue
+		end
 		there[model] = true
 		table.insert(self.models, model)
-		if not self.pieces[model] then
+		local piece, count = self.pieces[model], #model:GetDescendants()
+		if not piece or piece.count ~= count then -- the parts of an arena arrive one by one
 			local parts = partsOf(model)
 			local box = boxOf(parts)
-			if box then -- otherwise it has not arrived yet
-				self.pieces[model] = { box = box, veil = Veil.new(), parts = parts, glowing = glowingOf(model, parts), shown = 0 }
+			if box then
+				local new: Piece = { box = box, veil = if piece then piece.veil else Veil.new(), count = count, parts = parts, glowing = glowingOf(model, parts), shown = 0 }
+				self.pieces[model] = new
+				if piece and piece.shown > 0 then
+					new.shown = piece.shown
+					clear(new, new.shown)
+				end
 			end
 		end
 	end
 	for model, piece in self.pieces do
-		if not there[model] then -- broken: its planks fly on, and they are solid
+		if not there[model] then -- broken: its planks fly on, and they are solid; or gone with its arena
 			clear(piece, 0)
 			self.pieces[model] = nil
 		end
@@ -113,9 +124,9 @@ function CombatVeil.frame(self: CombatVeil, lens: Vector3, body: Vector3?, foe: 
 	for model, piece in self.pieces do
 		local amount = Veil.step(piece.veil, body ~= nil and Veil.covers(piece.box, lens, body, foe), dt)
 		if model.Parent == nil then
-			amount = 0
-		end
-		if amount ~= piece.shown then
+			clear(piece, 0)
+			self.pieces[model] = nil
+		elseif amount ~= piece.shown then
 			piece.shown = amount
 			clear(piece, amount)
 		end

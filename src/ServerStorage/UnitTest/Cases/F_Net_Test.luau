@@ -79,7 +79,10 @@ return function(t)
 		expect.equal(Protocol.decode(Protocol.encode(messages()[5])).action.yaw, 0.5)
 		local rolled = Protocol.decode(Protocol.encode(messages()[12])).action
 		expect.equal(rolled.kind, "Roll"); expect.equal(rolled.yaw, -0.5); expect.equal(rolled.weapon, ""); expect.equal(rolled.from.id, 4); expect.equal(rolled.fromT, 0.25); expect.equal(rolled.by, nil)
-		expect.equal(Protocol.decode(Protocol.encode(messages()[13])).action.by, 9)
+		expect.equal(Protocol.decode(Protocol.encode(messages()[13])).action.move, "Thrown")
+		local seized = Protocol.decode(Protocol.encode(messages()[14]))
+		expect.equal(seized.held.by, 9); expect.equal(seized.held.limb, "LeftArm"); expect.equal(seized.held.at, 77.5)
+		local freed = Protocol.decode(Protocol.encode(messages()[15])); expect.equal(freed.by, 9); expect.equal(freed.held, nil)
 		expect.equal(spawn.grown.move, "Titan"); expect.equal(spawn.grown.startTime, 998.125)
 		return `an action is {buffer.len(Protocol.encode(messages()[5]))} B, one that blends out of another {buffer.len(Protocol.encode(messages()[12]))} B`
 	end)
