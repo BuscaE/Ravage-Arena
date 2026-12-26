@@ -1,0 +1,194 @@
+--!nocheck
+-- The player's own Mover and the opponents' Legs against walls and bodies, outside Studio only: the walls are boxes a test
+-- puts up (t.here.walls), and the capsule goes exactly where Mover sends it. What the engine's physics makes of the same
+-- velocities, and slopes and steps, is for Studio.
+return function(t)
+	local expect, here = t.expect, t.here
+	if not here then
+		return
+	end
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local ServerStorage = game:GetService("ServerStorage")
+	local Players = game:GetService("Players")
+	local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+	local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
+	local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
+	local Legs = require(ServerStorage.VoxelLab.Legs)
+	local Wire = require(ServerStorage.UnitTest.Wire)
+	local Mover = require(game:GetService("StarterPlayer").StarterPlayerScripts.Mover)
+	local FLOOR = { CFrame = CFrame.new(0, -0.5, 0), Size = Vector3.new(200, 1, 200) }
+	local FACING = CFrame.Angles(0, math.pi, 0)
+
+	-- A player whose capsule is moved by the real Mover, `latency` away from the server. others: where dummies stand.
+	local function mover(latency, others, weapon)
+		table.insert(here.walls, FLOOR)
+		workspace.Gravity = 196.2
+		local P = Wire.player(latency, { fighters = 1 + #others, weapon = weapon or "Longsword", place = function(i)
+			return if i == 1 then CFrame.new(0, 0, 0) else CFrame.new(others[i - 1]) * FACING
+		end })
+		-- the runner's parts do not know Position
+		local root = setmetatable({ CFrame = CFrame.new(0, 3, 0), Parent = Instance.new("Model"), CollisionGroup = "Default", AssemblyLinearVelocity = Vector3.zero },
+			{ __index = function(r, key) return if key == "Position" then r.CFrame.Position else nil end })
+		local walked = Vector3.zero
+		local humanoid = { MoveDirection = Vector3.zero, WalkSpeed = 0, Move = function(_, way) walked = way end }
+		Players.LocalPlayer = { Character = {
+			FindFirstChild = function() return root end, FindFirstChildOfClass = function() return humanoid end,
+		} }
+		workspace.CurrentCamera.CFrame = CFrame.new(0, 5, 10)
+		local own = nil
+		local M = Mover.new(function() return own end, {}, function()
+			local at, gaps = {}, {}
+			for id, f in P.world.fighters do
+				if id ~= P.fighter.id and f.alive then
+					table.insert(at, f.state.frame.Position); table.insert(gaps, 2 * Locomotion.RADIUS)
+				end
+			end
+			return at, gaps
+		end)
+		P.humanoid = humanoid
+		P.travel = function(dt, action, actionT)
+			local before = root.Position
+			own = { kit = "Humanoid", missing = {}, action = action, actionT = actionT }
+			root.AssemblyLinearVelocity = Vector3.zero
+			here.steps.Mover(dt)
+			local walking = not M.direct
+			here.steps.PreSimulation(dt)
+			if walking and not M.direct then
+				root.CFrame += walked * humanoid.WalkSpeed * dt
+			else
+				root.CFrame += (root.AssemblyLinearVelocity - Vector3.yAxis * workspace.Gravity * dt) * dt
+			end
+			expect.near(root.Position.Y, 3, 0.02, "it stays on the ground")
+			return (root.Position - before) * Vector3.new(1, 0, 1)
+		end
+		function P.agree(label)
+			expect.equal(P.guard.rejected, 0, `{label}: the server accepted every step ({P.guard.why})`)
+			expect.near((P.fighter.character.now.frame.Position - P.position).Magnitude, 0, 0.03, `{label}: both have it in the same place`)
+		end
+		return P
+	end
+	-- The walls stop only what Mover drives itself; a walk is stopped by the capsule's own collision, which there is none of here,
+	-- so the last centimetres of a roll that has become a walk again go a little nearer.
+	local function wall(at, size, turn) table.insert(here.walls, { CFrame = CFrame.new(at) * CFrame.Angles(0, turn or 0, 0), Size = size }) end
+
+	t.test("mover: a roll goes its distance, stops at a wall, slides along one, and the server agrees", function()
+		local notes = {}
+		for _, latency in { 0.02, 0.05, 0.1 } do
+			for _, case in {
+				{ name = "open", ends = function(p) return math.abs(p.Z - 7) < 0.2 and math.abs(p.X) < 0.01 end },
+				{ name = "wall behind", wall = { Vector3.new(0, 4, 4.5), Vector3.new(20, 8, 1) }, ends = function(p) return p.Z > 2.7 and p.Z <= 2.95 end },
+				{ name = "slanted", wall = { Vector3.new(0, 4, 5), Vector3.new(30, 8, 1), math.rad(35) }, ends = function(p) return math.abs(p.X) > 1.5 and p.Magnitude < 7 end },
+			} do
+				table.clear(here.walls)
+				if case.wall then wall(unpack(case.wall)) end
+				local P = mover(latency, {})
+				P.run(0.3)
+				local label = `{case.name} at {latency * 1000} ms`
+				expect.truthy(P.roll(0), label)
+				P.run(1.2)
+				expect.truthy(case.ends(P.position), `{label}: ends at {P.position}`)
+				P.agree(label)
+				-- it does not glide on
+				local stood = P.position
+				P.run(0.3)
+				expect.near((P.position - stood).Magnitude, 0, 1e-3, `{label}: stands`)
+				table.insert(notes, string.format("%s %.0f ms: (%.2f, %.2f)", case.name, latency * 1000, P.position.X, P.position.Z))
+				P.S.destroy()
+			end
+		end
+		return table.concat(notes, "; ")
+	end)
+
+	t.test("mover: a roll goes round a body and not through it, and a walk goes on out of a roll", function()
+		local P = mover(0.05, { Vector3.new(0.4, 0, 4) })
+		P.run(0.3); expect.truthy(P.roll(0))
+		local nearest = math.huge
+		for _ = 1, 70 do
+			P.step()
+			nearest = math.min(nearest, (P.position - Vector3.new(0.4, 0, 4)).Magnitude)
+		end
+		expect.truthy(nearest > 2 * Locomotion.RADIUS - 0.05, `it kept {nearest} studs away`)
+		P.agree("round a body")
+		P.humanoid.MoveDirection = Vector3.new(0, 0, -1)
+		P.run(0.4)
+		local before = P.position
+		expect.truthy(P.roll(math.pi))
+		local slowest = math.huge
+		for i = 1, 50 do
+			local from = P.position
+			P.step()
+			if i > 2 then slowest = math.min(slowest, (P.position - from).Magnitude * 60) end
+		end
+		local went = (P.position - before).Magnitude
+		-- a roll eases down to 3 studs/s as the body comes up, there the feet take over
+		expect.truthy(slowest > 2.2, `it never comes to a stop: {slowest} studs/s at its slowest, {went} studs in 50 frames`)
+		P.humanoid.MoveDirection = Vector3.zero
+		P.run(0.5)
+		P.agree("walking on")
+		P.S.destroy()
+		return string.format("%.1f studs in 50 frames, %.1f studs/s at its slowest", went, slowest)
+	end)
+
+	local function dash(P)
+		P.fighter.vitals.meters.Katana = 1
+		local seq = P.press({ kind = "Attack", move = table.find(Protocol.MOVES, "FlashDash"), pitch = 0 })
+		expect.truthy(P.world:predict("FlashDash", 0, P.S.clock, seq))
+	end
+
+	t.test("mover: a flash dash is stopped by a wall and by nobody else", function()
+		local DISTANCE = Weapons.all.Katana.moves.FlashDash.ultimate.distance
+		for _, latency in { 0.02, 0.05, 0.1 } do
+			local label = `{latency * 1000} ms`
+			local P = mover(latency, { Vector3.new(0, 0, -5) }, "Katana")
+			local victim = P.S.fighters[2]
+			local whole = victim.character.structure.grid.count
+			P.run(0.3); dash(P); P.run(1.4)
+			expect.near(P.position.Z, -DISTANCE, 0.25, `{label}: through the body`)
+			expect.truthy(victim.character.structure.grid.count < whole, `{label}: and through its flesh`)
+			P.agree(label)
+			P.S.destroy()
+
+			table.clear(here.walls); wall(Vector3.new(0, 4, -4.5), Vector3.new(20, 8, 1))
+			P = mover(latency, { Vector3.new(0, 0, -7) }, "Katana")
+			victim = P.S.fighters[2]
+			P.run(0.3); dash(P); P.run(1.4)
+			expect.truthy(P.position.Z <= -2.7 and P.position.Z >= -2.95, `{label}: held by the wall at {P.position}`)
+			P.agree(label .. " wall")
+			P.S.destroy()
+			table.clear(here.walls)
+		end
+	end)
+
+	t.test("legs: an opponent's roll and dash end at a wall; the dash goes through a body, the roll does not", function()
+		local Arena = require(ServerStorage.VoxelLab.Arena)
+		local function run(weapon, request, other, walled)
+			table.clear(here.walls); table.insert(here.walls, FLOOR)
+			if walled then wall(Vector3.new(0, 4, -4.5), Vector3.new(20, 8, 1)) end
+			local folder = Instance.new("Folder")
+			local arena = Arena.new(folder, { looseCubes = false })
+			local f = arena:spawn({ kitName = "Player", frame = CFrame.new(0, 0, 0), weapon = weapon, loadout = { weapon } })
+			local list = { f.character }
+			if other then table.insert(list, arena:spawn({ kitName = "Player", frame = CFrame.new(other) * FACING, weapon = "Longsword" }).character) end
+			Legs.new(f.character, { others = function() return list end })
+			f.vitals.meters.Katana = 1
+			assert(arena:request(f, request))
+			local nearest = math.huge
+			for _ = 1, 90 do
+				arena:step(1 / 60)
+				if other then nearest = math.min(nearest, (f.character.now.frame.Position - other).Magnitude) end
+			end
+			local at = f.character.now.frame.Position
+			arena:clear(); folder:Destroy()
+			return at, nearest
+		end
+		local FORWARD, DASH = { kind = "Roll", yaw = math.pi }, { kind = "Attack", move = "FlashDash", pitch = 0 }
+		expect.near(run("Katana", FORWARD).Z, -7, 0.2); expect.near(run("Katana", DASH).Z, -9, 0.2)
+		local rolled, dashed = run("Katana", FORWARD, nil, true), run("Katana", DASH, nil, true)
+		expect.truthy(rolled.Z > -2.95 and rolled.Z < -2, `a roll stops at {rolled}`); expect.truthy(dashed.Z > -2.95 and dashed.Z < -2, `a dash stops at {dashed}`)
+		local through, close = run("Katana", DASH, Vector3.new(0, 0, -5))
+		expect.near(through.Z, -9, 0.2); expect.truthy(close < 0.5, "through the body")
+		local _, kept = run("Katana", FORWARD, Vector3.new(0.4, 0, -4.5))
+		expect.truthy(kept > 2.1, `the roll kept {kept} studs away`)
+		return string.format("roll to %.2f, dash to %.2f in front of a wall at -4", rolled.Z, dashed.Z)
+	end)
+end

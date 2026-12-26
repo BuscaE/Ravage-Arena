@@ -111,7 +111,7 @@ export type Loadout = { type: "loadout", places: { [number]: string } } -- place
 export type Vitals = { type: "vitals", stamp: number, stamina: number, rest: number, meters: { [string]: number } }
 -- What you asked for with this sequence number did not happen.
 export type Refused = { type: "refused", seq: number, reason: string }
-export type Grown = { type: "grown", id: number, growth: Growth? } -- nil: back to its own size
+export type Grown = { type: "grown", stamp: number, id: number, growth: Growth? } -- nil: back to its own size
 export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout
 
 local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip", "Roll" }
@@ -562,7 +562,7 @@ function Protocol.encode(message: Message): buffer
 	elseif m.type == "refused" then
 		u16(w, m.seq % 65536); word(w, m.reason)
 	elseif m.type == "grown" then
-		u16(w, m.id); writeGrowth(w, m.growth)
+		u16(w, m.stamp); u16(w, m.id); writeGrowth(w, m.growth)
 	end
 	return done(w)
 end
@@ -679,7 +679,7 @@ function readers.refused(r)
 	return { type = "refused", seq = seq, reason = rword(r) or "" }
 end
 function readers.grown(r)
-	return { type = "grown", id = ru16(r), growth = readGrowth(r) }
+	return { type = "grown", stamp = ru16(r), id = ru16(r), growth = readGrowth(r) }
 end
 
 function Protocol.decode(value: unknown): Message?

@@ -21,6 +21,7 @@ local CombatFeel = require(script.Parent.CombatFeel)
 local CombatHud = require(script.Parent.CombatHud)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local CombatSound = require(script.Parent.CombatSound)
+local CombatWaves = require(script.Parent.CombatWaves)
 local Mover = require(script.Parent.Mover)
 local Pieces = require(script.Parent.Pieces)
 
@@ -77,6 +78,7 @@ local loadout: { [number]: string } = {} -- place -> weapon, as the server last 
 local hud: CombatHud.CombatHud? = nil
 local mover: Mover.Mover
 local feel: CombatFeel.CombatFeel
+local waves: CombatWaves.CombatWaves
 local world = ClientWorld.new({
 	parent = bodies,
 	shove = function(velocity: Vector3)
@@ -84,6 +86,7 @@ local world = ClientWorld.new({
 	end,
 	impact = function(e: Protocol.Impact)
 		feel:blow(e)
+		waves:told(e, workspace:GetServerTimeNow())
 	end,
 	pose = Pose,
 	kit = Kit.get,
@@ -106,6 +109,7 @@ task.spawn(function()
 end)
 
 feel = CombatFeel.new(world, shown, CombatSound.new(particles))
+waves = CombatWaves.new(world, particles)
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
@@ -183,6 +187,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	end
 	world:render(now)
 	feel:frame(dt)
+	waves:frame(now)
 	if hud then
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,

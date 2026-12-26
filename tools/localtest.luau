@@ -50,13 +50,16 @@ end
 local clock = 0
 local heartbeat = { Wait = function() clock += 1 / 60; taskLib.wait(); return 1 / 60 end, Connect = function() return { Disconnect = function() end } end }
 local function signal() return { Connect = function() return { Disconnect = function() end } end } end
+local steps: { [string]: (number) -> () } = {} -- what client modules bound to a frame, by name (t.here)
 local services: { [string]: any } = {
 	UserInputService = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
 	GuiService = { ReducedMotionEnabled = false },
-	RunService = { Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
+	RunService = {
+		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
+		Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
 	Debris = { AddItem = function() end },
 	Stats = {
 		InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end,
@@ -160,7 +163,33 @@ roblox.implementMethod("Workspace", "GetPartBoundsInBox", function(_, cf, size)
 	end
 	return found
 end)
-roblox.implementMethod("Workspace", "Raycast", function() return nil end) -- no walls here; "studio:" tests cover them
+-- There is nothing solid here but the boxes a test puts up in t.here.walls: { CFrame, Size }. As in the engine, a ray that
+-- starts inside a box does not meet it. Groups and filters are not looked at; "studio:" tests cover those.
+local walls: { { CFrame: any, Size: any } } = {}
+roblox.implementMethod("Workspace", "Raycast", function(_, from, way)
+	local best, normal, whose = math.huge, nil, nil
+	for _, wall in walls do
+		local p, d, half = wall.CFrame:PointToObjectSpace(from), wall.CFrame:VectorToObjectSpace(way), wall.Size / 2
+		local enter, leave, side = -math.huge, math.huge, nil
+		for _, axis in { "X", "Y", "Z" } do
+			if math.abs(d[axis]) < 1e-9 then
+				if math.abs(p[axis]) > half[axis] then enter = math.huge end
+			else
+				local a, b = (-half[axis] - p[axis]) / d[axis], (half[axis] - p[axis]) / d[axis]
+				if math.min(a, b) > enter then
+					enter = math.min(a, b)
+					local sign = if d[axis] > 0 then -1 else 1
+					side = roblox.Vector3.new(if axis == "X" then sign else 0, if axis == "Y" then sign else 0, if axis == "Z" then sign else 0)
+				end
+				leave = math.min(leave, math.max(a, b))
+			end
+		end
+		if enter >= 0 and enter <= 1 and enter <= leave and enter < best then
+			best, normal, whose = enter, wall.CFrame:VectorToWorldSpace(side), wall
+		end
+	end
+	return if whose then { Position = from + way * best, Normal = normal, Distance = way.Magnitude * best, Instance = whose } else nil
+end)
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
 roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
 
@@ -170,6 +199,8 @@ if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.Viewport
 local emitted: { [string]: number } = {}
 roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
 local played: { any } = {}
+roblox.implementMethod("Trail", "Clear", function() end)
+roblox.implementMethod("Model", "ScaleTo", function() end)
 roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
 roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 
@@ -231,7 +262,7 @@ local cases = services.ServerStorage.UnitTest.Cases:GetChildren()
 table.sort(cases, function(a, b) return a.Name < b.Name end)
 for _, case in cases do
 	if case.Name:find(moduleFilter, 1, true) then
-		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService } }
+		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps } }
 		function t.test(name, fn)
 			if not name:find(nameFilter, 1, true) then return end
 			seen += 1
@@ -241,6 +272,7 @@ for _, case in cases do
 			end
 			local t0 = os.clock()
 			local ok, result = pcall(fn)
+			table.clear(walls)
 			run += 1
 			if ok then passed += 1 else failed += 1 end
 			print(string.format("[%s] %s > %s%s (%.0f ms)", if ok then "PASS" else "FAIL", case.Name, name, if result ~= nil then " | " .. tostring(result):gsub("\nstack traceback.*", "") else "", (os.clock() - t0) * 1000))

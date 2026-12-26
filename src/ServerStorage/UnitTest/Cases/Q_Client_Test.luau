@@ -83,6 +83,112 @@ return function(t)
 		expect.truthy(first, "the blade touched")
 	end)
 
+	t.test("client: a wave flies where the server has it, a dash leaves images, and both are gone afterwards", function()
+		local world, _, folder = scene()
+		local waves = require(Client.CombatWaves).new(world, folder)
+		local AIR = Weapons.all.Longsword.moves.AirSlash
+		local function lit(name)
+			local list = {}
+			for _, d in folder:GetDescendants() do if d.Name == name and d.ClassName == "Part" and d.Transparency < 1 and d.CFrame.Position.Y > -1000 then table.insert(list, d) end end
+			return list
+		end
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:render(10); waves:frame(10)
+		expect.equal(#lit("Wave"), 0); expect.equal(#lit("Image"), 0)
+		-- your own: with your swing, before any word from the server
+		expect.truthy(world:predict("AirSlash", 0, 10))
+		local start = 10 + AIR.startup
+		world:render(start - 0.01); waves:frame(start - 0.01); expect.equal(#lit("Wave"), 0, "not in the windup")
+		world:render(start + 0.1); waves:frame(start + 0.1)
+		local parts = lit("Wave")
+		expect.truthy(#parts > 3)
+		local middle = Vector3.zero
+		for _, p in parts do middle += p.CFrame.Position / #parts end
+		local own = world.fighters[1]
+		local from = Weapons.muzzle(own.state.frame, own.grid.sy * own.grid.voxelSize, 0)
+		expect.near((middle - from.Position):Dot(from.LookVector), 0.1 * AIR.ultimate.speed, 1.2, "a tenth of a second on its way")
+		-- the server's word about it does not make a second one, and its victims end it
+		local told = { type = "impact", kind = "Ultimate", stamp = 0, point = from.Position, direction = from.LookVector, power = 1, by = 1, swing = 5, weapon = "Longsword" }
+		waves:told(told, start + 0.12); waves:frame(start + 0.13); expect.equal(#waves.waves.list, 1); expect.equal(#lit("Wave"), #parts)
+		waves:frame(start + AIR.ultimate.range / AIR.ultimate.speed + 0.01); expect.equal(#lit("Wave"), 0, "its way is over")
+		-- somebody else's, stopped by a wall
+		told.by, told.swing = 2, 6
+		waves:told(told, 20); waves:frame(20.05); expect.equal(#lit("Wave"), #parts)
+		waves:told({ kind = "Wall", by = 2, swing = 6, weapon = "Longsword", point = from * Vector3.new(0, 0, -5), direction = from.LookVector }, 20.06)
+		waves:frame(20.09); expect.equal(#lit("Wave"), #parts, "not there yet"); waves:frame(20.11); expect.equal(#lit("Wave"), 0, "the wall")
+
+		-- a dash
+		world:receive({ type = "equipped", id = 1, stamp = 0, weapon = "Katana", hand = "RightArm", by = nil })
+		world:render(30); own.state.action = nil
+		expect.truthy(world:predict("FlashDash", 0, 30))
+		local dash, seen = Weapons.all.Katana.moves.FlashDash, 0
+		for i = 1, 60 do
+			local since = i / 60
+			local u = math.clamp((since - dash.startup) / dash.active, 0, 1)
+			world:moveOwn(CFrame.new(0, 0, -dash.ultimate.distance * u), 1 / 60, 0)
+			world:render(30 + since); waves:frame(30 + since)
+			local images = #lit("Image")
+			if since < dash.startup then expect.equal(images, 0) end
+			seen = math.max(seen, images)
+		end
+		expect.truthy(seen >= 20, `{seen} parts of images at once`)
+		waves:frame(32); expect.equal(#lit("Image"), 0)
+		return `{#parts} parts a wave, at most {seen} of images`
+	end)
+
+	t.test("client: your hammer grows with your blow, shrinks when the server says so, and its blows are aimed as the server aims them", function()
+		local world = scene()
+		local TITAN = Weapons.all.Hammer.moves.Titan
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:receive({ type = "equipped", id = 1, stamp = 0, weapon = "Hammer", hand = "RightArm", by = nil })
+		world:render(10)
+		local own = world.fighters[1]
+		-- the server agrees with a blow before a prediction runs out
+		local function strike(w, move, at)
+			local f = w.fighters[1]
+			expect.truthy(w:predict(move, 0, at)); w:render(at + 0.02)
+			local a = table.clone(f.state.action); a.id = 3
+			w:receive({ type = "action", id = 1, time = at, startTime = at, action = a })
+			w:render(at + 0.2)
+			expect.equal(f.predicted, nil)
+		end
+		strike(world, "Titan", 10)
+		local ground = 10 + TITAN.startup
+		world:render(ground - 0.01); expect.equal(own.state.grown, nil)
+		world:render(ground + 0.2); local size = own.state.grown
+		expect.near(size, 0.2 / TITAN.ultimate.rise, 0.01, "no wait for the server")
+		-- its word changes nothing
+		world:receive({ type = "grown", stamp = Protocol.stamp(ground + 0.05), id = 1, growth = { startTime = ground, weapon = "Hammer", move = "Titan" } })
+		world:render(ground + 0.2); expect.near(own.state.grown, size, 1e-3)
+		world:render(ground + 0.8); expect.equal(own.state.grown, 1); expect.near(own.scale, 10, 0.01)
+		own.state.action = nil
+		expect.truthy(world:predict("Swing", 0.1, ground + 0.8)); expect.near(own.state.action.pitch, 0.1 + TITAN.ultimate.aim, 1e-6)
+		-- a giant blow meets a body that is far from its middle line
+		world:render(ground + 0.8 + own.state.action.startup + 0.1)
+		-- struck: the size it has now, shrinking, and it does not grow again
+		local struck = ground + 1.2
+		local whole = TITAN.ultimate.rise + TITAN.ultimate.time
+		world:receive({ type = "grown", stamp = Protocol.stamp(struck), id = 1, growth = { startTime = struck - whole, weapon = "Hammer", move = "Titan" } })
+		world:render(struck); expect.near(own.state.grown, 1, 0.01)
+		world:render(struck + TITAN.ultimate.sink / 2); expect.near(own.state.grown, 0.5, 0.02)
+		world:render(struck + TITAN.ultimate.sink + 0.05); expect.equal(own.state.grown, 0); expect.near(own.scale, 1, 0.01)
+		world:receive({ type = "grown", stamp = Protocol.stamp(struck + 0.5), id = 1, growth = nil })
+		world:render(struck + 0.6); expect.equal(own.state.grown, nil)
+		-- what the server never confirms is given up
+		world, own = scene(), nil
+		world:receive({ type = "equipped", id = 1, stamp = 0, weapon = "Hammer", hand = "RightArm", by = nil })
+		world:render(10); own = world.fighters[1]
+		world:motion({ seq = 1, time = 10, records = {} }, 10); strike(world, "Titan", 10); world:render(ground + 0.1); expect.truthy(own.state.grown > 0)
+		world:render(ground + 0.8); expect.equal(own.state.grown, nil); world:render(ground + 0.85); expect.equal(own.state.grown, nil, "and not begun again")
+		-- somebody else's changes size when it is seen to, not when it is heard of
+		local other = world.fighters[2]
+		world:motion({ seq = 2, time = 40, records = {} }, 40)
+		world:receive({ type = "equipped", id = 2, stamp = Protocol.stamp(39), weapon = "Hammer", hand = "RightArm", by = nil })
+		world:receive({ type = "grown", stamp = Protocol.stamp(40), id = 2, growth = { startTime = 40, weapon = "Hammer", move = "Titan" } })
+		world:render(40.03); expect.equal(other.state.grown, nil)
+		world:render(40 + 0.07 + 0.175); expect.near(other.state.grown, 0.5, 0.02)
+	end)
+
 	-- Where a frame lies on a screen: enough of the engine's layout for the HUD's own anchored frames.
 	local function rect(frame, screen, scale)
 		local size = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset) * scale

@@ -330,7 +330,7 @@ function Replicator.flush(self: Replicator)
 		if f.growth ~= sent.growth then
 			sent.growth = f.growth
 			sent.grown = if f.growth then { startTime = now - f.growth.t, weapon = f.growth.weapon, move = f.growth.move } else nil
-			broadcast(self, { type = "grown", id = f.id, growth = sent.grown })
+			broadcast(self, { type = "grown", stamp = Protocol.stamp(now), id = f.id, growth = sent.grown })
 		end
 		if sent.vitals then
 			sendVitals(self, sent)

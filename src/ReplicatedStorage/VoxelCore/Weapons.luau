@@ -593,6 +593,12 @@ function Weapons.scale(what: Ultimate?, grown: number?): number
 	return if what and what.kind == "Grow" then 1 + (what.scale - 1) * (grown or 0) else 1
 end
 
+-- Where an ultimate leaves a body of this height that stands in `frame` and aims `pitch` high, and where it goes: from the
+-- chest, a stud ahead. For the server that lets it begin and the client that draws its own at once.
+function Weapons.muzzle(frame: CFrame, height: number, pitch: number): CFrame
+	return frame * CFrame.new(0, height * 0.65, 0) * CFrame.Angles(pitch, 0, 0) * CFrame.new(0, 0, -1)
+end
+
 -- What a move strikes with.
 function Weapons.boxes(w: Weapon, move: string?): { Box }
 	local m = move and w.moves[move]

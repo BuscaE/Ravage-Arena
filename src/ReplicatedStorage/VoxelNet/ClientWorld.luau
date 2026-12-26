@@ -52,13 +52,15 @@ type Fighter = {
 	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
 	view: VoxelView.VoxelView?, alive: boolean, state: any,
 	samples: { Sample }, actions: { any }, startTime: number,
-	changes: { any }, -- body, status, equipped and shove messages whose time has not come on this screen
+	changes: { any }, -- body, status, equipped, grown and shove messages whose time has not come on this screen
 	predicted: Prediction?,
 	ownClock: boolean, -- the current action runs on this client's own start time
 	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
 	weaponId: string?, weapon: Model?,
 	off: Model?, -- the second of a pair of blades
 	growth: Protocol.Growth?, scale: number, -- of the weapon drawn
+	guessed: { start: number, untilTime: number? }?, -- your own weapon grew with the action that began at `start`, before the
+	-- server said so; what it does not confirm by untilTime is given up
 	corner: CFrame, poses: any, grips: { [string]: CFrame }?, -- all three from the last solve
 }
 type Fields = {
@@ -207,7 +209,7 @@ local function body(self: ClientWorld, m: any)
 	end
 end
 
--- A body, status, equipped or shove message, now.
+-- A body, status, equipped, grown or shove message, now.
 local function change(self: ClientWorld, f: Fighter, m: any)
 	if m.type == "body" then
 		body(self, m)
@@ -219,6 +221,11 @@ local function change(self: ClientWorld, f: Fighter, m: any)
 		end
 	elseif m.type == "equipped" then
 		f.state.weapon, f.state.hand = m.weapon, m.hand
+	elseif m.type == "grown" then
+		f.growth = m.growth
+		if f.guessed then
+			f.guessed.untilTime = nil
+		end
 	elseif self.options.shove then
 		self.options.shove(m.velocity)
 	end
@@ -320,14 +327,9 @@ function ClientWorld.receive(self: ClientWorld, message: any)
 		table.insert(self.impacts, message)
 	elseif kind == "refused" then
 		refused(self, message)
-	elseif kind == "grown" then
-		local f = self.fighters[message.id]
-		if f then
-			f.growth = message.growth
-		end
 	elseif kind == "spawn" then
 		spawn(self, message)
-	elseif kind == "body" or kind == "status" or kind == "equipped" or kind == "shove" then
+	elseif kind == "body" or kind == "status" or kind == "equipped" or kind == "shove" or kind == "grown" then
 		local id = if kind == "shove" then self.yourId else message.id
 		local f = self.fighters[id]
 		if f then
@@ -458,9 +460,12 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 	if not move or not hand then
 		return false
 	end
+	local growth = f.growth -- the server corrects the aim of a grown weapon's blows
+	local held = growth and growth.weapon == weaponId and weapon.moves[growth.move]
+	local grow = held and held.ultimate
 	local action = {
 		id = 0, kind = "Attack", weapon = weaponId, move = moveName, limb = hand,
-		pitch = math.clamp(pitch, move.arc.pitchMin, move.arc.pitchMax),
+		pitch = math.clamp(pitch + (if grow and grow.kind == "Grow" then grow.aim else 0), move.arc.pitchMin, move.arc.pitchMax),
 		startup = move.startup, duration = move.startup + move.active + move.recovery,
 	}
 	begin(f, action, now, seq)
@@ -480,6 +485,13 @@ function ClientWorld.gripOf(self: ClientWorld, f: Fighter, name: string): CFrame
 	local limb = f.kit.limbs[name]
 	local tip = CFrame.new(limb.tip * (f.kit.unit or self.options.baseVoxelSize))
 	return f.corner * (f.poses[limb.tail or limb.lower] or CFrame.identity) * tip * (f.grips :: { [string]: CFrame })[name]
+end
+
+local function ultimateOf(self: ClientWorld, weapon: string, move: string): any
+	local weapons = self.options.weapons
+	local w = weapons and weapons.all[weapon]
+	local m = w and w.moves[move]
+	return m and m.ultimate
 end
 
 -- Draws what a fighter holds: a weapon in its hand, a pair of blades in every hand that is left.
@@ -508,9 +520,7 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 		f.off:Destroy()
 		f.off = nil
 	end
-	local move = if f.growth then weapon.moves[f.growth.move] else nil
-	local grow = move and move.ultimate
-	local scale = if s.grown and grow and grow.kind == "Grow" then 1 + (grow.scale - 1) * s.grown else 1
+	local scale = if s.grown and f.growth then weapons.scale(ultimateOf(self, f.growth.weapon, f.growth.move), s.grown) else 1
 	local rescale = math.abs(scale - f.scale) > 0.01 or (scale == 1 and f.scale ~= 1) -- not for every hair's breadth
 	f.scale = if rescale then scale else f.scale
 	local function place(model: Model?, limb: string): Model
@@ -559,7 +569,35 @@ end
 -- what is hit; this is only for showing it in the instant it is seen. skip: ids of bodies that do not count any more.
 -- The third result: whether it met armour.
 local WIDE = 0.6 -- studs
-local CONTACT_REACH, CONTACT_STEP = 4, 0.3 -- studs from a body's axis; between tested points along a weapon
+local CONTACT_REACH, CONTACT_STEP = 4, 0.3 -- studs from a man's axis; between tested points along a weapon
+local LIMBS = 2.5 -- studs an outstretched limb reaches beyond the standing body
+local GIANT = 2 -- times its own size from which on a weapon is larger than what it strikes
+
+local function reachOf(f: Fighter): number
+	return math.max(CONTACT_REACH, math.max(f.grid.sx, f.grid.sz) * f.grid.voxelSize / 2 + LIMBS)
+end
+
+-- The same for a giant weapon: whom it runs over is told by the axis of the body, as on the server.
+local function overrun(self: ClientWorld, f: Fighter, grip: CFrame, boxes: { any }, skip: { [number]: any }?): (Vector3?, Fighter?, boolean)
+	for id, other in self.fighters do
+		if other == f or not other.view or (skip and skip[id]) then
+			continue
+		end
+		local foot, height, radius = other.state.frame.Position, other.grid.sy * other.grid.voxelSize, other.kit.radius or Locomotion.RADIUS
+		for _, box in boxes do
+			local frame, half = grip * (box.offset.Rotation + box.offset.Position * f.scale), box.size * f.scale / 2
+			for y = radius, height, radius do
+				local p = foot + Vector3.yAxis * y
+				local at = frame:PointToObjectSpace(p)
+				if (at - at:Max(-half):Min(half)).Magnitude <= radius then
+					return p, other, false
+				end
+			end
+		end
+	end
+	return nil, nil, false
+end
+
 function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: any }?): (Vector3?, Fighter?, boolean)
 	local a = f.state.action
 	local weapon = a and self.options.weapons and self.options.weapons.all[a.weapon]
@@ -567,6 +605,9 @@ function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: an
 		return nil, nil, false
 	end
 	local grip = self:gripOf(f, a.limb)
+	if f.scale > GIANT then
+		return overrun(self, f, grip, weapon.boxes, skip)
+	end
 	local flat = Vector3.new(1, 0, 1)
 	for _, box in weapon.boxes do
 		local count = math.ceil(box.size.Z / CONTACT_STEP)
@@ -575,7 +616,7 @@ function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: an
 			local i, side = n // rows, if rows == 1 then 0 else n % rows / 2 - 0.5
 			local p = grip * (box.offset * Vector3.new(side * box.size.X, 0, (i / count - 0.5) * box.size.Z))
 			for _, other in self.fighters do
-				if other == f or not other.view or (skip and skip[other.id]) or ((other.state.frame.Position - p) * flat).Magnitude > CONTACT_REACH then
+				if other == f or not other.view or (skip and skip[other.id]) or ((other.state.frame.Position - p) * flat).Magnitude > reachOf(other) then
 					continue
 				end
 				local grid = other.grid
@@ -593,6 +634,31 @@ function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: an
 		end
 	end
 	return nil, nil, false
+end
+
+-- The size of a weapon now. Your own grows as your blow lands on the ground, without waiting for the server's word.
+local function growing(self: ClientWorld, f: Fighter, id: number, at: number)
+	local s, weapons = f.state, self.options.weapons
+	local a = s.action
+	if id == self.yourId and weapons and a and a.kind == "Attack" and not a.stopAt and at - f.startTime >= a.startup then
+		local what = ultimateOf(self, a.weapon, a.move)
+		local startTime = f.startTime + a.startup
+		-- once for each blow: a hammer that was struck out of its size does not grow again
+		if what and what.kind == "Grow" and not (f.guessed and f.guessed.start == f.startTime) then
+			if not f.growth or f.growth.startTime < startTime - 1 then
+				f.growth = { weapon = a.weapon, move = a.move, startTime = startTime }
+				f.guessed = { start = f.startTime, untilTime = at + ClientWorld.PREDICTION_TIMEOUT }
+			end
+		end
+	end
+	local untilTime = f.guessed and f.guessed.untilTime
+	if f.guessed and untilTime and at > untilTime then
+		f.growth, f.guessed.untilTime = nil, nil
+	end
+	local growth = f.growth
+	local since = if growth then at - growth.startTime else -1
+	local what = if growth and s.weapon == growth.weapon then ultimateOf(self, growth.weapon, growth.move) else nil
+	s.grown = if what and since >= 0 then weapons.grown(what, since) else nil
 end
 
 function ClientWorld.render(self: ClientWorld, now: number)
@@ -637,15 +703,7 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			interpolate(f, shown)
 			s.actionT = shownTime(f, math.max(0, shown - f.startTime))
 		end
-		local growth = f.growth
-		if growth then
-			local since = (if id == self.yourId then now else shown) - growth.startTime
-			local weapon = self.options.weapons and self.options.weapons.all[growth.weapon]
-			local move = weapon and weapon.moves[growth.move]
-			s.grown = if move and s.weapon == growth.weapon and since >= 0 then self.options.weapons.grown(move.ultimate, since) else nil
-		elseif s.grown then
-			s.grown = nil
-		end
+		growing(self, f, id, if id == self.yourId then now else shown)
 		solve(self, f)
 		f.view:setPoses(f.corner, f.poses)
 		placeWeapon(self, f)
