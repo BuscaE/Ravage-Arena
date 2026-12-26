@@ -1,6 +1,7 @@
 --!strict
--- The game server: makes the arena, binds players to fighters, puts in the opponents and steps everything.
+-- The game server: makes the arena, binds players to fighters, runs the encounters and steps everything.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,10 +15,15 @@ local Arena = require(Lab.Arena)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
+local Archetypes = require(Lab.AI.Archetypes)
 local Director = require(Lab.AI.Director)
+local Acts = require(Lab.Encounters.Acts)
+local Encounters = require(Lab.Encounters.Encounters)
+local Places = require(Lab.Encounters.Places)
 
 local CENTER = CFrame.new(0, 20, 120) -- a platform of its own, clear of the labs
-local RESPAWN = 8
+local RESPAWN = 8 -- of the dummies in automated tests
+local ABYSS = 40 -- studs under the middle of the arena at which somebody is out of the game
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
 
 Players.CharacterAutoLoads = false
@@ -66,9 +72,10 @@ end
 
 PlayerBinding.setupCollisions()
 -- The first use of a kit takes a good part of a second; not in the middle of a fight.
-for _, name in { "Player", "Raider", "Brute" } do
-	Kit.get(name).build(1, Config.BaseVoxelSize, Config.VoxelDurability)
+local function prepare(kit: string)
+	Kit.get(kit).build(1, Config.BaseVoxelSize, Config.VoxelDurability)
 end
+prepare("Player")
 
 local arena: any = Arena.new(structures, { hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })
 local replicator = Replicator.new({
@@ -98,18 +105,56 @@ local function groundAt(position: Vector3): number?
 	return if hit then hit.Position.Y else nil
 end
 
-local spawned = 0
-local binding = PlayerBinding.new({
+-- Where players and opponents enter: at the parts the arena has for it, else on two circles.
+local function placesOf(tag: string, radius: number, count: number, turn: number): { Places.Place }
+	local out: { Places.Place } = {}
+	for _, part in CollectionService:GetTagged(tag) do
+		if part:IsA("BasePart") and part:IsDescendantOf(workspace) then
+			local flat = part.CFrame.LookVector * Vector3.new(1, 0, 1)
+			local foot = part.Position - Vector3.yAxis * (part.Size.Y / 2)
+			table.insert(out, {
+				frame = CFrame.lookAlong(foot, if flat.Magnitude > 0.1 then flat else Vector3.zAxis), large = part:GetAttribute(Places.LARGE) == true,
+			})
+		end
+	end
+	return if #out > 0 then out else Places.ring(CENTER, radius, count, turn)
+end
+
+local testing, calm = false, false
+local encounters: Encounters.Encounters? = nil
+local binding: PlayerBinding.PlayerBinding
+
+-- Where the fighters stand that `of` picks.
+local function standing(of: (f: any) -> boolean): { Vector3 }
+	local out: { Vector3 } = {}
+	for _, f in arena.fighters do
+		if f.status.alive and of(f) then
+			table.insert(out, f.character.now.frame.Position)
+		end
+	end
+	return out
+end
+local function isPlayer(f: any): boolean
+	return binding.byId[f.id] ~= nil
+end
+local function isOpponent(f: any): boolean
+	return not isPlayer(f)
+end
+
+binding = PlayerBinding.new({
 	arena = arena, replicator = replicator, kit = "Player", loadout = LOADOUT, groundAt = groundAt,
 	spawnFrame = function()
-		spawned += 1
-		local angle = spawned * 2.4
-		local at = CENTER * CFrame.new(math.sin(angle) * 14, 0, math.cos(angle) * 14)
-		return CFrame.lookAt(at.Position, CENTER.Position)
+		return Places.choose(placesOf(Places.PLAYER, 30, 12, 0), standing(isOpponent), standing(isPlayer))
+	end,
+	returns = function(fallen: number): boolean
+		return if encounters then encounters:returns(fallen) else fallen >= PlayerBinding.RESPAWN
 	end,
 })
 
 arena.listener = {
+	dropped = function(f: any, model: Model)
+		replicator:dropped(f, model)
+	end,
 	spawned = function(f: any)
 		replicator:spawned(f)
 	end,
@@ -132,22 +177,77 @@ arena.listener = {
 
 -- Opponents ----------------------------------------------------------------------------------------------------
 -- Automated multiplayer tests run with dummies instead, whose behaviour is the same every time.
-local testing, calm = false, false
 if RunService:IsStudio() then
 	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
 	testing = type(args) == "table" and args.combat ~= nil and not args.opponents
 end
 local director = Director.new(arena, { isTarget = function(f: any): boolean
-	return binding.byId[f.id] ~= nil
+	return binding:awake(f, os.clock())
 end })
 type Dummy = { fighter: any, make: () -> any, respawnAt: number? }
 local dummies: { Dummy } = {}
 local walked, waited = 0, 0
 
+local sweeping = false -- what lies about is being taken away
+local function sweep()
+	local world, most = arena.world, 4 -- a few at a time: neither a jerk nor an empty floor from one frame to the next
+	for i = #world.structures, 1, -1 do
+		local s = world.structures[i]
+		if s.isFragment and most > 0 then
+			most -= 1
+			world:remove(s)
+		end
+	end
+	while most > 0 and #world.drops > 0 do
+		most -= 1;
+		(table.remove(world.drops) :: any).model:Destroy()
+	end
+	sweeping = most == 0
+end
+
 if not testing then
-	director:add({ kind = "Raider", frame = CENTER * CFrame.new(-9, 0, -14) * CFrame.Angles(0, math.pi, 0), respawn = RESPAWN })
-	director:add({ kind = "Raider", frame = CENTER * CFrame.new(11, 0, -16) * CFrame.Angles(0, math.pi, 0), respawn = RESPAWN })
-	director:add({ kind = "Brute", frame = CENTER * CFrame.new(1, 0, -24) * CFrame.Angles(0, math.pi, 0), respawn = RESPAWN })
+	encounters = Encounters.new({
+		exists = function(kind: string): boolean
+			return Archetypes[kind] ~= nil
+		end,
+		enter = function(kind: string): any
+			local large = (Kit.get(Archetypes[kind].kit).radius or 0) > 1.5
+			return director:add({ kind = kind, frame = Places.choose(placesOf(Places.OPPONENT, 24, 8, 0.4), standing(isPlayer), standing(isOpponent), large) })
+		end,
+		stands = function(o: any): boolean
+			local f = o.fighter
+			return f ~= nil and f.status.alive and f.character.now.frame.Position.Y > CENTER.Y - ABYSS
+		end,
+		leave = function(o: any)
+			director:remove(o)
+		end,
+		players = function(): (number, number)
+			return binding:count()
+		end,
+		mend = function()
+			binding:mend()
+		end,
+		clean = function()
+			sweeping = true
+		end,
+		tell = function(state: Encounters.State)
+			local fight = state.fight
+			for name, value in {
+				Phase = state.phase, Title = fight.title, Wave = fight.wave, Waves = fight.waves, Left = state.left, Kinds = table.concat(state.kinds, ","),
+				Boss = fight.boss, Return = Encounters.RETURN, Until = if state.seconds then workspace:GetServerTimeNow() + state.seconds else 0,
+			} :: { [string]: any } do
+				net:SetAttribute(name, value)
+			end
+		end,
+	})
+	task.spawn(function()
+		for _, kind in Acts.kinds(Acts.LIST) do
+			if Archetypes[kind] then
+				task.wait(0.3)
+				prepare(Archetypes[kind].kit)
+			end
+		end
+	end)
 else
 	local function dummy(offset: CFrame, weapon: string?, drive: ((dt: number) -> CFrame)?)
 		local function make(): any
@@ -198,6 +298,9 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 		return
 	end
 	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	if ok and intent.kind == "Attack" then
+		binding:struck(player, os.clock())
+	end
 	-- Only what a client shows before it is told needs a no.
 	if not ok and (intent.kind == "Attack" or intent.kind == "Roll") then
 		replicator:refused(player, intent.seq, why or "")
@@ -206,6 +309,10 @@ end)
 helloRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if Protocol.decodeHello(payload) == Protocol.VERSION then
 		replicator:ready(player)
+	end
+	local id = Protocol.decodeSeen(payload)
+	if id then
+		binding:seen(player, id, os.clock())
 	end
 end)
 Players.PlayerRemoving:Connect(function(player)
@@ -248,10 +355,16 @@ RunService.Heartbeat:Connect(function(dt: number)
 	elseif testing then
 		stepDummies(dt, now)
 	else
+		if encounters then
+			encounters:step(dt)
+		end
 		director:step(dt)
+	end
+	if sweeping then
+		sweep()
 	end
 	arena:step(dt)
 	binding:step(now)
-	replicator:mark(structures)
+	replicator:mark(structures, arena.world.structures)
 	replicator:step(dt)
 end)

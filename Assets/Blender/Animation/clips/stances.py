@@ -1,4 +1,8 @@
 """Standing poses the clips start and end in."""
+import math
+
+TAU = 2 * math.pi
+
 # Empty hands that still want to fight: low, weight on the front foot, fists before the chin, the left one leading.
 UNARMED = dict(
     hips=(0.0, -0.14, 0.03), hips_r=(-16, 7, 0), chest=(-8, 13, 0), head=(0, 3, 0),
@@ -17,24 +21,25 @@ ARMLESS = dict(
     R=(0.16, -0.95, -0.06), RE=15, RT=0, L=(0.16, -0.95, -0.06), LE=15, LT=0,
     RF=(0.14, -0.25, 34, 12), LF=(0.12, 0.25, 12), arc=0, both=0)
 
-# Left foot leads, weight between the feet, blade in front of the body and ready to go anywhere.
+# Side on, left foot and left hand towards the opponent, knees bent; the hilt beside the ribs, the point at their eyes.
 LONGSWORD = dict(
-    hips=(0.01, -0.09, -0.01), hips_r=(-22, 3, 0), chest=(-10, 7, 0), head=(0, 2, 0),
-    R=(0.02, -0.52, 0.48), RE=32, RB=(8, 42), L=(-0.06, -0.42, 0.52), LE=22, LT=0,
-    RF=(0.09, -0.27, 38), LF=(0.05, 0.24, 4), arc=0, both=0)
+    hips=(-0.02, -0.095, -0.02), hips_r=(-34, 4, 1), chest=(-14, 5, 2), head=(0, 3, 0),
+    R=(0.50, -0.62, 0.22), RE=20, RB=(-74, -25), L=(-0.10, -0.22, 0.62), LE=34, LT=0,
+    RF=(0.13, -0.32, 42, 0), LF=(0.07, 0.31, 4), arc=0, both=0)
 
 
-# Both hands on the hilt in front of the belly, tip at the opponent's throat, right foot ahead, back heel off the ground.
+# Coiled: deep in the knees, back heel up, the trunk folded over a hilt that both hands hold low in front of the belly,
+# elbows out so that the arms go around it, the point at the opponent's throat.
 KATANA = dict(
-    hips=(0.0, -0.12, 0.02), hips_r=(8, 4, 0), chest=(-4, 8, 0), head=(0, 1, 0),
-    R=(-0.60, -0.36, 0.60), RE=14, RB=(6, 27), L=(-0.40, -0.55, 0.35), LE=14, LT=0,
-    RF=(0.03, 0.22, 2), LF=(0.05, -0.28, 14, 16), arc=0, both=1)
+    hips=(0.0, -0.20, 0.0), hips_r=(10, 8, 0), chest=(-3, 14, 0), head=(0, 4, 0),
+    R=(-0.56, -0.12, 0.77), RE=14, RB=(-6, 28), L=(-0.40, -0.52, 0.38), LE=62, LT=0,
+    RF=(0.04, 0.28, 2), LF=(0.07, -0.35, 16, 22), arc=0, both=1)
 
-# Low and wide, the hammer held across the body with its head over the right shoulder.
+# Low and wide, the hammer held across the body with its head over the right shoulder, the back bent under it.
 HAMMER = dict(
-    hips=(0.02, -0.13, -0.02), hips_r=(-24, 6, 0), chest=(-6, 12, 2), head=(0, 4, 0),
-    R=(-0.34, -0.12, 0.60), RE=34, RB=(-66, 48, "F"), L=(-0.40, -0.55, 0.40), LE=26, LT=0,
-    RF=(0.15, -0.26, 42), LF=(0.12, 0.26, 10), arc=0, both=1)
+    hips=(0.02, -0.17, -0.02), hips_r=(-26, 9, 0), chest=(-6, 15, 3), head=(0, 6, 0),
+    R=(-0.51, 0.02, 0.69), RE=18, RB=(-60, 45, "F"), L=(-0.40, -0.52, 0.42), LE=55, LT=0,
+    RF=(0.17, -0.29, 44), LF=(0.14, 0.29, 10), arc=0, both=1)
 
 # On the right leg alone.
 BALANCE = dict(
@@ -55,19 +60,42 @@ READY = dict(
     RF=(0.08, -0.25, 34), LF=(0.05, 0.24, 6), arc=0, both=0)
 
 
-def breathing(stance, length, chest=2.0, rise=0.010):
-    """A stance that lives: the chest fills, the weight shifts a little, the hands follow late."""
+def breathing(stance, length, chest=2.0, rise=0.010, shift=0.0, point=0.0, sway=0.0):
+    """A stance that lives: the chest fills, the weight shifts a little, the hands follow late.
+    shift: leg lengths the weight goes to the front foot and back, once per loop while the chest fills twice.
+    point: degrees the weapon's point wanders, a slow eight in front of the opponent.
+    sway: leg lengths the weight goes from one foot to the other while the chest stays over them."""
     def add(name, *d):
         return tuple(a + b for a, b in zip(stance[name], d))
-    half = length / 2
-    keys = [(0, stance), (length, stance)]
-    keys += [
-        (half, dict(hips=add("hips", 0.012, -rise, 0.012), hips_r=add("hips_r", 1.5, 0.5, 0.8))),
-        (half * 0.9, dict(chest=add("chest", -1, -chest, -0.6))),
-        (half * 0.95, dict(head=add("head", 0, 0.6, 0))),
-        (half * 1.1, dict(R=add("R", 0.008, 0.022, 0.0), L=add("L", 0.012, 0.026, 0.0))),
+
+    def wave(name, at, cycles, *d):
+        return at, name, cycles, d
+    # every part as a sum of slow waves: (lag, entry, waves per loop, amplitude)
+    breaths = 2 if shift else 1
+    waves = [
+        wave("hips", 0.00, breaths, 0.006, -rise / 2, 0.006), wave("hips_r", 0.00, breaths, 0.75, 0.25, 0.4),
+        wave("chest", -0.05, breaths, -0.5, -chest / 2, -0.3), wave("head", -0.02, breaths, 0, 0.3, 0),
+        wave("R", 0.05, breaths, 0.004, 0.011, 0.0), wave("L", 0.05, breaths, 0.006, 0.013, 0.0),
     ]
+    if shift:
+        waves += [
+            wave("hips", 0.0, 1, 0.3 * shift, -0.35 * shift, shift), wave("hips_r", 0.03, 1, 70 * shift, 30 * shift, 40 * shift),
+            wave("chest", 0.07, 1, -40 * shift, 60 * shift, -40 * shift), wave("L", 0.10, 1, 0.0, 0.5 * shift, 0.8 * shift),
+            wave("R", 0.12, 1, 0.0, -0.4 * shift, 0.6 * shift),
+        ]
+    if sway:
+        waves += [wave("hips", 0.0, 1, sway, -0.1 * sway, 0.0), wave("chest", 0.0, 1, 0.0, 0.0, 90 * sway)]
     if "RB" in stance:
-        yaw, pitch, *edge = stance["RB"]
-        keys.append((half * 1.2, dict(RB=(yaw + 1.5, pitch + 3, *edge))))
+        waves += [wave("RB", 0.10, breaths, 0.75, 1.5 + 0.6 * point), wave("RB", 0.35, 1, point, 0.0)]
+    count = 6 * breaths
+    keys = [(0, stance)]
+    for name in {w[1]: None for w in waves}:
+        for i in range(count + 1):
+            u, total = i / count, [0.0] * (2 if name == "RB" else 3)
+            for lag, _, cycles, d in (w for w in waves if w[1] == name):
+                # starts and ends as the stance itself: only what a wave has gained since the seam counts
+                now = math.sin(TAU * (cycles * u - lag)) + math.sin(TAU * lag)
+                for j, x in enumerate(d):
+                    total[j] += x * now
+            keys.append((u * length, {name: add(name, *total) + tuple(stance[name][len(total):])}))
     return keys

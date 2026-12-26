@@ -587,8 +587,7 @@ local function goLive(self: Arena, f: Fighter, attack: Attack.Attack, alpha: num
 		return
 	end
 	local action = c.now.action :: Pose.Action
-	local chest = c.structure.grid.sy * c.structure.grid.voxelSize * 0.65
-	local from = c:stateAt(alpha).frame * CFrame.new(0, chest, 0) * CFrame.Angles(action.pitch, 0, 0) * CFrame.new(0, 0, -1)
+	local from = Weapons.muzzle(c:stateAt(alpha).frame, c.structure.grid.sy * c.structure.grid.voxelSize, action.pitch)
 	if what.kind == "Wave" then
 		from = c:led(alpha, from)
 		table.insert(self.waves, { by = f, wave = Ultimates.launch(attack, what, from, alpha * dt) })

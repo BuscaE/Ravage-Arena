@@ -1,0 +1,67 @@
+{
+ "name": "Colossus",
+ "budget": 3200,
+ "result": {
+  "voxel": 0.5,
+  "occupied": 3198,
+  "exposed": 1817,
+  "carved_for_gaps": {},
+  "specks_removed": 0,
+  "components": 1,
+  "cross_sections": {
+   "LeftShoulder": 16,
+   "LeftHip": 34,
+   "RightShoulder": 16,
+   "RightHip": 34,
+   "Neck": 20,
+   "HeadOnNeck": 15
+  },
+  "cells_per_bone": {
+   "Pelvis": 112,
+   "Torso": 1171,
+   "Neck": 15,
+   "Head": 65,
+   "LeftUpperArm": 274,
+   "LeftForearm": 120,
+   "LeftHand": 196,
+   "RightUpperArm": 238,
+   "RightForearm": 72,
+   "RightHand": 95,
+   "LeftThigh": 176,
+   "LeftShin": 133,
+   "LeftFoot": 93,
+   "RightThigh": 176,
+   "RightShin": 133,
+   "RightFoot": 93,
+   "Core": 36
+  },
+  "broken": [],
+  "joint_cores": {
+   "LeftForearm": 8,
+   "RightForearm": 8,
+   "LeftShin": 12,
+   "RightShin": 12,
+   "LeftThigh": 6,
+   "RightThigh": 6
+  },
+  "plates": {
+   "Back": 257,
+   "Chest": 84,
+   "LeftShin": 79,
+   "LeftShoulder": 122,
+   "LeftThigh": 70,
+   "RightShin": 79,
+   "RightShoulder": 86,
+   "RightThigh": 70
+  },
+  "grid": [
+   27,
+   34,
+   11
+  ],
+  "palette": 21,
+  "parts": 190,
+  "height_studs": 17.0
+ },
+ "other_sizes": []
+}

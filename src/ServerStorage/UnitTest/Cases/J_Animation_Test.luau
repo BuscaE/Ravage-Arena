@@ -95,6 +95,7 @@ return function(t)
 			wish = CFrame.Angles(0, self.legs.yaw, 0) * self.wish, face = self.legs.yaw + self.spin * self.dt,
 			mode = if s.missing.LeftLeg or s.missing.RightLeg then "Hop" else "Normal", action = s.action, actionT = s.actionT + self.dt,
 		}, self.dt)
+		if self.blocked then moved = Vector3.zero end -- by a wall
 		self.state = Pose.advance(s, self.body.kit, CFrame.new(s.frame.Position + moved) * CFrame.Angles(0, self.legs.yaw, 0), self.dt, self.legs.air)
 		if not self.dead then CombatState.update(self.machine, self.now, self.caps) end
 		self:sync()
@@ -174,6 +175,7 @@ return function(t)
 		return worst, where
 	end
 
+	local TELL = false -- prints every scene over the limit
 	local LIMIT = 0.2 -- studs: one voxel
 	local worstAll = {}
 	local function smoothly(name, make)
@@ -186,7 +188,7 @@ return function(t)
 				f.machine.action = nil
 				local d, at = run(f, case.length, case.script)
 				count += 1
-				if _G.TELL and d > LIMIT then print(string.format("  %.3f  %s: %s", d, case.name, at)) end
+				if TELL and d > LIMIT then print(string.format("  %.3f  %s: %s", d, case.name, at)) end
 				if d > worst then worst, where = d, `{case.name}: {at}` end
 			end
 			worstAll[name] = worst
@@ -315,6 +317,115 @@ return function(t)
 		table.insert(cases, { name = "hops", missing = { "LeftLeg" }, length = 2.2, script = { { 0.1, go(0, 1) }, { 1.4, go(0, 0) } } })
 		table.insert(cases, { name = "hop kick", missing = { "RightLeg" }, length = 1.3, script = { { 0.1, ask("Attack", "Kick") } } })
 		return cases
+	end)
+	t.test("in its active window a weapon runs where the fights were tuned with it, whatever the body looks like", function()
+		local worst, where, count = 0, "", 0
+		for _, path in require(game:GetService("ServerStorage").VoxelLab.BladePaths) do
+			local kick = path.weapon == "Kick"
+			local f = fighter(path.kit, if kick then "Longsword" else path.weapon)
+			f.blocked = not path.free
+			local move = Weapons.get(path.weapon).moves[path.move]
+			local far = 0
+			for _, box in Weapons.get(path.weapon).boxes do far = math.max(far, box.size.Z / 2 - box.offset.Position.Z) end
+			expect.truthy(f:ask("Attack", path.move, path.pitch))
+			f:sync()
+			for i = 0, 4 do
+				local at = move.startup + move.active * i / 4
+				while f.now < at - 1e-9 do
+					f.dt = math.min(1 / 240, at - f.now)
+					f:step()
+				end
+				local b = f.body
+				local corner, poses, grips = Pose.solve(b.kit, b.rig, b.center, f.state)
+				local limb = if kick then "RightLeg" else "RightArm"
+				local l = b.kit.limbs[limb]
+				local grip = f.state.frame:Inverse() * corner * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips[limb]
+				for j, z in { far / 2, far } do
+					local c = i * 6 + j * 3 - 2
+					local off = (grip * Vector3.new(0, 0, -z) - Vector3.new(path.at[c], path.at[c + 1], path.at[c + 2])).Magnitude
+					if off > worst then worst, where = off, `{path.kit} {path.move}, aim {path.pitch}, instant {i + 1}{if path.free then "" else ", held back"}` end
+				end
+			end
+			count += 1
+		end
+		expect.truthy(worst < 0.1, `a weapon is {worst} studs from its path: {where}`)
+		return string.format("%d paths, at most %.3f studs off (%s)", count, worst, where)
+	end)
+	local function roll(yaw)
+		return function(f)
+			if not CombatState.request(f.machine, { kind = "Roll", yaw = yaw, pitch = 0 }, f.now, f.caps) then f.refused += 1 end
+		end
+	end
+	smoothly("rolls, into them and out of them", function()
+		local cases = {}
+		local function add(name, weapon, length, script, more)
+			local case = { name = name, weapon = weapon, length = length, script = script }
+			for k, v in more or {} do case[k] = v end
+			table.insert(cases, case)
+		end
+		for i = -3, 4 do
+			add(`way {i}`, "Longsword", 0.95, { { 0.1, roll(i * math.pi / 4) } })
+		end
+		for _, w in { "Longsword", "Katana", "Hammer", false } do
+			local name, weapon = w or "nothing", w or nil
+			local first = if w then ARSENAL[w][1] else "Kick"
+			add(`{name}, running on`, weapon, 1.6, { { 0, go(0, 1) }, { 0.5, roll(math.pi) }, { 1.3, go(0, 0) } })
+			add(`{name}, hit in it`, weapon, 1.1, { { 0.1, roll(-math.pi / 2) }, { 0.5, suffer({ kind = "Hit", duration = 0.45, yaw = 1 }) } })
+			add(`{name}, blow after it`, weapon, 1.6, { { 0.1, roll(math.pi) }, { 0.5, ask("Attack", first) } })
+			if w then
+				local m = Weapons.get(w).moves[first]
+				add(`{name}, out of a guard and into one`, weapon, 1.2, { { 0, ask("GuardUp", "Left") }, { 0.3, roll(0) }, { 0.7, ask("GuardUp", "Right") } })
+				add(`{name}, after a blow`, weapon, m.startup + m.active + m.recovery + 0.9, { { 0.05, ask("Attack", first) },
+					{ 0.05 + m.startup + m.active + 0.6 * m.recovery, roll(math.pi / 2) } })
+			end
+		end
+		for _, kit in { "Raider", "Brute" } do
+			add(`{kit}`, "Hammer", 0.95, { { 0.1, roll(math.pi) } }, { kit = kit })
+			add(`{kit} backwards`, "Longsword", 0.95, { { 0.1, roll(0) } }, { kit = kit })
+		end
+		add("one arm", "Longsword", 0.95, { { 0.1, roll(math.pi) } }, { missing = { "LeftArm" } })
+		add("no arm", nil, 0.95, { { 0.1, roll(math.pi) } }, { missing = { "LeftArm", "RightArm" } })
+		return cases
+	end)
+	t.test("a roll goes over the back, on the ground and not through it", function()
+		local deepest, bladeLow, where = 0, math.huge, ""
+		for _, kit in { "Player", "Raider", "Brute" } do
+			for _, w in WEAPONS do
+				for i = -3, 4, if w == "Longsword" then 1 else 2 do
+					local f = fighter(kit, w)
+					roll(i * math.pi / 4)(f)
+					f:sync()
+					local what = `{kit}, {w}, way {i}`
+					local over, hipsAbove = 1, -math.huge
+					for frame = 0, 11 do
+						f.state.actionT = frame * 0.05
+						local b = f.body
+						local corner, poses, grips = Pose.solve(b.kit, b.rig, b.center, f.state)
+						local at = {}
+						for name, bone in b.bones do at[name] = corner * poses[bone] end
+						over = math.min(over, at.Torso.UpVector.Y)
+						hipsAbove = math.max(hipsAbove, (at.Pelvis * b.rig.bones[b.bones.Pelvis].pivot).Y - (at.Head * b.rig.bones[b.bones.Head].pivot).Y)
+						for _, cell in b.grid:occupied() do
+							local bone = buffer.readu8(b.grid.bone, cell)
+							local y = (corner * (poses[bone] * b.grid:center(cell))).Y
+							if y < -deepest then deepest = -y end
+							if y < -0.45 then error(`{what}: {b.rig.bones[bone].name} is {-y} studs in the ground at {f.state.actionT} s`) end
+						end
+						local l = b.kit.limbs.RightArm
+						local grip = corner * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips.RightArm
+						for _, box in Weapons.get(w).boxes do
+							local at, half = grip * box.offset, box.size / 2
+							local low = at.Position.Y - math.abs(at.XVector.Y) * half.X - math.abs(at.YVector.Y) * half.Y - math.abs(at.ZVector.Y) * half.Z
+							if low < bladeLow then bladeLow, where = low, `{what} at {f.state.actionT} s` end
+						end
+					end
+					expect.truthy(over < -0.6, `{what}: the trunk only leans to {over}`)
+					expect.truthy(hipsAbove > 0.4, `{what}: the hips do not pass over the head ({hipsAbove})`)
+				end
+			end
+		end
+		expect.truthy(bladeLow > -0.1, `a weapon is {-bladeLow} studs in the ground: {where}`)
+		return string.format("deepest cell %.2f studs, weapons %.2f studs above it", deepest, bladeLow)
 	end)
 	smoothly("other kits and the left hand", function()
 		local cases = {}

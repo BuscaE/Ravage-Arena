@@ -363,11 +363,14 @@ def plate_of(paint):
 
 def check_plates(cells):
     """A plate falls off as one piece, and nothing but the plate falls: it is one patch on one bone, and the body
-    underneath is whole without it. Joints are measured without plates, which hold nothing on."""
+    underneath is whole without it. Joints are measured without plates, which hold nothing on. Only a shin plate may reach
+    down over the instep, whose cells go with the foot: a bare ankle would lose the leg to one blow."""
     broken, plates = [], {}
     for key, (bone, paint) in cells.items():
         if plate_of(paint):
-            plates.setdefault(plate_of(paint), {})[key] = NAMES[bone]
+            name = plate_of(paint)
+            instep = name.endswith("Shin") and NAMES[bone] == name[:-4] + "Foot"
+            plates.setdefault(name, {})[key] = name if instep else NAMES[bone]
     for name, mine in sorted(plates.items()):
         if len(components(mine)) > 1:
             broken.append(f"plate {name} is {[len(p) for p in components(mine)]} separate patches, at "
@@ -433,13 +436,13 @@ def plug_joints(cells, pos, ground, size):
 
     Cells follow one bone rigidly, so a bent joint opens a wedge on its outer side. This core stays with the upper
     bone and fills it from inside; at rest nothing changes, and no surface cell moves. Only cells right below the upper
-    bone's count: a shield beside the forearm has inner cells at that height as well, and must not lose them.
+    bone's count, and none of a plate: it stays on its own bone.
     """
     moved = {}
     for child in ANATOMY.hinges:
         parent = ANATOMY.parent[child]
         top = math.floor((pos[child].z - ground) / size + 0.5)
-        mine = {k for k, v in cells.items() if NAMES[v[0]] == child}
+        mine = {k for k, v in cells.items() if NAMES[v[0]] == child and not plate_of(v[1])}
         # A hip core may only go as deep as a limb may touch the trunk (enforce_gaps).
         for z in (top - 1,) if "Thigh" in child else (top - 1, top - 2):
             core = []

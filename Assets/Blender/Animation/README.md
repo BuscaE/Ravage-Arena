@@ -39,6 +39,13 @@ Everything is written for the right hand; the runtime mirrors it. While `arc=1` 
 | `React` | pushed `Back`, `Front`, `Side` (left); `Parried`; `ArmLost`, `LegLost`, `WeaponLost`; `Draw`; `Refused` blow |
 | `Death` | falling `Back`, `Front`, `Side` (left) until physics takes over |
 
+**Blows: the clip is how it looks, `Clips/Strike.luau` where the weapon goes.** During the active window (and shortly before and
+after) the hand of whatever body the clip poses is brought to where the body stored there has it, so a clip can be redesigned
+without moving a single hit. `J_Animation_Test` holds middle and tip of the weapon against `VoxelLab/BladePaths.luau` (0.1 studs).
+The clip still has to get its shoulder within reach: where the arm is too short the hips are pulled along. A move without a
+`_Strike` goes where its clip goes. Another way for a blow is a decision about the fight: delete its `_Strike` and write the paths
+anew with `strikes.luau`. Stances matter to hits as well, as the target: keep head and trunk where they are (0.1 studs).
+
 **A new weapon or move:** 1. Its data in `VoxelCore/Weapons.luau`. 2. A stance, and `clips/<weapon>.py` with `<Weapon>_Idle`,
 `_Walk`, `_Run`, `_Guard` and one clip per move, with that move's times and `lunge`; `Library.luau` refuses to load without.
 3. Build; add a scene and look at its strip on all three kits. 4. Add it to the lists in `I_Weapons_Test`, `J_Animation_Test`

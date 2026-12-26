@@ -1,7 +1,7 @@
 --!strict
 -- Automated multiplayer session, run from the edit datamodel:
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(n, { combat = true, clients = n, seconds = 15 })
--- args.phases = any of "fight", "join", "leave", "cheat", "traffic" (nil = all); each brings the setup it needs.
+-- args.phases = any of "rides", "fight", "join", "leave", "cheat", "traffic" (nil = all); each brings the setup it needs.
 -- args.crowd = n adds phase "crowd" (off otherwise): n server-driven fighters fight while the clients watch. It runs
 -- last and removes the dummies.
 -- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
@@ -21,6 +21,8 @@ local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local RequestGuard = require(ServerStorage.VoxelLab.Net.RequestGuard)
 local MovementGuard = require(ServerStorage.VoxelLab.Net.MovementGuard)
 local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
+local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
+local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local Checks = require(script.Parent.MultiplayerChecks)
 local Support: any = require(script.Parent.Support)
 
@@ -451,6 +453,76 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		check(`{player.Name} has the capsule, not a default avatar`, parts == 1, `{parts} parts`)
 	end
 	local leaver, cheater = ready[1], ready[2]
+
+	-- Rolls and dashes, one at a time from standing: how far and how fast on the server, by the capsule and on the
+	-- player's own screen, and whether the dash cuts who stands in its way.
+	if run.rides then
+		phase, quiet = "rides", true
+		local floor = (workspace :: any).Combat.Floor :: BasePart
+		local centre = floor.Position + Vector3.new(0, floor.Size.Y / 2, 0)
+		local rider = ready[1]
+		local from = CFrame.lookAlong(centre + Vector3.new(-4, 0, 14), Vector3.xAxis) -- away from the dummies
+		local function ride(what: string, distance: number, count: number, before: (() -> any)?)
+			for i = 1, count do
+				local b = binding.bound[rider]
+				local f = binding:fighterOf(rider)
+				if not b or not f or not f.status.alive or not b.model.PrimaryPart then
+					check(`{what} {i}: the rider stands`, false)
+					return
+				end
+				local position = from.Position + Vector3.yAxis * MovementGuard.ROOT_HEIGHT
+				b.model.PrimaryPart.CFrame = CFrame.new(position) * from.Rotation
+				b.guard:reset(position, workspace:GetServerTimeNow())
+				local target = before and before()
+				task.wait(1)
+				inbox[rider] = inbox[rider] or {}
+				inbox[rider].ride = nil
+				local cut, asked = destroyed, os.clock()
+				tell(rider, { cmd = "ride", what = what, toward = from.LookVector, seconds = 2 })
+				local reply = await(rider, "ride", 8)
+				local samples: { Checks.Sample } = {}
+				for _, s in track[f.id] or {} do
+					-- from the last moment of standing on
+					if s.t >= asked and (#samples > 0 or (s.p - from.Position).Magnitude > 0.05) then
+						table.insert(samples, s)
+					end
+				end
+				if target then
+					arena:remove(target)
+				end
+				if not reply then
+					check(`{what} {i}: the client answered`, false)
+					continue
+				end
+				local far, time, back = Checks.ride(samples)
+				local capsuleFar, capsuleTime, capsuleBack = Checks.ride(reply.capsules)
+				local shownFar, shownTime, shownBack = Checks.ride(reply.shown)
+				note(string.format("%s %d: server %.1f studs, most of it in %.2f s, %.1f back; capsule %.1f in %.2f s, %.1f back; own screen %.1f in %.2f s, %.1f back; %d voxels cut",
+					what, i, far, time, back, capsuleFar, capsuleTime, capsuleBack, shownFar, shownTime, shownBack, destroyed - cut))
+				check(`{what} {i}: goes {distance} studs on the server`, math.abs(far - distance) < 0.6, string.format("%.1f", far))
+				check(`{what} {i}: goes {distance} studs for the player`, math.abs(capsuleFar - distance) < 1, string.format("%.1f", capsuleFar))
+				check(`{what} {i}: nobody is pulled back`, back < 1 and shownBack < 1, string.format("server %.1f, own screen %.1f", back, shownBack))
+				if target then
+					check(`{what} {i}: cuts who stands in its way`, destroyed > cut, `{destroyed - cut} voxels`)
+				end
+			end
+		end
+		ride("roll", Locomotion.ROLL.distance, 3)
+		tell(rider, { cmd = "draw", place = table.find(binding.options.loadout, "Katana") })
+		local armed = waitFor(5, function()
+			local f = binding:fighterOf(rider)
+			return f ~= nil and f.character.now.weapon == "Katana"
+		end)
+		check("the rider drew the Katana", armed)
+		if armed then
+			ride("ultimate", (Weapons.all.Katana.moves.FlashDash.ultimate :: any).distance, 3, function()
+				(ServerStorage:FindFirstChild("CombatProbe") :: BindableFunction):Invoke("charge")
+				return arena:spawn({ kitName = "Player", frame = from * CFrame.new(0, 0, -5) * CFrame.Angles(0, math.pi, 0) })
+			end)
+		end
+		quiet, phase = false, "start"
+		settle("after the rides", ready)
+	end
 	-- Joining and leaving happen in mid fight, and traffic is measured during one, so each of those phases brings its own.
 	local fighting = run.fight or run.join or run.leave or run.traffic
 

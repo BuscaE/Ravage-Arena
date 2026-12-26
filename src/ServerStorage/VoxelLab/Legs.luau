@@ -81,6 +81,16 @@ local function allowed(self: Legs, from: Vector3, move: Vector3): Vector3
 	return result
 end
 
+-- Where a wanted move really ends, on the ground if there is any. through: other bodies do not matter. Second result:
+-- whether something was in the way.
+function Legs.travel(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean): (Vector3, boolean)
+	local wanted = if through then move else apart(self, from, move, dt)
+	local result = allowed(self, from, wanted)
+	local to = from + result
+	local floor = floorAt(self, to)
+	return if floor then Vector3.new(to.X, floor, to.Z) else to, (result - wanted).Magnitude > 1e-4
+end
+
 local function drive(self: Legs, dt: number): (CFrame, number?)
 	local c, s = self.character, self.state
 	local status = c.structure.status
@@ -95,17 +105,10 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		wish = self.wish, face = self.face, mode = if status then status.locomotion else "Normal",
 		action = action, actionT = c.now.actionT + dt,
 	}, dt)
-	local from = frame.Position
 	local dashing = action ~= nil and action.kind == "Attack" and select(3, Locomotion.carried(action, c.now.actionT + dt)) == true
-	local wanted = if dashing then moved else apart(self, from, moved, dt) -- a dash goes through the others
-	local result = allowed(self, from, wanted)
-	if (result - wanted).Magnitude > 1e-4 then
+	local to, held = self:travel(frame.Position, moved, dt, dashing) -- a dash goes through the others
+	if held then
 		s.velocity, s.knock = Vector3.zero, Vector3.zero -- it ran into something
-	end
-	local to = from + result
-	local floor = floorAt(self, to)
-	if floor then
-		to = Vector3.new(to.X, floor, to.Z)
 	end
 	return CFrame.new(to) * CFrame.Angles(0, s.yaw, 0), s.air
 end
