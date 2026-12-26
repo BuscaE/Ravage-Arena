@@ -22,7 +22,8 @@ local TEMPER: { [string]: { number } } = {
 	cooldown = { 2.6, 0.7 }, patience = { 1.5, 0.8 }, greet = { 1.4, 0.75 }, shaken = { 1.5, 0.7 },
 	aggression = { 0.4, 1.3 }, mistake = { 1, 0.4 }, heavy = { 0.2, 1.4 },
 }
-local BLUNDERS = 0.85 -- share of its blows that somebody without any skill misjudges, whatever it is
+local BLUNDERS = 0.96 -- share of its blows that somebody without any skill misjudges, whatever it is
+local LASTS = 1.5 -- the more, the longer that stays so while skill grows
 -- Chances to do the right thing: without skill this share of them is left, with all of it they are raised to this power.
 local LEAST, POWER = 0.3, 0.6
 local RIGHT = { "guard", "ward", "brace", "backstep", "roll", "meet", "punish", "wary", "probe" }
@@ -65,9 +66,13 @@ function Skill.at(archetype: Archetypes.Archetype, skill: number, elite: boolean
 	a.insight = if s < Skill.AVERAGE then a.insight * s / Skill.AVERAGE else likelier(a.insight, s)
 	a.care = if a.care then (if s < Skill.AVERAGE then a.care * s / Skill.AVERAGE else likelier(a.care, s)) else nil
 	a.rage = likelier(a.rage, s)
+	if a.rush then
+		a.rush = table.clone(a.rush)
+		a.rush.wits = likelier(a.rush.wits, s)
+	end
 	local temper: any = table.clone(a.temper)
 	shift(temper, TEMPER, s)
-	temper.mistake += math.max(BLUNDERS - temper.mistake, 0) * math.max(1 - s / Skill.AVERAGE, 0)
+	temper.mistake += math.max(BLUNDERS - temper.mistake, 0) * (1 - math.min(s / Skill.AVERAGE, 1) ^ LASTS)
 	for _, list in { RIGHT, FLOURISH } do
 		for _, key in list do
 			temper[key] = likelier(temper[key], s)
