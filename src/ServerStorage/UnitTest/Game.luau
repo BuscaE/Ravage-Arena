@@ -52,7 +52,8 @@ function Game.new(here, link)
 	local C
 	local player = { Name = "me", DisplayName = "me", UserId = 1, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return up + down end }
 	local early = {} -- what the server says before the client script runs
-	local G = here.serve(function(remote, _, payload)
+	local G = here.serve(function(remote, to, payload)
+		if to ~= player then return end -- somebody else a test lets join, who has no screen
 		back.send(function()
 			if C then C.receive(remote, payload) else table.insert(early, { remote, payload }) end
 		end, remote ~= "Motion")
