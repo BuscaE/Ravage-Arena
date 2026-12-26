@@ -124,6 +124,40 @@ return function(t)
 		b.close()
 	end)
 
+	-- A Player with real moves in front of the left leg of a standing Colossus. Blows until it kneels, and whether the plate fell.
+	local function fell(weapon: string, move: string, seed: number): number
+		local rng = Random.new(seed)
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local arena = require(game:GetService("ServerStorage").VoxelLab.Arena).new(folder, { looseCubes = false })
+		local v = arena:spawn({ kit = kitOf("Colossus"), frame = CFrame.new(), weapon = "Longsword" })
+		local shin, around = Vector3.new(-2, 0, 0), rng:NextNumber(-0.5, 0.5)
+		local from = shin + Vector3.new(math.sin(around), 0, -math.cos(around)) * rng:NextNumber(2.8, 3.8)
+		local a = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.lookAt(from, shin), weapon = weapon })
+		for _ = 1, 10 do arena:step(1 / 60) end
+		local blows = 0
+		while v.status.legs == 2 and blows < 12 do
+			blows += 1
+			arena:request(a, { kind = "Attack", move = move, pitch = rng:NextNumber(-0.75, -0.45) })
+			for _ = 1, 100 do arena:step(1 / 60) end
+		end
+		expect.equal(v.status.alive, true); expect.equal(v.status.locomotion, "Kneel")
+		arena:clear(); folder:Destroy()
+		return blows
+	end
+	t.test("anatomy: a sword needs several blows for the leg of a Colossus, a hammer fewer", function()
+		local sword, hammer, more = {}, {}, 0
+		for seed = 1, 4 do
+			sword[seed], hammer[seed] = fell("Longsword", "Slash", seed), fell("Hammer", "Swing", seed)
+			more += sword[seed] - hammer[seed]
+		end
+		local row = `sword {table.concat(sword, " ")}, hammer {table.concat(hammer, " ")}`
+		for seed = 1, 4 do
+			expect.truthy(sword[seed] >= 3 and sword[seed] <= 8 and hammer[seed] >= 2 and hammer[seed] <= 4, row)
+		end
+		expect.truthy(more >= 4, row)
+		return row
+	end)
+
 	t.test("anatomy: kit data that does not fit its anatomy is refused with a reason", function()
 		local data = Monsters.Stalker()
 		data.anatomy = "Biped"

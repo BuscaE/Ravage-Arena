@@ -99,6 +99,12 @@ Cells of a plate are not flesh: they hold no limb on and do not count for its he
 `Helmet, Chest, Back, LeftShoulder, RightShoulder, LeftForearm, RightForearm, LeftThigh, RightThigh, LeftShin, RightShin, Shield`. A shield is
 a plate named `Shield` on the bone `LeftForearm`. Armour that shall only be hard, and never fall off, has a toughness and no plate.
 
+**Where plates have to be.** A blade goes for whatever lies bare. Leg plates go around the front and both sides and leave the back of the leg open: that is
+the weak spot a player is meant to find. No layer of cells may be bare on front and sides, knee and ankle included, so the shin plate reaches down over the
+instep (its cells there sit on the foot bone): one bare layer between two plates and a single slash takes the leg off. Keep at least one empty cell between
+the plates of the two legs, or the legs hang together. Measured on a stand-in of the Colossus built this way, ten fights each: 2 to 6 slashes of a
+longsword for a leg (4 on average), 2 to 4 swings of a hammer (3 on average).
+
 Names: `Player` (from BaseHumanoid, whose source is never changed), `Raider` (standard fighter), `Brute` (heavy).
 
 ## Weapons

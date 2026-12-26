@@ -202,7 +202,7 @@ function Kit.load(data: Data): Pose.Kit
 		end,
 		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift, fall = animator.fall,
 		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
-		radius = anatomy.radius, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
+		radius = anatomy.radius, weight = anatomy.weight, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
 	}
 end
 
