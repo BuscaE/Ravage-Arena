@@ -340,8 +340,9 @@ local function move(id: string, startup: number, active: number, recovery: numbe
 end
 
 -- A stab: the weapon points along the aim and the grip travels along it. Studs from the shoulder.
+-- `inward`: from the shoulder to the middle of somebody 3.5 studs away.
 local function stab(id: string, startup: number, active: number, recovery: number, chainAt: number, chainStartup: number, next: { string }, from: number, to: number, profile: DamageProfile): Move
-	local m = move(id, startup, active, recovery, chainAt, chainStartup, next, arc(0, 1, -1, 0.35), profile)
+	local m = move(id, startup, active, recovery, chainAt, chainStartup, next, arc(0, 1, -1, 0.35, nil, nil, 13), profile)
 	m.thrust = { from = from, to = to }
 	return m
 end
@@ -555,6 +556,31 @@ Weapons.all.Cleaver = {
 function Weapons.boxes(w: Weapon, move: string?): { Box }
 	local m = move and w.moves[move]
 	return (m and m.boxes) or w.boxes
+end
+
+-- Whether the limb this move is bound to still works; one that is bound to none needs only the hand of the weapon.
+function Weapons.usable(m: Move, limbs: { [string]: boolean }): boolean
+	return m.limb == nil or limbs[m.limb] == true
+end
+
+local ONLY_KICK, carried = { "Kick" }, {} :: { Weapon }
+for _, w in Weapons.all do
+	if w.needs then
+		table.insert(carried, w)
+	end
+end
+-- The natural weapons a body has now: its own, and those that are plates it still wears.
+function Weapons.natural(own: { string }?, plates: { [string]: boolean }): { string }
+	local list, copied = own or ONLY_KICK, false
+	for _, w in carried do
+		if plates[w.needs :: string] and not table.find(list, w.id) then
+			if not copied then
+				list, copied = table.clone(list), true
+			end
+			table.insert(list, w.id)
+		end
+	end
+	return list
 end
 
 function Weapons.get(id: string): Weapon

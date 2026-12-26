@@ -78,6 +78,7 @@ local function capsOf(f: Fighter): CombatState.Caps
 	local v = now.vel
 	return {
 		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo,
+		natural = Weapons.natural(f.character.kit.natural, f.status.plates),
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
 	}
 end
