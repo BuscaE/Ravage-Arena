@@ -13,7 +13,7 @@ export type Data = {
 	name: string, voxel: number, size: { number },
 	bones: { { any } }, -- name, parent, pivot in cells
 	grips: { [string]: { number } },
-	palette: { { any } }, flesh: number,
+	palette: { { any } }, flesh: number, -- r, g, b, material, toughness (1..255, default FLESH)
 	cells: string,
 }
 type Run = { count: number, bone: number, paint: number }
@@ -28,10 +28,16 @@ local REGIONS: { [string]: number } = {
 }
 local LINK_KEEP, LIMB_KEEP, TIP_KEEP = 1 / 3, 1 / 3, 0.4 -- shares that must remain, as for the first humanoid
 
+local FLESH = 100 -- toughness of a voxel whose paint names none
+
 local Kit = {}
 
 local function vec(list: { any }, first: number): Vector3
 	return Vector3.new(list[first], list[first + 1], list[first + 2])
+end
+
+local function toughnessOf(entry: { any }): number
+	return entry[5] or FLESH
 end
 
 local function decode(data: Data): { Run }
@@ -51,12 +57,17 @@ local function fill(data: Data, runs: { Run }, look: VoxelGrid.Look, durability:
 	local sx, sy, sz = data.size[1], data.size[2], data.size[3]
 	local grid = VoxelGrid.new(sx, sy, sz, data.voxel)
 	grid.look = look
+	-- A sound voxel of a tougher paint has that much more to lose.
+	local sound: { number } = {}
+	for i, p in data.palette do
+		sound[i] = math.clamp(math.round(durability * toughnessOf(p) / FLESH), 1, 255)
+	end
 	local at = 0
 	for _, run in runs do
 		if run.bone > 0 then
 			local region = REGIONS[data.bones[run.bone][1]]
 			for i = at, at + run.count - 1 do
-				grid:fill(i % sx, i // sx % sy, i // (sx * sy), region, durability, run.bone, run.paint)
+				grid:fill(i % sx, i // sx % sy, i // (sx * sy), region, sound[run.paint], run.bone, run.paint)
 			end
 		end
 		at += run.count
@@ -95,6 +106,8 @@ function Kit.load(data: Data): Pose.Kit
 	local runs = decode(data)
 	local palette = {}
 	for i, p in data.palette do
+		local toughness = toughnessOf(p)
+		assert(toughness % 1 == 0 and toughness >= 1 and toughness <= 255, `{data.name}: toughness of paint {i}`)
 		palette[i] = { color = Color3.fromRGB(p[1], p[2], p[3]), material = (Enum.Material :: any)[p[4]] }
 	end
 	local look: VoxelGrid.Look = { palette = palette, flesh = data.flesh }

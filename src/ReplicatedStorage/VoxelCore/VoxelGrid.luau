@@ -21,8 +21,8 @@ VoxelGrid.DETACHED = 3 -- moved into a fragment grid
 
 -- How a cell that is still there has suffered. For drawing and for the strength of links; it never decides occupancy.
 VoxelGrid.WOUND = 1 -- a neighbour was removed: this is a cut surface
-VoxelGrid.CRACKED = 2 -- a blunt blow took some of its durability
-VoxelGrid.WEAK = 4 -- half of it or more: it holds on, but bears nothing (always together with CRACKED)
+VoxelGrid.CRACKED = 2 -- a blow took some of its durability
+VoxelGrid.WEAK = 4 -- half of its own toughness or more: it holds on, but bears nothing (always together with CRACKED)
 
 VoxelGrid.Region = { Head = 1, Torso = 2, LeftArm = 3, RightArm = 4, LeftLeg = 5, RightLeg = 6 }
 VoxelGrid.RegionCount = 6
@@ -35,7 +35,7 @@ type Fields = {
 	ox: number, oy: number, oz: number,
 	state: buffer, region: buffer, durability: buffer, bone: buffer,
 	paint: buffer, mark: buffer, -- palette entry, and WOUND or CRACKED bits
-	full: number, -- durability of a sound voxel
+	tough: buffer, -- durability of the cell when sound: armour takes more than flesh
 	look: Look?, -- nil: coloured by region, and wounds are not marked
 	offsets: { number },
 	count: number,
@@ -60,7 +60,7 @@ function VoxelGrid.new(sx: number, sy: number, sz: number, voxelSize: number, ox
 		bone = buffer.create(cells),
 		paint = buffer.create(cells),
 		mark = buffer.create(cells),
-		full = 0,
+		tough = buffer.create(cells),
 		look = nil,
 		offsets = { 1, -1, px, -px, px * py, -px * py },
 		count = 0,
@@ -98,7 +98,7 @@ function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region
 	buffer.writeu8(self.durability, idx, durability)
 	buffer.writeu8(self.bone, idx, bone or 0)
 	buffer.writeu8(self.paint, idx, paint or 0)
-	self.full = math.max(self.full, durability)
+	buffer.writeu8(self.tough, idx, durability)
 end
 
 function VoxelGrid.isOccupied(self: VoxelGrid, idx: number): boolean
@@ -114,7 +114,7 @@ function VoxelGrid.damage(self: VoxelGrid, idx: number, amount: number): boolean
 	if left > 0 then
 		buffer.writeu8(self.durability, idx, left)
 		local wound = buffer.readu8(self.mark, idx) % 2
-		buffer.writeu8(self.mark, idx, wound + VoxelGrid.CRACKED + (if left <= self.full / 2 then VoxelGrid.WEAK else 0))
+		buffer.writeu8(self.mark, idx, wound + VoxelGrid.CRACKED + (if left <= buffer.readu8(self.tough, idx) / 2 then VoxelGrid.WEAK else 0))
 		return false
 	end
 	buffer.writeu8(self.durability, idx, 0)
@@ -204,11 +204,13 @@ function VoxelGrid.extract(self: VoxelGrid, list: { number }): (VoxelGrid, numbe
 		assert(buffer.readu8(self.state, idx) == 1, "extract: cell is not occupied")
 		local x, y, z = self:coords(idx)
 		out:fill(x - x0, y - y0, z - z0, buffer.readu8(self.region, idx), buffer.readu8(self.durability, idx), buffer.readu8(self.bone, idx), buffer.readu8(self.paint, idx))
-		buffer.writeu8(out.mark, out:index(x - x0, y - y0, z - z0), buffer.readu8(self.mark, idx))
+		local to = out:index(x - x0, y - y0, z - z0)
+		buffer.writeu8(out.mark, to, buffer.readu8(self.mark, idx))
+		buffer.writeu8(out.tough, to, buffer.readu8(self.tough, idx))
 		buffer.writeu8(self.state, idx, 3)
 	end
 	self.count -= #list
-	out.look, out.full = self.look, self.full
+	out.look = self.look
 	return out, x0, y0, z0
 end
 
