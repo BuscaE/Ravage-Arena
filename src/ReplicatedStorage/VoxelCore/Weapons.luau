@@ -46,7 +46,10 @@ export type Grab = { into: string }
 -- A blow with the whole body, which runs or leaps straight ahead through its active window, whatever its legs want: studs, and
 -- how high its feet get. crash: seconds it staggers when something solid ends that. The boxes of such a move are in the frame of the
 -- body, from the ground between its feet, and not in that of a hand.
-export type Rush = { distance: number, lift: number, crash: number }
+-- climb: it goes up a wall while it warns, and leaps from there.
+export type Rush = { distance: number, lift: number, crash: number, climb: Climb? }
+-- height: studs its feet get above the ground. gap: studs between the wall and the middle of a body that stands beside it.
+export type Climb = { height: number, gap: number }
 -- opens: share of its active window at which the hand lets go. breaks: cubic studs cut out of the arm that open it before.
 export type Throws = { opens: number, breaks: number }
 -- A move that needs a full meter. Every number is tuned here and nowhere else.
@@ -787,6 +790,8 @@ function Weapons.validate(w: Weapon)
 		end
 		if m.rush then
 			assert(m.rush.distance > 0 and m.rush.lift >= 0 and m.rush.crash > 0 and m.boxes and not m.ultimate, `{name}: rush`)
+			local climb = m.rush.climb
+			assert(not climb or (climb.height > 0 and climb.gap > 0 and m.rush.lift == 0), `{name}: climb`)
 		end
 		local what = m.ultimate
 		if what then
