@@ -51,7 +51,7 @@ for i = 0, 3 do
 		plug = { at = at, size = Vector3.new(PIT.X, 6, PIT.Z), look = "Sand" },
 	}
 	lanes[i + 1] = { id = `Lane{i + 1}`, kind = "Spikes", at = polar(90 * i, 27), size = SPIKES, turn = i * 0.25 }
-	gates[i + 1] = { id = `Grille{i + 1}`, kind = "RingGate", at = polar(90 * i, 35), size = GRILLE, turn = i % 2 * 0.5 }
+	gates[i + 1] = { id = `Grille{i + 1}`, kind = "RingGate", at = polar(90 * i, 35), size = GRILLE, turn = (i * 0.25 + 0.5) % 1 }
 end
 local function both(a: { Schema.Trap }, b: { Schema.Trap }): { Schema.Trap }
 	return table.move(b, 1, #b, #a + 1, table.clone(a))

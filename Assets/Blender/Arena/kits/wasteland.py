@@ -75,7 +75,7 @@ def crater_rim():
     p = Piece("CraterRim", "The torn edge of a crater 48 across.")
     for k in range(8):
         around = turn("Y", 45 * k + 22.5 + (5 if k % 2 else -4))
-        p.box(f"Rim{k + 1}", (10 + k % 3 * 2, 1.2, 2.6), tuple(around @ v(0, 0.15, 26.2)), DARK, "Slate", rotation=around @ turn("Z", 4 if k % 2 else -5))
+        p.box(f"Rim{k + 1}", (10 + k % 3 * 2, 1.2, 2.6), tuple(around @ v(0, -0.45, 26.2)), DARK, "Slate", rotation=around @ turn("Z", 4 if k % 2 else -5))
     p.finish()
 
 
@@ -164,8 +164,8 @@ def fire_vent():
 
 
 def crumbling_ground():
-    p = Piece("CrumblingGround", "A crust 10 x 10, 1.3 above the ground: one step up. Under weight the Slab sinks to it and what is left is Broken.")
-    for k, (w, d, x, z, r) in enumerate(((5.6, 5.2, -2.1, -2.2, 0), (4.4, 5.4, 2.6, -2.1, 0), (5, 4.6, -2.4, 2.6, 0), (5, 4.6, 2.4, 2.6, 0))):
+    p = Piece("CrumblingGround", "A crust 10 x 8, 1.3 above the ground: one step up. Under weight the Slab sinks to it and what is left is Broken.")
+    for k, (w, d, x, z, r) in enumerate(((5.6, 4.2, -2.1, -1.8, 0), (4.4, 4.4, 2.7, -1.7, 0), (5, 3.6, -2.4, 2.1, 0), (5, 3.4, 2.4, 2.2, 0))):
         p.box(f"Plate{k + 1}", (w - 0.2, 1.3, d - 0.2), (x, -1.3, z), CRUST, "Slate", group="Slab")
         p.box(f"Shard{k + 1}", (w * 0.8, 0.5, d * 0.8), (x, -1.2, z), DARK, "Slate", rotation=turn("Y", 14 - 9 * k) @ turn("Z", 4 - 3 * k), group="Broken", **FLAT)
     p.hidden = ("Broken",)

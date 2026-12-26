@@ -420,19 +420,19 @@ def headsman_block():
 
 
 def great_wheel():
-    p = Piece("GreatWheel", "An iron wheel 15 across that hangs over the middle by eight chains from the walls, 20.4 above the ground: over the "
+    p = Piece("GreatWheel", "An iron wheel 15 across that hangs over the middle by eight chains from the walls, 22.4 above the ground: over the "
                             "head of the Colossus. Origin on the ground.")
     for k in range(8):
         around = turn("Y", 45 * k + 22.5)
-        p.box(f"Rim{k + 1}", (6.5, 1.5, 1.3), tuple(around @ v(0, 21.2, 7)), IRON, "Metal", rotation=around)
+        p.box(f"Rim{k + 1}", (6.5, 1.5, 1.3), tuple(around @ v(0, 23.2, 7)), IRON, "Metal", rotation=around)
         # from the rim up to the cornices, always over the piers between two segments
-        low, high = v(0, 21.6, 7.6), v(0, 24.6, 50.6)
+        low, high = v(0, 23.4, 7.6), v(0, 25.2, 50.6)
         way = high - low
         p.box(f"Chain{k + 1}", (0.32, 0.32, way.length), tuple(around @ ((low + high) / 2)), EDGE, "Metal",
               rotation=around @ turn("X", -math.degrees(math.atan2(way.y, way.z))))
-    p.box("SpokeA", (13.4, 0.9, 1), (0, 20.7, 0), WOOD, "Wood")
-    p.box("SpokeB", (1, 0.86, 13.4), (0, 20.72, 0), WOOD, "Wood")
-    p.post("Hub", (3, 1.9), (0, 20.2, 0), IRON, "Metal")
+    p.box("SpokeA", (13.4, 0.9, 1), (0, 22.7, 0), WOOD, "Wood")
+    p.box("SpokeB", (1, 0.86, 13.4), (0, 22.72, 0), WOOD, "Wood")
+    p.post("Hub", (3, 1.9), (0, 22.2, 0), IRON, "Metal")
     p.finish()
 
 
