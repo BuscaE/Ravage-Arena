@@ -6,13 +6,13 @@ return {
 	},
 	body = { size = { 9, 7, 5 }, offset = { 0, 3.5, 0 } },
 	parts = {
-		{ name = "Base", shape = "Block", size = { 9.4, 1, 5.4 }, cf = { 0, 0.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 44, 45, 50 }, material = "Metal" },
+		{ name = "Base", shape = "Block", size = { 9.4, 1, 5.4 }, cf = { 0, 0.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 50, 51, 56 }, material = "Metal" },
 		{ name = "Housing", shape = "Block", size = { 8.6, 5, 4.6 }, cf = { 0, 3.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 166, 160, 148 }, material = "SmoothPlastic" },
-		{ name = "Top", shape = "Block", size = { 7.4, 1, 3.8 }, cf = { 0, 6.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
+		{ name = "Top", shape = "Block", size = { 7.4, 1, 3.8 }, cf = { 0, 6.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },
 		{ name = "Winding", shape = "Block", size = { 8.8, 1.2, 4.8 }, cf = { 0, 3.2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 118, 72 }, material = "Metal" },
-		{ name = "Fin1", shape = "Block", size = { 0.8, 4.6, 5 }, cf = { -2.8, 3.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
-		{ name = "Fin2", shape = "Block", size = { 0.8, 4.6, 5 }, cf = { 0, 3.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
-		{ name = "Fin3", shape = "Block", size = { 0.8, 4.6, 5 }, cf = { 2.8, 3.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
+		{ name = "Fin1", shape = "Block", size = { 0.8, 4.6, 5 }, cf = { -2.8, 3.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },
+		{ name = "Fin2", shape = "Block", size = { 0.8, 4.6, 5 }, cf = { 0, 3.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },
+		{ name = "Fin3", shape = "Block", size = { 0.8, 4.6, 5 }, cf = { 2.8, 3.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },
 		{ name = "Gauge", shape = "Block", size = { 3, 0.3, 0.2 }, cf = { 0, 5.55, -2.36, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 238, 240, 232 }, material = "Neon" },
 	},
 }

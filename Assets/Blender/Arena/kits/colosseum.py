@@ -1,7 +1,7 @@
 """The Colosseum: warm stone held together by cold iron."""
 import math
 
-from .kit import FRONT, SPIKE, Piece, axes, turn, v
+from .kit import FRONT, SPIKE, STAKE, Piece, axes, turn, v
 
 STONE, PALE, DARK, SHADE = (190, 162, 124), (212, 186, 146), (142, 118, 92), (52, 44, 46)
 FACE = (170, 143, 110)  # the lower wall, behind the bodies: quieter than what lies above it
@@ -321,8 +321,11 @@ def spike_pit():
     for name, size, at in (("Front", (13.6, 0.2, 0.9), (0, -0.12, -4.9)), ("Rear", (13.6, 0.2, 0.9), (0, -0.12, 4.9)),
                            ("Left", (0.9, 0.2, 9), (-6.4, -0.12, 0)), ("Right", (0.9, 0.2, 9), (6.4, -0.12, 0))):
         p.box("Rim" + name, size, at, IRON, "Metal", shadow=False)
-    for k in range(8):
-        p.slope(f"Spike{k + 1}", (1.1, 3.6, 1.1), (3 * (k % 4) - 4.5 + (0.8 if k > 3 else -0.8), -5.2, 4 * (k // 4) - 2), EDGE, "Metal", rotation=turn("Y", 90 * (k % 4)))
+    gap, thick, high = STAKE["gap"], STAKE["thick"], STAKE["height"]
+    wide, long = int((12 - thick) / gap) + 1, int((9 - thick) / gap) + 1  # as HazardMotion.spikes(size) sets them
+    for k in range(wide * long):
+        at = ((k % wide - (wide - 1) / 2) * gap, high / 2 - 7, (k // wide - (long - 1) / 2) * gap)
+        p.slope(f"Spike{k + 1}", (thick, high, thick), at, EDGE, "Metal", rotation=turn("Y", 90 * (k % 4)))
     for leaf, side in (("LeafA", -1), ("LeafB", 1)):
         p.box(leaf + "Wood", (11.9, 0.45, 4.45), (0, -0.45, side * 2.24), WOOD, "Wood", group=leaf)
         for k, x in enumerate((-3.6, 3.6)):

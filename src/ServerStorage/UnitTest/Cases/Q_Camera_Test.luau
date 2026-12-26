@@ -258,4 +258,44 @@ return function(t)
 		end
 		folder:Destroy()
 	end)
+
+	-- In the first duel of two clients in Studio the two did not face each other: the body was turned to the old camera before the
+	-- camera was put behind it, on a slow frame all the way.
+	t.test("camera: with a new body it stands behind that from the first frame on, wherever it looked before; a mended body turns nothing", function()
+		local Game = require(game:GetService("ServerStorage").UnitTest.Game)
+		local P = Game.new(here, { up = 0.05, down = 0.05 })
+		local function off(a, b) return math.abs((a - b + math.pi) % (2 * math.pi) - math.pi) end
+		local function yawOf(frame) return math.atan2(-frame.LookVector.X, -frame.LookVector.Z) end
+		local worst = 0
+		for i, case in { { old = 0, new = 180, frame = 1 / 60 }, { old = 90, new = -90, frame = 1 / 4 }, { old = -120, new = 45, frame = 1 / 12 }, { old = 10, new = 170, frame = 0.6 } } do
+			P.place(nil, math.rad(case.old))
+			local new = math.rad(case.new)
+			P.game.binding.options.spawnFrame = function() return CFrame.new(Game.CENTRE + Vector3.new(8, 0, 3 * i)) * CFrame.Angles(0, new, 0) end
+			local before = P.client.character
+			P.game.binding:respawn(P.player)
+			local frames = 0
+			for _ = 1, 40 do
+				P.step(if P.client.character == before then 1 / 60 else case.frame)
+				if P.client.character ~= before then
+					frames += 1
+					local camera, body = P.client.camera.CFrame, P.client.character.HumanoidRootPart.CFrame
+					worst = math.max(worst, off(yawOf(camera), new), off(yawOf(body), new))
+					expect.truthy(off(yawOf(camera), new) < 0.02, `{case.old} to {case.new}, frame {frames}: the camera is {math.deg(off(yawOf(camera), new))} off`)
+					expect.truthy(off(yawOf(body), new) < 0.02, `{case.old} to {case.new}, frame {frames}: the body is {math.deg(off(yawOf(body), new))} off`)
+				end
+			end
+			expect.truthy(frames > 10, "the new body is there")
+			P.run(0.5)
+			expect.truthy(off(yawOf(P.fighter().character.now.frame), new) < 0.02, "and on the server")
+		end
+		-- mended where it stands: the player goes on looking where they looked
+		P.yaw = math.rad(77); P.run(0.5)
+		local capsule, old = P.client.character, P.fighter()
+		old.loadout[1] = nil
+		P.game.binding:mend(); P.run(0.5)
+		expect.truthy(P.fighter() ~= old and P.client.character == capsule, "a whole body in the same capsule")
+		expect.truthy(off(yawOf(P.client.camera.CFrame), math.rad(77)) < 0.02, "the camera stays"); expect.truthy(off(yawOf(P.fighter().character.now.frame), math.rad(77)) < 0.05, "and the body")
+		P.stop()
+		return string.format("at most %.1f degrees off", math.deg(worst))
+	end)
 end

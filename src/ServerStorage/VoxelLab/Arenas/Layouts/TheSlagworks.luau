@@ -5,6 +5,8 @@
 local Schema = require(script.Parent.Parent.Schema)
 
 local HIGH, RUN = 4, 14
+-- On the rock in the south-east, 3 studs behind the edge of the ground a body may be on (Wasteland: CORNERS 2 and 3).
+local SLAG = CFrame.lookAt(Vector3.new(46.5, 0, 31.67), Vector3.new(44, 0, 30))
 local SLOPE = math.atan2(HIGH, RUN)
 local SHELF = CFrame.new(38.5, 0, 2) * CFrame.Angles(0, math.rad(-3), 0)
 local ground: { Schema.Slab } = {
@@ -43,6 +45,7 @@ for _, drum in drums do table.insert(all, drum) end
 
 local layout: Schema.Layout = {
 	name = "TheSlagworks", title = "The Slagworks",
+	items = { { piece = "SlagFall", at = SLAG } } :: { Schema.Item },
 	ground = ground, obstacles = obstacles,
 	traps = {
 		{ name = "Plain", of = { fires[1], fires[3] }, least = 2, most = 2, danger = 0.2 },

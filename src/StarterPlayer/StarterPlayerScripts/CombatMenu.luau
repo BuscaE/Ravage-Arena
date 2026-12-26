@@ -18,11 +18,18 @@ local OPEN = WIDE - 2 * (SHUT + GAP)
 local BARS, TEETH = 7, 12 -- bars of a gate, and points of them that stay in sight when it is open
 local MOVE, DIM = 12, 10 -- per second: gates, and the dark behind the menu
 local DARK = 0.42 -- transparency of what lies over the arena
+local PRESS = 40 -- height of what can be pressed
 local FULL = UDim2.fromScale(1, 1)
+-- Who waits behind the bars of a gate that is shut, the nearest one last: from the left in points, size, breadth.
+local CROWDS: { [string]: { { number } } } = {
+	Endless = { { 82, 2.3, 1.25 }, { 38, 1.15, 1 }, { 126, 1.2, 1 } },
+	FreeForAll = { { 82, 1.3, 1 }, { 30, 1.4, 1 }, { 134, 1.4, 1 }, { 58, 1.55, 1 }, { 108, 1.55, 1 } },
+	Duel = { { 42, 1.7, 1 }, { 122, 1.7, 1 } },
+}
 
 type RowView = { frame: Frame, title: TextLabel, buttons: { Look.Button }, about: TextLabel, row: MenuModel.Row? }
 type CardView = {
-	frame: Frame, bars: Frame, inner: Frame, title: TextLabel, about: TextLabel, rows: { RowView }, why: TextLabel, enter: Look.Button,
+	frame: Frame, bars: Frame, crowd: Frame, inner: Frame, title: TextLabel, about: TextLabel, rows: { RowView }, why: TextLabel, enter: Look.Button,
 	foot: Frame, name: TextLabel, who: TextLabel, whole: TextButton, width: number, up: number,
 }
 type PlaceView = { button: Look.Button, plan: Frame, arena: string, title: TextLabel, votes: TextLabel }
@@ -45,16 +52,16 @@ export type CombatMenu = typeof(setmetatable({} :: Fields, CombatMenu))
 -- A setting: its name, up to three plates to choose from, and a line about the one chosen. down: the plates stand under each
 -- other instead of side by side.
 local function rowView(parent: Instance, name: string, at: UDim2, width: number, down: boolean, chosen: (row: MenuModel.Row, option: MenuModel.Option) -> ()): RowView
-	local frame = Look.box(parent, name, at, UDim2.fromOffset(width, if down then 128 else 62))
+	local frame = Look.box(parent, name, at, UDim2.fromOffset(width, if down then 154 else 62))
 	local view: RowView = {
-		frame = frame, title = Look.text(frame, "Title", if down then UDim2.new() else UDim2.fromOffset(0, 6), UDim2.fromOffset(if down then width else 84, 20), 17, LEFT),
-		buttons = {}, about = Look.text(frame, "About", UDim2.new(), UDim2.fromOffset(100, 20), 15, LEFT), row = nil,
+		frame = frame, title = Look.text(frame, "Title", if down then UDim2.new() else UDim2.fromOffset(0, 10), UDim2.fromOffset(if down then width else 84, 20), 17, LEFT),
+		buttons = {}, about = Look.text(frame, "About", UDim2.new(), UDim2.fromOffset(100, 20), 16, LEFT), row = nil,
 	}
 	view.title.TextTransparency, view.about.TextTransparency = 0.35, 0.35
-	view.about.Position, view.about.Size = UDim2.fromOffset(if down then 0 else 90, 36), UDim2.fromOffset(if down then width else width - 90, 20)
+	view.about.Position, view.about.Size = UDim2.fromOffset(if down then 0 else 90, 42), UDim2.fromOffset(if down then width else width - 90, 20)
 	view.about.Visible = not down
 	for i = 1, 3 do
-		view.buttons[i] = Look.button(frame, `Option{i}`, UDim2.new(), UDim2.fromOffset(10, if down then 30 else 34), 18, function()
+		view.buttons[i] = Look.button(frame, `Option{i}`, UDim2.new(), UDim2.fromOffset(10, PRESS), 19, function()
 			local row = view.row
 			if row and row.options[i] then
 				chosen(row, row.options[i])
@@ -78,8 +85,8 @@ local function showRow(view: RowView, row: MenuModel.Row?, down: boolean)
 		button.frame.Visible = option ~= nil
 		if option then
 			Look.show(button, option.title, row.can, option.on, false)
-			button.frame.Position = if down then UDim2.fromOffset(0, 22 + (i - 1) * 34) else UDim2.fromOffset(left + (i - 1) * (each + 6), 0)
-			button.frame.Size = UDim2.fromOffset(if down then width else each, if down then 30 else 34)
+			button.frame.Position = if down then UDim2.fromOffset(0, 24 + (i - 1) * (PRESS + 4)) else UDim2.fromOffset(left + (i - 1) * (each + 6), 0)
+			button.frame.Size = UDim2.fromOffset(if down then width else each, PRESS)
 		end
 	end
 end
@@ -99,6 +106,10 @@ local function cardView(self: () -> CombatMenu, parent: Instance, i: number): Ca
 	for k, y in { 0.3, 0.62 } do
 		Look.box(bars, `Cross{k}`, UDim2.new(0, 0, y, 0), UDim2.new(1, 0, 0, 5), IRON, 0.35).ZIndex = 2
 	end
+	local crowd = Look.box(frame, "Crowd", UDim2.new(), FULL)
+	for k, one in CROWDS[SessionModel.MODES[i].id] or {} do
+		Look.shadow(crowd, `Shadow{k}`, UDim2.fromOffset(one[1], TALL - 74), one[2], one[3], NIGHT:Lerp(BONE, 0.08 + 0.05 * k), 0)
+	end
 	local foot = Look.box(frame, "Foot", UDim2.new(0, 0, 1, -66), UDim2.new(1, 0, 0, 66), NIGHT, 0.08)
 	foot.ZIndex = 3
 	local whole = Instance.new("TextButton")
@@ -106,7 +117,7 @@ local function cardView(self: () -> CombatMenu, parent: Instance, i: number): Ca
 	whole.SelectionImageObject = Look.selection()
 	whole.Parent = frame
 	local view: CardView = {
-		frame = frame, bars = bars, inner = inner, title = Look.text(inner, "Title", UDim2.fromOffset(0, 16), UDim2.fromOffset(width, 38), 36, LEFT),
+		frame = frame, bars = bars, crowd = crowd, inner = inner, title = Look.text(inner, "Title", UDim2.fromOffset(0, 16), UDim2.fromOffset(width, 38), 36, LEFT),
 		about = Look.text(inner, "About", UDim2.fromOffset(0, 54), UDim2.fromOffset(width, 22), 18, LEFT), rows = {},
 		why = Look.text(inner, "Why", UDim2.fromOffset(0, TALL - 82), UDim2.fromOffset(width, 20), 17, LEFT),
 		enter = Look.button(inner, "Enter", UDim2.fromOffset(0, TALL - 58), UDim2.fromOffset(width, 42), 24, function()
@@ -122,7 +133,7 @@ local function cardView(self: () -> CombatMenu, parent: Instance, i: number): Ca
 	view.why.TextColor3, view.who.TextTransparency, view.about.TextTransparency = EMBER, 0.35, 0.15
 	view.name.ZIndex, view.who.ZIndex = 3, 3
 	for k = 1, 2 do
-		view.rows[k] = rowView(inner, `Row{k}`, UDim2.fromOffset(0, 92 + (k - 1) * 66), width, false, function(row, option)
+		view.rows[k] = rowView(inner, `Row{k}`, UDim2.fromOffset(0, 90 + (k - 1) * 72), width, false, function(row, option)
 			local menu = self()
 			MenuModel.set(menu.pick, row.field, option.value)
 			menu:sound("Pick")
@@ -138,28 +149,6 @@ local function cardView(self: () -> CombatMenu, parent: Instance, i: number): Ca
 	end)
 	return view
 end
-
--- The ground plan of an arena, in lines.
-local function draw(frame: Frame, arena: string)
-	for _, child in frame:GetChildren() do
-		child:Destroy()
-	end
-	local size = math.min(frame.Size.X.Offset, frame.Size.Y.Offset)
-	for i, s in MenuModel.PLANS[arena] or MenuModel.PLANS.Colosseum do
-		local w, h = s.w * size, s.h * size
-		local f = Look.box(frame, `Shape{i}`, UDim2.new(0.5, (s.x - 0.5) * size, 0.5, (s.y - 0.5) * size), UDim2.fromOffset(w, h), BONE, if s.line then 1 else 0.25)
-		f.AnchorPoint, f.Rotation = Vector2.one / 2, s.turn or 0
-		if s.line then
-			Look.edge(f, BONE, 1.5).Transparency = 0.25
-		end
-		if s.round then
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(s.round, 0)
-			corner.Parent = f
-		end
-	end
-end
-CombatMenu.draw = draw
 
 function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 	local menu: CombatMenu
@@ -194,7 +183,7 @@ function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 	part("Players", 562, 220).Text = "WHO FIGHTS"
 	local rows: { RowView } = {}
 	for k = 1, 2 do
-		rows[k] = rowView(gather, `Row{k}`, UDim2.fromOffset(18, 12 + (k - 1) * 128), 210, true, function(row, option)
+		rows[k] = rowView(gather, `Row{k}`, UDim2.fromOffset(18, 12), 210, true, function(row, option)
 			menu:sound("Pick")
 			if not option.on then
 				local ask: any = { kind = "change" }
@@ -251,7 +240,7 @@ function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 
 	menu = setmetatable({
 		options = options, gui = gui, dark = dark, canvas = canvas, scale = Look.scaler(canvas), title = title, below = below,
-		shut = Look.button(canvas, "Shut", UDim2.fromOffset(WIDE - 126, 8), UDim2.fromOffset(126, 32), 18, function()
+		shut = Look.button(canvas, "Shut", UDim2.fromOffset(WIDE - 136, 4), UDim2.fromOffset(136, PRESS), 18, function()
 			menu:set(false)
 		end),
 		choose = choose, cards = cards, gather = gather, rows = rows, rowsTitle = rowsTitle, places = places, placesTitle = placesTitle, seats = seats, clock = clock,
@@ -324,6 +313,7 @@ local function showChoose(self: CombatMenu, view: MenuModel.View, dt: number)
 		x += card.width + GAP
 		card.bars.Position = UDim2.new(0, 0, 0, -(TALL - TEETH) * card.up)
 		card.foot.Position = UDim2.new(0, 0, 1, -66 + 70 * card.up)
+		card.crowd.Visible = card.up < 0.35 -- they step back from a gate that opens
 		card.foot.Visible, card.inner.Visible, card.whole.Visible = card.up < 0.98, card.up > 0.3, not open
 		card.name.Text, card.who.Text = string.upper(says.title), says.who
 		if card.inner.Visible then
@@ -338,8 +328,11 @@ local function showChoose(self: CombatMenu, view: MenuModel.View, dt: number)
 end
 
 local function showGather(self: CombatMenu, view: MenuModel.View)
+	local y = 12
 	for k, row in self.rows do
 		showRow(row, view.rows[k], true)
+		row.frame.Position = UDim2.fromOffset(18, y)
+		y += if view.rows[k] then 24 + #view.rows[k].options * (PRESS + 4) + 8 else 0
 	end
 	self.rowsTitle.Visible = #view.rows == 0
 	self.placesTitle.Text = if #view.places > 0 then "WHERE" else ""
@@ -350,7 +343,7 @@ local function showGather(self: CombatMenu, view: MenuModel.View)
 			Look.show(place.button, "", says.can, says.own, false)
 			if place.arena ~= says.arena then
 				place.arena = says.arena
-				draw(place.plan, says.arena)
+				Look.plan(place.plan, MenuModel.plan(says.arena))
 			end
 			place.title.Text, place.votes.Text = string.upper(says.title), if says.votes > 0 then tostring(says.votes) else ""
 			place.votes.TextColor3 = if says.leads then EMBER else BONE
@@ -393,8 +386,8 @@ function CombatMenu.frame(self: CombatMenu, state: SessionModel.State?, me: numb
 	self.title.Visible, self.below.Visible = page ~= "Side", page ~= "Side"
 	self.title.Text, self.below.Text = string.upper(view.title), view.below
 	local key = if self.options.key then self.options.key() else nil
-	self.shut.frame.Position = if page == "Side" then UDim2.new(0.5, 94, 0.5, 26) else UDim2.fromOffset(WIDE - 126, 8)
-	self.shut.frame.Size = if page == "Side" then UDim2.fromOffset(106, 40) else UDim2.fromOffset(126, 32)
+	self.shut.frame.Position = if page == "Side" then UDim2.new(0.5, 94, 0.5, 26) else UDim2.fromOffset(WIDE - 136, 4)
+	self.shut.frame.Size = if page == "Side" then UDim2.fromOffset(106, 40) else UDim2.fromOffset(136, PRESS)
 	Look.show(self.shut, (if page == "Side" then "Back" else "Look around") .. (if key and key ~= "" then `  {key}` else ""), true, false, false)
 	self.shut.frame.ZIndex = 2
 
