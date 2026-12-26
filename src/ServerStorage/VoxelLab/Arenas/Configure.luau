@@ -205,10 +205,8 @@ local function same(a: { string }, b: { string }): boolean
 	return true
 end
 
--- history: newest last (Rotation.note). kind: as in Check.
-function Configure.pick(
-	definition: Schema.Definition, seed: number, history: { Schema.Played }, wish: Schema.Wish, kind: ((string) -> { when: string, rolled: boolean? }?)?
-): (Schema.Configuration, Report)
+-- history: newest last (Rotation.note). options: as in Check; with breathe (ArenaPlace.pacer) it has to run in a thread of its own.
+function Configure.pick(definition: Schema.Definition, seed: number, history: { Schema.Played }, wish: Schema.Wish, options: Check.Options?): (Schema.Configuration, Report)
 	local random = Random.new(seed)
 	local here: { Schema.Played } = {}
 	for _, played in history do
@@ -237,7 +235,8 @@ function Configure.pick(
 		return age(function(p) return p.layout == l.name end)
 	end)
 
-	local grid = grids[layout] or Grid.new(Configure.of(definition, layout.name))
+	local o: Check.Options = options or {}
+	local grid = grids[layout] or Grid.new(Configure.of(definition, layout.name), o.breathe)
 	grids[layout] = grid
 	local report: Report = { attempts = 0, plain = false, faults = {} }
 	local groups = groupsFor(definition, layout, wish)
@@ -263,7 +262,7 @@ function Configure.pick(
 		local configuration = made(definition, layout, {
 			seed = seed, danger = dangerOf(set, #traps), traps = traps, trapSet = set.name, entrances = group,
 		})
-		local faults = Check.faults(configuration, wish, { grid = grid, kind = kind })
+		local faults = Check.faults(configuration, wish, { grid = grid, kind = o.kind, breathe = o.breathe })
 		if #faults == 0 then
 			return configuration, report
 		end
