@@ -42,6 +42,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | R.CombatState [combat] | pure state machine: requests, buffer, chain, cancel, cooldown, guard, stagger |
 | R.ClashSweep [combat] | blade against blade; which swings stop, and when |
 | S.Obstacles [combat] | world geometry against blades and contacts |
+| S.Lead [combat] | where the body of a striking player is by now, while the server still has it where it was |
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
 | S.Character [main] | one posed body: motion, history, supports, held weapon |
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
@@ -115,7 +116,9 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 Ultimates (`Ultimates.luau`) take part in the same step. A wave is an attack without a hand: it is swept like a blade, meets no
 weapon, and ends at its third body, at its range or at anything solid. A dash is a swing whose blade goes with the body. A
 grown weapon is tested against each body as a capsule and destroys a bounded ball of its voxels; whoever dies of that bursts
-into chunks (`World:shatter`) in the next step, one body in a step. All three go past guards.
+into chunks (`World:shatter`) in the next step, one body in a step. The chunks of a body have at most 300 parts, those of
+all bodies within 5 s at most 900 (`Config.Shatter*`): `Rubble` paints specks of colour over, and what is still too much
+breaks off as loose cubes. All three go past guards.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
@@ -189,6 +192,11 @@ Measured reason: engine replication of posed bodies costs about 28 KB/s per body
 `A = clamp(rtt/2, 0, 0.06)`: an attack starts A seconds in. `Rw = clamp(rtt - A + 0.07, 0, 0.15)`: the attacker's swing is
 tested against targets as they were Rw ago, using current voxels. Swing against swing is never rewound. A guard blocks if
 it was up in the attacker's view **or** is up now: losing a limb is permanent, so doubt favours the defender.
+The attacker's own body arrives `A + 0.06` seconds behind that swing (0.06: what the engine takes to hand on the motion of a
+capsule, measured). While a player strikes, the blade is therefore moved on with `Lead`: at the last speed and turn for that
+time, at most 0.15 s, 1.4 studs and 1.2 times the walking speed, less while either is changing, never into a wall or over an
+edge, not in a dash and not within 0.1 s of a roll or a stagger. `Character.led` applies it to the grip only: the body
+stands, is seen and is struck where it has arrived.
 
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
@@ -209,7 +217,7 @@ Taken by the lead where the specification left room; none was confirmed by the u
 |---|---|
 | Who aims the guard? | The server, in line and height; the player only times it |
 | What beats a guard? | A kick, a second attacker, coming from the side or behind |
-| Does a flesh hit interrupt the victim? | Its blow, yes: a wound of `kit.steady` cubic studs (0.25 for most) or the loss of a limb breaks a windup or a swing for 0.25 s, unless that blow touched the other within 20 ms. Not twice in a row: no blow is broken for 1 s after that stagger, and the first one begun within 3 s is struck however slow it is. The stagger is divided by weight, so a giant strikes on; `steady` is a value of its own because weight would shorten the stagger of a parry as well, and the parry is the answer to the heavy ones. It ends no guard and no walk. Else only by consequence: losing the hand, dying, or a profile with stagger (kick) |
+| Does a flesh hit interrupt the victim? | Its blow, yes: a wound of `steady` cubic studs (the opponent's, else its kit's, else 0.25) or the loss of a limb breaks a windup or a swing for 0.25 s, unless that blow touched the other within 20 ms. Not twice in a row: no blow is broken for 1 s after that stagger, and the first one begun within 3 s is struck however slow it is (`CombatState.SPARED`). The stagger is divided by weight, so a giant strikes on; `steady` is a value of its own because weight would shorten the stagger of a parry as well, and the parry is the answer to the heavy ones. It ends no guard and no walk. Else only by consequence: losing the hand, dying, or a profile with stagger (kick) |
 | When have two blades met? | When their flanks pass within 0.4 studs, for two who face each other and have not touched each other yet; else only when they touch |
 | Kick with one leg? | Yes, a hop kick. The survival contract says kick is available while alive |
 | One-handed sword after losing the right arm? | It drops; it can be picked up with the other hand |

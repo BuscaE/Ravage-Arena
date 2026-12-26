@@ -2,6 +2,23 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Seven opponents, waves, real roll, repaired ultimates (2026-12-26, `77ce3b7`)
+| what | where | result |
+|---|---|---|
+| all tests at `30804fd` | local | 534 of 547. Six of the failures are about how opponents behave, two about a bursting Brute (412 and 414 parts, limit 400), one each: guard through the body (764 of 1665 poses), Brute's head 0.46 studs in the ground in a roll, a heavy body that does not strike back in a test, a burst reported with one chunk, and a test that asked for the wrong wave (corrected on `ra/systems`) |
+| types | local | 0 findings |
+| FlashDash through a standing Gladiator | Studio, solo play | beheaded him; 10.0 studs from start to rest. Once; before the repair 0 of 4 cut |
+| Titan | Studio, solo play | burst a Gladiator 14 studs away into chunks; player and target stay in the picture |
+| waves | Studio, solo play | Gladiator alone, then a Raider; defeat, "the wave begins again", countdown, back with a whole body; no errors in the output |
+| roll, Slash, Backslash, Chop of the longsword | Studio, film | read well from behind |
+
+Not good yet:
+- The Raider of wave 2 runs in and kills within 2.5 s of "FIGHT"; Gladiator and Brute win too often, Assassin and Executioner too rarely (simulated bouts, 6 per cell).
+- Who only repeats one quick blow does better than the average of all styles against five of seven opponents.
+- Clean hits on a running victim can miss on the server when the attacker's position arrives late (model: 12 of 33 Chops at 80 ms ping). A first correction is in; Combat's final one is not merged.
+- Sentinel, Executioner, Champion, Assassin and the monsters have not been seen in Studio. No session with two real clients since the protocol changed.
+- Frame times still not measured on a quiet machine.
+
 ## Ultimates, armour, roster models (2026-12-26, `d7a711e`, probe command `42b7355`)
 | what | where | result |
 |---|---|---|

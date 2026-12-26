@@ -9,6 +9,7 @@ return function(t)
 	local Locomotion = require(Core.Locomotion)
 	local Weapons = require(Core.Weapons)
 	local CombatState = require(Core.CombatState)
+	local Config = require(Core.Config)
 	local expect = t.expect
 
 	-- What the server has seen of somebody: path(time) -> position, yaw. Guessed at `time`, `late` seconds behind.
@@ -56,6 +57,59 @@ return function(t)
 		local at = CFrame.new(10, 0, 5)
 		local moved = Lead.shift(at, { offset = Vector3.new(1, 0, 0), yaw = math.pi / 2 }) * (at * CFrame.new(0, 3, -2))
 		expect.near((moved.Position - Vector3.new(9, 3, 5)).Magnitude, 0, 1e-4, "it turns about the body")
+	end)
+
+	-- Two run side by side at 12 studs/s, one chops at the other. On that one's screen the other is straight ahead all the
+	-- time: shown half a round trip and Config.ViewDelay late, as the server rewinds it. The own capsule arrives 0.1 s late.
+	-- stops: seconds after the key at which both stand still, on the screen. blind: without the guess. Returns the voxels cut out.
+	local function abreast(move, stops, blind)
+		local RTT, PRESS = 0.08, 0.3
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local arena = Arena.new(folder, { looseCubes = false })
+		local a = arena:spawn({ kitName = "Player", frame = CFrame.new(), weapon = "Longsword" })
+		local v = arena:spawn({ kitName = "Player", frame = CFrame.new(), weapon = "Longsword" })
+		a.character.drive = function()
+			return CFrame.new(12 * math.min(arena.clock - RTT / 2 - 0.06, PRESS + (stops or 99)), 0, 0), 0
+		end
+		v.character.drive = function()
+			local x = 12 * math.min(arena.clock + RTT / 2 + Config.ViewDelay, PRESS + (stops or 99) + RTT / 2 + Config.ViewDelay)
+			return CFrame.new(x, 0, -3.4) * CFrame.Angles(0, -math.pi / 2, 0), 0
+		end
+		local lost, guess = 0, Lead.guess
+		arena.listener = { damaged = function(f, cells) lost += if f == v then #cells else 0 end }
+		if blind then
+			Lead.guess = function() return { offset = Vector3.zero, yaw = 0 } end
+		end
+		local ok, why = pcall(function()
+			for i = 1, 75 do
+				if i == math.round((PRESS + RTT / 2) * 60) then
+					assert(arena:request(a, { kind = "Attack", move = move, pitch = -0.1 }, RTT))
+				end
+				arena:step(1 / 60)
+			end
+		end)
+		Lead.guess = guess
+		arena:clear(); folder:Destroy()
+		assert(ok, why)
+		return lost
+	end
+
+	t.test("late: a chop at somebody who runs alongside lands where the player saw it land", function()
+		local with, without = abreast("Chop"), abreast("Chop", nil, true)
+		expect.truthy(with > 60, `{with} voxels`)
+		expect.truthy(without < with / 3, `without the guess {without}, with it {with}`)
+		return `{with} voxels, {without} without the guess`
+	end)
+
+	t.test("late: whoever stops in the middle of the blow does not strike worse for the guess", function()
+		local rows = {}
+		for _, stops in { 0.2, 0.3, 0.36, 0.42, 0.48, 0.54 } do
+			local with, without = abreast("Chop", stops), abreast("Chop", stops, true)
+			table.insert(rows, `{stops} s: {with}, {without} without it`)
+			expect.truthy(with > 60 or with >= without, rows[#rows])
+		end
+		return table.concat(rows, "; ")
 	end)
 
 	-- One who runs along +X at 12 studs/s, seen 0.1 s late, and strikes after PRESS seconds. solid(from, to): what is in the world.

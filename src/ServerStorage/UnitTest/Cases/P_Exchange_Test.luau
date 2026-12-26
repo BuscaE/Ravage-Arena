@@ -72,13 +72,14 @@ return function(t)
 	end)
 
 	t.test("exchange: a wound breaks a windup, unless the body is too heavy for it", function()
-		local o = { starts = { 0.03, 0.19 }, moves = { "Chop", "Slash" }, distance = 2.8 }
+		-- Aimed a little down: whoever chops bends so low that a level slash passes over the head.
+		local o = { starts = { 0.03, 0.19 }, moves = { "Chop", "Slash" }, distance = 2.8, pitch = { -0.2, -0.2 } }
 		local r = exchange(o)
 		expect.truthy(r.lost[2] > 30 and r.lost[1] == 0, `{r.lost[1]} and {r.lost[2]}`)
 		o.weight = 3
 		local heavy = exchange(o)
 		expect.truthy(heavy.lost[2] > 30, "it is cut all the same"); expect.truthy(not heavy.broken[2])
-		expect.truthy(heavy.lost[1] > 30, "and strikes back")
+		expect.truthy(heavy.lost[1] > 30, `and strikes back ({heavy.lost[1]})`)
 	end)
 
 	-- A cut into somebody whose windup is nearly over. Returns whether it broke the blow, whether a limb was lost, how large the

@@ -10,7 +10,10 @@ local Pose = require(script.Parent.Parent.Pose)
 
 -- The box around the flesh of a bone at rest, studs.
 export type Extent = { min: Vector3, max: Vector3 }
-export type Spec = { name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent } }
+-- gaits: how a body goes on so many working legs (BodyPlan.Anatomy.gaits); nil for the ordinary biped.
+export type Spec = {
+	name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent }, gaits: { [number]: string }?,
+}
 export type Arm = {
 	name: string, side: number, first: number, -- first channel
 	shoulder: Vector3, -- from the torso's joint
@@ -236,13 +239,17 @@ local function fist(twist: number, x: number, y: number): CFrame
 end
 
 -- Turns the fist of an arm so that what it holds points at `target` (rest space) with its edge along `edge`, as far as
--- weight says. The hand stays where it is.
-function Skeleton.point(arm: Arm, p: Posture.Posture, trunk: Trunk, weight: number, aim: (hand: Vector3) -> CFrame)
+-- weight says. The hand stays where it is. near: the fist turns there the shorter way.
+function Skeleton.point(arm: Arm, p: Posture.Posture, trunk: Trunk, weight: number, aim: (hand: Vector3) -> CFrame, near: boolean?)
 	local _, hand, hinge, _, _, lower, side = armOf(arm, p, trunk)
 	local forearm = CFrame.fromMatrix(ZERO, side, hinge, -lower)
 	local twist, x, y = wrist(forearm:Inverse() * aim(hand))
 	local c = arm.first
-	p[c + 4] += (twist * arm.side - p[c + 4]) * weight
+	local turn = twist * arm.side - p[c + 4]
+	if near then
+		turn = (turn + math.pi) % (2 * math.pi) - math.pi
+	end
+	p[c + 4] += turn * weight
 	p[c + 5] += (x * arm.side - p[c + 5]) * weight
 	p[c + 6] += (y - p[c + 6]) * weight
 end
@@ -258,6 +265,21 @@ end
 function Skeleton.hand(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
 	local _, hand = armOf(arm, p, trunk)
 	return hand
+end
+
+-- How an arm holds its weapon, as Skeleton.point takes it.
+function Skeleton.holding(arm: Arm, p: Posture.Posture, trunk: Trunk): CFrame
+	local _, _, hinge, _, _, lower, side = armOf(arm, p, trunk)
+	local c = arm.first
+	return CFrame.fromMatrix(ZERO, side, hinge, -lower) * fist(p[c + 4] * arm.side, p[c + 5] * arm.side, p[c + 6])
+end
+
+-- The turn a whole body has made with these numbers.
+function Skeleton.turned(p: Posture.Posture): CFrame
+	local x, z = p[Posture.OverX], p[Posture.OverZ]
+	local angle = math.sqrt(x * x + z * z)
+	local turn = CFrame.Angles(0, p[Posture.Spin], 0)
+	return if angle < 1e-4 then turn else CFrame.fromAxisAngle(Vector3.new(x / angle, 0, z / angle), angle) * turn
 end
 
 -- What an arm holds need not lie on the axis its wrist twists about: how far the grip is from where Skeleton.hand has it.
@@ -308,10 +330,7 @@ local function tumble(k: Skeleton, p: Posture.Posture, trunk: Trunk, head: CFram
 	if angle < 1e-4 and math.abs(spin) < 1e-4 then
 		return nil
 	end
-	local turn = CFrame.Angles(0, spin, 0)
-	if angle >= 1e-4 then
-		turn = CFrame.fromAxisAngle(Vector3.new(x / angle, 0, z / angle), angle) * turn
-	end
+	local turn = Skeleton.turned(p)
 	local middle = trunk.pelvisAt:Lerp(trunk.torsoAt + trunk.torso * k.arms[1].shoulder:Lerp(k.arms[2].shoulder, 0.5), 0.45)
 	local sum = 0
 	local soft = 0.05 -- studs: one part takes over from the other gently

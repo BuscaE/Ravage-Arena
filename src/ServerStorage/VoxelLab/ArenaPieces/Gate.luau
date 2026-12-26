@@ -20,7 +20,6 @@ return {
 		{ name = "Keystone", shape = "Block", size = { 4, 6, 8 }, cf = { 0, 21.4, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 212, 186, 146 }, material = "SmoothPlastic" },
 		{ name = "Disc", shape = "Cylinder", size = { 0.6, 4.2, 4.2 }, cf = { 0, 21.4, -1.2, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 66, 72, 88 }, material = "Metal" },
 		{ name = "Cut", shape = "Block", size = { 0.7, 5.2, 0.8 }, cf = { 0, 21.4, -1.3, 0.84805, 0.52992, 0, -0.52992, 0.84805, 0, 0, 0, 1 }, color = { 212, 186, 146 }, material = "SmoothPlastic" },
-		{ name = "Dark", shape = "Block", size = { 15, 19, 0.5 }, cf = { 0, 9.5, 6.6, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
 		{ name = "Bar1", shape = "Block", size = { 0.8, 18.4, 0.8 }, cf = { -6, 9.8, 1.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal", solid = true, group = "Grille" },
 		{ name = "Bar2", shape = "Block", size = { 0.8, 18.4, 0.8 }, cf = { -3, 9.8, 1.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal", solid = true, group = "Grille" },
 		{ name = "Bar3", shape = "Block", size = { 0.8, 18.4, 0.8 }, cf = { 0, 9.8, 1.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal", solid = true, group = "Grille" },

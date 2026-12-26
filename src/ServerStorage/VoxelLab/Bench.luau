@@ -449,12 +449,11 @@ end
 
 -- 8. What destruction costs the server, body by body, as in the arena: hidden standing bodies, no loose cubes. n bodies per
 -- row, each struck in this order: a scratch of six voxels, a cut through a leg, and then either death (the body is left to
--- physics) or World:shatter. ms as median/worst; parts = what the engine gets. Monsters are the box stand-ins of UnitTest.
+-- physics) or World:shatter. ms as median/worst; parts = what the engine gets.
 -- Last row: one box as VoxelView makes it, against a clone of a finished one.
 function Bench.destruction(n)
 	n = n or 10
 	local Kit = require(Core.Kit)
-	local Monsters = require(game:GetService("ServerStorage").UnitTest.Monsters)
 	local out = {}
 	local function layer(s, bone, at)
 		local g, low, high, list = s.grid, math.huge, -math.huge, {}
@@ -476,7 +475,7 @@ function Bench.destruction(n)
 		return hits
 	end
 	for _, name in { "Player", "Raider", "Brute", "Ravager", "Stalker", "Colossus" } do
-		local kit = if Monsters[name] then Kit.load(Monsters[name]()) else Kit.get(name)
+		local kit = Kit.get(name)
 		local trunk, leg = if name == "Stalker" then "Chest" else "Torso", if name == "Stalker" then "FrontLeftUpper" else "LeftThigh"
 		local m = { spawn = {}, scratch = {}, leg = {}, split = {}, death = {}, shatter = {} }
 		local parts = {}

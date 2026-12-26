@@ -17,8 +17,10 @@ local GUARD_HOLD = 0.3 -- keeps a guard up this long after the last threat
 local GUARD_MOST = 1.8
 local GUARDED = 4.8 -- studs at which a guard covers best
 local CAUGHT = 0.8 -- how surely the wrong expectation misleads
+local AGAIN = 2 -- seconds within which the same blow counts as the same again
 local EVADED = 0.17 -- seconds into a roll at which a blow should arrive: in the middle of what nothing can hit
 local PARRIED = 0.16 -- seconds a guard should have been up when a blow meets it to turn it away
+local SPECIAL = 0.75 -- chance to roll out of an ultimate, for those who are not even better at it
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
 -- wrong: chance to take another line than the one that meets the blow; blind: that other is the expected blow's
@@ -67,6 +69,16 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 			wrong, instead = Adaptation.towards(wrong, sure * CAUGHT), (Adaptation.guard(likely))
 		end
 	end
+	-- What no guard stops is got out of, sideways, by everybody who can; whoever only walks on walks on.
+	local special = swing.ultimate ~= nil or seen.grown > 1
+	if special then
+		if fresh and roll < (if self.archetype.relentless then 0 else math.max(temper.roll, SPECIAL)) then
+			self.rollAt, self.rollFrom, self.rollAside = now + math.max(remaining + ARRIVES * swing.active - EVADED, 0), by, true
+		else
+			self.retreatUntil = now + math.max(remaining, 0) + 0.3
+		end
+		return
+	end
 	-- somebody who strikes and strikes, and always the same way, is known within three blows
 	local insight = self.archetype.insight * math.clamp((Mind.pressure(self, now) - 1) / 1.5, 0, 1)
 	guard = Adaptation.towards(guard, if self.temper.roll > guard then 0 else insight)
@@ -74,6 +86,7 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 	if self.lastBlow == seen.move then
 		wrong *= 1 - insight
 	end
+	local over = now + math.max(remaining, 0) + swing.active -- from then on whoever has struck at nothing is open
 	self.pressed, self.pressedAt, self.lastBlow = Mind.pressure(self, now) + 1, now, seen.move
 	if weapon and (guarding or roll < guard) then
 		self.guardLine = lineFor(self, weapon, seen, wrong, instead)
@@ -86,7 +99,11 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 	elseif fresh and roll < guard + dodge then
 		self.rollAt, self.rollFrom = now + math.max(remaining + ARRIVES * swing.active - EVADED, 0), by
 	elseif roll < guard + (if fresh then dodge else 0) + temper.backstep then
-		self.retreatUntil = now + math.max(remaining, 0) + 0.3
+		-- a step out of reach, and a blow into what they leave open
+		self.retreatUntil = over
+		if self.rng:NextNumber() < temper.punish then
+			self.punishUntil, self.nextAttack, self.breathUntil = over + 0.6, over, now
+		end
 	end
 end
 
@@ -107,7 +124,9 @@ local function rollNow(self: Mind.Mind, now: number)
 	local direction = to.Unit
 	local across = Vector3.new(-direction.Z, 0, direction.X) * self.side
 	local way = rng:NextNumber()
-	local past = self.archetype.past or 0
+	local past = if self.rollAside then 0 else self.archetype.past or 0
+	way = if self.rollAside then 0 else way
+	self.rollAside = false
 	local gone = way >= past + (1 - past) * 0.6 -- too far off to make anything of it
 	local wish = if way < past then direction + across * 0.5 elseif way < past + (1 - past) * 0.6 then across - direction * 0.3 else -direction
 	if self.io.request({ kind = "Roll", yaw = Locomotion.bearing(Locomotion.yawOf(frame.LookVector, 0), wish.Unit) }) then
@@ -165,8 +184,11 @@ function Defence.feel(self: Mind.Mind, now: number)
 				continue
 			end
 			self.held, track.felt = key, Perception.look(other, now)
-			local insight = self.archetype.insight * math.clamp((Mind.pressure(self, now) - 1) / 1.5, 0, 1)
-			if self.rng:NextNumber() < Adaptation.towards(self.temper.punish, if parried then math.max(insight, 0.5) else insight) then
+			-- the same blow may bounce off once; the second time it is answered
+			self.bounced = if self.bouncedOff == theirs.move and now - self.bouncedAt < AGAIN then self.bounced + 1 else 1
+			self.bouncedOff, self.bouncedAt = theirs.move, now
+			local answer = Adaptation.towards(self.temper.punish, if self.bounced >= 2 then self.archetype.insight else 0)
+			if self.rng:NextNumber() < (if parried then Adaptation.towards(answer, 0.5) else answer) then
 				self.punishUntil, self.counterUntil, self.nextAttack, self.breathUntil = now + 0.7, now + 0.6, now, now
 			end
 		end
