@@ -51,15 +51,22 @@ function Library.get(name: string, mirror: boolean?): Clip.Clip
 	return clip
 end
 
+-- Whether there is a clip of just this name, not only one that stands in for it.
+function Library.own(name: string): boolean
+	return sources[name] ~= nil
+end
+
 -- What decides where the weapon goes in the active window of a move, whatever the clip looks like (Clips/Strike): the body the
 -- fights were tuned with. nil: the clip itself.
 function Library.tuned(name: string, mirror: boolean?): Clip.Clip?
 	local set, move = string.match(name, "^(%a+)_(.+)$")
-	-- of the move whose clip it plays: one with a clip of its own does not borrow the way of another
-	local of = if sources[name] then name
-		elseif set and LIKE[set] and sources[`{LIKE[set]}_{move}`] then `{LIKE[set]}_{move}`
-		else MOVE_LIKE[name] or name
-	return if sources[`{of}_Strike`] then Library.get(`{of}_Strike`, mirror) else nil
+	-- its own, or that of the move it was modelled on, even if it has a clip of its own by now
+	for _, of in { name, `{set and LIKE[set]}_{move}`, MOVE_LIKE[name] or name } do
+		if sources[`{of}_Strike`] then
+			return Library.get(`{of}_Strike`, mirror)
+		end
+	end
+	return nil
 end
 
 function Library.names(): { string }

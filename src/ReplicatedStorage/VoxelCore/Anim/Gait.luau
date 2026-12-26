@@ -200,7 +200,7 @@ end
 
 -- Nobody near: some weapons are put down. The feet go to their places one after the other.
 local function ease(s: State, mirror: boolean, p: Posture.Posture)
-	if not s.weapon or not Library.has(`{s.weapon}_Rest`) or s.missing.LeftLeg or s.missing.RightLeg then
+	if not s.weapon or not Library.own(`{s.weapon}_Rest`) or s.missing.LeftLeg or s.missing.RightLeg then
 		return
 	end
 	local rest = Library.get(`{s.weapon}_Rest`, mirror)

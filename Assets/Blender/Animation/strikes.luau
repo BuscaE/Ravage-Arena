@@ -89,11 +89,12 @@ print("-- studs in the frame of the standing body. free = false: something holds
 print("-- of middle and tip, five times.")
 print("return {")
 table.insert(MOVES, { "Kick", "Kick" })
-for _, name in { "Player", "Raider", "Brute" } do
+for _, name in { "Player", "Raider", "Brute", "Executioner" } do
 	local kit = Kit.get(name)
 	local grid, rig = kit.build(1, 0.3, 1)
 	local center = Pose.center(grid.sx, grid.sz, grid.voxelSize)
-	for _, m in MOVES do
+	-- the Cleaver takes the way of the Hammer (Library, MOVE_LIKE)
+	for _, m in if name == "Executioner" then { { "Cleaver", "Execute" }, { "Cleaver", "Reap" }, { "Cleaver", "Cleave" } } else MOVES do
 		local w = Weapons.get(m[1])
 		local move = w.moves[m[2]]
 		local kick = m[1] == "Kick"
