@@ -129,7 +129,7 @@ return function(t)
 	t.test("ground: the tactical ones stand so that the other has the trap at their back, and shove", function()
 		local behind, shoves, n = { 0, 0 }, { 0, 0 }, { 0, 0 }
 		for i, personality in { "Tactical", "Aggressive" } do
-			for seed = 1, 4 do
+			for seed = 1, 7 do
 				-- at the side of the target, as seen from where it comes
 				local danger, gap = square(Vector3.new(if seed % 2 == 0 then 6 else -6, 0, 0), 2.5, function() return nil end)
 				local requests = scene({ kind = "Gladiator", personality = personality, seed = seed, from = Vector3.new(0, 0, 9), to = Vector3.zero, seconds = 14, danger = danger }, function(clock, foe, target)

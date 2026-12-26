@@ -137,7 +137,7 @@ return function(t)
 				for _ = 1, 600 do
 					brain.guardAt, brain.guardLine, brain.rollAt = nil, nil, nil
 					brain.pressed, brain.lastBlow, brain.punishUntil = 0, nil, 0 -- every one is the first in a while
-					Defence.answer(brain, of, seen, "Longsword", clock)
+					Defence.answer(brain, of, seen, clock)
 					met += if brain.guardAt and brain.guardLine == right then 1 else 0
 				end
 				share[name] = met / 600
@@ -146,6 +146,39 @@ return function(t)
 		local report = string.format("right guard: %.0f%% unknown, %.0f%% expected, %.0f%% surprised", share.none * 100, share.expected * 100, share.surprised * 100)
 		expect.truthy(share.expected > share.none + 0.05 and share.expected < 0.99, report)
 		expect.truthy(share.surprised < share.none - 0.1, report)
+		return report
+	end)
+
+	-- A blow from the side of his spear, and one that his shield holds, five times each, by a few hundred Sentinels.
+	t.test("shield: a blow that comes round it catches him out at first, and less and less often", function()
+		local rows, away = {}, {}
+		Bouts.fight({ kind = "Sentinel", style = "Still", seed = 1, seconds = 4, distance = 5, sparring = true, each = function(clock, opponent, person)
+			if away.Slash or clock < 0.5 or opponent.fighter.machine.action then
+				return
+			end
+			local brain, of = opponent.brain, person.fighter
+			local seen = Perception.look(of, clock)
+			seen.action, seen.actionWeapon, seen.actionId = "Attack", "Longsword", 99
+			seen.t, seen.startup, seen.pitch, seen.stopped = 0.02, 0.26, -0.15, false
+			for _, move in { "Backslash", "Slash" } do
+				local steps = { 0, 0, 0, 0, 0 }
+				seen.move = move
+				for _ = 1, 300 do
+					brain.gaps = 0
+					for i = 1, 5 do
+						brain.guardAt, brain.guardLine, brain.rollAt, brain.retreatUntil = nil, nil, nil, 0
+						brain.pressed, brain.lastBlow, brain.punishUntil = 0, nil, 0
+						Defence.answer(brain, of, seen, clock)
+						steps[i] += if brain.retreatUntil > clock and not brain.guardAt then 1 / 300 else 0
+					end
+				end
+				away[move] = steps
+				table.insert(rows, string.format("%s %.0f, %.0f, %.0f, %.0f, %.0f%%", move, steps[1] * 100, steps[2] * 100, steps[3] * 100, steps[4] * 100, steps[5] * 100))
+			end
+		end })
+		local report = "steps away from " .. table.concat(rows, "; ")
+		expect.truthy(away.Backslash[1] < 0.3 and away.Backslash[3] > away.Backslash[1] + 0.2 and away.Backslash[5] < 0.95, report)
+		expect.truthy(away.Slash[5] < 0.3, report)
 		return report
 	end)
 

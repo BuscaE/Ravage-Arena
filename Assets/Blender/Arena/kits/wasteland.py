@@ -41,7 +41,7 @@ def fort_wall():
 
 
 def fort_gate():
-    p = Piece("FortGate", "The gate of the dead fortress, 15 wide, 19 high. Grille goes up.")
+    p = Piece("FortGate", "The gate of the dead fortress, 15 wide, 19 high. Grille sinks into the ground: above the lintel nothing is left that could hold it.")
     for side in (-1, 1):
         p.box("Pier" + ("Left" if side < 0 else "Right"), (6, 25 if side < 0 else 21, 7), (side * 10.6, 0, 3), STONE, "Slate", solid=True)
         p.box("PierFoot", (7, 3, 1), (side * 10.8, 0, -0.6), SOOT, "Slate")
@@ -54,7 +54,7 @@ def fort_gate():
         p.box(f"Bar{k + 1}", (0.8, 19, 0.8), (x, 0, 1.4), IRON, "Metal", group="Grille")
     for k, y in enumerate((3, 9, 15)):
         p.box(f"Rail{k + 1}", (15, 0.9, 1), (0, y, 1.4), IRON, "Metal", group="Grille")
-    p.moves["Grille"] = {"by": (0, 18.4, 0)}
+    p.moves["Grille"] = {"by": (0, -25, 0)}  # farther than it needs: bodies pass before the way is done (GateMotion.PASS)
     p.finish()
 
 
@@ -68,7 +68,7 @@ def cleft():
     p.box("CragTop", (9, 4, 4), (0, 12.4, 1.4), ROCK, "Slate", rotation=turn("Z", 6))
     p.box("Plate", (6, 9, 0.6), (0, 0, 1.4), IRON, "Metal", group="Leaf")
     p.box("PlateBar", (6, 0.9, 1), (0, 6, 1.4), BURNT, "Metal", group="Leaf")
-    p.moves["Leaf"] = {"by": (0, -9.4, 0)}
+    p.moves["Leaf"] = {"by": (0, -11, 0)}
     p.finish()
 
 
