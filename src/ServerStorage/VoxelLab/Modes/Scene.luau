@@ -205,8 +205,8 @@ function Scene.build(self: Scene, configuration: Schema.Configuration)
 	settle(self, raise(self, configuration, self.site, nil))
 end
 
--- Begins to build the next arena beside the one that stands.
-function Scene.prepare(self: Scene, configuration: Schema.Configuration)
+-- Begins to build the next arena beside the one that stands. choose: says which; may yield.
+function Scene.prepare(self: Scene, choose: () -> Schema.Configuration)
 	self.building += 1
 	local mine, before = self.building, self.coming
 	self.coming = nil
@@ -217,6 +217,7 @@ function Scene.prepare(self: Scene, configuration: Schema.Configuration)
 		while self.taking do
 			task.wait() -- the site is not free yet
 		end
+		local configuration = choose()
 		if mine ~= self.building then
 			return
 		end

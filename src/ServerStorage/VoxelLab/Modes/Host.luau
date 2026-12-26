@@ -7,8 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Lab = script.Parent.Parent
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
-local Colosseum = require(Lab.Arenas.Colosseum)
-local Configure = require(Lab.Arenas.Configure)
+local Schema = require(Lab.Arenas.Schema)
 local Encounters = require(Lab.Encounters.Encounters)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Course = require(script.Parent.Course)
@@ -20,17 +19,20 @@ local Records = require(script.Parent.Records)
 local Scene = require(script.Parent.Scene)
 local Session = require(script.Parent.Session)
 local Tally = require(script.Parent.Tally)
+local Venue = require(script.Parent.Venue)
 local Waves = require(script.Parent.Waves)
 
 export type Options = {
 	arena: any, scene: Scene.Scene, net: Instance, remote: RemoteEvent,
 	auto: SessionModel.Ask?, -- see Session.new
 	records: Records.Records,
+	fixed: Schema.Configuration?, -- every match in this one, and the first in the one that stands already (tests)
 }
 type Asker = { tokens: number, at: number }
 type Fields = {
 	options: Options, binding: PlayerBinding.PlayerBinding, session: Session.Session,
 	heard: { [Player]: boolean }, askers: { [Player]: Asker }, told: { [string]: any },
+	venue: Venue.Venue, source: Encounters.Source?, -- who comes in the run that is played
 	used: boolean, -- the arena that stands has seen a match
 	changing: boolean, -- another one is being built
 }
@@ -57,11 +59,6 @@ local function describe(o: any): string
 end
 
 -- The arena -------------------------------------------------------------------------------------------------------
--- The arena for this match, and in a run for this wave.
-local function configuration(_: Host, _: SessionModel.Match, _: number): any
-	return Configure.of(Colosseum)
-end
-
 -- Goes over to the arena that has been prepared, as soon as it stands. Whoever is in the match enters it anew.
 local function changed(self: Host): boolean
 	local scene = self.options.scene
@@ -80,10 +77,14 @@ local function changed(self: Host): boolean
 	return true
 end
 
-local function change(self: Host, match: SessionModel.Match, wave: number)
-	if self.options.scene.place then -- else there is only a floor
+-- arena: the one that was voted for.
+local function change(self: Host, match: SessionModel.Match, wave: number, arena: string?)
+	local scene, fixed = self.options.scene, self.options.fixed
+	if scene.place then -- else there is only a floor
 		self.changing = true
-		self.options.scene:prepare(configuration(self, match, wave))
+		scene:prepare(function(): Schema.Configuration
+			return fixed or self.venue:pick(match, wave, self.source, arena)
+		end)
 	end
 end
 
@@ -91,7 +92,7 @@ end
 local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Course.Course
 	local scene = self.options.scene
 	local ground: Endless.Ground = {
-		next = Waves.new(match.difficulty, Random.new():NextInteger(1, 1e6)) :: any,
+		next = self.source :: Encounters.Source,
 		enter = function(comer: Encounters.Comer): any
 			return scene:enter(comer)
 		end,
@@ -191,7 +192,7 @@ end
 
 function Host.new(options: Options): Host
 	local self: Host = setmetatable({
-		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, used = false, changing = false,
+		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, venue = Venue.new(Random.new():NextInteger(1, 1e6)), source = nil, used = false, changing = false,
 	} :: Fields, Host)
 	self.session = Session.new({
 		now = function(): number
@@ -204,11 +205,12 @@ function Host.new(options: Options): Host
 			tell(self, state)
 		end,
 		choices = function(): { SessionModel.Choice }
-			return {}
+			return self.venue:choices()
 		end,
-		build = function(match: SessionModel.Match)
-			if self.used then
-				change(self, match, 1)
+		build = function(match: SessionModel.Match, arena: string?)
+			self.source = if match.mode == "Endless" then Waves.new(match.difficulty, Random.new():NextInteger(1, 1e6)) :: any else nil
+			if self.used or not options.fixed then
+				change(self, match, 1, arena)
 			end
 			self.used = true
 		end,
@@ -217,7 +219,7 @@ function Host.new(options: Options): Host
 		end,
 		arena = function(): (string, string)
 			local place = options.scene.place
-			return if place then place.configuration.arena else "", if place then place.configuration.title else ""
+			return if place then self.venue:titled(place.configuration.arena) else "", if place then place.configuration.title else ""
 		end,
 		course = function(match: SessionModel.Match, io: Course.Io): Course.Course
 			return if match.mode == "Endless" then endless(self, match, io) else versus(self, match, io)

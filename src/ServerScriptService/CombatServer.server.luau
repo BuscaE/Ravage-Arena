@@ -6,6 +6,7 @@
 --   Auto       "Endless", "Endless:Hard" ...: this match begins by itself for whoever is there, without a menu; "Free": no
 --              session at all, everybody has a body and can be hurt; "Menu": nothing begins until somebody asks for it.
 --   PlainFloor true: a bare floor in place of the arena.
+--   Layout     the name of a layout of the Colosseum: every match is played in it as it was drawn, the first without a change.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,6 +40,10 @@ local testing = args.combat ~= nil and not args.opponents
 local plain = testing or workspace:GetAttribute("PlainFloor") == true
 local asked: any = workspace:GetAttribute("Auto")
 local auto: string = if testing then "Free" elseif args.combat then "Endless" elseif type(asked) == "string" then asked else AUTO
+
+-- The arena that stands when the server starts. Whoever measures wants the same one every time.
+local layout: any = if args.combat then "OldRing" else workspace:GetAttribute("Layout")
+local first = Configure.of(Colosseum, layout)
 
 -- What everybody gets to see ---------------------------------------------------------------------------------------
 local folder = Instance.new("Folder")
@@ -109,7 +114,7 @@ local scene = Scene.new({
 	end,
 })
 if not plain then
-	scene:build(Configure.of(Colosseum))
+	scene:build(first)
 end
 Scene.warm("Player")
 
@@ -118,6 +123,7 @@ if auto ~= "Free" then
 	local mode, difficulty = string.match(auto, "^(%a+):?(%a*)$")
 	host = Host.new({
 		arena = arena, scene = scene, net = net, remote = sessionRemote, records = Records.open(),
+		fixed = if layout then first else nil,
 		auto = if SessionModel.mode(mode) then { kind = "open", mode = mode, difficulty = if difficulty ~= "" then difficulty else nil } else nil,
 	})
 	task.spawn(function()
