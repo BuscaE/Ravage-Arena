@@ -46,6 +46,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
 | S.Character [main] | one posed body: motion, history, supports, held weapon |
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
+| S.Harm [main] | shapes and attacks without a hand: what hazards hand to the arena |
 | S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
 | S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
 | N.Protocol [netcode] | byte layouts, encode/decode, ids |
@@ -121,6 +122,20 @@ into chunks (`World:shatter`) in the next step, one body in a step. The chunks o
 all bodies within 5 s at most 900 (`Config.Shatter*`): `Rubble` paints specks of colour over, and what is still too much
 breaks off as loose cubes. All three go past guards.
 
+### Dangers of the arena
+What harms without a hand behind it comes in through two doors, and is committed like every blow (`VoxelLab/Harm.luau`):
+```lua
+arena:strike(solid): stop       -- a solid thing that moves by a formula `at(t)`: press, pillar, stone, beam
+arena:harm(fighter, shape): number   -- what a shape holds of a body now: spikes, fire, steam; the voxels it took
+```
+A solid danger is swept like a blade. Each body has its own end of it: when the thing has left the body, at the armour that
+holds it back there, or when a blunt blow is spent on that body; after that the same activation never harms it again. What stays
+in a body longer takes it piece by piece (`Config.DangerCut`). Whoever is in the evading window of a roll is untouched, and may
+meet it after that. Dangers pass through loose pieces. They push away from their own middle, and their impacts have the kind of danger
+as `weapon` and no `by`. A shape is a function from a point in the world to a rank: the lowest ranks are taken first, up to `most`; `skin`
+takes only what lies open. Damage below the toughness of a voxel adds up, so fire of 25 needs four touches for flesh and eight for iron.
+**A voxel that has lost half no longer holds anything together**: fire all around a neck or an ankle severs it after two of the four.
+
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
@@ -168,14 +183,20 @@ nothing of the ride any more: either mistake was worth a stud and more on a busy
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
 draws those, a corpse or a dropped weapon itself until the real ones are complete (attribute `Parts`), at most 0.8 s.
 
-**Encounters** (`VoxelLab/Encounters`): `Acts` names who fights in which order and skips kinds without an archetype, so waves
-grow as opponents are finished. `Encounters` is the course (Breath, Fight, Won or Lost) and knows no engine; `CombatServer`
-hands it the arena. The state goes to clients as attributes of the net folder (see `Protocol`). The arena tells where people
-enter with tagged parts: `PlayerSpawn` and `OpponentSpawn` (the foot of the part, looking along its front; attribute `Large`
-where a monster fits). Player and opponent places should be 25 studs or more apart. Without such parts two circles are used.
-Opponents go for a player 3 s after its client has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+**Sessions and matches** (`VoxelLab/Modes`). `Session` is the only one that starts and ends a match: Hall, Gather, Loading,
+Match, Results, and from there once more or back. It knows no engine; what everybody may know of it, what a client may ask and
+who may do what stand in `VoxelNet/SessionModel` (attributes of the net folder, asks over the remote `Session`). A match is a
+`Course`: `Endless`, `FreeForAll`, `Duel`, pure as well. `Host` joins them to players and remotes, `Scene` is what they need of
+the world: the arena that stands, gates, opponents, dangers. The next arena is built on a second site 400 studs away while the
+last one is still played in (`Scene.prepare`, `ready`, `swap`). `CombatServer` brings all of it together and steps it.
+The workspace attribute `Auto`, set before the start, says what begins without a menu ("Endless", "Endless:Hard", "Menu", "Free").
 
-**The arena and its gates.** `CombatServer` builds `ArenaPlace` at its `CENTER`; the workspace attribute `PlainFloor = true`
+**Encounters** (`VoxelLab/Encounters`) is the course of an endless run: Breath, Fight, Won, Move, Lost. Who comes is asked of
+`Modes/Waves`, wave by wave. An opponent that has had nothing to do with any player for 25 s comes in by another way; after 60 s,
+if the player has stayed where they were, it is taken out and written to the log. Opponents go for a player 3 s after its client
+has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+
+**The arena and its gates.** `Scene` builds `ArenaPlace` from a Configuration at one of its two sites; the workspace attribute `PlainFloor = true`
 (set before the start) or a test session gives a bare floor instead. `Gates` (pure) chooses who comes from where: the gate in
 view and 40 to 60 studs from the players, never the one behind a lone player as long as there is another; one gate in the first act,
 two in the second, three later. 3 s before a fight (`Encounters.CALL`) the opponents stand behind the bars and the clients
@@ -231,6 +252,17 @@ another line stays up on the way and cannot parry again. An attacker with latenc
 
 - A kick (any profile marked `unblockable`) goes past a raised guard, and the stagger ends the guard: the answer to somebody
   who only guards. It still meets a live swing.
+
+### Sides, and who answers for a death
+Whoever runs a match sets two fields of a fighter, between any two steps: `side` (two of one side cannot harm each other; nil:
+everybody can) and `safe` (no fighter can harm it: just back, countdown, hall). One rule reads them, `CombatState.spares(by, on)`, on
+the server and on every screen. For a blow that is spared nobody stands there: no contact, no stop, no `Evaded`, no place among
+a wave's targets, no giant's blow, no quake, no guard, no parry; two swings pass each other only if both are spared. Hazards ask neither.
+
+`Arena.culprit(fighter)` is whoever struck, shoved or parried that body in the last 3 s and is still there; `Listener.died` tells it.
+
+A quake throws everybody on the ground within its radius, except who is in the air or has rolled: from `evadeFrom` of a roll until
+0.35 s after it. Such blows are announced for about a second, so the roll that answers them is over when they land.
 
 ## Decisions
 Taken by the lead where the specification left room; none was confirmed by the user. Each can be changed on its own.

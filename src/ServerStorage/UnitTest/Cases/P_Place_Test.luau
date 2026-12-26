@@ -7,19 +7,24 @@ return function(t)
 	local Feedback = require(game:GetService("ReplicatedStorage").VoxelNet.Feedback)
 	local ArenaLight = require(Lab.ArenaLight)
 	local ArenaPlace = require(Lab.ArenaPlace)
-	local ArenaPlan = require(Lab.ArenaPlan)
+	local Colosseum = require(Lab.Arenas.Colosseum)
+	local Configure = require(Lab.Arenas.Configure)
 	local Places = require(Lab.Encounters.Places)
 	local Kit = require(Core.Kit)
 	local expect = t.expect
 	local CENTER = CFrame.new(300, 40, -200) * CFrame.Angles(0, 0.3, 0) -- anywhere, and turned
 	local DT = 1 / 60
+	local INSIDE, PATH = 10 / math.tan(math.pi / 16), 7 -- studs from the middle to a wall's face; half of what stays clear on the axes
+	local DEEP, CHAMBER = 7, Vector3.new(17, 20, 18) -- of a gate's wall, and what is behind it
+	local OLD = Configure.of(Colosseum, "OldRing")
 	local giant = require(Core.Kits.Colossus)
 	local WIDE, HIGH = giant.size[1] * giant.voxel, giant.size[2] * giant.voxel -- of the Colossus
 
-	local function with(run, center)
+	local function with(run, center, configuration, options)
 		local folder = Instance.new("Folder")
 		folder.Parent = workspace
-		local place = ArenaPlace.build(center or CENTER, folder, { light = false })
+		local o = options or {}; o.light = false
+		local place = ArenaPlace.build(configuration or OLD, center or CENTER, folder, o)
 		local ok, result = pcall(run, place, folder)
 		place:clear()
 		local left = #folder:GetDescendants()
@@ -71,15 +76,15 @@ return function(t)
 	t.test("place: from every gate to the middle the way is clear for the Colossus, and level", function()
 		with(function(place, folder)
 			local wide, high = WIDE / 2, HIGH
-			expect.truthy(ArenaPlan.PATH * 2 >= 2 * Kit.get("Colossus").radius + 1.5, "room for its legs")
+			expect.truthy(PATH * 2 >= 2 * Kit.get("Colossus").radius + 1.5, "room for its legs")
 			expect.equal(#place.gates, 4)
 			for i, g in place.gates do
 				for _, p in parts(folder) do
 					local low, up = span(p, g.frame)
-					if p.CanCollide and p.Name ~= "Bar" and up.Y > 0.1 and low.Y < high and low.X < wide and up.X > -wide and low.Z < ArenaPlan.DEEP + ArenaPlan.CHAMBER.Z - 1 and up.Z > -ArenaPlan.INSIDE then
+					if p.CanCollide and p.Name ~= "Bar" and up.Y > 0.1 and low.Y < high and low.X < wide and up.X > -wide and low.Z < DEEP + CHAMBER.Z - 1 and up.Z > -INSIDE then
 						error(`{p.Name} stands in the way from gate {i}`)
 					end
-					if p.Transparency < 1 and up.Y > 0.15 and up.Y < 0.5 and math.abs((low.X + up.X) / 2) < wide and up.Z > -ArenaPlan.INSIDE and low.Z < 0 then error(`{p.Name} is a step`) end
+					if p.Transparency < 1 and up.Y > 0.15 and up.Y < 0.5 and math.abs((low.X + up.X) / 2) < wide and up.Z > -INSIDE and low.Z < 0 then error(`{p.Name} is a step`) end
 				end
 			end
 		end)
@@ -92,7 +97,7 @@ return function(t)
 				local out = ((a.position - CENTER.Position) * Vector3.new(1, 0, 1)).Magnitude
 				expect.truthy(out > 12, "the middle is empty")
 				if a.top then
-					behind = math.min(behind, ArenaPlan.INSIDE - out - a.radius)
+					behind = math.min(behind, INSIDE - out - a.radius)
 					expect.near((a.top.Position - a.position).Y, a.height, 1e-3)
 				end
 				for j = i + 1, #place.solids do
@@ -124,7 +129,7 @@ return function(t)
 					places[i] = places[i] or { men = {}, large = 0 }
 					local at = g.frame:PointToObjectSpace(p.CFrame.Position)
 					local room = if p:GetAttribute(Places.LARGE) then 3 else 1.1
-					expect.truthy(at.Z - room > 3 and at.Z + room < ArenaPlan.DEEP + ArenaPlan.CHAMBER.Z and math.abs(at.X) + room < ArenaPlan.CHAMBER.X / 2, "not in the chamber")
+					expect.truthy(at.Z - room > 3 and at.Z + room < DEEP + CHAMBER.Z and math.abs(at.X) + room < CHAMBER.X / 2, "not in the chamber")
 					expect.near(p.CFrame.LookVector:Dot(g.frame.LookVector), 1, 1e-3)
 					if p:GetAttribute(Places.LARGE) then places[i].large += 1 else
 						for _, other in places[i].men do expect.truthy((other - p.CFrame.Position).Magnitude >= 6, "two men in one place") end
@@ -138,11 +143,228 @@ return function(t)
 		end)
 	end)
 
+	t.test("place: The Old Ring stands as it did before there were configurations, to the thousandth of a stud", function()
+		return with(function(place, folder)
+			local wanted = {}
+			for line in require(game:GetService("ServerStorage").UnitTest.OldRing):gmatch("[^\n]+") do
+				local words = line:split(" ")
+				local name = table.remove(words, 1)
+				local row = {}
+				for i, word in words do row[i] = tonumber(word) end
+				wanted[name] = wanted[name] or {}
+				table.insert(wanted[name], row)
+			end
+			local count, worst = 0, 0
+			local function compare(name, cf, size)
+				local at = CENTER:ToObjectSpace(cf)
+				local has = {}
+				for _, v in { at.Position, at.RightVector, at.UpVector, size } do for _, axis in { "X", "Y", "Z" } do table.insert(has, v[axis]) end end
+				local best, least = nil, math.huge
+				for i, row in wanted[name] or {} do
+					local off = 0
+					for k = 1, 12 do off = math.max(off, math.abs(row[k] - has[k])) end
+					if off < least then best, least = i, off end
+				end
+				if least > 2e-3 then error(`{name} at {at.Position} stood nowhere near, {least} off`, 0) end
+				table.remove(wanted[name], best)
+				count += 1; worst = math.max(worst, least)
+			end
+			local NEWER = { SideDoor = true, Cell = true } -- doors on the diagonals, which came later and stay shut here
+			local LOOKS = { RingFloor = true, Chamber = true } -- made of the same parts as before, which stood there one by one
+			local function walk(parent)
+				for _, d in parent:GetChildren() do
+					if d:IsA("BasePart") then
+						if d.Name ~= "Origin" then compare(d.Name, d.CFrame, d.Size) end
+					elseif NEWER[d.Name] then continue
+					elseif d.ClassName == "Folder" or d == place.model or LOOKS[d.Name] then walk(d)
+					else
+						compare(d.Name, d.PrimaryPart.CFrame, Vector3.zero)
+						for _, c in d:GetChildren() do if c:IsA("BasePart") and c.Transparency == 1 and c.Name ~= "Origin" then compare(c.Name, c.CFrame, c.Size) end end
+					end
+				end
+			end
+			walk(folder)
+			for name, rows in wanted do
+				for i = #rows, 1, -1 do -- in place of the doors there were walls
+					if name == "Wall" and math.abs(math.abs(rows[i][1]) - math.abs(rows[i][3])) < 1e-2 then table.remove(rows, i); count += 1 end
+				end
+				if #rows > 0 then error(`{#rows} of {name} are missing`) end
+			end
+			expect.equal(count, 141)
+			-- those who choose go by the order
+			for i, s in place.starts do
+				local turn = CENTER * CFrame.Angles(0, (i - 1) // 2 * math.pi / 2, 0) * CFrame.new(if i % 2 == 1 then -4 else 4, 0, 10)
+				expect.near((s.Position - turn.Position).Magnitude, 0, 1e-3)
+			end
+			for i, g in place.gates do expect.near((g.frame.Position - (CENTER * CFrame.Angles(0, (i - 1) * math.pi / 2, 0) * CFrame.new(0, 0, INSIDE)).Position).Magnitude, 0, 1e-3) end
+			local pillars, breaks = 0, 0
+			for _, s in place.solids do
+				if s.top then pillars += 1; expect.equal(s.piece, "Pillar"); expect.near(s.height, 12, 1e-6); expect.near(s.radius, 4.95, 1e-2) end
+				if s.breaks then breaks += 1; expect.near(s.radius, 4.866, 1e-3); expect.near(s.height, 5, 1e-3) end
+			end
+			expect.equal(#place.solids, 20); expect.equal(pillars, 4); expect.equal(breaks, 8)
+			return string.format("%d things, at most %.4f studs off", count, worst)
+		end)
+	end)
+
+	t.test("place: built and cleared fifty times, it leaves nothing: no instance, no solid, no light", function()
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local lighting = if t.here then nil else game:GetService("Lighting")
+		local before = if lighting then #lighting:GetChildren() else 0
+		local slowest, built = 0, 0
+		for i = 1, 50 do
+			local budget = if i % 10 == 0 then 1e-3 else nil -- some of them over many frames
+			local started = os.clock()
+			local place = ArenaPlace.build(OLD, CENTER * CFrame.new(i % 3 * 5, 0, 0), folder, { light = if lighting then nil else false, budget = budget })
+			if not budget then slowest = math.max(slowest, os.clock() - started) end
+			local count = #folder:GetDescendants()
+			if built > 0 then expect.equal(count, built, "not the same arena") end
+			built = count
+			place:open(1); place:struck({ kind = "Wall", point = barricade(place).position + Vector3.new(0, 2.5, 0), direction = Vector3.xAxis, power = 1 })
+			place:step(DT, { body(CENTER.Position) })
+			expect.truthy(#parts(place.loose) > 0, "splinters fly")
+			place:clear(budget)
+			expect.equal(#folder:GetDescendants(), 0, `left after {i} times`)
+			for _, name in { "solids", "barricades", "gates", "starts", "splinters", "ground", "bodies", "last", "named", "thresholds" } do
+				if next(place[name]) ~= nil then error(`{name} is not empty`) end
+			end
+			place:step(DT, {}) -- whoever still steps it does no harm
+		end
+		if lighting then expect.equal(#lighting:GetChildren(), before) end
+		folder:Destroy()
+		return string.format("%d instances, at most %.0f ms to build", built, slowest * 1000)
+	end)
+
+	t.test("place: taken down while the next one is played in, it leaves the arena its fighters", function()
+		local folder = Instance.new("Folder")
+		local place = ArenaPlace.build(OLD, CENTER, folder, { light = false })
+		local fighters = { body(CENTER.Position) } -- the arena's own list, and not a copy
+		place:step(DT, fighters)
+		place:clear()
+		expect.equal(#fighters, 1)
+		folder:Destroy()
+	end)
+
+	t.test("place: an entrance that is not in the game is there and stays shut", function()
+		local some = table.clone(OLD)
+		some.entrances, some.closed = { OLD.entrances[2], OLD.entrances[4] }, { OLD.entrances[1], OLD.entrances[3] }
+		with(function(place, folder)
+			expect.equal(#place.gates, 2)
+			local gates, bars, spots = 0, 0, {}
+			for _, d in folder:GetDescendants() do
+				if d:HasTag(GateMotion.TAG) then gates += 1 end
+				if d.Name == "Bar" and d.CanCollide then bars += 1 end
+				if d:HasTag(Places.OPPONENT) then spots[d:GetAttribute(Places.GATE)] = true end
+			end
+			expect.equal(gates, 4); expect.equal(bars, 4); expect.equal(#spots, 2)
+			expect.near((place.gates[1].frame.Position - (CENTER * OLD.entrances[2].at).Position).Magnitude, 0, 1e-3, "in the order of the configuration")
+			place:open(2); expect.equal(place:shut(2), false)
+		end, nil, some)
+	end)
+
+	-- Entrances are for opponents.
+	t.test("fence: it stops the capsule of a player at every threshold and no ray of anybody else; the numbers say the same", function()
+		if not t.here then return "groups are the server's; see Studio" end
+		local PlayerBinding = require(Lab.Net.PlayerBinding)
+		PlayerBinding.setupCollisions()
+		local Obstacles = require(Lab.Obstacles)
+		local options = { fence = PlayerBinding.FENCE_GROUP, group = PlayerBinding.VOXEL_GROUP }
+		with(function(place, folder)
+			for i, g in place.gates do
+				place:open(i); g.bar.CanCollide, g.bar.CanQuery = false, false
+				t.here.look(folder)
+				local from, to = (g.frame * CFrame.new(3, 2, -6)).Position, (g.frame * CFrame.new(3, 2, 10)).Position
+				local point = Obstacles.hit(from, to, {}, PlayerBinding.CAPSULE_GROUP)
+				expect.truthy(point, "a capsule walks in"); expect.near(g.frame:PointToObjectSpace(point).Z, 0, 1e-3)
+				expect.truthy(Obstacles.hit(from, to, {}, PlayerBinding.RIDE_GROUP), "a roll goes in")
+				expect.equal(Obstacles.hit(from, to, {}, PlayerBinding.VOXEL_GROUP), nil, "an opponent, a blade or its Route"); expect.equal(Obstacles.hit(to, from, {}, PlayerBinding.VOXEL_GROUP), nil, "on the way out")
+				expect.equal(Obstacles.hit(from, to, {}, nil), nil, "the camera, or whoever looks for ground")
+				expect.equal(place:holds((g.frame * CFrame.new(3, 3, -0.6)).Position), true, "right before it"); expect.equal(place:holds((g.frame * CFrame.new(3, 3, 0.2)).Position), false)
+				expect.equal(place:holds((g.frame * CFrame.new(0, 3, 20)).Position), false, "in the chamber")
+			end
+			for _, s in place.starts do expect.equal(place:holds(s.Position), true) end
+			for a = 0, 2 * math.pi, 0.05 do -- up to the walls everything is theirs, as before
+				expect.equal(place:holds((CENTER * CFrame.Angles(0, a, 0) * CFrame.new(0, 3, INSIDE - 1)).Position), true)
+				expect.equal(place:holds((CENTER * CFrame.Angles(0, a, 0) * CFrame.new(0, 3, INSIDE + 2)).Position), false)
+			end
+		end, nil, nil, options)
+		-- an edge without walls: all the way round, whichever way the corners go
+		for _, reversed in { false, true } do
+			local bare = table.clone(OLD)
+			bare.within, bare.edge = { Vector3.new(-30, 0, -20), Vector3.new(30, 0, -20), Vector3.new(24, 0, 20), Vector3.new(-30, 0, 20) }, "Fence"
+			if reversed then bare.within = { bare.within[4], bare.within[3], bare.within[2], bare.within[1] } end
+			bare.items, bare.obstacles, bare.entrances, bare.closed = {}, {}, {}, {}
+			with(function(place, folder)
+				t.here.look(folder)
+				for a = 0, 2 * math.pi, 0.03 do
+					local way = CENTER:VectorToWorldSpace(Vector3.new(math.sin(a), 0, math.cos(a)))
+					local from = CENTER.Position + Vector3.yAxis * 3
+					local point = Obstacles.hit(from, from + way * 60, {}, PlayerBinding.CAPSULE_GROUP)
+					expect.truthy(point, `a gap at {a}`)
+					expect.equal(Obstacles.hit(from, from + way * 60, {}, PlayerBinding.VOXEL_GROUP), nil)
+					expect.equal(place:holds(point - way * 1.5), true, "before the fence"); expect.equal(place:holds(point + way * 0.5), false, "behind it")
+				end
+			end, nil, bare, options)
+			bare.edge = "Drop"
+			with(function(place) expect.equal(#place.fences:GetChildren(), 0); expect.equal(place:holds(CENTER.Position + Vector3.xAxis * 100), true, "whoever falls, falls") end, nil, bare, options)
+		end
+		t.here.look(Instance.new("Folder"))
+	end)
+
+	t.test("ground: slabs at two heights with a ramp between them carry a body up; it stops at an edge that is too high", function()
+		if not t.here then return "see Studio" end
+		local Arena, Legs = require(Lab.Arena), require(Lab.Legs)
+		local high = table.clone(OLD)
+		high.items, high.obstacles, high.entrances, high.closed = {}, {}, {}, {}
+		local lean = math.atan2(5, 15)
+		high.ground = {
+			{ at = CFrame.identity, size = Vector3.new(60, 4, 60) },
+			{ at = CFrame.new(0, 5, -20), size = Vector3.new(20, 5, 14), look = "Sand" },
+			{ at = CFrame.new(0, 2.5, -5.5) * CFrame.Angles(lean, 0, 0), size = Vector3.new(8, 1, math.sqrt(250)) },
+		}
+		return with(function(place, folder)
+			expect.equal(#place.ground, 3); expect.equal(#folder:GetChildren(), 4)
+			for i, slab in high.ground do
+				local top = place.ground[i].CFrame * CFrame.new(0, slab.size.Y / 2, 0)
+				expect.near((top.Position - (place.center * slab.at).Position).Magnitude, 0, 1e-3, "its upper face")
+			end
+			t.here.look(folder)
+			local bodies = Instance.new("Folder"); bodies.Parent = workspace
+			local arena = Arena.new(bodies, { looseCubes = false })
+			local f = arena:spawn({ kit = Kit.get("Player"), frame = place.center * CFrame.new(0, 0, 8), weapon = "Longsword" })
+			local legs = Legs.new(f.character, { exclude = arena.walls, group = arena.group })
+			local function seconds(n, way) legs:steer(place.center:VectorToWorldSpace(way), nil); for _ = 1, n * 60 do arena:step(DT) end; return place.center:PointToObjectSpace(f.character.now.frame.Position) end
+			local at = seconds(2.8, Vector3.new(0, 0, -1))
+			expect.near(at.Y, 5, 0.05, `up there, at {at}`)
+			at = seconds(3, Vector3.new(1, 0, 0))
+			expect.near(at.Y, 5, 0.05, "it does not walk off a platform 5 high"); expect.truthy(at.X > 8 and at.X <= 10, `{at}`)
+			local stood = at.X
+			arena:clear(); bodies:Destroy()
+			t.here.look(Instance.new("Folder"))
+			return string.format("stops %.1f studs before the edge", 10 - stood)
+		end, CFrame.new(0, 300, 900), high)
+	end)
+
+	t.test("configure: a pit that is not in the game is closed", function()
+		local plug = { at = CFrame.new(5, 0, 5), size = Vector3.new(6, 1, 6) }
+		local pit = { id = "Pit1", kind = "Pit", at = CFrame.new(5, 0, 5), size = Vector3.new(6, 6, 6), plug = plug }
+		local layout = table.clone(Colosseum.layouts[1])
+		layout.name, layout.ground = "Pits", Colosseum.ground
+		layout.traps = { { name = "Plain", of = {}, least = 0, most = 0, danger = 0 }, { name = "Pits", of = { pit }, least = 1, most = 1, danger = 0.3 }, { name = "More", of = { pit }, least = 1, most = 1, danger = 0.3 } }
+		local definition = table.clone(Colosseum)
+		definition.layouts = { layout }
+		local plain = Configure.of(definition, "Pits")
+		expect.equal(#plain.ground, 2, "once, although two sets have it"); expect.equal(plain.ground[2], plug)
+		expect.equal(#Colosseum.ground, 1, "the definition is nobody's to write in")
+		layout.traps = { layout.traps[2], layout.traps[1] }
+		expect.equal(#Configure.of(definition, "Pits").ground, 1, "and open where it is")
+	end)
+
 	-- Which share of a gate's opening is seen from a point, past everything that stands about.
 	local function seen(place, g, eye)
 		local boxes = {}
 		for _, p in parts(place.model) do
-			if p.CanCollide and p.CFrame.Position.Y < CENTER.Y + 9 and (p.CFrame.Position - CENTER.Position).Magnitude < ArenaPlan.INSIDE - 3 then table.insert(boxes, p) end
+			if p.CanCollide and p.CFrame.Position.Y < CENTER.Y + 9 and (p.CFrame.Position - CENTER.Position).Magnitude < INSIDE - 3 then table.insert(boxes, p) end
 		end
 		expect.equal(#boxes, 20)
 		local free, all = 0, 0
@@ -300,7 +522,7 @@ return function(t)
 				for _, d in folder:GetDescendants() do if d:HasTag(tag) then table.insert(out, d) end end
 				return out
 			end
-			expect.equal(#find(GateMotion.TAG), 4); expect.equal(#find(GateMotion.GLOW), 8)
+			expect.equal(#find(GateMotion.TAG), 8); expect.equal(#find(GateMotion.GLOW), 8)
 			local heard, dust = {}, 0
 			local function played(name) local n = 0; for _, h in heard do if h == name then n += 1 end end; return n end
 			local bars = place.gates[1].model.Grille

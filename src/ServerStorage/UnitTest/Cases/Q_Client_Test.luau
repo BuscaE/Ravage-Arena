@@ -83,6 +83,20 @@ return function(t)
 		expect.truthy(first, "the blade touched")
 	end)
 
+	t.test("client: your blade goes through a friend and whoever is safe without a sound", function()
+		for _, case in { { "Players", nil, false }, { nil, true, false }, { nil, nil, true } } do
+			local world, feel = scene()
+			world:motion({ seq = 1, time = 10, records = {} }, 10)
+			world:render(10); feel:frame(1 / 60)
+			local own, other = world.fighters[1], world.fighters[2]
+			own.side, other.side, other.safe = "Players", case[1], case[2]
+			for _, s in other.samples do s.pos = Vector3.new(0, 0, -2.6) end
+			expect.truthy(world:predict("Slash", 0, 10))
+			for i = 1, 60 do world:render(10 + i / 60); feel:frame(1 / 60) end
+			expect.equal(feel.tracks[1].touched[2] ~= nil, case[3], `{case[1]}, safe {case[2]}`)
+		end
+	end)
+
 	t.test("client: a guard goes up and comes down with the key, and the server's word on it moves the blade over", function()
 		local world = scene()
 		world:motion({ seq = 1, time = 10, records = {} }, 10); world:render(10)

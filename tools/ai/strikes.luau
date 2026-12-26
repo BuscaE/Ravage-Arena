@@ -1,6 +1,7 @@
 -- What one blow does to a standing Player, by move, pitch, yaw off the middle and gap: the source of the strike tables in
 -- Strikes. tools/ai/run.sh strikes out.txt 6 kit=Gladiator weapon=Gladius tempo=1.4 walk=0; python tools/ai/strikes.py out.txt
 -- target=Brute: what a blow does to somebody else than the Player. walk: 0 = they stand; else the share of their speed at which they come, and the gap is the one when the blow is live.
+-- yaws=-90,90: other angles than the usual ones.
 local SHARD, SHARDS = __K__, __N__
 local Lab = game:GetService("ServerStorage").VoxelLab
 local Core = game:GetService("ReplicatedStorage").VoxelCore
@@ -14,7 +15,8 @@ local moves = {}
 for _, id in Weapons.get(weapon).openers do table.insert(moves, id) end
 table.sort(moves)
 local i = 0
-for _, move in moves do for _, pitch in { -0.6, -0.4, -0.2, 0 } do for _, yaw in { -35, -20, 0, 20 } do for gap = 2.6, 8.6, 0.6 do
+for _, move in moves do for _, pitch in (if ("__pitch__"):find("^__") then { -0.6, -0.4, -0.2, 0 } else { tonumber("__pitch__") :: number }) do for _, yaw in (if ("__yaws__"):find("^__") then { -35, -20, 0, 20 } else (("__yaws__"):split(",") :: { any })) do
+	yaw = tonumber(yaw) :: number for gap = 2.6, 8.6, tonumber("__step__") or 0.6 do
 	i += 1
 	if i % SHARDS ~= SHARD - 1 then continue end
 	local arena = Arena.new(folder(), { hidden = folder() })

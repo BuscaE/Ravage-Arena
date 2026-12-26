@@ -166,6 +166,13 @@ function CombatState.rollable(a: Pose.Action?, t: number, advance: number?): boo
 	return t + 1e-9 >= a.startup + move.active + ROLL_FROM * move.recovery
 end
 
+-- Whether the blows of one fighter go past another, as if nobody stood there: they are on one side, or the other is safe.
+-- The one rule for the arena and for what a client shows before the arena has spoken.
+export type Party = { id: number, side: string?, safe: boolean? }
+function CombatState.spares(by: Party, on: Party): boolean
+	return by.id ~= on.id and (on.safe == true or (by.side ~= nil and by.side == on.side))
+end
+
 -- Nothing can hit the body at this time of its action: in the window of a roll, and while a dash carries it. It follows from
 -- the action alone, so nothing has to be switched off again and nothing can be left on.
 function CombatState.evading(a: Pose.Action?, t: number): boolean
