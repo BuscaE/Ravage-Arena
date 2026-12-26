@@ -3,7 +3,6 @@
 return {
 	name = "HallWindow",
 	points = {
-		Lamp = { 0, 19, 7 },
 	},
 	parts = {
 		{ name = "BodyLow", shape = "Block", size = { 24, 8, 4 }, cf = { 0, 4, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 122, 124, 126 }, material = "Concrete", solid = true },
@@ -20,11 +19,11 @@ return {
 		{ name = "RoomRoof", shape = "Block", size = { 30, 1, 14 }, cf = { 0, 23.5, 11, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
 		{ name = "RoomSide", shape = "Block", size = { 1, 18, 14 }, cf = { -14.4, 15, 11, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
 		{ name = "RoomSide", shape = "Block", size = { 1, 18, 14 }, cf = { 14.4, 15, 11, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
-		{ name = "Wheel", shape = "Cylinder", size = { 1.6, 12, 12 }, cf = { -4.5, 14, 11, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 62, 84, 82 }, material = "Metal", group = "Wheel" },
+		{ name = "Wheel", shape = "Cylinder", size = { 1.6, 12, 12 }, cf = { -4.5, 14, 11, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 52, 100, 88 }, material = "Metal", group = "Wheel" },
 		{ name = "Hub", shape = "Cylinder", size = { 2.2, 3, 3 }, cf = { -4.5, 14, 11, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 118, 130 }, material = "Metal", group = "Wheel" },
 		{ name = "Spoke1", shape = "Block", size = { 0.9, 11.4, 1.9 }, cf = { -4.5, 14, 11, 0.93969, -0.34202, 0, 0.34202, 0.93969, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal", group = "Wheel" },
 		{ name = "Spoke2", shape = "Block", size = { 0.9, 11.4, 1.9 }, cf = { -4.5, 14, 11, -0.34202, -0.93969, 0, 0.93969, -0.34202, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal", group = "Wheel" },
-		{ name = "Engine", shape = "Block", size = { 8, 9, 6 }, cf = { 7, 11.5, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 62, 84, 82 }, material = "Metal" },
+		{ name = "Engine", shape = "Block", size = { 8, 9, 6 }, cf = { 7, 11.5, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal" },
 		{ name = "EngineHead", shape = "Block", size = { 6, 2.4, 4 }, cf = { 7, 17.2, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "Axle", shape = "Cylinder", size = { 12, 1.2, 1.2 }, cf = { 1, 14, 12.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal" },
 		{ name = "Pilaster", shape = "Block", size = { 3, 26, 1.6 }, cf = { 12, 13, -0.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 146, 147, 146 }, material = "Concrete", solid = true },

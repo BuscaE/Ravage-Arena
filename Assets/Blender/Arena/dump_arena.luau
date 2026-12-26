@@ -74,10 +74,10 @@ for _, d in folder:GetDescendants() do
 			local color = d.Color
 			table.insert(out, `\{ name = "{d.Name}", shape = "{shape}", size = \{ {s.X}, {s.Y}, {s.Z} \}, cf = \{ {table.concat(c, ", ")} \}, color = \{ {math.round(color.R * 255)}, {math.round(color.G * 255)}, {math.round(color.B * 255)} \}, material = "{d.Material.Name}"{if d.CastShadow then "" else ", shadow = false"} \},`)
 		end
-	elseif d:IsA("PointLight") then
+	elseif d:IsA("PointLight") or d:IsA("SpotLight") then
 		lamps += 1
 		local p = (d.Parent.Parent.CFrame * d.Parent.CFrame).Position
-		table.insert(out, `-- LAMP {p.X} {p.Y} {p.Z}`)
+		table.insert(out, `-- LAMP {p.X} {p.Y} {p.Z} {d.Range} {d.Brightness} {d.Color.R} {d.Color.G} {d.Color.B} {if d:IsA("SpotLight") then d.Angle else 0}`)
 	end
 end
 for _, e in definition.entrances do -- rooms in the dark: their middle, half their size

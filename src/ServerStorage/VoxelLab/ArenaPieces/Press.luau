@@ -16,7 +16,7 @@ return {
 		{ name = "Crown", shape = "Block", size = { 12, 3, 12 }, cf = { 0, 18.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "CrownBand", shape = "Block", size = { 12.4, 0.8, 12.4 }, cf = { 0, 18.4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal" },
 		{ name = "Plate", shape = "Block", size = { 8.8, 1.8, 8.8 }, cf = { 0, 9.9, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal", group = "Head" },
-		{ name = "Block", shape = "Block", size = { 6.4, 2.4, 6.4 }, cf = { 0, 12, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 62, 84, 82 }, material = "Metal", group = "Head" },
+		{ name = "Block", shape = "Block", size = { 6.4, 2.4, 6.4 }, cf = { 0, 12, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal", group = "Head" },
 		{ name = "Piston", shape = "Cylinder", size = { 13, 2.6, 2.6 }, cf = { 0, 19.7, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 146, 147, 146 }, material = "Metal", group = "Head" },
 	},
 }

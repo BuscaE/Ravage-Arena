@@ -263,6 +263,23 @@ return function(t)
 	end)
 
 	-- Entrances are for opponents.
+	t.test("place: behind an entrance that stays shut there is a room only if one sees it", function()
+		for name, want in { Colosseum = { Chamber = 4, Cell = 0 }, Underground = { DockRoom = 1, ServiceRoom = 0 } } do
+			local c = table.clone(Configure.of(require(Lab.Arenas[name])))
+			c.closed = table.clone(c.closed)
+			for i = #c.entrances, 2, -1 do table.insert(c.closed, c.entrances[i]) end -- only the first one opens
+			c.entrances = { c.entrances[1] }
+			with(function(place)
+				for room, count in want do
+					local n = 0
+					for _, m in place.model:GetChildren() do if m.Name == room then n += 1 end end
+					expect.equal(n, count, room)
+				end
+				expect.equal(#place.thresholds, #c.closed + 1, "nobody gets in anyway")
+			end, nil, c)
+		end
+	end)
+
 	t.test("fence: it stops the capsule of a player at every threshold and no ray of anybody else; the numbers say the same", function()
 		if not t.here then return "groups are the server's; see Studio" end
 		local PlayerBinding = require(Lab.Net.PlayerBinding)

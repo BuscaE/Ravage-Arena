@@ -240,6 +240,47 @@ return function(t)
 		return why
 	end)
 
+	t.test("server: what a player's own blows and guard do is counted: limbs once each, parries, and nothing for a limb lost otherwise", function()
+		local P = play("Duel")
+		local ok, why = pcall(function()
+			local a, b = P.join("a"), P.join("b")
+			expect.truthy(P.run(12, function() return P.phase() == "Fight" end)); P.run(0.2)
+			local G, arena = P.game, P.game.arena
+			local me, tally = G.binding:fighterOf(a.player), G.host.session.tally.entries
+			local function before(weapon)
+				return arena:spawn({ kit = me.character.kit, kitName = "Player", frame = me.character.now.frame * CFrame.new(0, 0, -3.5) * CFrame.Angles(0, math.pi, 0), weapon = weapon })
+			end
+			-- blows that take arms and legs
+			local taken, dead = 0, 0
+			for _, move in { "Backslash", "Slash", "Chop" } do
+				local other = before("Longsword"); P.run(0.2)
+				for _ = 1, 3 do
+					if other.status.alive then arena:request(me, { kind = "Attack", move = move, pitch = 0.3 }, 0.001); P.run(1.6) end
+				end
+				for _, works in other.status.limbs do taken += if works then 0 else 1 end
+				dead += if other.status.alive then 0 else 1
+				arena:remove(other); P.run(0.2)
+			end
+			expect.truthy(taken > 0, "a limb was taken"); expect.equal(tally[a.player.UserId].limbs, taken); expect.equal(tally[a.player.UserId].kills, dead)
+			-- a guard raised as the blow comes
+			local met, impact = 0, arena.listener.impact
+			arena.listener.impact = function(e) met += if e.kind == "Parried" and e.on == me.id then 1 else 0; impact(e) end
+			for i = 1, 12 do
+				local other = before("Longsword"); P.run(0.3)
+				arena:request(other, { kind = "Attack", move = "Slash", pitch = 0 }); P.run(0.1 + i * 0.04)
+				arena:request(me, { kind = "GuardUp", move = "Left", pitch = 0 }, 0.001); P.run(0.8)
+				arena:request(me, { kind = "GuardDown" }, 0.001); arena:remove(other); P.run(0.6)
+				if met > 1 then break end
+			end
+			expect.truthy(met > 0, "one was parried"); expect.equal(tally[a.player.UserId].parries, met); expect.equal(tally[b.player.UserId].parries, 0)
+			G.probe("cut", G.binding:fighterOf(b.player).id, "LeftForearm"); P.run(0.2); expect.equal(tally[a.player.UserId].limbs, taken, "nobody's")
+			return `{taken} limbs, {dead} felled, {met} parried`
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
 	t.test("server: free for all: far from the others, back after four seconds and safe then, and it goes on when somebody leaves", function()
 		local P = play("FreeForAll")
 		local ok, why = pcall(function()

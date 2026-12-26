@@ -36,6 +36,7 @@ type Fields = {
 	used: boolean, -- the arena that stands has seen a match
 	changing: boolean, -- another one is being built
 	coming: Schema.Configuration?, -- it, as soon as it is chosen
+	lost: { [any]: { [string]: boolean } }, -- body -> its limbs that no longer work
 }
 
 local Host = {}
@@ -196,6 +197,7 @@ end
 function Host.new(options: Options): Host
 	local self: Host = setmetatable({
 		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, venue = Venue.new(Random.new():NextInteger(1, 1e6)), source = nil, used = false, changing = false, coming = nil,
+		lost = setmetatable({}, { __mode = "k" }) :: any,
 	} :: Fields, Host)
 	self.session = Session.new({
 		now = function(): number
@@ -259,7 +261,7 @@ end
 function Host.returns(self: Host, fallen: number, player: Player): boolean
 	return self.session:returns(player.UserId, fallen)
 end
-function Host.stance(self: Host, player: Player): (string?, boolean)
+function Host.stance(self: Host, player: Player): (string?, boolean, boolean)
 	return self.session:stance(player.UserId)
 end
 
@@ -306,9 +308,26 @@ local function idOf(self: Host, fighter: any): number?
 end
 
 function Host.damaged(self: Host, f: any, by: number?)
-	local b = if by then self.binding.byId[by] else nil
+	local lost, taken = self.lost[f] or {}, 0
+	self.lost[f] = lost
+	for name, works in f.status.limbs do
+		if not works and not lost[name] then
+			lost[name] = true
+			taken += 1
+		end
+	end
+	local b = if by and by ~= f.id then self.binding.byId[by] else nil
 	if b then
 		self.session:wounded(f, b.player.UserId)
+		self.session:maimed(b.player.UserId, taken)
+	end
+end
+
+-- What a weapon has met.
+function Host.impact(self: Host, e: { kind: string, on: number?, [any]: any })
+	local b = if e.kind == "Parried" and e.on then self.binding.byId[e.on] else nil
+	if b then
+		self.session:parried(b.player.UserId)
 	end
 end
 
