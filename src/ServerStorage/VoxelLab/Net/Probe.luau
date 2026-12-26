@@ -11,8 +11,8 @@
 -- puts an opponent of that kind so many studs in front of the first player, looking at them; it belongs to no wave.
 --     return game.ServerStorage.CombatProbe:Invoke("order", <fighter id>, "Seize")
 -- has a fighter begin a move now, whatever its mind would do ("calm" keeps the minds quiet).
---     return game.ServerStorage.CombatProbe:Invoke("wear", "Sample")
--- puts all players into this skin, each in a new body; without a name out of it.
+--     return game.ServerStorage.CombatProbe:Invoke("wear", "Sample", "SampleSword")
+-- puts all players into this skin, each in a new body, and gives their weapon this look; without names out of both.
 --     return game.ServerStorage.CombatProbe:Invoke("model", 6, "Sample")
 -- puts a player's body in this skin so many studs in front of the first player. Nobody moves it, and it can be cut.
 
@@ -207,11 +207,14 @@ function Probe.bring(arena: any, director: any, studs: number, kind: string?): s
 	return "no player stands"
 end
 
-function Probe.wear(binding: any, skin: string?): string
+function Probe.wear(binding: any, skin: string?, look: string?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
-	local names = {}
+	local names, looks = {}, {}
+	if look then
+		looks[(require :: any)(ReplicatedStorage.VoxelCore.WeaponLooks:FindFirstChild(look)).weapon] = look
+	end
 	for _, player in Players:GetPlayers() do
-		binding:dress(player, { skin = skin })
+		binding:dress(player, { skin = skin, looks = looks })
 		binding:respawn(player)
 		local f = binding:fighterOf(player)
 		table.insert(names, `{player.Name}: {if f then f.skin or "plain" else "no body"}`)

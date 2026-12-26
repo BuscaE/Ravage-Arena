@@ -295,7 +295,7 @@ if RunService:IsStudio() then
 			return Probe.bring(arena, scene.director, id :: any, bone)
 		end
 		if what == "wear" then
-			return Probe.wear(binding, id :: any)
+			return Probe.wear(binding, id :: any, bone)
 		end
 		if what == "model" then
 			return Probe.model(arena, id, bone)

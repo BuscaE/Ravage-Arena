@@ -38,7 +38,7 @@ return function(t)
 		})
 		S.join("me", latency)
 		local c = S.clients.me
-		for _ = 1, 20 do S.step() end
+		for _ = 1, 8 do S.step() end
 		c.world.yourId = 1 -- blows are your own: shown as soon as you hear of them
 		return S, c
 	end
@@ -83,11 +83,12 @@ return function(t)
 	end)
 
 	t.test("adorn: an ornament goes when any one cell under it is cracked, cut open or gone, and only then", function()
-		for i, o in dress.ornaments do
-			local how = { crack = 20, gone = 255, beside = 255 }
-			for what, power in how do
-				local S, c = session(0, { "Sample" })
-				local victim = S.fighters[1]
+		for what, power in { crack = 20, gone = 255, beside = 255 } do
+			local skins = {}
+			for i in NAMES do skins[i] = "Sample" end
+			local S, c = session(0, skins) -- a body for each ornament
+			for i, o in dress.ornaments do
+				local victim = S.fighters[i]
 				local grid = victim.character.structure.grid
 				local target = o.on[1 + (i * 7) % #o.on]
 				if what == "beside" then -- the neighbour of a host that is none itself: the host becomes a cut surface
@@ -99,10 +100,10 @@ return function(t)
 					end
 				end
 				strike(S, victim, { target }, power)
-				S.step()
-				expect.equal(on(c.world.fighters[victim.id]), without(o.spec.name), `{what}: {o.spec.name}`)
-				S.destroy()
 			end
+			S.step()
+			for i, name in NAMES do expect.equal(on(c.world.fighters[S.fighters[i].id]), without(name), `{what}: {name}`) end
+			S.destroy()
 		end
 		-- far from all of them nothing happens
 		local S, c = session(0, { "Sample" })

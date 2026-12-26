@@ -17,10 +17,11 @@ return function(t)
 			local function hung() local f, n = P.own(), 0; for _ in if f and f.adorn then f.adorn.hung else {} do n += 1 end; return n end
 			expect.equal(P.fighter().skin, nil); expect.equal(hung(), 0)
 			local before = P.fighter().id
-			expect.equal(P.game.probe("wear", "Sample"), "me: Sample")
+			expect.equal(P.game.probe("wear", "Sample", "SampleSword"), "me: Sample")
 			P.run(0.5)
 			expect.truthy(P.fighter().id ~= before, "a new body")
 			expect.equal(P.own().kit.skin, "Sample"); expect.equal(hung(), ornaments)
+			expect.equal(P.own().weapon:GetAttribute("Look"), "SampleSword")
 			-- the next body wears it too
 			P.game.probe("cut", P.fighter().id, "Neck")
 			expect.truthy(P.run(12, function() return P.own() ~= nil and P.fighter().status.alive and hung() == ornaments end), "back in the same skin")
