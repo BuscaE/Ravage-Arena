@@ -147,15 +147,19 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 	local parent = if standing and self.hidden then self.hidden else self.folder
 	-- Nobody sees or touches the server's hidden standing bodies as parts, so they have none.
 	local mode: VoxelView.Mode = if parent == self.hidden then "Bare" else self.mode
-	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, mode, standing, if isFragment then parent else nil, poses, self.options.collisionGroup)
+	local view = VoxelView.new(if isFragment then `Fragment_{id}` else `Structure_{id}`, corner, mode, standing, nil, poses, self.options.collisionGroup)
 	local proofs = if body then table.clone(body.proofs) else nil
+	if body then
+		grid.thin = table.clone(body.thin)
+		table.clear(grid.changed)
+	end
 	local s: Structure = {
 		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
 		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true, born = os.clock(),
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
 		sample = nil, place = nil, reach = 0, stepDt = 1 / 60,
 	}
-	if not isFragment then
+	if not isFragment then -- else resolve gives it its parts and puts it into the world
 		view:cover(grid, grid:occupied())
 		view.model.Parent = parent
 	end
@@ -413,11 +417,17 @@ local function rigidMotion(s: Structure, cells: { number }): (Vector3, Vector3)
 		return Vector3.zero, Vector3.zero -- nothing is moving it
 	end
 	local com, vel = Vector3.zero, Vector3.zero
-	local points: { Vector3 }, speeds: { Vector3 } = {}, {}
+	local points: { Vector3 }, speeds: { Vector3 } = table.create(#cells, Vector3.zero), table.create(#cells, Vector3.zero)
+	local starts: { [number]: CFrame }, ends: { [number]: CFrame } = {}, {} -- of the bones
 	for i, idx in cells do
 		local bone, center = buffer.readu8(grid.bone, idx), grid:center(idx)
-		local p = posed(c1, p1, bone) * center
-		local v = (p - posed(c0, p0, bone) * center) / s.stepDt
+		local at = ends[bone]
+		if not at then
+			at = posed(c1, p1, bone)
+			starts[bone], ends[bone] = posed(c0, p0, bone), at
+		end
+		local p = at * center
+		local v = (p - starts[bone] * center) / s.stepDt
 		points[i], speeds[i] = p, v
 		com += p
 		vel += v
@@ -635,13 +645,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			apart = loose
 			result = Connectivity.label(grid, apart)
 		end
-		local worst: number?, worstLoad = nil, 0
-		for _, c in result.components do
-			local idx, load = Connectivity.worstBridge(grid, c, limit, if apart then result.labels else nil)
-			if load > worstLoad then
-				worst, worstLoad = idx, load
-			end
-		end
+		local worst, worstLoad = Connectivity.weakest(grid, result, limit, apart ~= nil)
 		if pass == 1 then
 			report.largestBridgeLoad = worstLoad
 		end
@@ -790,7 +794,12 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			end
 			local frag = self:spawn(fragGrid, corner * base * shift, false, true, poses, s.coreRegion)
 			frag.source = s.source
+			-- New parts are cheaper to make outside the world, parts that are in it already are cheaper to hand over inside.
+			if view.mode ~= "Bare" then
+				frag.view.model.Parent = self.folder
+			end
 			view:transfer(grid, c.cells, frag.view, fragGrid, dx, dy, dz)
+			frag.view.model.Parent = self.folder
 			local root = frag.view.root
 			root:SetNetworkOwner(nil)
 			if wasAnchored then
@@ -828,7 +837,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local stands = body.grounded
 	if s.standing and s.body then
 		local before = s.status
-		local status = Integrity.evaluate(s.body, grid, s.proofs)
+		local status = Integrity.evaluate(s.body, grid, s.proofs, body.regions)
 		s.status = status
 		for _, part in s.body.plan.parts do
 			local name = part.name
@@ -862,7 +871,19 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 		push(view.root, body.label)
 	end
 
-	s.bones = grid:boneBounds() -- shrink the sweep bounds to what is left
+	-- Shrink the sweep bounds to what is left.
+	local lost: { [number]: boolean } = {}
+	for _, idx in destroyed do
+		lost[buffer.readu8(grid.bone, idx)] = true
+	end
+	for _, c in components do
+		if c ~= body then
+			for _, idx in c.cells do
+				lost[buffer.readu8(grid.bone, idx)] = true
+			end
+		end
+	end
+	s.bones = grid:shrunk(s.bones, lost, body.cells)
 
 	-- 7. Fragment budget: crumbs, then the oldest; counted, and never a piece that was just cut off.
 	local fragments, crumbs, others = 0, {}, {}
