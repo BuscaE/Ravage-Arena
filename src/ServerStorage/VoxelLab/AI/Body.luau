@@ -2,6 +2,7 @@
 -- What an opponent knows of itself: its wounds, what it holds, what it carries, and what it could pick up.
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
+local CombatState = require(Core.CombatState)
 local Config = require(Core.Config)
 local Weapons = require(Core.Weapons)
 local Archetypes = require(script.Parent.Archetypes)
@@ -29,6 +30,15 @@ function Body.weapon(self: Mind.Mind): string?
 		return if c:holding() then c.now.weapon else nil
 	end
 	return Perception.armed(c)
+end
+
+-- What it guards with: its shield, as long as it has that and the arm for it, else what it holds.
+function Body.guards(self: Mind.Mind): Weapons.Weapon?
+	local c, status = self.fighter.character, self.fighter.status
+	return (CombatState.guards({
+		alive = status.alive, limbs = status.limbs, weapon = if c:holding() then c.now.weapon else nil, hand = c.now.hand,
+		natural = Weapons.natural(c.kit.natural, status.plates),
+	}))
 end
 
 -- Strikes are written for the right hand: the left swings them the other way round. A blow bound to one arm is written for
