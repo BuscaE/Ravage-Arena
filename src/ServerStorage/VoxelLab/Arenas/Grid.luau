@@ -22,7 +22,7 @@ type Wall = {
 	of: number?, -- the obstacle it stands for, if that one can go
 	light: boolean, -- heavy bodies do not mind it
 }
-type Layer = { top: number, under: number } -- height of a ground, and of its underside
+type Layer = { top: number, under: number, of: number } -- height of a ground, and of its underside; which slab it is
 type Flow = { goal: number, radius: number, heavy: boolean, next: { number }, dist: { number }, used: number }
 type Fields = {
 	columns: number, rows: number, left: number, near: number,
@@ -142,14 +142,14 @@ end
 -- The heights of the ground under a point, highest first, with the underside of what each belongs to.
 local function heights(ground: { Plain }, x: number, z: number): { Layer }
 	local out: { Layer } = {}
-	for _, s in ground do
+	for i, s in ground do
 		local dx, dz = x - s.x, z - s.z
 		if dx * dx + dz * dz > s.reach then
 			continue
 		end
 		local dy = -(s.ux * dx + s.uz * dz) / s.uy
 		if math.abs(dx * s.rx + dy * s.ry + dz * s.rz) <= s.hx and math.abs(dx * s.lx + dy * s.ly + dz * s.lz) <= s.hz then
-			table.insert(out, { top = s.y + dy, under = s.y + dy - s.thick })
+			table.insert(out, { top = s.y + dy, under = s.y + dy - s.thick, of = i })
 		end
 	end
 	if #out > 1 then
@@ -161,7 +161,7 @@ local function heights(ground: { Plain }, x: number, z: number): { Layer }
 end
 
 -- Can one step from a node to its neighbour, wherever in the cell one crosses? The side of a ramp is a step that grows: low at one end of
--- the cell, it may be too high at the other.
+-- the cell, it may be too high at the other. Asked for steps up, between two slabs: on a single one there is no side between them.
 local function gentle(floors: { Plain }, self: Grid, n: number, m: number): boolean
 	local dx, dz = self.x[m] - self.x[n], self.z[m] - self.z[n]
 	for side = -1, 1 do
@@ -242,6 +242,7 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 	} :: Fields, Grid)
 
 	local floors = plain(ground)
+	local on: { number } = {} -- the slab of each node
 	for row = 0, rows - 1 do
 		for column = 0, columns - 1 do
 			local x, z = self.left + (column + 0.5) * CELL, self.near + (row + 0.5) * CELL
@@ -256,6 +257,7 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 					self.count += 1
 					local n = self.count
 					self.x[n], self.y[n], self.z[n], self.cell[n], self.cost[n] = x, h.top, z, row * columns + column + 1, 0
+					on[n] = h.of
 					table.insert(here, n)
 				end
 				lid = math.min(lid, h.under)
@@ -283,6 +285,9 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 	end
 	self.to, self.from = table.create(self.count * 8, 0), table.create(self.count * 8, 0)
 	for n = 1, self.count do
+		if breathe and n % 100 == 0 then
+			breathe()
+		end
 		if self.edge[n] then
 			continue
 		end
@@ -295,7 +300,7 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 			end
 			for _, m in self.stack[k * columns + i + 1] do
 				local rise = self.y[m] - self.y[n]
-				if rise <= Grid.UP and rise >= -Grid.DOWN and not self.edge[m] and (math.abs(rise) < EVEN or gentle(floors, self, n, m)) then
+				if rise <= Grid.UP and rise >= -Grid.DOWN and not self.edge[m] and (rise < EVEN or on[n] == on[m] or gentle(floors, self, n, m)) then
 					self.to[(n - 1) * 8 + turn] = m
 					self.from[(m - 1) * 8 + (turn + 3) % 8 + 1] = n
 					break
