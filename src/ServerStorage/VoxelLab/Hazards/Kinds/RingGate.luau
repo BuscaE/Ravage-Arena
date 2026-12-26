@@ -16,14 +16,7 @@ local RingGate: Trap.Kind = {
 	name = "RingGate", when = "Round", idle = 9, deadly = 0.45, set = {},
 	times = { Warning = 1.3, Activation = 0.4, Active = 7, Deactivation = 1.4, Cooldown = 0.5 },
 	waits = function(trap: Trap.Trap, io: Trap.Io): boolean
-		local area = trap:areas()[1]
-		for _, body in io.bodies do
-			local kit = body.character.kit
-			if (kit.weight or 1) >= HEAVY and (Trap.gap(area, body.character.now.frame.Position)) < (kit.radius or 1) then
-				return true
-			end
-		end
-		return false
+		return Blows.laden(trap, io, HEAVY)
 	end,
 	step = function(trap: Trap.Trap, io: Trap.Io)
 		if trap.state ~= "Activation" then
