@@ -21,6 +21,7 @@ local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
 local CombatHud = require(script.Parent.CombatHud)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
+local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
 local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
 local CombatWaves = require(script.Parent.CombatWaves)
@@ -202,6 +203,7 @@ local function tellSeen(camera: Camera?)
 end
 
 local level, tilted = CFrame.identity, CFrame.identity
+local shoulder = Shoulder.new()
 local faced: Model? = nil -- the last own capsule the camera was put behind
 
 -- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
@@ -246,10 +248,11 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		if capsule ~= faced and capsule and capsule.PrimaryPart then
 			-- The camera turns the body, so it has to begin where the body looks: to the gate.
 			faced = capsule
-			local stands = capsule.PrimaryPart.CFrame
-			camera.CFrame = CFrame.lookAlong(stands.Position + Vector3.new(0, 5, 0) - stands.LookVector * 11, (stands.LookVector - Vector3.yAxis * math.tan(math.rad(12))).Unit)
+			camera.CFrame = Shoulder.behind(capsule.PrimaryPart.CFrame)
 		end
-		humanoid.CameraOffset = Vector3.new(0, 1.5, 0)
+		if capsule and capsule.PrimaryPart then
+			humanoid.CameraOffset = Shoulder.step(shoulder, capsule.PrimaryPart.CFrame, camera.CFrame.LookVector, room, dt)
+		end
 		humanoid.AutoRotate = false
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
@@ -284,12 +287,9 @@ RunService:BindToRenderStep("CombatViewLevel", Enum.RenderPriority.Camera.Value 
 	end
 end)
 
--- Aim: the camera's elevation. A third-person camera looks slightly down when the player means "level".
-local CAMERA_TILT = 12 -- degrees
+-- Aim: the camera's elevation, without the jolts of the fight.
 local function aim(): number
-	local camera = workspace.CurrentCamera
-	local elevation = if camera then math.deg(math.asin(math.clamp(camera.CFrame.LookVector.Y, -1, 1))) else 0
-	return math.clamp(math.round(elevation + CAMERA_TILT), -55, 35)
+	return Shoulder.aim(level.LookVector)
 end
 
 local sequence = 0
