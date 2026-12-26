@@ -137,10 +137,11 @@ def main():
     render.shot(far, 15, (middle, 0, tall * 0.5), frame, 8, (1920, 1080))
     crop(far, 1600, 260)
     rows.append(far)
-    cam.type = "ORTHO"
+    cam.type, cam.sensor_fit = "ORTHO", "AUTO"
 
     black = bpy.data.materials.new("Black")
-    black.use_nodes = True
+    if not black.node_tree:
+        black.use_nodes = True
     bsdf = next(n for n in black.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = (0, 0, 0, 1)
     bpy.context.view_layer.material_override = black
