@@ -4,6 +4,7 @@ return function(t)
 	local Core = game:GetService("ReplicatedStorage").VoxelCore
 	local GateMotion = require(game:GetService("ReplicatedStorage").VoxelNet.GateMotion)
 	local Lab = game:GetService("ServerStorage").VoxelLab
+	local Feedback = require(game:GetService("ReplicatedStorage").VoxelNet.Feedback)
 	local ArenaLight = require(Lab.ArenaLight)
 	local ArenaPlace = require(Lab.ArenaPlace)
 	local ArenaPlan = require(Lab.ArenaPlan)
@@ -231,7 +232,7 @@ return function(t)
 			expect.truthy(blows >= 5 and blows <= 10, `{blows} blows of a sword`)
 			expect.equal(place.solids, solids, "the same table"); expect.equal(table.find(solids, s), nil)
 			local loose = parts(place.loose)
-			expect.equal(#loose, 17)
+			expect.equal(#loose, 25)
 			for _, p in loose do expect.truthy(not p.Anchored and p.CanCollide and p.AssemblyLinearVelocity.Magnitude > 2 and p.AssemblyLinearVelocity.Magnitude < 40, p.Name) end
 			for _ = 1, 8 * 10 do place:step(0.1, {}) end
 			expect.equal(#parts(place.loose), 0, "splinters lie about for ever"); expect.equal(standing(place), all - 1, "it stands again by itself")
@@ -300,23 +301,46 @@ return function(t)
 				return out
 			end
 			expect.equal(#find(GateMotion.TAG), 4); expect.equal(#find(GateMotion.GLOW), 8)
-			local bars, view = place.gates[1].model.Grille, ArenaView.new(find)
+			local heard, dust = {}, 0
+			local function played(name) local n = 0; for _, h in heard do if h == name then n += 1 end end; return n end
+			local bars = place.gates[1].model.Grille
+			local view = ArenaView.new({ burst = function(_, name, at, _, count)
+				expect.equal(name, "dust"); expect.truthy(at.Y > CENTER.Y); dust += count
+			end }, { play = function(_, name, at, volume, speed)
+				expect.truthy(Feedback.SOUNDS[name], name); expect.truthy(volume > 0 and volume <= 1 and speed > 0.3 and speed < 2.5); table.insert(heard, name)
+			end }, find)
 			local bar = bars.Bar1
 			local low = bar.CFrame.Position.Y
 			local now = workspace:GetServerTimeNow()
-			view:frame(now); expect.near(bar.CFrame.Position.Y, low, 1e-3)
+			view:frame(now); expect.near(bar.CFrame.Position.Y, low, 1e-3); expect.equal(#heard, 0, "an arena that has just been built is quiet")
 			place:open(1)
 			now = place.gates[1].model:GetAttribute("Since")
 			view:frame(now + 1); expect.truthy(bar.CFrame.Position.Y > low + 3 and bar.CFrame.Position.Y < low + GateMotion.LIFT - 3, "half way")
 			expect.near(place.gates[2].model.Grille.Bar1.CFrame.Position.Y, low, 1e-3)
-			view:frame(now + 9); expect.near(bar.CFrame.Position.Y, low + GateMotion.LIFT, 1e-3)
+			for i = 61, 60 * 9 do view:frame(now + i / 60) end
+			expect.near(bar.CFrame.Position.Y, low + GateMotion.LIFT, 1e-3)
+			expect.equal(played("clash"), 3, "the pulls from half way on"); expect.equal(dust, 0)
 			local most, least = 0, math.huge
 			local glow = find(GateMotion.GLOW)[1]
+			local bright = glow.Brightness
 			for i = 1, 200 do view:frame(now + 9 + i / 30); most, least = math.max(most, glow.Brightness), math.min(least, glow.Brightness) end
-			expect.truthy(most > least and most < 2.1 and least > 1.1, `{least} to {most}`)
+			expect.truthy(most > least and most < bright * 1.3 and least > bright * 0.7, `{least} to {most}`)
+			table.clear(heard)
 			place:close(1); place:step(DT, {})
 			now = place.gates[1].model:GetAttribute("Since")
-			view:frame(now + 2); expect.near(bar.CFrame.Position.Y, low, 1e-3)
+			for i = 0, 60 do view:frame(now + i / 60) end
+			expect.near(bar.CFrame.Position.Y, low, 1e-3); expect.equal(played("quake"), 1, "it falls once"); expect.truthy(dust > 0)
+
+			-- a barricade
+			table.clear(heard); dust = 0
+			local s = barricade(place)
+			place:struck({ kind = "Wall", point = s.position + Vector3.new(0, 2.5, 0), direction = Vector3.xAxis, power = 1 })
+			now = workspace:GetServerTimeNow()
+			local late = ArenaView.new(nil, { play = function() error("whoever joins later hears it") end }, find)
+			late:frame(now + 5)
+			for i = 0, 30 do view:frame(now + i / 60) end
+			expect.equal(played("snap"), 2); expect.truthy(dust > 0)
+			ArenaView.new(nil, nil, find):frame(now) -- without effects and sound
 		end)
 	end)
 

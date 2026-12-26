@@ -22,5 +22,13 @@ return {
 		{ name = "Point3", shape = "Wedge", size = { 0.55, 1.1, 0.55 }, cf = { 3, 3.13, -3.27, 1, 0, 0, 0, 0.61566, 0.78801, 0, -0.78801, 0.61566 }, color = { 228, 214, 182 }, material = "Wood", group = "Breaks" },
 		{ name = "Strap1", shape = "Block", size = { 1.1, 3.6, 0.2 }, cf = { -4, 2.8, -0.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal", group = "Breaks" },
 		{ name = "Strap2", shape = "Block", size = { 1.1, 3.6, 0.2 }, cf = { 4.1, 2.8, -0.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal", group = "Breaks" },
+		{ name = "Rope1", shape = "Cylinder", size = { 0.55, 1.12, 1.12 }, cf = { -4, 4.275, 0.4, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 228, 214, 182 }, material = "Fabric", group = "Breaks" },
+		{ name = "Rope2", shape = "Cylinder", size = { 0.55, 1.12, 1.12 }, cf = { 0.2, 3.775, 0.4, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 228, 214, 182 }, material = "Fabric", group = "Breaks" },
+		{ name = "Rope3", shape = "Cylinder", size = { 0.55, 1.12, 1.12 }, cf = { 4.1, 4.575, 0.4, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 228, 214, 182 }, material = "Fabric", group = "Breaks" },
+		{ name = "Cross1", shape = "Block", size = { 0.6, 4.6, 0.24 }, cf = { -1.9, 2.5, 0.98, 0.82904, -0.55919, 0, 0.55919, 0.82904, 0, 0, 0, 1 }, color = { 142, 102, 66 }, material = "Wood", group = "Breaks" },
+		{ name = "Cross2", shape = "Block", size = { 0.6, 4.6, 0.24 }, cf = { 2.2, 2.5, 1, 0.82904, 0.55919, 0, -0.55919, 0.82904, 0, 0, 0, 1 }, color = { 142, 102, 66 }, material = "Wood", group = "Breaks" },
+		{ name = "Shield", shape = "Cylinder", size = { 0.3, 2.9, 2.9 }, cf = { 0.1, 1.6, 1.75, 0, 0, -1, 0.27564, 0.96126, 0, 0.96126, -0.27564, 0 }, color = { 132, 30, 36 }, material = "Wood", group = "Breaks" },
+		{ name = "ShieldRim", shape = "Cylinder", size = { 0.2, 3.2, 3.2 }, cf = { 0.1, 1.57244, 1.65387, 0, 0, -1, 0.27564, 0.96126, 0, 0.96126, -0.27564, 0 }, color = { 66, 72, 88 }, material = "Metal", group = "Breaks" },
+		{ name = "ShieldBoss", shape = "Cylinder", size = { 0.5, 0.9, 0.9 }, cf = { 0.1, 1.63308, 1.86535, 0, 0, -1, 0.27564, 0.96126, 0, 0.96126, -0.27564, 0 }, color = { 116, 124, 142 }, material = "Metal", group = "Breaks" },
 	},
 }

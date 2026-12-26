@@ -19,7 +19,7 @@ import stance  # noqa: E402
 from charkit import render  # noqa: E402
 
 PIECES = os.path.normpath(os.path.join(HERE, "..", "..", "..", "src", "ServerStorage", "VoxelLab", "ArenaPieces"))
-HIGH = {"Wall": 26, "Gate": 30, "Pillar": 16, "Barricade": 6, "Brazier": 6, "Banner": 14}
+HIGH = {"Wall": 26, "Gate": 30, "Pillar": 12, "Barricade": 6, "Brazier": 6, "Banner": 14}
 
 
 def place(name, x=0.0, y=0.0, z=0.0, turn=0.0):
@@ -70,7 +70,7 @@ def main():
     place("Pillar", 21, -13)
     place("Barricade", -14, -18, turn=14)
     fighter("Colossus", 0, -3)
-    fighter("Stalker", 21, -13, 16, 20)
+    fighter("Stalker", 21, -13, 12, 20)
     fighter("Player", -6, -34, 0, 170, "Longsword")
     fighter("Raider", -14, -11, 0, 10, "Katana")
     cam = bpy.context.scene.camera.data
