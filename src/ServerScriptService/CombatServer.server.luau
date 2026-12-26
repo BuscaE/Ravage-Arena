@@ -149,8 +149,8 @@ end
 
 binding = PlayerBinding.new({
 	arena = arena, replicator = replicator, kit = "Player", loadout = LOADOUT, groundAt = groundAt,
-	spawnFrame = function(): CFrame
-		return scene:start()
+	spawnFrame = function(player: Player): CFrame
+		return if host then host:start(player) else scene:start()
 	end,
 	holds = function(at: Vector3): boolean
 		return scene:holds(at)

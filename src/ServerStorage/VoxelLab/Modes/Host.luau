@@ -13,7 +13,9 @@ local Encounters = require(Lab.Encounters.Encounters)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Course = require(script.Parent.Course)
 local Difficulty = require(script.Parent.Difficulty)
+local Duel = require(script.Parent.Duel)
 local Endless = require(script.Parent.Endless)
+local FreeForAll = require(script.Parent.FreeForAll)
 local Scene = require(script.Parent.Scene)
 local Session = require(script.Parent.Session)
 local Waves = require(script.Parent.Waves)
@@ -35,6 +37,15 @@ Host.__index = Host
 export type Host = typeof(setmetatable({} :: Fields, Host))
 
 local RATE, BURST = 4, 8 -- asks per second of one client
+
+local function playerOf(id: number): Player?
+	for _, player in Players:GetPlayers() do
+		if player.UserId == id then
+			return player
+		end
+	end
+	return nil
+end
 
 local function describe(o: any): string
 	local f = o.fighter
@@ -121,6 +132,36 @@ local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Co
 	return Endless.new(io, ground, Difficulty.all[match.difficulty].breath) :: any
 end
 
+-- Players against each other: no gates, no opponents, only the arena and its dangers.
+local function versus(self: Host, match: SessionModel.Match, io: Course.Io): Course.Course
+	local scene = self.options.scene
+	local format = SessionModel.format(match) :: SessionModel.Format
+	local function begin()
+		if match.hazards then
+			scene:wake()
+		end
+	end
+	local function ended()
+		scene:rest()
+	end
+	if match.mode == "Duel" then
+		return Duel.new(io, format, {
+			begin = begin, ended = ended,
+			fresh = function()
+				scene:clean()
+				scene:mend()
+				for _, p in io.players() do
+					local player = playerOf(p.id)
+					if player then
+						self.binding:respawn(player)
+					end
+				end
+			end,
+		}) :: any
+	end
+	return FreeForAll.new(io, format, { begin = begin, ended = ended }) :: any
+end
+
 -- Session ------------------------------------------------------------------------------------------------------------
 local function people(self: Host): { Session.Someone }
 	local out: { Session.Someone } = {}
@@ -129,6 +170,7 @@ local function people(self: Host): { Session.Someone }
 		out[i] = {
 			id = player.UserId, name = player.DisplayName, loaded = self.heard[player] == true and self.binding:loaded(player),
 			fighter = if fighter then fighter.id else 0, alive = fighter ~= nil and fighter.status.alive,
+			whole = self.binding:whole(player),
 		}
 	end
 	return out
@@ -174,8 +216,7 @@ function Host.new(options: Options): Host
 			return if place then place.configuration.arena else "", if place then place.configuration.title else ""
 		end,
 		course = function(match: SessionModel.Match, io: Course.Io): Course.Course
-			assert(match.mode == "Endless", "not there yet")
-			return endless(self, match, io)
+			return if match.mode == "Endless" then endless(self, match, io) else versus(self, match, io)
 		end,
 		clean = function()
 			options.scene.director:clear()
@@ -190,6 +231,13 @@ function Host.new(options: Options): Host
 end
 
 -- For PlayerBinding.Options.
+function Host.start(self: Host, player: Player): CFrame
+	local match, seat = self.session.match, nil :: number?
+	if match and match.mode == "Duel" then
+		seat = self.session:seat(player.UserId)
+	end
+	return self.options.scene:start(match ~= nil and match.mode ~= "Endless", seat)
+end
 function Host.body(self: Host, player: Player): boolean
 	return self.session:body(player.UserId)
 end

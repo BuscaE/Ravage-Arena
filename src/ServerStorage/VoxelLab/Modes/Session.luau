@@ -13,6 +13,7 @@ export type Someone = {
 	id: number, name: string, -- UserId, DisplayName
 	loaded: boolean, -- its game has loaded and answers
 	fighter: number, alive: boolean, -- 0, false: no body
+	whole: number, -- share of the body that is left
 }
 export type Io = {
 	now: () -> number, -- server time
@@ -179,7 +180,7 @@ local function begin(self: Session)
 			local out: { Course.Player } = {}
 			for _, p in self.people do
 				if self.seats[p.id].role == "In" then
-					table.insert(out, { id = p.id, alive = p.alive, fighter = p.fighter })
+					table.insert(out, { id = p.id, alive = p.alive, fighter = p.fighter, whole = p.whole })
 				end
 			end
 			return out
@@ -486,6 +487,16 @@ function Session.body(self: Session, id: number): boolean
 		return false
 	end
 	return self.stage == "Hall" or self.stage == "Gather" or s.role == "In"
+end
+
+-- The how manieth of those who take part this one is.
+function Session.seat(self: Session, id: number): number?
+	for i, p in those(self, "In") do
+		if p.id == id then
+			return i
+		end
+	end
+	return nil
 end
 
 -- Whether somebody stands up again who fell so many seconds ago.
