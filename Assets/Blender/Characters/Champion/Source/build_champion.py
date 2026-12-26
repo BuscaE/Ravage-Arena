@@ -1,6 +1,6 @@
 """Champion: the best of them, and he knows it. Heroic proportions, ivory plate edged with gold over black, one winged
-temple, one great pauldron on the sword side and half a cape over the other. Plate covers head, chest, sword shoulder and
-shins; elbows, thighs, waist, the caped arm and the back are open to whoever finds the angle.
+temple, one great pauldron on the sword side and half a cape over the other. Plate covers head, throat, chest, sword shoulder
+and shins; elbows, thighs, waist, the caped arm and the back are open to whoever finds the angle.
 
   blender --background --factory-startup --python-exit-code 1 --python build_champion.py
 
@@ -33,7 +33,7 @@ def main():
     b.paint("ivory", IVORY)
     b.paint("gold", GOLD, "Metal")
     b.paint("eye", (214, 240, 255), "Neon")
-    for plate in ("Helmet", "Chest", "RightShoulder", "LeftShin", "RightShin"):
+    for plate in ("Helmet", "Collar", "Chest", "RightShoulder", "LeftShin", "RightShin"):
         b.paint("ivory" + plate, IVORY, "Metal", 200, plate)
         b.paint("gold" + plate, GOLD, "Metal", 200, plate)
 
@@ -99,6 +99,9 @@ def arms(b):
 
 def head(b):
     b.box(cols(-1, 1), (-2, 1), (24, 25), "Neck", "black", layer=FLESH)
+    # A collar closes the gap between helm and cuirass, but not behind.
+    b.box(cols(-2, 2), (-3, -2), (24, 25), "Neck", "goldCollar")
+    b.box(cols(2), (-2, 1), (24, 25), "Neck", "goldCollar", mirror=True)
     b.box(cols(-2, 2), (-3, 2), (25, 29), "Head", "black", layer=FLESH)
     # A small smooth helm: closed cheeks, a black visor with cold eyes, a gold brow that runs back over the skull.
     b.box(cols(-2, 2), (-4, 3), (28, 30), "Head", "ivoryHelmet")

@@ -3,8 +3,8 @@
  "budget": 2000,
  "result": {
   "voxel": 0.2,
-  "occupied": 1777,
-  "exposed": 1252,
+  "occupied": 1788,
+  "exposed": 1242,
   "carved_for_gaps": {},
   "specks_removed": 0,
   "components": 1,
@@ -13,13 +13,13 @@
    "LeftHip": 23,
    "RightShoulder": 9,
    "RightHip": 23,
-   "Neck": 9,
-   "HeadOnNeck": 9
+   "Neck": 20,
+   "HeadOnNeck": 20
   },
   "cells_per_bone": {
    "Pelvis": 78,
    "Torso": 449,
-   "Neck": 9,
+   "Neck": 20,
    "Head": 259,
    "LeftUpperArm": 154,
    "LeftForearm": 43,
@@ -45,6 +45,7 @@
   },
   "plates": {
    "Chest": 62,
+   "Collar": 11,
    "Helmet": 159,
    "LeftShin": 18,
    "RightShin": 18,
@@ -55,14 +56,14 @@
    32,
    10
   ],
-  "palette": 16,
-  "parts": 144,
+  "palette": 17,
+  "parts": 147,
   "height_studs": 6.4
  },
  "other_sizes": [
   {
    "voxel": 0.25,
-   "occupied": 852,
+   "occupied": 855,
    "exposed": 693,
    "carved_for_gaps": {
     "trunk-lleg": 3
@@ -74,13 +75,13 @@
     "LeftHip": 20,
     "RightShoulder": 6,
     "RightHip": 18,
-    "Neck": 9,
-    "HeadOnNeck": 9
+    "Neck": 12,
+    "HeadOnNeck": 12
    },
    "cells_per_bone": {
     "Pelvis": 44,
     "Torso": 200,
-    "Neck": 9,
+    "Neck": 12,
     "Head": 117,
     "LeftUpperArm": 75,
     "LeftForearm": 24,
@@ -106,14 +107,15 @@
    },
    "plates": {
     "Chest": 10,
+    "Collar": 3,
     "Helmet": 69,
     "RightShoulder": 71
    }
   },
   {
    "voxel": 0.15,
-   "occupied": 4273,
-   "exposed": 2547,
+   "occupied": 4292,
+   "exposed": 2525,
    "carved_for_gaps": {},
    "specks_removed": 0,
    "components": 1,
@@ -122,13 +124,13 @@
     "LeftHip": 41,
     "RightShoulder": 16,
     "RightHip": 42,
-    "Neck": 16,
-    "HeadOnNeck": 16
+    "Neck": 35,
+    "HeadOnNeck": 35
    },
    "cells_per_bone": {
     "Pelvis": 214,
     "Torso": 1053,
-    "Neck": 16,
+    "Neck": 35,
     "Head": 618,
     "LeftUpperArm": 344,
     "LeftForearm": 104,
@@ -154,6 +156,7 @@
    },
    "plates": {
     "Chest": 110,
+    "Collar": 19,
     "Helmet": 324,
     "LeftShin": 32,
     "RightShin": 32,

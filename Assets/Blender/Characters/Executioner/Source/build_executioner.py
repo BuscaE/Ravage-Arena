@@ -1,6 +1,6 @@
 """Executioner: the condemned's last hour, with a cracked iron bell for a head and one red eye in the crack. Slab shoulders and a black breastplate over
-an ashen body, long bare arms, an apron the colour of dried blood. Iron stops a blade on chest, shoulders and bell; the
-arms, the belly behind the apron and the bare back do not. His blade is long: the place to be is close to him.
+an ashen body, long bare arms, an apron the colour of dried blood. Iron stops a blade on bell and shoulders and around
+the front and sides of the trunk; the arms and the bare back do not. His blade is long: the place to be is close to him.
 
   blender --background --factory-startup --python-exit-code 1 --python build_executioner.py
 
@@ -38,6 +38,7 @@ def main():
     for plate in ("Chest", "LeftShoulder", "RightShoulder"):
         b.paint("iron" + plate, IRON, "Metal", 210, plate)
         b.paint("edge" + plate, EDGE, "Metal", 210, plate)
+    b.paint("bloodChest", (82, 30, 28), "Fabric", 100, "Chest")
     b.paint("bellHelmet", (58, 57, 68), "Metal", 210, "Helmet")
     b.paint("lipHelmet", (150, 112, 62), "Metal", 210, "Helmet")
 
@@ -68,11 +69,14 @@ def trunk(b):
     b.box(cols(-5, 5), (-3, 2), (14, 16), "Pelvis", "leather", layer=FLESH)
     b.box(cols(-1, 1), (-4, -3), (14, 16), "Pelvis", "iron", layer=FLESH)
     # From a narrow waist to a back like a door.
-    b.box(cols(-4, 4), (-3, 2), (16, 19), "Torso", "ash", layer=FLESH)
-    b.box(cols(-5, 5), (-3, 3), (19, 21), "Torso", "ash", layer=FLESH)
-    b.box(cols(-6, 6), (-3, 3), (21, 25), "Torso", "ash", layer=FLESH)
-    # The upper apron, and the plate over it.
-    b.box(cols(-3, 3), (-4, -3), (16, 19), "Torso", "blood")
+    for half, back, z in ((4, 2, (16, 19)), (5, 3, (19, 21)), (6, 3, (21, 25))):
+        b.box(cols(-half + 1, half - 1), (-2, back), z, "Torso", "ash", layer=FLESH)
+        b.box(cols(-half, half), (1, back), z, "Torso", "ash", layer=FLESH)
+        b.box(cols(-half, half), (-3, 1), z, "Torso", "ironChest")
+    b.box(cols(-6, 6), (-2, 3), (21, 25), "Torso", "ash", layer=FLESH)  # where the arms are joined on
+    # One cell of iron goes around front and sides from the belt to the arms: an open layer there would let one slash
+    # through the whole trunk. On it the upper apron and the heavy plate.
+    b.box(cols(-3, 3), (-4, -3), (16, 19), "Torso", "bloodChest")
     b.box(cols(-5, 5), (-4, -3), (20, 25), "Torso", "ironChest")
     b.box(cols(-4, 4), (-5, -4), (22, 25), "Torso", "ironChest")
     b.box(cols(-4, 4), (-4, -3), (19, 20), "Torso", "edgeChest")
