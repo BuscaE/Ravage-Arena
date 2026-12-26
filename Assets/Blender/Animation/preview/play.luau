@@ -70,7 +70,7 @@ local function apply(e, now)
 	elseif kind == "Stagger" then
 		CombatState.interrupt(machine, { kind = "Hit", duration = e.duration }, now)
 		machine.action = table.clone(machine.action)
-		machine.action.move = e.move
+		machine.action.move, machine.action.yaw = e.move, e.yaw
 	elseif kind == "Action" then
 		death = { id = -1, kind = e.action, weapon = "", move = e.move, limb = "", pitch = 0, startup = 0, duration = e.duration or kit.fall or 0.7, yaw = e.yaw or 0,
 			from = state.action, fromT = if state.action then state.actionT else nil }
