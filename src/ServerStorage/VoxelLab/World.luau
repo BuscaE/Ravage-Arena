@@ -64,6 +64,7 @@ export type Drop = { model: Model, weapon: string, at: number }
 local FLAT = Vector3.new(1, 0, 1)
 local MARGIN = 0.25 -- studs, for the bend of a path between two samples
 local AHEAD, AHEAD_STEPS = 0.05, 5 -- seconds a weapon is followed beyond its last contact, and in how many pieces
+local AHEAD_ROOM = 0.12 -- studs by which it is taken for thicker then: what it does next is a guess
 
 local World = {}
 World.__index = World
@@ -193,11 +194,15 @@ local function ahead(self: World, attack: Attack.Attack, s: Structure, seg: Atta
 	local ticks = piece / seg.dt
 	local whole = math.floor(ticks)
 	local found: number? = nil
+	local boxes = {}
+	for i, box in attack.boxes do
+		boxes[i] = { size = box.size + Vector3.one * AHEAD_ROOM, offset = box.offset }
+	end
 	for _, part in s.bones do
 		local from = posed(corner0, poses0, part.bone):ToObjectSpace(seg.from)
 		local at = posed(corner1, poses1, part.bone):ToObjectSpace(seg.to)
 		local tick = from:ToObjectSpace(at) -- the motion of one tick, carried on: a turn about a fixed axis stays one
-		local rest_ = CFrame.identity:Lerp(tick, ticks - whole)
+		local remainder = CFrame.identity:Lerp(tick, ticks - whole)
 		for i = 1, AHEAD_STEPS do
 			if found and i * piece >= found then
 				break
@@ -206,9 +211,9 @@ local function ahead(self: World, attack: Attack.Attack, s: Structure, seg: Atta
 			for _ = 1, whole do
 				to *= tick
 			end
-			to *= rest_
+			to *= remainder
 			local probe = BladeSweep.newHits()
-			for _, box in attack.boxes do
+			for _, box in boxes do
 				BladeSweep.sweep(s.grid, box, at, to, piece, probe, self.sweepStats, false, part, attack.profile.minSpeed)
 			end
 			for _, idx in probe.order do
