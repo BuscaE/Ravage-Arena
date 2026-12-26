@@ -136,7 +136,7 @@ return function(here)
 		local own = 0
 		for _, p in points do own += if inside(at:PointToObjectSpace(p), -0.05) then 1 else 0 end
 		local v = -0.4 * own - 2 * math.max(0, 0.93 - at.UpVector.Y) - 3 * math.max(0, FACING + at.LookVector.Z) -- a wall, not a wing
-		if near and near.over then v = -0.4 * own - 2 * math.max(0, 0.6 - at.UpVector.Y) end -- over the head it lies as it likes
+		if near and near.over then v = -0.4 * own - 2 * math.max(0, 0.6 - at.UpVector.Y) - 2 * math.max(0, math.abs(at.UpVector.X) - 0.15) - math.abs(at.X + 0.35) - 2 * math.max(0, 4.95 - at.Y) end -- a roof over the head
 		if near then for j = 1, 5 do v -= 0.03 * math.abs(k[j] - near[j]) end end
 		v -= 1.2 * through
 		if not (near and near.over) then v -= 2.5 * math.max(0, -0.85 - at.X) + 2 * math.max(0, at.LookVector.X - 0.2) end -- before him, not beside him
@@ -185,7 +185,7 @@ return function(here)
 	local mid = fit("Front", "Front", 3, { -0.35, -0.9, 0.5, 0.1, 1.95 })
 	fit("Front", "Front", 1, fit("Front", "Front", 2, mid))
 	fit("Front", "Front", 5, fit("Front", "Front", 4, mid))
-	local over = fit("High", "High", 3, { 0.6, 0.1, 0.1, 0.65, 2.1, over = true })
+	local over = fit("High", "High", 3, { -0.6, 0.2, 0.2, 0.65, 1.9, over = true })
 	fit("High", "High", 1, fit("High", "High", 2, over))
 	fit("High", "High", 5, fit("High", "High", 4, over))
 end
