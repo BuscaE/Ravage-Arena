@@ -9,6 +9,8 @@ local Perception = require(script.Parent.Perception)
 
 export type Body = { shoulder: number, arm: number, hip: number, leg: number, radius: number }
 
+local Strikes = require(script.Parent.Strikes)
+
 local Tactics = {}
 
 local EVADED = 0.12 -- seconds into a roll from which its end can be judged
@@ -166,6 +168,16 @@ function Tactics.combo(weapon: string, first: string?, most: number, chain: numb
 		move = if #plan < most and rng:NextNumber() < chain then pick(w.moves[move :: string].next) else nil
 	end
 	return plan
+end
+
+-- Is there a blow among them for somebody at its side?
+function Tactics.beside(strikes: { Strikes.Strike }?): boolean
+	for _, s in strikes or {} do
+		if s.beside then
+			return true
+		end
+	end
+	return false
 end
 
 return Tactics
