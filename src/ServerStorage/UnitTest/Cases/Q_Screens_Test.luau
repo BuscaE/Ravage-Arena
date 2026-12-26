@@ -77,14 +77,14 @@ return function(t)
 
 	t.test("screens: on a phone every line can be read, nothing lies over anything else, and a finger hits every button", function()
 		local pages, wrong = all(PHONES, true)
-		expect.truthy(#wrong == 0, `{#wrong} faults: {table.concat(wrong, "; ", 1, math.min(#wrong, tonumber(here.most) or 12))}`)
+		expect.truthy(#wrong == 0, `{#wrong} faults: {table.concat(wrong, "; ", 1, math.min(#wrong, 12))}`)
 		return `{pages} pages`
 	end)
 	t.test("screens: on tablets and monitors, with keys and with a gamepad, the same", function()
 		local pages, wrong = all(OTHERS, false)
 		local more, others = all({ Vector2.new(1280, 720), Vector2.new(1920, 1080) }, false, true)
 		table.move(others, 1, #others, #wrong + 1, wrong)
-		expect.truthy(#wrong == 0, `{#wrong} faults: {table.concat(wrong, "; ", 1, math.min(#wrong, tonumber(here.most) or 12))}`)
+		expect.truthy(#wrong == 0, `{#wrong} faults: {table.concat(wrong, "; ", 1, math.min(#wrong, 12))}`)
 		return `{pages + more} pages`
 	end)
 end

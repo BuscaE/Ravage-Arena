@@ -114,6 +114,11 @@ return function(t)
 		model:word(run("Lost"), 1, false, NOW + 60)
 		word = model:word(run("Lost", { wave = 7 }), 1, false, NOW + 61); expect.equal(word.title, "DEFEATED"); expect.equal(word.grave, true); expect.equal(word.below, "Wave 7", "and nothing begins again")
 		expect.equal(model:word(run("Move"), 1, true, NOW + 70), nil, "the curtain says that")
+		-- before a fight against others: how long nobody may leave their place
+		local ready = Sessions.duel({ phase = "Ready" }); ready.course.ends, ready.course.round = NOW + 83, 2
+		model:word(ready, 1, true, NOW + 80); word = model:word(ready, 1, true, NOW + 80.4)
+		expect.equal(word.title, "3"); expect.equal(word.below, "Round 2")
+		expect.equal(model:word(ready, 1, true, NOW + 84).title, "1", "the server says when, not this clock")
 	end)
 
 	t.test("hud: the line at the top: waves without end, the clock of a match, the rounds of a duel", function()

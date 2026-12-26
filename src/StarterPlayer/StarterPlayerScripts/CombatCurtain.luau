@@ -109,7 +109,7 @@ function CombatCurtain.frame(self: CombatCurtain, state: SessionModel.State?, re
 			show(self, state.arena, state.layout)
 		end
 		self.known = if self.known and self.at >= 1 then self.known + dt else self.known
-		if not note and ((ready and (self.known or 0) >= HOLD) or self.over > LIMIT or not state or state.stage ~= "Match") then
+		if not note and ((ready and ((self.known or 0) >= HOLD or (state ~= nil and state.arena == "" and self.at >= 1))) or self.over > LIMIT or not state or state.stage ~= "Match") then
 			self.changing = false
 			sound(self, "Rise")
 		end
