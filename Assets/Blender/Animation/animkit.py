@@ -69,7 +69,7 @@ def read_kit(name="Player"):
     grips = {n: Vector([float(v) * voxel for v in at]) for n, *at in
              re.findall(r"(\w+Hand) = \{ ([\d.-]+), ([\d.-]+), ([\d.-]+) \}", text)}
     palette = [(int(r), int(g), int(b), m) for r, g, b, m in
-               re.findall(r'\{ (\d+), (\d+), (\d+), "(\w+)" \}', text)]
+               re.findall(r'\{ (\d+), (\d+), (\d+), "(\w+)"[^}]*\}', text)]
     runs = [int(v) for v in re.search(r'cells = "([^"]*)"', text).group(1).split()]
     cells, index = {}, 0
     for count, bone, paint in zip(runs[::3], runs[1::3], runs[2::3]):

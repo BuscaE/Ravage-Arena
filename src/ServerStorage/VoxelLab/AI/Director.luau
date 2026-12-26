@@ -13,10 +13,11 @@ local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Brain = require(script.Parent.Brain)
 local Perception = require(script.Parent.Perception)
+local Skill = require(script.Parent.Skill)
 
 export type Options = {
 	seed: number?,
-	attackers: number?, -- how many may go for the same target at once
+	attackers: number?, -- how many may go for the same target at once; may be changed while it runs
 	visible: ((from: Vector3, to: Vector3) -> boolean)?,
 	isTarget: ((fighter: any) -> boolean)?, -- default: anyone this director does not run
 	-- The place it all happens in, if there is more to it than a floor:
@@ -37,6 +38,8 @@ export type Spawn = {
 	entrance: Entrance?,
 	kind: string, -- an archetype
 	personality: string?, -- of Personalities; nil: the archetype's own
+	skill: number?, -- 0..1 (Skill); nil: as the archetype is written
+	elite: boolean?, -- a master of its kind (Skill)
 	adapts: Adaptation.Options?, -- learns what its targets do; nil: as the archetype says
 	frame: CFrame,
 	respawn: number?, -- seconds after its death the next one comes; nil: never
@@ -246,7 +249,7 @@ local function legsFor(self: Director, fighter: any): Legs.Legs
 end
 
 local function enter(self: Director, o: Opponent)
-	local archetype = assert(Archetypes[o.spawn.kind], `there is no archetype {o.spawn.kind}`)
+	local archetype = Skill.at(assert(Archetypes[o.spawn.kind], `there is no archetype {o.spawn.kind}`), o.spawn.skill or Skill.AVERAGE, o.spawn.elite)
 	local arena = self.arena
 	local fighter = arena:spawn({
 		kit = o.spawn.kit, kitName = archetype.kit, tempo = archetype.tempo, tells = archetype.tells, steady = archetype.steady, frame = o.spawn.frame,

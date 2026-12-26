@@ -47,6 +47,12 @@ HAMMER_AT_REST = dict(
     R=(0.40, -0.86, 0.10), RE=16, RB=(-72, -44, "D"), L=(0.34, -0.66, -0.02), LE=96, LT=0,
     RF=(0.12, 0.05, 26), LF=(0.05, -0.05, 14), arc=0, both=0)
 
+# On the shoulder like an axe, its flat side to the front so that everybody sees how large it is; tall, the other hand idle.
+CLEAVER = dict(
+    hips=(0.0, -0.09, 0.01), hips_r=(-20, 3, 2), chest=(-10, 4, 2), head=(0, 5, 0),
+    R=(-0.02, -0.33, 0.46), RE=30, RB=(-160, 53, "R"), L=(0.26, -0.84, 0.06), LE=34, LT=0,
+    RF=(0.14, -0.27, 40), LF=(0.12, 0.25, 8), arc=0, both=0)
+
 # On the right leg alone.
 BALANCE = dict(
     hips=(0.11, -0.07, 0.0), hips_r=(0, 4, 3), chest=(0, 8, -7), head=(0, 3, 0),

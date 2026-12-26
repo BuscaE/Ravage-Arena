@@ -44,6 +44,7 @@ type Fields = {
 	-- Set for a sword held by an articulated character: grip pose at a fraction of the current step.
 	gripAt: ((alpha: number) -> CFrame)?,
 	owner: any, -- the attacker's structure, which its own sword never hits
+	past: { [any]: boolean }?, -- bodies it goes through without touching them, as long as they stand
 	rewind: number?, -- seconds into the past at which targets are posed (latency compensation)
 	visible: ((point: Vector3) -> boolean)?, -- false: something solid is between the attacker and that contact
 	stoppedAt: number?, -- attack time at which a clash, block or wall ended the swing
@@ -53,6 +54,7 @@ type Fields = {
 	live: boolean?, -- its active window has begun
 	giant: boolean?, -- made with a grown weapon: it is not swept against voxels
 	spares: boolean?, -- goes through loose pieces without touching them
+	danger: string?, -- no hand behind it: the kind of danger of the arena that this is (Harm)
 	most: number?, met: { [any]: boolean }?, -- how many bodies it may harm, and those it has
 	touchedAt: { [any]: number }, -- when it first touched each body, on the clock of whoever runs it
 	told: { [number]: { [string]: boolean } }, -- kinds of impact already told, by body
