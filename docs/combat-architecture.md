@@ -46,6 +46,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
 | S.Character [main] | one posed body: motion, history, supports, held weapon |
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
+| S.Harm [main] | shapes and attacks without a hand: what hazards hand to the arena |
 | S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
 | S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
 | N.Protocol [netcode] | byte layouts, encode/decode, ids |
@@ -119,6 +120,20 @@ grown weapon is tested against each body as a capsule and destroys a bounded bal
 into chunks (`World:shatter`) in the next step, one body in a step. The chunks of a body have at most 300 parts, those of
 all bodies within 5 s at most 900 (`Config.Shatter*`): `Rubble` paints specks of colour over, and what is still too much
 breaks off as loose cubes. All three go past guards.
+
+### Dangers of the arena
+What harms without a hand behind it comes in through two doors, and is committed like every blow (`VoxelLab/Harm.luau`):
+```lua
+arena:strike(solid): stop       -- a solid thing that moves by a formula `at(t)`: press, pillar, stone, beam
+arena:harm(fighter, shape): number   -- what a shape holds of a body now: spikes, fire, steam; the voxels it took
+```
+A solid danger is swept like a blade. Each body has its own end of it: when the thing has left the body, at the armour that
+holds it back there, or when a blunt blow is spent on that body; after that the same activation never harms it again. What stays
+in a body longer takes it piece by piece (`Config.DangerCut`). Whoever is in the evading window of a roll is untouched, and may
+meet it after that. Dangers pass through loose pieces. They push away from their own middle, and their impacts have the kind of danger
+as `weapon` and no `by`. A shape is a function from a point in the world to a rank: the lowest ranks are taken first, up to `most`; `skin`
+takes only what lies open. Damage below the toughness of a voxel adds up, so fire of 25 needs four touches for flesh and eight for iron.
+**A voxel that has lost half no longer holds anything together**: fire all around a neck or an ankle severs it after two of the four.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
