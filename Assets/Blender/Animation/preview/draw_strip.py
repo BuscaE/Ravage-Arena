@@ -205,10 +205,10 @@ def shade(scene):
     scene.render.image_settings.file_format = "PNG"
 
 
-# The camera of the game: behind the player, a little above, looking slightly down.
-BEHIND, ABOVE, DOWN, FOV = 11.0, 6.2, math.radians(12), math.radians(70)
+# The camera of the game: over the player's left shoulder, looking down on them.
+BEHIND, ABOVE, ASIDE, DOWN, FOV = 11.0, 6.7, -1.75, math.radians(20), math.radians(70)
 WIDE, TALL = 0.50, 0.56  # of a moment: cut out of the middle of a screen that is 1 high
-LOW = 0.10  # how far below the middle of the screen that cut lies
+LOW, RIGHT = 0.16, 0.10  # how far below and to the right of the middle of the screen that cut lies
 COLUMNS = 6
 LIGHT = Vector((-0.35, 0.85, 0.40)).normalized()
 
@@ -260,6 +260,7 @@ def compare(dumps, kit_name, out):
         keep = (seen[:, :, 2] < -0.5).all(axis=1)
         depth = -seen[:, :, 2:3]
         flat = np.concatenate([seen[:, :, :2] * focal / depth, -4 / depth], axis=2)
+        flat[:, :, 0] -= RIGHT
         flat[:, :, 1] += LOW
         if cut:
             middle = flat.mean(axis=1)
@@ -275,7 +276,7 @@ def compare(dumps, kit_name, out):
     for row, (trail, shots) in enumerate(loaded):
         for i, s in enumerate(shots[:count]):
             centre = ((i % columns) * WIDE, -((i // columns) * (len(dumps) * TALL + 0.03) + row * TALL))
-            camera = s["ground"] @ Matrix.Translation((0, ABOVE, 0)) @ Matrix.Rotation(-DOWN, 4, "X") @ Matrix.Translation((0, 0, BEHIND))
+            camera = s["ground"] @ Matrix.Translation((ASIDE, ABOVE, 0)) @ Matrix.Rotation(-DOWN, 4, "X") @ Matrix.Translation((0, 0, BEHIND))
             here = s["ground"].translation
             draw(tiles, Matrix.Translation(Vector((round(here.x / 2) * 2, 0, round(here.z / 2) * 2))), camera, centre, True)
             for number, m in s["bones"].items():
