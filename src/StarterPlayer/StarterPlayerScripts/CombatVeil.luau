@@ -31,7 +31,9 @@ end
 
 local function show(parts: { any }, amount: number)
 	for _, part in parts do
-		part.LocalTransparencyModifier = amount
+		if part.Parent then -- else its arena has been taken down
+			part.LocalTransparencyModifier = amount
+		end
 	end
 end
 
