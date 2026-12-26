@@ -28,10 +28,11 @@ export type Intent = {
 }
 export type Event = {
 	-- Broken: a wound has broken its blow.
-	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown" | "Broken",
+	-- Thrown, Dropped: somebody who held it has let go of it in the air (Locomotion.lifted).
+	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown" | "Broken" | "Thrown" | "Dropped",
 	at: number?, -- action time of the stop (Attack.stoppedAt)
 	duration: number?, -- recoil or stagger length
-	yaw: number?, -- Hit, Knockdown: where the blow pushes, as Action.yaw
+	yaw: number?, -- Hit, Knockdown, Thrown: where the blow pushes, as Action.yaw
 }
 export type Phase = "Idle" | "Windup" | "Active" | "Recovery" | "Recoil" | "Guard" | "Stagger" | "Roll" | "Dead"
 export type Machine = {
@@ -364,7 +365,9 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 	local weapon, hand = m.weapon or "", m.held -- as they were before this update
 	local label, duration, lost = losses(m, caps)
 	local a = m.action
-	if label and a and a.move == "Knockdown" and now - m.since < a.duration then
+	if label and a and Locomotion.airborne(a) and now - m.since < a.duration then
+		return -- it flies on without it
+	elseif label and a and a.move == "Knockdown" and now - m.since < a.duration then
 		-- it lies there already, and gets up as what it is by then
 		local longer = table.clone(a)
 		longer.duration = math.max(a.duration, now - m.since + duration)
@@ -408,6 +411,11 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		end
 	end
 	if t + 1e-9 >= a.duration then
+		if a.move == "Thrown" then -- it does not land on its feet
+			m.steady = now + CombatState.KNOCKDOWN + STEADY
+			stagger(m, now, CombatState.KNOCKDOWN, "Knockdown", nil, nil, a.yaw)
+			return
+		end
 		m.action = nil
 		if buffered then
 			if begin(m, buffered.intent, now, caps) then
@@ -566,6 +574,13 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	return true, nil
 end
 
+-- The running blow becomes another move of the same weapon, without anybody asking for it: a hand that has caught somebody.
+function CombatState.follow(m: Machine, now: number, weapon: string, id: string, limb: string)
+	local w = Weapons.get(weapon)
+	local a, t = m.action, now - m.since
+	attack(m, now, w, w.moves[id], limb, 0, w.moves[id].startup, 0, if a then frozen(a, t) else nil, if a then t else nil)
+end
+
 -- It has just parried a blow: for a moment it strikes back faster than anybody could without having read the other.
 function CombatState.parried(m: Machine, now: number)
 	m.riposte = now + CombatState.RIPOSTE
@@ -585,7 +600,19 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 	end
 	local kind = event.kind
 	local given = event.duration
-	if kind == "Knockdown" then
+	if kind == "Thrown" or kind == "Dropped" then
+		stagger(m, now, if kind == "Thrown" then Locomotion.THROW.time else given or 0, kind, nil, nil, event.yaw)
+		return
+	elseif a and Locomotion.airborne(a) and now - m.since < a.duration then
+		-- Only a wall changes the way of a body in the air: it falls down there.
+		if kind == "Wall" and a.move == "Thrown" and not a.stopAt then
+			local at = event.at or (now - m.since)
+			local stopped = table.clone(a)
+			stopped.stopAt, stopped.duration = at, at + Locomotion.fall(Locomotion.lifted(a, at))
+			m.action = stopped
+		end
+		return
+	elseif kind == "Knockdown" then
 		if not m.steady or now >= m.steady then
 			local duration = given or CombatState.KNOCKDOWN
 			m.steady = now + duration + STEADY

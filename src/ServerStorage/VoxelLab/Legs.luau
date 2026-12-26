@@ -125,8 +125,9 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		wish = wish, face = self.face, mode = if status then status.locomotion else "Normal",
 		action = action, actionT = c.now.actionT + dt,
 	}, dt)
-	local dashing = action ~= nil and action.kind == "Attack" and select(3, Locomotion.carried(action, c.now.actionT + dt)) == true
-	local to, held = self:travel(frame.Position, moved, dt, dashing) -- a dash goes through the others
+	local dashing = action ~= nil and action.kind ~= "Roll" and select(3, Locomotion.carried(action, c.now.actionT + dt)) == true
+	local to, held = self:travel(frame.Position, moved, dt, dashing) -- a dash goes through the others, and so does a body that is thrown
+	c.blocked = held
 	if held then -- it ran into something: only what goes along that is left
 		local went = (to - frame.Position) * FLAT
 		local along = if went.Magnitude > 1e-4 then went.Unit else Vector3.zero
