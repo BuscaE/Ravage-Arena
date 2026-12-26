@@ -23,6 +23,7 @@ type Sent = {
 	action: any, flinch: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?,
 	growth: any, grown: Protocol.Growth?, -- the fighter's own record, and what was told of it
 	vitals: boolean, -- something was spent or earned since the owner was told
+	loadout: string?, -- what the owner was last told it carries
 }
 type Fields = {
 	transport: Transport, clock: () -> number,
@@ -84,6 +85,23 @@ local function sendVitals(self: Replicator, sent: Sent)
 	end
 end
 
+-- The same for what it carries, whenever that is not what the owner was last told.
+local function sendLoadout(self: Replicator, sent: Sent)
+	local f = sent.fighter
+	local client = self.owner[f.id]
+	if client == nil or not f.loadout or not table.find(self.clients, client) then
+		return
+	end
+	local list = ""
+	for place = 1, Protocol.PLACES do
+		list ..= `{f.loadout[place] or ""}/`
+	end
+	if list ~= sent.loadout then
+		sent.loadout = list
+		self.transport.send(client, Protocol.encode({ type = "loadout", places = f.loadout }))
+	end
+end
+
 local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 	local f = sent.fighter
 	local s = f.character.now
@@ -114,7 +132,7 @@ function Replicator.spawned(self: Replicator, f: any)
 	local sent: Sent = {
 		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
 		occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), action = s.action, flinch = s.flinch, supports = s.supports,
-		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand, growth = nil, grown = nil, vitals = true,
+		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand, growth = nil, grown = nil, vitals = true, loadout = nil,
 	}
 	table.insert(self.fighters, sent)
 	broadcast(self, snapshot(self, sent))
@@ -220,7 +238,7 @@ function Replicator.assign(self: Replicator, client: any, id: number)
 	self.owner[id] = client
 	local sent = find(self, id)
 	if sent then
-		sent.vitals = true
+		sent.vitals, sent.loadout = true, nil
 	end
 	if table.find(self.clients, client) then
 		self.transport.send(client, Protocol.encode({ type = "welcome", version = Protocol.VERSION, yourId = id }))
@@ -240,7 +258,9 @@ function Replicator.ready(self: Replicator, client: any)
 	for _, sent in self.fighters do
 		self.transport.send(client, Protocol.encode(snapshot(self, sent)))
 		if sent.fighter.id == own then
+			sent.loadout = nil
 			sendVitals(self, sent)
+			sendLoadout(self, sent)
 		end
 	end
 end
@@ -315,6 +335,7 @@ function Replicator.flush(self: Replicator)
 		if sent.vitals then
 			sendVitals(self, sent)
 		end
+		sendLoadout(self, sent)
 	end
 end
 
