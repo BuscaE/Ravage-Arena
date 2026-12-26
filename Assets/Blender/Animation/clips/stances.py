@@ -53,6 +53,13 @@ CLEAVER = dict(
     R=(-0.02, -0.33, 0.46), RE=30, RB=(-160, 53, "R"), L=(0.26, -0.84, 0.06), LE=34, LT=0,
     RF=(0.14, -0.27, 40), LF=(0.12, 0.25, 8), arc=0, both=0)
 
+# A wall with a point: the shield before the near half of the body, the spear upright beside it like a flagstaff. When it comes
+# down, it is meant for somebody.
+SPEAR = dict(
+    hips=(-0.01, -0.085, -0.01), hips_r=(-28, 3, 1), chest=(-14, 4, 1), head=(0, 3, 0),
+    R=(0.26, -0.64, 0.40), RE=24, RB=(-24, 68, "R"), L=(-0.36, -0.70, 0.08), LE=-59, LT=101,
+    RF=(0.12, -0.29, 40, 0), LF=(0.07, 0.27, 4), arc=0, both=0)
+
 # On the right leg alone.
 BALANCE = dict(
     hips=(0.11, -0.07, 0.0), hips_r=(0, 4, 3), chest=(0, 8, -7), head=(0, 3, 0),

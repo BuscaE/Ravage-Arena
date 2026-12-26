@@ -60,7 +60,7 @@ scene("titan_swing", "Hammer", [(0.1, "Attack", "Titan"), (1.6, "Attack", "Swing
 scene("titan_smash", "Hammer", [(0.1, "Attack", "Titan"), (1.6, "Attack", "Smash", {"pitch": -0.3})], 1.6, 3.2, 16)
 scene("spear_idle", "Spear", [], 0, 3, 4)
 scene("spear_walk", "Spear", [(0, "Move", None, {"z": 5})], 1.0, 1.95, 8)
-scene("spear_guard", "Spear", [(0.1, "GuardUp", "Left"), (0.9, "GuardUp", "High"), (1.6, "GuardUp", "Right"), (2.3, "GuardDown")], 0.1, 2.6, 12)
+scene("spear_guard", "Spear", [(0.1, "GuardUp", "Left"), (0.9, "GuardUp", "High"), (1.6, "GuardUp", "Left"), (2.3, "GuardDown")], 0.1, 2.6, 12)
 scene("bash", "Spear", [(0.1, "Attack", "Bash")], 0.1, 1.0, 12)
 scene("thrust", "Spear", [(0.1, "Attack", "Thrust")], 0.1, 1.05, 12)
 scene("sweep", "Spear", [(0.1, "Attack", "Sweep")], 0.1, 1.35, 12)

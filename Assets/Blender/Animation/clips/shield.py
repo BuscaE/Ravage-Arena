@@ -1,0 +1,39 @@
+"""Behind the shield. Where it is comes from the guard's lines (Weapons.all.Shield.guard) and from the way of the Bash; this is
+the body behind it."""
+from . import Clip, merged
+from .stances import SPEAR as IDLE
+from .stances import breathing
+
+# The near shoulder against the iron, low, and the spear drawn back level at the hip, its point beside the rim: there the
+# wall ends.
+GUARD = merged(IDLE, dict(
+    hips=(0.0, -0.17, 0.0), hips_r=(-38, 6, 1), chest=(-22, 8, 0), head=(0, 6, 0),
+    R=(0.16, -0.54, 0.16), RE=44, RB=(-3, 4, "R"), L=(-0.39, -0.39, 0.05), LE=-75, LT=102,
+    RF=(0.14, -0.36, 48, 6), LF=(0.08, 0.31, 4)))
+
+# Drawn in, a step, and the whole man behind it. The spear stays out of the way: its turn comes after.
+BASH = [
+    (0.00, IDLE),
+    (0.10, dict(hips=(0.03, -0.21, -0.07), hips_r=(-50, 4, 3))),
+    (0.13, dict(chest=(-31, 3, 4), head=(-4, 5, 0), L=(-0.33, -0.38, 0.14), LE=-64, LT=66, arc=0)),
+    (0.14, dict(R=(0.24, -0.50, 0.14), RE=44, RB=(-8, 14, "R"))),
+    (0.13, dict(LF=(0.07, 0.29, 4, 4, 0.02), RF=(0.12, -0.32, 46, 4))),
+    (0.18, dict(hips=(0.03, -0.24, -0.10), hips_r=(-54, 3, 3), chest=(-34, 2, 5), L=(-0.33, -0.35, 0.16), LE=-64, LT=61, arc=0)),
+    (0.21, dict(LF=(0.07, 0.40, 3, -12, 0.06))),
+    (0.28, dict(LF=(0.075, 0.48, 2, 0, 0), hips=(0.01, -0.24, 0.02), hips_r=(-44, 8, 1))),
+    (0.30, dict(chest=(-30, 8, 2), arc=1)),
+    # it lands with the front foot, and the shoulder goes through
+    (0.38, dict(hips=(-0.01, -0.23, 0.15), hips_r=(-32, 13, -1), chest=(-20, 13, -1), RF=(0.11, -0.30, 34, 44), head=(0, 6, 0))),
+    (0.43, dict(hips=(-0.02, -0.24, 0.20), hips_r=(-27, 15, -2), chest=(-15, 15, -2), R=(0.34, -0.46, -0.04), RE=46, RB=(-10, 10, "R"), arc=1)),
+    (0.52, dict(hips=(-0.02, -0.25, 0.20), hips_r=(-27, 15, -2), chest=(-15, 15, -2), RF=(0.11, -0.30, 34, 46), arc=0.9)),
+    (0.62, dict(hips=(0.0, -0.19, 0.09), hips_r=(-32, 8, 0), chest=(-18, 9, 0), RF=IDLE["RF"][:3] + (12, 0.04), LF=(0.075, 0.48, 2, 0, 0), L=(-0.36, -0.50, 0.12), LE=-62, LT=84)),
+    (0.66, dict(arc=0, R=(0.28, -0.54, 0.22), RE=36, RB=(-14, 24, "R"), head=(0, 4, 0))),
+    (0.70, dict(RF=IDLE["RF"], LF=(0.07, 0.36, 4, 0, 0.04))),
+    (0.76, dict(hips=(-0.01, -0.10, -0.01), hips_r=(-29, 3, 1), chest=(-15, 4, 1), LF=IDLE["LF"], R=(0.27, -0.63, 0.38), RE=25, RB=(-24, 66, "R"))),
+    (0.85, IDLE),
+]
+
+CLIPS = [
+    Clip("Shield_Guard", (3.0,), breathing(GUARD, 3.0, 3.0, 0.012, shift=0.02, point=2), loop=True),
+    Clip("Shield_Bash", (0.30, 0.43, 0.85), BASH, lunge=1.6, left=(0.13, 0.28), right=(0.52, 0.66)),
+]

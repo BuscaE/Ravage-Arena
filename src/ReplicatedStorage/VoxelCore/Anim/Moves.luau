@@ -135,6 +135,8 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 	end
 end
 
+local HANDLE = 0.7 -- studs from the hand to the middle of a shield
+
 -- A stab: the weapon lies on the line of aim and the hand travels along it.
 local function stab(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, t: number, weight: number)
 	local k = scene.k
@@ -142,6 +144,14 @@ local function stab(scene: Scene, p: Posture.Posture, action: Action, move: Weap
 	local dir, edge, along = SwingPose.thrust(move, action.pitch, action.startup, t, arm.side)
 	local trunk = Skeleton.trunk(k, p)
 	local origin = k.pelvis + k.torso + arm.shoulder
+	if Weapons.get(action.weapon).strapped then
+		-- a shield goes flat along the line, the hand as far below its middle as that is above the hand
+		local up = (Vector3.yAxis - dir * dir.Y).Unit
+		local from = Vector3.new(k.pelvis.X + (origin.X - k.pelvis.X) * 0.4, origin.Y, origin.Z)
+		Skeleton.place(arm, p, trunk, Skeleton.hand(arm, p, trunk):Lerp(from + dir * along - up * HANDLE, weight))
+		Skeleton.face(arm, p, trunk, dir, weight)
+		return
+	end
 	Skeleton.place(arm, p, trunk, Skeleton.hand(arm, p, trunk):Lerp(origin + dir * math.min(along, k.arm), weight))
 	Skeleton.point(arm, p, trunk, weight, function(): CFrame
 		return SwingPose.frame(dir, edge)
@@ -348,7 +358,7 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 	local move = w.moves[action.move :: string]
 	local kicking = action.limb == "LeftLeg" or action.limb == "RightLeg"
 	local leap = kicking and hopping(scene)
-	local clip = Library.get(if leap then "Kick_Leap" else `{action.weapon}_{action.move}`, action.limb == "LeftArm" or action.limb == "LeftLeg")
+	local clip = Library.get(if leap then "Kick_Leap" else `{action.weapon}_{action.move}`, (action.limb == "LeftArm" and not w.strapped) or action.limb == "LeftLeg")
 	local at = math.min(t, action.stopAt or math.huge)
 	local s = if at < action.startup then at / action.startup
 		elseif at < action.startup + move.active then 1 + (at - action.startup) / move.active
@@ -456,9 +466,11 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	local handYaw, handPitch, bladeYaw, bladePitch, bend = Weapons.guardPose(w, action.move or g.default, action.pitch, arm.side)
 	local far = math.sqrt(arm.a * arm.a + arm.b * arm.b + 2 * arm.a * arm.b * math.cos(bend))
 	local trunk = Skeleton.trunk(k, out)
-	Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
+	-- A shield is held out from the shoulder as the body has it, a blade from where the shoulder is at rest.
+	local shoulder = if strapped then trunk.torsoAt + trunk.torso * arm.shoulder else k.pelvis + k.torso + arm.shoulder
+	Skeleton.place(arm, out, trunk, shoulder + direction(handYaw, handPitch) * far)
 	if strapped then
-		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch))
+		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch), 1)
 	else
 		Skeleton.point(arm, out, trunk, 1, function(): CFrame
 			return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
