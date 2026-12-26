@@ -2,6 +2,59 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## The arena is the game (2026-12-26, `48bbc45`)
+| what | where | result |
+|---|---|---|
+| all tests, with the repaired generator | local | 593 of 606. Three are repaired or being repaired as tests (`Weapons.validate` twice, the random blade pairs); open: guard through the body, Brute's head in a roll, six about how opponents behave, the Colossus' leg |
+| types | local | 0 findings |
+| first act, waves 1 to 5, in the arena, with the player who reacts (`tools/player`) | Studio, solo | gates, mark over the gate, arrow at the edge of the picture, words, fires, defeat and coming back: as meant, no errors. The Gladiator won once and lost once; Raider and Gladiator together lost; the Assassin won |
+| barricade | Studio, film | broke under the longsword, pieces gone after some seconds |
+| camera over the left shoulder, 20 degrees | Studio | weapon, body and feet of the opponent stay visible. Beside walls and pillars not looked at |
+| late attackers, 600 blows per connection, all directions | local model | clean hits that miss on the server at 80 ms: 26 before, 8 now of 365; at 160 ms: 78 and 31 |
+
+Not good yet:
+- The Brute's first blow that lands kills in 22 of 36 simulated bouts.
+- Who comes out of the far gate needs up to 15 s to arrive.
+- The Sentinel's spear hardly kills at 4.5 to 5.5 studs, his own distance.
+- Frame times in the arena not measured yet.
+
+## Everybody merged, first fights against a player who reacts (2026-12-26, `fbb75e1`)
+| what | where | result |
+|---|---|---|
+| all tests | local | 581 of 587. Open: guard through the body, Brute's head in a roll, two opponents swinging together (0.02 s), Brute killed in 1 blow (median), adaptation, Sentinel's shove (0 in the test, 5 in Studio) |
+| types | local | 0 findings |
+| Titan against two at once | Studio, solo | one swing, both burst, 26 pieces, 425 loose parts, none left whole |
+| first and second act, all 12 waves | Studio, solo, at `10c05e3`; opponents cut down by the probe | no error in the output; all seven humanoids seen |
+| player with 0.25 s reaction who guards and strikes back (`tools/player`) | Studio, solo | lost to the Assassin once and beat it once, then beat Raider and Assassin together (the log misses 40 s of it, so perhaps not at the first try), the Brute (unhurt) and the Sentinel (40 s); then the Brute took a hand |
+| two real clients, all phases, no latency | Studio, StudioTestService | 61 of 62. Rolls 7.0 to 7.1 studs, dash 8.6 to 9.1 with 252 voxels cut each time, late joiner, leaver in mid swing, cheats, no errors. Failed: a standing pose 0.271 studs off right after a ride (limit 0.25) |
+| two real clients, simulated mobile line, ping 123 ms | Studio, phases rides, fight, cheat | 46 passed, 9 failed, all about the length of rides: rolls 6.3 to 6.9 on the server and 7.2 to 7.8 for the player, dashes 7.8 to 9.9 and 10.1 to 10.4. The dash cut its target 3 of 3 times, nobody was put back, no errors |
+| arena | Studio, built by hand in a running game | built in 81 ms, no errors; light was too orange, changed since; gates and barricades not seen moving |
+
+Not good yet:
+- The camera stands straight behind the player and hides the opponent. Tried: offset (-1.75, 2, 0) and 20 degrees down is best; in work.
+- The Executioner's Execute does not kill somebody who stands still in front of him.
+- A Dart or a kick can bring two bodies within 0.7 to 0.9 studs of each other, middle to middle.
+- The correction for late attackers is measured for running sideways only. The bouts behind the balance numbers were too alike: seeds in the local runner (`0fb5ef3` repairs it, not in this version).
+- At 120 ms ping a roll or a dash ends up to 1.4 studs away from where it should, and server and player disagree about where.
+- The longest server frames of the session were 79 to 370 ms, with the computer busy; not measured on a quiet one.
+
+## Seven opponents, waves, real roll, repaired ultimates (2026-12-26, `77ce3b7`)
+| what | where | result |
+|---|---|---|
+| all tests at `30804fd` | local | 534 of 547. Six of the failures are about how opponents behave, two about a bursting Brute (412 and 414 parts, limit 400), one each: guard through the body (764 of 1665 poses), Brute's head 0.46 studs in the ground in a roll, a heavy body that does not strike back in a test, a burst reported with one chunk, and a test that asked for the wrong wave (corrected on `ra/systems`) |
+| types | local | 0 findings |
+| FlashDash through a standing Gladiator | Studio, solo play | beheaded him; 10.0 studs from start to rest. Once; before the repair 0 of 4 cut |
+| Titan | Studio, solo play | burst a Gladiator 14 studs away into chunks; player and target stay in the picture |
+| waves | Studio, solo play | Gladiator alone, then a Raider; defeat, "the wave begins again", countdown, back with a whole body; no errors in the output |
+| roll, Slash, Backslash, Chop of the longsword | Studio, film | read well from behind |
+
+Not good yet:
+- The Raider of wave 2 runs in and kills within 2.5 s of "FIGHT"; Gladiator and Brute win too often, Assassin and Executioner too rarely (simulated bouts, 6 per cell).
+- Who only repeats one quick blow does better than the average of all styles against five of seven opponents.
+- Clean hits on a running victim can miss on the server when the attacker's position arrives late (model: 12 of 33 Chops at 80 ms ping). A first correction is in; Combat's final one is not merged.
+- Sentinel, Executioner, Champion, Assassin and the monsters have not been seen in Studio. No session with two real clients since the protocol changed.
+- Frame times still not measured on a quiet machine.
+
 ## Ultimates, armour, roster models (2026-12-26, `d7a711e`, probe command `42b7355`)
 | what | where | result |
 |---|---|---|

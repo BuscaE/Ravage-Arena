@@ -24,6 +24,7 @@ export type Participant = {
 	-- other at 100 studs/s are 3 studs further with every frame: nobody sees whether they touched or missed by a hand.
 	room: ((other: number) -> number)?,
 	against: ((attacker: number) -> boolean)?, -- Guard: can it be braced against this attacker at all
+	flesh: boolean?, -- Swing: made with a limb, other swings go into it instead of meeting it
 }
 export type Wall = { id: number, alpha: number, point: Vector3? }
 export type Kind = "Clash" | "Blocked" | "Parried" | "Wall"
@@ -173,7 +174,7 @@ function ClashSweep.resolve(participants: { Participant }, walls: { Wall }?): ({
 	for i = 1, #list do
 		for j = i + 1, #list do
 			local a, b = list[i], list[j]
-			if a.owner == b.owner or (a.kind == "Guard" and b.kind == "Guard") then
+			if a.owner == b.owner or (a.kind == "Guard" and b.kind == "Guard") or (a.kind == b.kind and (a.flesh or b.flesh)) then
 				continue
 			end
 			if a.kind == "Guard" then

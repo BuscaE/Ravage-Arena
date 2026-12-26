@@ -22,9 +22,13 @@ Accepted limits
 - A step is an atom of time (at most 0.1 s). Below 10 server frames per second the simulation runs in slow motion rather
   than sweeping longer steps.
 - Rewinding for latency stops at 150 ms. A player with a slower connection must lead their target.
-- A player's own body reaches the server late (about 60 ms in solo play, 100 to 150 ms on real lines), position and facing, and
-  the arena does not make up for it. In a model of 90 runs a blow of a running player at a standing victim still always hit;
-  at a running victim 3 of 41 clean Slashes and 12 of 33 clean Chops touched nothing on the server at 100 ms, 7 and 27 at 150.
+- A player's own body reaches the server late (about 60 ms in solo play, 100 to 150 ms on real lines), position and facing. For
+  the own swing the arena guesses the rest of the way (`Lead`). Modelled with 600 blows per connection by players who run in all
+  directions within 90 degrees of the target and often stop, turn or look round while they strike: of 365 clean hits 26 missed on
+  the server at 80 ms without the guess and 8 with it, at 160 ms 78 and 31. The wounds are nearer to those of the attacker's
+  screen in every direction, but at 160 ms still less than half as large when both run, and about 1 blow in 13 at somebody who
+  runs comes out clearly worse than without the guess (3 to 4 in 10 clearly better). A guess that is wrong costs or gives at
+  most 1.4 studs. Others see the body where it was, so a wound can appear that far beside the blade they see.
 - Sparks and dust of a hit are drawn by clients only and have no effect on the simulation.
 - Blade clashes count in the active window only; weapons pass through each other in windup and recovery.
 - Two fighters who strike within about 20 ms of each other usually both get hurt: the blades reach the bodies before they

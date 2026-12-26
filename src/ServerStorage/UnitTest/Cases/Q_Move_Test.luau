@@ -85,6 +85,11 @@ return function(t)
 	-- so the last centimetres of a roll that has become a walk again go a little nearer.
 	local function wall(at, size, turn) table.insert(here.walls, { CFrame = CFrame.new(at) * CFrame.Angles(0, turn or 0, 0), Size = size }) end
 
+	-- As much of a body as legs need.
+	local function stub(at)
+		return { kit = { name = "Player" }, now = { frame = CFrame.new(at), action = nil, actionT = 0 }, push = Vector3.zero, structure = {}, active = true }
+	end
+
 	t.test("mover: a roll goes its distance, stops at a wall, slides along one, and the server agrees", function()
 		local notes = {}
 		for _, latency in { 0.02, 0.05, 0.1 } do
@@ -200,6 +205,65 @@ return function(t)
 			end
 		end
 		return table.concat(notes, "; ")
+	end)
+
+	t.test("legs: along a slanted wall it goes on at a good pace and keeps off it, and into a corner it does not squeeze", function()
+		for _, turn in { 0, 20, 45, 70 } do
+			table.clear(here.walls); table.insert(here.walls, FLOOR)
+			wall(Vector3.new(0, 4, -5), Vector3.new(60, 8, 1), math.rad(turn))
+			local P = Legs.new(stub(Vector3.zero), {})
+			P:steer(Vector3.new(0, 0, -1), 0)
+			local c = P.character
+			local normal, middle = CFrame.Angles(0, math.rad(turn), 0) * Vector3.zAxis, Vector3.new(0, 0, -5)
+			local touched, travelled, last = nil, 0, Vector3.zero
+			for i = 1, 150 do
+				local frame = c.drive(1 / 60)
+				c.now.frame = frame
+				local gap = (frame.Position - middle):Dot(normal) - 0.5
+				expect.truthy(gap > 0.6, `{turn} degrees: {gap} studs from the wall`)
+				if gap < 1.4 then touched = touched or i end
+				if touched and i > touched + 30 then travelled += (frame.Position - last).Magnitude * 60 / (150 - touched - 30) end
+				last = frame.Position
+			end
+			if turn == 0 then expect.truthy(travelled < 0.1) else
+				expect.truthy(travelled > 12 * math.sin(math.rad(turn)) * 0.75, `{turn} degrees: {travelled} studs/s along it`)
+			end
+		end
+		table.clear(here.walls); table.insert(here.walls, FLOOR)
+		wall(Vector3.new(0, 4, -5), Vector3.new(60, 8, 1), math.rad(40)); wall(Vector3.new(0, 4, -5), Vector3.new(60, 8, 1), math.rad(-40))
+		local P = Legs.new(stub(Vector3.zero), {})
+		P:steer(Vector3.new(0, 0, -1), 0)
+		for _ = 1, 120 do P.character.now.frame = P.character.drive(1 / 60) end
+		local at = P.character.now.frame.Position
+		expect.truthy(at.Z > -4 and at.Z < -1.5, `in the corner at {at}`)
+	end)
+
+	t.test("legs: it finds its way round a pillar, a barricade and two of them, and past the same side", function()
+		local told = {}
+		for name, boxes in {
+			pillar = { { Vector3.new(0, 4, -12), Vector3.new(5, 8, 5), 0.3 } },
+			barricade = { { Vector3.new(0, 4, -12), Vector3.new(9.6, 8, 1.6), 0.2 } },
+			askew = { { Vector3.new(2, 4, -12), Vector3.new(9.6, 8, 1.6), 0.9 } },
+			both = { { Vector3.new(-1, 4, -8), Vector3.new(9.6, 8, 1.6), 0 }, { Vector3.new(2, 4, -17), Vector3.new(5, 8, 5), 0.6 } },
+		} do
+			table.clear(here.walls); table.insert(here.walls, FLOOR)
+			for _, b in boxes do wall(unpack(b)) end
+			local P = Legs.new(stub(Vector3.zero), {})
+			local goal, c, still, longest, steps, last = Vector3.new(0, 0, -26), P.character, 0, 0, 0, Vector3.zero
+			while (goal - c.now.frame.Position).Magnitude > 2 and steps < 600 do
+				steps += 1
+				local to = goal - c.now.frame.Position
+				P:steer(to.Unit, 0, to.Magnitude)
+				c.now.frame = c.drive(1 / 60)
+				still = if (c.now.frame.Position - last).Magnitude * 60 < 2 then still + 1 / 60 else 0
+				if steps > 20 then longest = math.max(longest, still) end
+				last = c.now.frame.Position
+			end
+			table.insert(told, string.format("%s %.1f s", name, steps / 60))
+			expect.truthy(steps < 60 * 4.5, `{name}: {steps / 60} s for 26 studs`)
+			expect.truthy(longest < 0.3, `{name}: stands for {longest} s`)
+		end
+		return table.concat(told, ", ")
 	end)
 
 	t.test("legs: an opponent's roll and dash end at a wall; the dash goes through a body, the roll does not", function()

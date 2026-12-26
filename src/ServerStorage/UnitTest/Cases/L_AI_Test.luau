@@ -242,23 +242,29 @@ return function(t)
 	end
 
 	t.test("rhythm: the Brute commits to fewer blows than the Raider and both rest between them", function()
-		local raider, restA, feints = rhythm("Raider", 40)
-		local brute, restB = rhythm("Brute", 40)
-		-- a feint is one blow in five or six: one bout of a dozen blows may well have none
-		for seed = 12, 14 do
-			if feints > 0 then break end
-			feints = select(3, rhythm("Raider", 40, seed))
+		local rate, rest, feints = { Raider = 0, Brute = 0 }, { Raider = math.huge, Brute = math.huge }, 0
+		for kind in rate do
+			for seed = 21, 24 do -- one blow more or less decides a single bout
+				local r, shortest, f = rhythm(kind, 18, seed)
+				rate[kind] += r / 4
+				rest[kind] = math.min(rest[kind], shortest)
+				feints += if kind == "Raider" then f else 0
+			end
 		end
-		expect.truthy(feints > 0, "the Raider never feinted")
-		expect.truthy(brute < raider, `Brute {brute}, Raider {raider} a minute`)
-		expect.truthy(restB > 0.25, `the Brute swung again after {restB} s`)
-		return string.format("attacks started a minute: Raider %.1f (shortest rest %.2f s, %d feints), Brute %.1f (%.2f s)", raider, restA, feints, brute, restB)
+		for seed = 25, 27 do -- a feint is one blow in six
+			if feints > 0 then break end
+			feints = select(3, rhythm("Raider", 18, seed))
+		end
+		local report = string.format("attacks started a minute: Raider %.1f (shortest rest %.2f s, %d feints), Brute %.1f (%.2f s)", rate.Raider, rest.Raider, feints, rate.Brute, rest.Brute)
+		expect.truthy(feints > 0 and rate.Brute < rate.Raider and rest.Brute > 0.25, report)
+		return report
 	end)
 
 	t.test("readability: every windup of an opponent takes its tempo and never less than its tells", function()
 		local out = {}
-		for kind, tempo in { Raider = 1.6, Brute = 1.25 } do
-			local tells = require(VoxelLab.AI.Archetypes)[kind].tells
+		for _, kind in { "Raider", "Brute" } do
+			local archetype = require(VoxelLab.AI.Archetypes)[kind]
+			local tempo, tells = archetype.tempo, archetype.tells
 			local s = setup(kind, 12)
 			local foe = s.add(kind, CFrame.identity)
 			player(s.arena, CFrame.new(0, 0, -6), nil)
@@ -341,24 +347,30 @@ return function(t)
 		return string.format("noticed after %.1f .. %.1f s", out[1], out[#out])
 	end)
 
+	-- While one of them recovers the next may already draw back: what counts are blows that can still land.
 	t.test("turns: two opponents do not swing at one fighter at the same moment", function()
-		local s = setup("Raider", 6)
+		local both, total, attacks = 0, 0, 0
+		local function threatens(f: any): boolean
+			local a = f and f.machine.action
+			return a ~= nil and a.kind == "Attack" and not a.stopAt and f.machine.since + a.startup + Weapons.get(a.weapon).moves[a.move].active > f.machine.since + f.character.now.actionT
+		end
+		for seed = 5, 7 do
+		local s = setup("Raider", seed)
 		local a, b = s.add("Raider", CFrame.new(-3, 0, 0)), s.add("Raider", CFrame.new(3, 0, 0))
 		local p = player(s.arena, CFrame.new(0, 0, -10), nil)
-		local both, total = 0, 0
-		run(s, 30, function()
+		run(s, 15, function()
 			if not p.f.status.alive then -- one blow can end a bout: the next one stands in, so turns are still watched
 				s.arena:remove(p.f)
 				p = player(s.arena, CFrame.new(0, 0, -10), nil)
 			end
-			local one, two = a.fighter and a.fighter.machine.action, b.fighter and b.fighter.machine.action
-			if one and two and one.kind == "Attack" and two.kind == "Attack" then both += 1 end
+			if threatens(a.fighter) and threatens(b.fighter) then both += 1 end
 			total += 1
 		end)
-		expect.truthy(s.attacks > 1, "they attacked")
-		expect.truthy(both / total < 0.02, `both swinging {both / total}`)
-		local share = string.format("%d attacks, both swinging %.1f%% of the time", s.attacks, 100 * both / total)
+		attacks += s.attacks
 		s.done()
+		end
+		local share = string.format("%d attacks, both swinging %.1f%% of the time", attacks, 100 * both / total)
+		expect.truthy(attacks >= 6 and both / total < 0.01, share)
 		return share
 	end)
 

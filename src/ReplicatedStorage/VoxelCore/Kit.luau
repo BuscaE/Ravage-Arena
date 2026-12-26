@@ -203,6 +203,7 @@ function Kit.load(data: Data): Pose.Kit
 		-- The clips of the bipeds were made for one set of movement values, whoever plays them.
 		name = if anatomy.name == "Biped" then nil else data.name, rig = rig, limbs = limbs, unit = data.voxel, extents = extents,
 		outline = Outline.of(whole, rig),
+		gaits = if anatomy.name == "Biped" then nil else anatomy.gaits,
 	}) else still(limbs)
 	local head = boundsOf(anatomy.eyes)
 	return {

@@ -1,0 +1,164 @@
+--!nocheck
+-- One player with the real client script against the real server script, over a connection that is late, uneven and loses
+-- things. For tests outside Studio (`here` = t.here of the local runner). The capsule exists twice, as in the engine: the
+-- client moves its own, and the server sees where that was, handed on as Roblox does it, a moment later than a message.
+
+local Shoulder = require(game:GetService("ReplicatedStorage").VoxelNet.Shoulder)
+
+local Game = {}
+
+local FRAME = 1 / 60
+local REPORT = 2 -- frames between two reports of where the capsule is
+local BUFFER = 0.06 -- seconds for which the engine holds reports back to draw an even way through them: measured in Studio
+Game.CENTRE = Vector3.new(0, 20, 120) -- of the arena, on the ground
+Game.FLOOR = { CFrame = CFrame.new(0, 19.5, 120), Size = Vector3.new(80, 1, 80) }
+
+-- link: { up, down: seconds one way; jitter: seconds a packet may take longer; loss: share of the packets that get lost;
+-- waves: the game brings its opponents; arena: it is played in the arena, else on a floor with nothing on it }
+function Game.new(here, link)
+	link = link or {}
+	local up, down, jitter, loss = link.up or 0, link.down or 0, link.jitter or 0, link.loss or 0
+	local random = Random.new(link.seed or 7)
+	local clock = 0
+	workspace.Gravity = 196.2
+	workspace:SetAttribute("PlainFloor", not link.arena)
+	if not link.arena then table.insert(here.walls, Game.FLOOR) end
+
+	-- What is on its way in one direction. Whatever must arrive does so in order, and a lost packet of it is sent again.
+	local function wire(delay)
+		local list, last, count = {}, 0, 0
+		local W = {}
+		function W.send(run, sure)
+			local at = clock + delay + random:NextNumber(0, 1) * jitter
+			if random:NextNumber(0, 1) < loss then
+				if not sure then return end
+				at += up + down + 0.03
+			end
+			if sure then at = math.max(at, last); last = at end
+			count += 1
+			table.insert(list, { at = at, order = count, run = run })
+		end
+		function W.arrive()
+			table.sort(list, function(a, b) return if a.at == b.at then a.order < b.order else a.at < b.at end)
+			while list[1] and list[1].at <= clock + 1e-9 do table.remove(list, 1).run() end
+		end
+		return W
+	end
+	local out, back = wire(up), wire(down)
+
+	local C
+	local player = { Name = "me", Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return up + down end }
+	local early = {} -- what the server says before the client script runs
+	local G = here.serve(function(remote, _, payload)
+		back.send(function()
+			if C then C.receive(remote, payload) else table.insert(early, { remote, payload }) end
+		end, remote ~= "Motion")
+	end)
+	local P = { game = G, arena = G.arena, player = player, wish = Vector3.zero, yaw = 0, puts = 0, link = link }
+
+	-- The two capsules.
+	local known, reports, set, frames, era = nil, {}, nil, 0, 0 -- era: reports from before a test moved the body are void
+	local function part(model) return model and model:FindFirstChild("HumanoidRootPart") end
+	local function follow() -- the server's capsule goes where the client's was
+		local root = part(player.Character)
+		if not root or #reports == 0 then return end
+		local at = clock - up - BUFFER
+		while reports[2] and reports[2].at <= at do table.remove(reports, 1) end
+		local a, b = reports[1], reports[2]
+		local frame = if b and at > a.at then a.frame:Lerp(b.frame, math.clamp((at - a.at) / (b.at - a.at), 0, 1)) else a.frame
+		root.CFrame, set = frame, frame
+	end
+	local function hand() -- a new body, or one that was put somewhere, on its way to the client
+		local model = player.Character
+		if model ~= known then
+			known, set = model, nil
+			table.clear(reports)
+			local copy = model and model:Clone()
+			back.send(function()
+				if C.character then C.character:Destroy() end
+				C.character = copy
+				if copy then copy.Parent = workspace end
+			end, true)
+			return
+		end
+		local root = part(model)
+		if root and set and (root.CFrame.Position - set.Position).Magnitude > 1e-3 then
+			local frame = root.CFrame
+			P.puts += 1
+			if P.put then P.put(P.bound().guard) end
+			set = frame
+			back.send(function()
+				if part(C.character) then part(C.character).CFrame = frame end
+			end, true)
+		end
+	end
+
+	-- One frame everywhere. P.wish: where the player wants to walk (world); P.yaw: where the camera looks, 0 = -Z.
+	function P.step()
+		frames += 1
+		out.arrive(); follow()
+		G.step(FRAME); clock += FRAME
+		hand()
+		C.changed(); back.arrive()
+		if not C.character then return end
+		C.camera.CFrame = CFrame.new(Game.CENTRE + Vector3.new(0, 6, 0)) * CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
+		C.frame(FRAME, P.wish)
+		if frames % REPORT == 0 and part(C.character) then
+			local model, frame, at, then_ = known, part(C.character).CFrame, clock, era
+			out.send(function()
+				if model ~= known or then_ ~= era then return end
+				table.insert(reports, { at = at, frame = frame })
+				table.sort(reports, function(a, b) return a.at < b.at end)
+			end, false)
+		end
+		if P.each then P.each() end
+	end
+	function P.run(seconds, until_)
+		for _ = 1, math.round(seconds / FRAME) do
+			P.step()
+			if until_ and until_() then return true end
+		end
+		return until_ == nil
+	end
+	-- The own fighter, on the server and on the screen.
+	function P.fighter()
+		for _, f in P.arena.fighters do
+			if f.id == C.world.yourId then return f end
+		end
+		return nil
+	end
+	function P.bound() return G.binding.bound[player] end
+	function P.own() return C.world.fighters[C.world.yourId] end
+	-- The own body stands in the middle again, whole and at rest, looking along yaw.
+	function P.place(at, yaw)
+		P.wish, P.yaw = Vector3.zero, yaw or 0
+		-- after a respawn: until the client has the new body as well
+		P.run(5, function() return P.fighter() ~= nil and P.fighter() == P.bound().fighter and P.fighter().status.alive and C.character ~= nil and known == player.Character end)
+		P.run(0.3)
+		part(C.character).CFrame = CFrame.new(Game.CENTRE + (at or Vector3.zero) + Vector3.new(0, 3, 0)) * CFrame.Angles(0, P.yaw, 0)
+		part(C.character).AssemblyLinearVelocity = Vector3.zero
+		table.clear(reports)
+		era += 1
+		part(player.Character).CFrame = part(C.character).CFrame
+		set = part(player.Character).CFrame
+		P.bound().guard:reset(set.Position, clock)
+		local there = Game.CENTRE + (at or Vector3.zero)
+		P.run(5, function() return (P.fighter().character.now.frame.Position - there).Magnitude < 0.05 end) -- it may have to walk
+		P.run(0.4)
+	end
+	function P.now() return clock end
+	function P.stop() G.stop(); table.clear(here.walls) end
+
+	G.join(player)
+	C = G.client(player, function(remote, payload)
+		out.send(function() G.fire(remote, player, payload) end, true)
+	end)
+	for _, m in early do C.receive(m[1], m[2]) end
+	P.client = C
+	if not P.run(4, function() return P.own() ~= nil and P.own().view ~= nil and P.fighter() ~= nil end) then error("no body", 0) end
+	P.run(0.5)
+	if not link.waves then G.binding.count = function() return 0, 0 end end -- a test brings its own opponents
+	return P
+end
+
+return Game

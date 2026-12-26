@@ -1,5 +1,6 @@
 -- What one blow does to a standing Player, by move, pitch, yaw off the middle and gap: the source of the strike tables in
--- Archetypes. tools/ai/run.sh strikes out.txt 6 kit=Gladiator weapon=Gladius tempo=1.4; python tools/ai/strikes.py out.txt
+-- Strikes. tools/ai/run.sh strikes out.txt 6 kit=Gladiator weapon=Gladius tempo=1.4 walk=0; python tools/ai/strikes.py out.txt
+-- target=Brute: what a blow does to somebody else than the Player. walk: 0 = they stand; else the share of their speed at which they come, and the gap is the one when the blow is live.
 local SHARD, SHARDS = __K__, __N__
 local Lab = game:GetService("ServerStorage").VoxelLab
 local Core = game:GetService("ReplicatedStorage").VoxelCore
@@ -8,7 +9,7 @@ local Legs = require(Lab.Legs)
 local Weapons = require(Core.Weapons)
 local function folder() local f = Instance.new("Folder"); f.Parent = workspace; return f end
 local DT = 1 / 60
-local kit, weapon, tempo = "__kit__", "__weapon__", tonumber("__tempo__")
+local kit, weapon, tempo, walk = "__kit__", "__weapon__", tonumber("__tempo__"), tonumber("__walk__") or 0
 local moves = {}
 for _, id in Weapons.get(weapon).openers do table.insert(moves, id) end
 table.sort(moves)
@@ -19,9 +20,15 @@ for _, move in moves do for _, pitch in { -0.6, -0.4, -0.2, 0 } do for _, yaw in
 	local arena = Arena.new(folder(), { hidden = folder() })
 	local hand = if Weapons.get(weapon).hands == 0 then nil else weapon
 	local e = arena:spawn({ kitName = kit, frame = CFrame.Angles(0, -math.rad(yaw), 0), weapon = hand, tempo = tempo })
-	local f = arena:spawn({ kitName = "Player", frame = CFrame.lookAt(Vector3.new(0, 0, -gap), Vector3.zero), weapon = "Longsword" })
+	local windup = Weapons.get(weapon).moves[move].startup * tempo
+	local f = arena:spawn({ kitName = if ("__target__"):find("^__") then "Player" else "__target__", frame = CFrame.lookAt(Vector3.new(0, 0, -gap - walk * 12 * (windup + 0.55)), Vector3.zero), weapon = if ("__target__"):find("^__") then "Longsword" else nil })
 	local legs = Legs.new(e.character, { others = function() return { e.character, f.character } end })
 	legs:steer(Vector3.zero, -math.rad(yaw))
+	if walk > 0 then
+		local theirs = Legs.new(f.character, { others = function() return { e.character, f.character } end })
+		theirs:steer(Vector3.new(0, 0, walk), math.pi)
+		for _ = 1, 30 do arena:step(DT) end -- they are in their stride
+	end
 	arena:step(DT)
 	local before = f.character.structure.grid.count
 	local ok, why = arena:request(e, { kind = "Attack", move = move, pitch = pitch })

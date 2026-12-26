@@ -278,6 +278,11 @@ function Mover.rollYaw(self: Mover): number
 	return if self.wish.Magnitude > 0.15 then Locomotion.bearing(self.state.yaw, self.wish) else 0
 end
 
+-- The way the capsule looks, as Pose.State.yaw.
+function Mover.facing(self: Mover): number
+	return self.state.yaw
+end
+
 -- The ground frame under the capsule and the height of its feet above it, for drawing the own body. nil: no capsule.
 function Mover.read(self: Mover): (CFrame?, number)
 	local root = self.root

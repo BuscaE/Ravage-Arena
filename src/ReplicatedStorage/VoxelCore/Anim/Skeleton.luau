@@ -12,8 +12,9 @@ local Outline = require(script.Parent.Outline)
 -- The box around the flesh of a bone at rest, studs.
 export type Extent = { min: Vector3, max: Vector3 }
 type Balls = { Outline.Ball }
+-- gaits: how a body goes on so many working legs (BodyPlan.Anatomy.gaits); nil for the ordinary biped.
 export type Spec = {
-	name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent },
+	name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent }, gaits: { [number]: string }?,
 	outline: { [string]: Balls }, -- of the body with its plates, in rest space
 }
 export type Arm = {

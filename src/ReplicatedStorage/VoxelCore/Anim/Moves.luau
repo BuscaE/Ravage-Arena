@@ -100,6 +100,10 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 	local along, room = reach:Dot(dir), FOLDED * arm.length
 	local short = room * (1 - smooth((reach - dir * along).Magnitude / room)) - along
 	hand += dir * ((short + math.sqrt(short * short + 0.02 * room * room)) / 2 * weight)
+	if Weapons.get(action.weapon).hands == 0 then
+		Skeleton.place(arm, p, trunk, hand)
+		return -- a bare fist goes on where the forearm points; behind the back the arc's own direction would turn it over
+	end
 	if path then
 		hand = hand:Lerp(path, held :: number)
 		-- where the arm is too short for that, the body goes along
@@ -328,7 +332,9 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		Clip.sample(clip, s, out)
 		Clip.sample(clip, s - thrown, out, 1, 26)
 		now -= thrown
-		out[37] = 1
+		if w.hands > 0 then
+			out[37] = 1 -- a fist follows the arc only as far as its clip says
+		end
 		at -= thrown * move.active
 	else
 		Clip.sample(clip, s, out)
@@ -688,8 +694,8 @@ local function lunge(action: Action, accel: number, t: number, ended: number): n
 	if t <= from or stop <= from then
 		return 0
 	end
-	local rise = math.min(studs / (full - from) / accel, stop - from) -- seconds until it is up to speed
-	return (ramp(accel, t - from) - ramp(accel, t - from - rise) - ramp(accel, t - stop) + ramp(accel, t - stop - rise))
+	local rise = math.min(math.abs(studs) / (full - from) / accel, stop - from) -- seconds until it is up to speed
+	return math.sign(studs) * (ramp(accel, t - from) - ramp(accel, t - from - rise) - ramp(accel, t - stop) + ramp(accel, t - stop - rise))
 		* (1 - smooth((t - stop - rise) / 0.22))
 end
 

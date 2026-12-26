@@ -12,7 +12,7 @@
 
 local Protocol = {}
 
-Protocol.VERSION = 4
+Protocol.VERSION = 5
 Protocol.FOLDER = "CombatNet"
 -- How the game stands, as attributes of the folder: Phase (Encounters.Phase), Title, Wave, Waves, Left, Kinds (comma separated),
 -- Boss, Until (server time at which the phase ends, 0: when it is decided), Return (seconds after which the fallen come back
@@ -64,8 +64,9 @@ Protocol.STAMINA = 100 -- the most a vitals message can say
 
 export type IntentKind = "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll"
 -- move: index into MOVES for an attack, place in the loadout for Equip, else 0. pitch in whole degrees. yaw: Roll only,
--- radians, where to as the body sees it (Pose.Action.yaw).
-export type Intent = { seq: number, kind: IntentKind, move: number, pitch: number, yaw: number? }
+-- radians, where to as the body sees it (Pose.Action.yaw), and facing: the way the body looks then, which the server
+-- otherwise hears of too late to roll the same way. It takes the byte of the pitch.
+export type Intent = { seq: number, kind: IntentKind, move: number, pitch: number, yaw: number?, facing: number? }
 export type Motion = {
 	id: number, pos: Vector3, yaw: number, phase: number, walk: number, time: number,
 	vel: Vector3, turn: number, air: number, -- see Pose.State
@@ -271,12 +272,25 @@ end
 
 -- Client -> server ---------------------------------------------------------------------------------------------
 -- A roll has no move: its direction travels in that byte, in steps of 1.4 degrees.
+local function turn8(yaw: number): number
+	return math.round(yaw / TAU * 256) % 256
+end
+local function yaw8(turned: number): number
+	local yaw = turned / 256 * TAU
+	return if yaw > math.pi then yaw - TAU else yaw
+end
+
 function Protocol.encodeIntent(i: Intent): buffer
 	local b = buffer.create(5)
 	buffer.writeu16(b, 0, i.seq % 65536)
 	buffer.writeu8(b, 2, index(INTENTS, i.kind))
-	buffer.writeu8(b, 3, if i.kind == "Roll" then math.round((i.yaw or 0) / TAU * 256) % 256 else i.move)
-	buffer.writei8(b, 4, math.clamp(math.round(i.pitch), -90, 90))
+	if i.kind == "Roll" then
+		buffer.writeu8(b, 3, turn8(i.yaw or 0))
+		buffer.writeu8(b, 4, turn8(i.facing or 0))
+	else
+		buffer.writeu8(b, 3, i.move)
+		buffer.writei8(b, 4, math.clamp(math.round(i.pitch), -90, 90))
+	end
 	return b
 end
 
@@ -287,11 +301,7 @@ function Protocol.decodeIntent(value: unknown): Intent?
 	local kind = INTENTS[buffer.readu8(value, 2)]
 	local move, pitch = buffer.readu8(value, 3), buffer.readi8(value, 4)
 	if kind == "Roll" then
-		if pitch ~= 0 then
-			return nil
-		end
-		local yaw = move / 256 * TAU
-		return { seq = buffer.readu16(value, 0), kind = kind, move = 0, pitch = 0, yaw = if yaw > math.pi then yaw - TAU else yaw }
+		return { seq = buffer.readu16(value, 0), kind = kind, move = 0, pitch = 0, yaw = yaw8(move), facing = yaw8(buffer.readu8(value, 4)) }
 	end
 	-- An attack names a move and a change of weapon a place in the loadout; nothing else names anything.
 	if not kind or math.abs(pitch) > 90

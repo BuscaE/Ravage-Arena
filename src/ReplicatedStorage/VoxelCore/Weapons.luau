@@ -60,6 +60,7 @@ export type Move = {
 	windup: number?, -- radians the blade is drawn back beyond arc.from during the windup; back at arc.from when active starts
 	follow: number?, -- radians it carries on past arc.to in recovery, unless the swing was stopped
 	limb: string?, -- struck with this limb only (one of a pair of blades, a claw); nil: the hand that holds the weapon
+	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
 	thrust: Thrust?, quake: Quake?, grab: Grab?, ultimate: Ultimate?,
 }
@@ -93,7 +94,10 @@ export type Weapon = {
 	ultimate: string?, -- the move a full meter allows
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
 	heft: number?, -- 0 light .. 1 heavy, for effects and body animation
+	flesh: boolean?, -- a limb: a blade that meets it goes into it, only a guard stops it
 }
+
+local MonsterWeapons = require(script.Parent.MonsterWeapons)
 
 local rad = math.rad
 
@@ -295,8 +299,10 @@ local MORE_BLOCKS: { [string]: string } = {
 	Cut = "Left", Cleave = "Diagonal", Stab = "Left", LeftCut = "Left", RightCut = "Left", Cross = "Diagonal", Dart = "Left",
 	Thrust = "Left", Sweep = "Left", Bash = "Left", Execute = "High", Reap = "Left",
 }
-for name, line in MORE_BLOCKS do
-	KIT_BLOCKS[name] = line
+for _, more in { MORE_BLOCKS, MonsterWeapons.blocks } do
+	for name, line in more do
+		KIT_BLOCKS[name] = line
+	end
 end
 
 -- Flesh goes at once; armour of 200 cracks under the first cut and gives way to the second at the same place.
@@ -549,7 +555,10 @@ Weapons.all.Shield = {
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
 }
 Weapons.all.Shield.moves.Bash.limb = "LeftArm"
--- Slow and very long. It goes through armour at once, and there is time to be inside it.
+-- Slow and very long. It goes through armour at once, and there is time to be inside it: the blade begins 3.3 studs in front of
+-- its wielder. Execute and Reap make room for it, a step back as they come round, and kill whoever stands from 3.5 studs on;
+-- Cleave comes forward and maims. Execute falls slanting, from the shoulder to the other hip: straight down it splits a body
+-- into halves that live on unless it meets the very middle.
 Weapons.all.Cleaver = {
 	id = "Cleaver", version = 1, hands = 2, limbs = ARMS, bend = 0.15,
 	boxes = {
@@ -558,8 +567,8 @@ Weapons.all.Cleaver = {
 		{ size = Vector3.new(0.52, 0.1, 0.22), offset = CFrame.new(0.68, 0, -5.23) },
 	},
 	moves = {
-		Execute = styled(move("Execute", 0.82, 0.18, 0.95, 0.45, 0.6, {}, arc(math.pi / 2, 105, -68, 0, nil, nil, 15), CLEAVER_CUT), 1, 1.9, 40, 12, 0.3),
-		Reap = styled(move("Reap", 0.68, 0.24, 0.8, 0.38, 0.52, { "Cleave" }, arc(0, 95, -80, 1.4), CLEAVER_CUT), 0.7, 1.7, 42, 38, 0.26),
+		Execute = styled(move("Execute", 0.82, 0.18, 0.95, 0.45, 0.6, {}, arc(rad(75), 105, -68, 0), CLEAVER_CUT), -0.8, 1.9, 40, 12, 0.3),
+		Reap = styled(move("Reap", 0.68, 0.24, 0.8, 0.38, 0.52, { "Cleave" }, arc(0, 95, -80, 1.4), CLEAVER_CUT), -0.8, 1.7, 42, 38, 0.26),
 		Cleave = styled(move("Cleave", 0.7, 0.21, 0.84, 0.4, 0.55, { "Reap" }, arc(rad(42), 98, -74, 1.1, nil, nil, 15), CLEAVER_CUT), 0.8, 1.8, 40, 30, 0.28),
 	},
 	openers = { "Execute", "Reap", "Cleave" },
@@ -587,6 +596,10 @@ Weapons.all.Katana.moves.FlashDash.boxes = { { size = Vector3.new(3.6, 0.14, 1),
 ultimate(Weapons.all.Hammer, styled(move("Titan", 0.55, 0.1, 0.35, 0.2, 0.4, {}, arc(math.pi / 2, 60, 85, 0, nil, nil, 15), TITAN_BLOW), 0, 1, 20, 0, 0), 0.16,
 	{ kind = "Grow", scale = 10, shaft = 3, rise = 0.35, time = 4, sink = 0.4, aim = -0.3 })
 Weapons.all.Hammer.moves.Titan.quake = { radius = 8, stagger = 0.35, shove = 14 }
+
+for id, w in MonsterWeapons.all :: { [string]: Weapon } do
+	Weapons.all[id] = w
+end
 
 -- How far a weapon has grown, 0..1, t seconds after it began to.
 function Weapons.grown(what: Ultimate?, t: number): number
@@ -740,6 +753,7 @@ function Weapons.validate(w: Weapon)
 		assert(m.chainAt >= 0 and m.chainAt <= m.recovery, `{name}: chainAt`)
 		assert(m.arc.pitchMin <= m.arc.pitchMax and m.arc.from ~= m.arc.to, `{name}: arc`)
 		assert(not m.limb or table.find(w.limbs, m.limb), `{name}: limb`)
+		assert(not m.limbs or (w.hands == 0 and #m.limbs >= 1), `{name}: limbs`)
 		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
 		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
 		local what = m.ultimate
