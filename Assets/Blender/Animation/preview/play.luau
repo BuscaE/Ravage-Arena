@@ -20,7 +20,7 @@ end
 
 local state = Pose.rest(CFrame.identity, rig.supports)
 state.weapon, state.hand = REQUEST.weapon, REQUEST.weapon and "RightArm" or nil
-local caps = { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }, weapon = state.weapon, hand = state.hand }
+local caps = { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }, weapon = state.weapon, hand = state.hand, natural = kit.natural }
 local machine = CombatState.new()
 local velocity, turn = Vector3.zero, 0
 local lost = {}

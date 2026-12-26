@@ -364,16 +364,17 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	rawset(n, "source", fs.readFile(`{ROOT}/ServerScriptService/CombatServer.server.luau`)); rawset(n, "path", "CombatServer")
 	load(n, function(source)
 		source = without(source, { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" })
-		source = without(source, { "group = PlayerBinding.VOXEL_GROUP })" }, "group = PlayerBinding.VOXEL_GROUP, light = false })") -- P_Place_Test has the light
-		source = without(source, { "binding:start()" }, "game:GetService('StudioTestService').binding = binding; game:GetService('StudioTestService').director = director; binding:start()")
-		source = without(source, { "local groundRay =" }, "game:GetService('StudioTestService').arena = arena; game:GetService('StudioTestService').place = place; local groundRay =")
+		source = without(source, { "net = net, group = PlayerBinding.VOXEL_GROUP," }, "net = net, group = PlayerBinding.VOXEL_GROUP, light = false,") -- P_Place_Test has the light
+		source = without(source, { "binding:start()" }, "local shown: any = game:GetService('StudioTestService'); shown.binding, shown.arena, shown.scene, shown.host = binding, arena, scene, host; binding:start()")
 		return source:gsub("net%.Name = Protocol%.FOLDER", "%0; game:GetService('StudioTestService').net = net")
 	end)
 	local shown = services.StudioTestService
-	G.net, G.arena, G.binding, G.place, G.director = shown.net, shown.arena, shown.binding, shown.place, shown.director
-	local seen = 0
-	local function scene() -- what of the arena is solid now: gates and barricades come and go
-		local place = G.place
+	G.net, G.arena, G.binding, G.scene, G.host, G.director = shown.net, shown.arena, shown.binding, shown.scene, shown.host, shown.scene.director
+	local seen, stood = 0, nil
+	local function scene() -- what of the arena is solid now: gates and barricades come and go, and so does the whole of it
+		local place = G.scene.place
+		if place ~= stood then stood, seen = place, -1 end
+		G.place = place
 		if not place then return end
 		local stamp = 0
 		for i, gate in place.gates do stamp += if gate.bar.CanCollide then 2 ^ i else 0 end
@@ -445,7 +446,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		return C
 	end
 	function G.stop()
-		if G.place then G.place:clear() end
+		G.scene:clear()
 		table.clear(scenery)
 		services.Players.GetPlayers, services.Players.LocalPlayer, run.Heartbeat, virtual = before.GetPlayers, nil, before.Heartbeat, false
 		for _, name in { "Combat", "ServerBodies", "CombatView" } do
@@ -485,7 +486,11 @@ for _, case in cases do
 				if name:find(pattern) then skipped += 1; return end
 			end
 			local t0 = os.clock()
-			local ok, result = pcall(fn)
+			-- What an expectation says is enough; anything else is a crash, and that wants to know where.
+			local ok, result = xpcall(fn, function(e)
+				local said = tostring(e):gsub("\nstack traceback.*", "") -- of the engine: names no function of ours
+				return if said:find(": expected ", 1, true) or said:find(" @@ ", 1, true) then e else `{said} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}`
+			end)
 			table.clear(walls)
 			run += 1
 			if ok then passed += 1 else failed += 1 end

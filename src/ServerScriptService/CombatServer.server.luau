@@ -149,6 +149,9 @@ binding = PlayerBinding.new({
 	spawnFrame = function(): CFrame
 		return scene:start()
 	end,
+	holds = function(at: Vector3): boolean
+		return scene:holds(at)
+	end,
 	body = if host then function(player: Player): boolean
 		return (host :: Host.Host):body(player)
 	end else nil,

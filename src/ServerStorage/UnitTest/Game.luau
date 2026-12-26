@@ -54,7 +54,7 @@ function Game.new(here, link)
 			if C then C.receive(remote, payload) else table.insert(early, { remote, payload }) end
 		end, remote ~= "Motion")
 	end)
-	local P = { game = G, arena = G.arena, player = player, wish = Vector3.zero, yaw = 0, puts = 0, link = link }
+	local P = { game = G, arena = G.arena, player = player, wish = Vector3.zero, yaw = 0, zoom = 13, puts = 0, link = link }
 
 	-- The two capsules.
 	local known, reports, set, frames, era = nil, {}, nil, 0, 0 -- era: reports from before a test moved the body are void
@@ -74,6 +74,7 @@ function Game.new(here, link)
 			known, set = model, nil
 			table.clear(reports)
 			local copy = model and model:Clone()
+			if copy then copy:FindFirstChildOfClass("Humanoid").CameraOffset = Vector3.zero end -- the runner knows no default
 			back.send(function()
 				if C.character then C.character:Destroy() end
 				C.character = copy
@@ -101,7 +102,13 @@ function Game.new(here, link)
 		hand()
 		C.changed(); back.arrive()
 		if not C.character then return end
-		C.camera.CFrame = CFrame.new(Game.CENTRE + Vector3.new(0, 6, 0)) * CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
+		-- the engine's camera script: behind the point over the shoulder, without what it does at walls
+		local look = CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
+		local own = part(C.character)
+		local humanoid = own and C.character:FindFirstChildOfClass("Humanoid")
+		local focus = if own then own.CFrame.Position + Vector3.new(0, 1.5, 0) + own.CFrame:VectorToWorldSpace(humanoid.CameraOffset) else Game.CENTRE
+		C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
+		C.camera.CFrame = look + (focus - look.LookVector * P.zoom)
 		C.frame(FRAME, P.wish)
 		if frames % REPORT == 0 and part(C.character) then
 			local model, frame, at, then_ = known, part(C.character).CFrame, clock, era

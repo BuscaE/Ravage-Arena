@@ -159,6 +159,11 @@ function Scene.loose(self: Scene): Instance?
 	return if self.place then self.place.loose else nil
 end
 
+-- Whether a player may be there.
+function Scene.holds(self: Scene, point: Vector3): boolean
+	return self.place == nil or self.place:holds(point)
+end
+
 -- Where they enter: at the parts the arena has for it, else on two circles. gate: only those behind it.
 local function placesOf(self: Scene, tag: string, radius: number, count: number, turn: number, gate: number?): { Places.Place }
 	local out: { Places.Place } = {}
