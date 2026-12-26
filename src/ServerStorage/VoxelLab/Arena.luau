@@ -40,6 +40,11 @@ export type Fighter = {
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
 	growth: Ultimates.Growth?, -- while its weapon is larger than itself
+	-- Whom blows go past, see spares. Whoever runs the match sets them, between any two steps.
+	side: string?, -- those of one side cannot harm each other; nil: everybody can
+	safe: boolean?, -- no fighter can harm it
+	wronged: { by: Fighter, at: number }?, -- whose blow, quake or parry it felt last, see culprit
+	fell: { by: Fighter?, what: string? }?, -- what killed it
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll",
@@ -55,9 +60,10 @@ export type Listener = {
 	impact: ((Impacts.Impact) -> ())?, -- at most one per swing, body and kind; a touch is told in the step it happens
 	vitals: ((Fighter) -> ())?, -- stamina was spent or a meter moved; regeneration is not told
 	dropped: ((Fighter, model: Model) -> ())?,
-	died: ((Fighter, cause: string) -> ())?,
+	-- by: see culprit; else who set off the danger that did it. what: the weapon or the kind of danger.
+	died: ((Fighter, cause: string, by: Fighter?, what: string?) -> ())?,
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number?, side: string?, safe: boolean? }
 -- A danger of the arena under way, see Harm. by: who set it off, if anybody did.
 type Danger = { attack: Attack.Attack, by: Fighter?, over: boolean, met: ((Fighter, voxels: number) -> ())? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
@@ -96,6 +102,7 @@ local GIANT = 2 -- weight of a body that no quake throws to the ground
 local PACE, CHEST, EDGE = 1.2, 3, 2
 local MOST_LATE = 0.3 -- seconds of a player's delay that opponents reckon with when they come near
 local LUMP, LUMPS = 30, 3 -- voxels from which on a part of a body bursts on its own, and how many parts at most
+local BLAME = 3 -- seconds for which whoever struck, shoved or parried a body answers for what happens to it
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
@@ -109,6 +116,37 @@ function Arena.new(folder: Folder, options: (World.Options & { resolution: numbe
 		dangers = {}, touches = {}, danger = 0,
 		resolution = o.resolution or Config.Resolution, group = o.collisionGroup, walls = ignore,
 	} :: Fields, Arena)
+end
+
+-- Whether the blows of one fighter go past another: neither a blade nor a quake finds anything there.
+function Arena.spares(by: Fighter, on: Fighter): boolean
+	return by ~= on and (on.safe == true or (by.side ~= nil and by.side == on.side))
+end
+
+-- The bodies this fighter's weapon goes through; nil if there are none.
+local function spared(self: Arena, by: Fighter): { [World.Structure]: boolean }?
+	local list: { [World.Structure]: boolean }? = nil
+	for _, f in self.fighters do
+		if Arena.spares(by, f) then
+			local l = list or {}
+			list = l
+			l[f.character.structure] = true
+		end
+	end
+	return list
+end
+
+-- Who has to answer for what happens to this body now: the last one who struck, shoved or parried it, a moment ago. So a
+-- man who is thrown into spikes was killed by whoever threw him.
+function Arena.culprit(self: Arena, f: Fighter): Fighter?
+	local w = f.wronged
+	return if w and self.clock - w.at <= BLAME and table.find(self.fighters, w.by) then w.by else nil
+end
+
+local function blame(self: Arena, f: Fighter, by: Fighter?)
+	if by and by ~= f then
+		f.wronged = { by = by, at = self.clock }
+	end
 end
 
 local function capsOf(f: Fighter): CombatState.Caps
@@ -177,7 +215,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1, tells = options.tells,
 		steady = options.steady or character.kit.steady or CombatState.STEADY,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
-		vitals = Vitals.new(), paid = 0, growth = nil,
+		vitals = Vitals.new(), paid = 0, growth = nil, side = options.side, safe = options.safe, wronged = nil,
 	}
 	self.nextId += 1
 	character.onDrop = function(model: Model, weapon: string)
@@ -307,7 +345,7 @@ local function guardLine(self: Arena, f: Fighter): (string?, number?)
 	end
 	local threats: { CombatState.Threat } = {}
 	for _, other in self.fighters do
-		if other ~= f and other.character.active then
+		if other ~= f and other.character.active and not Arena.spares(other, f) then
 			local seen = other.character:stateAt(1, f.rtt / 2)
 			local action = seen.action
 			if action and action.kind == "Attack" then
@@ -365,7 +403,10 @@ end
 
 local function participants(self: Arena, swings: { Swing }, dt: number): { ClashSweep.Participant }
 	local list: { ClashSweep.Participant } = {}
-	local byId: { [number]: Fighter } = {}
+	local byId: { [number]: Fighter }, everybody: { [number]: Fighter } = {}, {} -- byId: those who swing
+	for _, f in self.fighters do
+		everybody[f.id] = f
+	end
 	for _, s in swings do
 		local segments = s.segments
 		if #segments > 0 and not s.attack.ultimate then -- those go past every weapon
@@ -377,6 +418,9 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			table.insert(list, {
 				id = s.fighter.id, kind = "Swing" :: "Swing", owner = s.fighter, boxes = s.attack.boxes,
 				flesh = if s.attack.weapon then Weapons.get(s.attack.weapon).flesh else nil,
+				spares = function(id: number): boolean
+					return Arena.spares(s.fighter, everybody[id])
+				end,
 				pose = s.attack.gripAt :: (number) -> CFrame, from = segments[1].alpha0, to = segments[#segments].alpha1, knots = knots,
 				-- Two who strike at each other. Once a blade is in the other's body only a real meeting stops it.
 				room = function(id: number): number
@@ -668,7 +712,7 @@ local function overrun(self: Arena, f: Fighter, attack: Attack.Attack, segments:
 	for _, other in self.fighters do
 		local s = other.character.structure
 		local place = s.place
-		if other == f or met[s] or not other.status.alive or not other.character.active or not place then
+		if other == f or met[s] or Arena.spares(f, other) or not other.status.alive or not other.character.active or not place then
 			continue
 		end
 		local height, radius = s.grid.sy * s.grid.voxelSize, other.character.kit.radius or 1
@@ -750,6 +794,7 @@ local function flyWaves(self: Arena, dt: number, bodies: { [World.Structure]: Fi
 	for i = #self.waves, 1, -1 do
 		local by, wave = self.waves[i].by, self.waves[i].wave
 		local attack = wave.attack
+		attack.past = spared(self, by)
 		local segments, done, wall = Ultimates.fly(wave, dt, function(from: Vector3, to: Vector3): Vector3?
 			return Obstacles.hit(from, to, self.walls, self.group)
 		end)
@@ -810,11 +855,12 @@ local function shake(self: Arena, by: Fighter, attack: Attack.Attack, at: Vector
 		local kit, now = f.character.kit, f.character.now
 		local away = now.frame.Position - at
 		local distance = (away * FLAT).Magnitude
-		if f == by or not f.status.alive or not f.character.active or distance > quake.radius + (kit.radius or 1)
+		if f == by or Arena.spares(by, f) or not f.status.alive or not f.character.active or distance > quake.radius + (kit.radius or 1)
 			or math.abs(away.Y) > quake.radius or now.air > 0 or CombatState.evading(now.action, now.actionT) then
 			continue
 		end
 		local direction = if distance > 0.1 then (away * FLAT).Unit else by.character.now.frame.LookVector
+		blame(self, f, by)
 		push(self, f, direction * (quake.shove * (1 - 0.5 * math.min(1, distance / quake.radius))))
 		local yaw = yawOf(f, direction)
 		local stagger = staggerOf(f, quake.stagger)
@@ -873,8 +919,13 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				end
 				local damaged = listener.damaged
 				local striker = owners[r.attacks[1]]
+				blame(self, victim, striker)
+				local danger, first = dangers[r.attacks[1]], attacks[r.attacks[1]]
+				local by = striker or (if danger then self:culprit(victim) or danger.by else nil)
+				if lived[victim] and not victim.status.alive then
+					victim.fell = { by = by, what = if first then first.weapon or first.danger else nil }
+				end
 				if damaged and r.destroyed + r.cracked > 0 then
-					local by = striker or (dangers[r.attacks[1]] and dangers[r.attacks[1]].by)
 					damaged(victim, r.cells, r.velocity, if by then by.id else nil)
 				end
 				if striker and victim.status.alive and breakable(self, victim) then
@@ -1003,6 +1054,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		local attack = f.character.attack
 		if attack and f.character.active then
 			local segments, done = attack:advance(dt)
+			attack.past = spared(self, f)
 			owners[attack.id], attacks[attack.id] = f, attack
 			if #segments > 0 and not attack.live then
 				goLive(self, f, attack, segments[1].alpha0, dt)
@@ -1104,6 +1156,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				local weapon = guard and Weapons.all[guard.weapon]
 				duration = if weapon and weapon.guard then weapon.guard.parryStagger else nil
 				CombatState.parried(byId[stop.other].machine, self.clock)
+				blame(self, f, byId[stop.other])
 			elseif stop.other then
 				local own, other = wielded[f.id], wielded[stop.other]
 				duration = if own and other then Weapons.recoil(Weapons.get(own), Weapons.get(other)) else nil
@@ -1137,7 +1190,8 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		if not f.status.alive and not f.reported then
 			f.reported = true
 			if listener.died then
-				listener.died(f, f.status.cause or "Unknown")
+				local fell = f.fell or {} :: { by: Fighter?, what: string? }
+				listener.died(f, f.status.cause or "Unknown", self:culprit(f) or fell.by, fell.what)
 			end
 		end
 	end
