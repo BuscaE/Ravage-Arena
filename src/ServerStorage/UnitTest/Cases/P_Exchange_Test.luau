@@ -8,7 +8,6 @@ return function(t)
 	local Arena = require(Lab.Arena)
 	local expect = t.expect
 
-	local DT = 1 / 60
 
 	-- Two with longswords, 3 studs apart. swapped: the other way round in the arena's list. Returns what happened to each.
 	local function exchange(o)
@@ -30,13 +29,14 @@ return function(t)
 			end,
 			impact = function(e) table.insert(r.told, e) end,
 		}
-		for step = 0, 75 do
+		local dt = 1 / (o.rate or 60)
+		for step = 0, math.round(1.25 / dt) do
 			for i = 1, 2 do
-				if step == math.round((o.starts[i] or 99) / DT) then
+				if step == math.round((o.starts[i] or 99) / dt) then
 					assert(arena:request(f[i], { kind = "Attack", move = (o.moves or {})[i] or "Slash", pitch = (o.pitch or {})[i] or 0 }))
 				end
 			end
-			arena:step(DT)
+			arena:step(dt)
 			for i = 1, 2 do
 				local a = f[i].machine.action
 				r.broken[i] = r.broken[i] or (a ~= nil and a.kind == "Stagger" and a.move == nil)
@@ -77,6 +77,16 @@ return function(t)
 		local heavy = exchange(o)
 		expect.truthy(heavy.lost[2] > 30, "it is cut all the same"); expect.truthy(not heavy.broken[2])
 		expect.truthy(heavy.lost[1] > 30, "and strikes back")
+	end)
+
+	t.test("exchange: the same one wins at any frame rate", function()
+		local out = {}
+		for _, rate in { 20, 30, 60, 120 } do -- the starts fall on whole frames at each of them
+			local r = exchange({ starts = { 0, 0.15 }, moves = { "Chop", "Slash" }, distance = 2.8, rate = rate })
+			expect.truthy(r.lost[2] > 30 and r.lost[1] == 0, `{rate} fps: {r.lost[1]} and {r.lost[2]}`)
+			table.insert(out, `{rate}: {r.lost[2]}`)
+		end
+		return table.concat(out, ", ")
 	end)
 
 	t.test("exchange: together is together: neither breaks the other", function()
