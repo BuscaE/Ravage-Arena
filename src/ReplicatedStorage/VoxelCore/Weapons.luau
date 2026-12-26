@@ -86,6 +86,8 @@ export type Guard = {
 	lines: { [string]: { { number } } },
 	blocks: { [string]: string }, -- move name -> the line that meets it, for a right-handed attacker
 	default: string,
+	-- Of a guard that does not go over to the other side: the line a blade would need there. Blows it would meet get in.
+	open: string?,
 }
 export type Weapon = {
 	id: string, version: number,
@@ -318,13 +320,9 @@ for _, more in { MORE_BLOCKS, MonsterWeapons.blocks } do
 end
 -- A shield stands where it stands, whatever comes: over the head against blows from above, else in front. Whoever asks for a
 -- line of a blade gets the same.
-local SHIELD_BLOCKS: { [string]: string } = {}
+local SHIELD_BLOCKS: { [string]: string } = { Left = "Front", Right = "Front", Diagonal = "Front", LeftOff = "Front", RightOff = "Front", DiagonalOff = "Front" }
 for name, line in KIT_BLOCKS do
-	local own = if line == "High" then "High" else "Front"
-	SHIELD_BLOCKS[name] = own
-	if line ~= own then
-		SHIELD_BLOCKS[line] = own
-	end
+	SHIELD_BLOCKS[name] = if line == "High" then "High" else "Front"
 end
 
 -- Flesh goes at once; armour of 200 cracks under the first cut and gives way to the second at the same place.
@@ -588,24 +586,24 @@ Weapons.all.Shield = {
 	guard = {
 		raise = 0.2, lower = 0.2, parryWindow = 0.12, parryStagger = 0.6,
 		lines = {
-			-- Fitted with the body of the clip Shield_Guard behind it, for what of him the shield hides at the height of the blow:
-			-- two thirds from the front, all of it from the shield's side, nothing from that of the spear.
+			-- Fitted to the body of the clip Shield_Guard and to the ways of all light blows (tools/guardfit/shield.luau): met before
+			-- the body by those from the front and the shield's side, after it by those from the side of the spear.
 			Front = {
-				{ -0.99, -1.24, 0.07, 0.24, 0.68 },
-				{ -1.12, -0.95, -0.02, 0.44, 0.98 },
-				{ -1.09, -0.50, -0.03, 0.35, 1.39 },
-				{ -1.01, -0.53, 0.02, 0.59, 1.51 },
-				{ -1.04, -0.53, 0.30, 0.48, 1.67 },
+				{ -1.40, -1.17, 0.44, -0.16, 1.48 },
+				{ -1.03, -1.19, 0.49, 0.11, 1.65 },
+				{ -1.01, -1.18, 0.49, 0.15, 1.76 },
+				{ -1.00, -0.93, 0.51, 0.14, 1.38 },
+				{ -0.99, -0.72, 0.52, 0.09, 1.68 },
 			},
 			High = {
-				{ -0.84, -0.28, -0.46, 0.40, 1.78 },
-				{ -0.84, -0.28, -0.46, 0.40, 1.78 },
-				{ -0.76, -0.23, -0.34, 0.49, 1.85 },
-				{ -0.59, 0.09, -0.45, 0.91, 1.67 },
-				{ -0.59, 0.09, -0.45, 0.91, 1.67 },
+				{ -1.00, -0.68, 0.23, 0.32, 2.00 },
+				{ -0.52, -0.38, -0.31, 0.55, 1.76 },
+				{ -0.51, -0.33, -0.32, 0.51, 1.79 },
+				{ -0.54, -0.32, -0.32, 0.53, 1.78 },
+				{ -0.51, -0.32, -0.32, 0.50, 1.77 },
 			},
 		},
-		blocks = SHIELD_BLOCKS, default = "Front",
+		blocks = SHIELD_BLOCKS, default = "Front", open = "Right",
 	},
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
 }
@@ -745,6 +743,16 @@ function Weapons.guardAgainst(w: Weapon, move: string, attackerSide: number, def
 		line ..= "Off"
 	end
 	return line
+end
+
+-- Whether a guard leaves open the side a move comes from, given the hand of the attacker (side +1 right, -1 left).
+function Weapons.open(w: Weapon, move: string, attackerSide: number): boolean
+	local guard = w.guard
+	local line = KIT_BLOCKS[move]
+	if not guard or not guard.open or not line then
+		return false
+	end
+	return (if attackerSide < 0 then OPPOSITE[line] or line else line) == guard.open
 end
 
 -- { hand yaw, hand pitch, blade yaw, blade pitch, bend } of a line at an aim, for the hand on `side`.
