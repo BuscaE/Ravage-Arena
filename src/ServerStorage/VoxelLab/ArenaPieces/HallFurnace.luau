@@ -3,13 +3,14 @@
 return {
 	name = "HallFurnace",
 	points = {
-		Glow = { -2, 12, 8 },
+		Glow = { -2, 11, -2 },
 	},
 	parts = {
 		{ name = "BodyLow", shape = "Block", size = { 24, 8, 4 }, cf = { 0, 4, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 122, 124, 126 }, material = "Concrete", solid = true },
 		{ name = "BodyHigh", shape = "Block", size = { 24, 5, 4 }, cf = { 0, 23.5, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 122, 124, 126 }, material = "Concrete", solid = true },
 		{ name = "Foot", shape = "Block", size = { 24, 3, 0.6 }, cf = { 0, 1.5, -0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "Concrete" },
 		{ name = "Sill", shape = "Block", size = { 24, 0.9, 5 }, cf = { 0, 8.05, 1.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 146, 147, 146 }, material = "Concrete" },
+		{ name = "Coat", shape = "Block", size = { 24, 4.6, 0.16 }, cf = { 0, 5.3, -0.04, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 108, 102 }, material = "SmoothPlastic" },
 		{ name = "Bar1", shape = "Block", size = { 0.6, 13, 0.6 }, cf = { -7.5, 14.5, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "Bar2", shape = "Block", size = { 0.6, 13, 0.6 }, cf = { -2.5, 14.5, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "Bar3", shape = "Block", size = { 0.6, 13, 0.6 }, cf = { 2.5, 14.5, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },

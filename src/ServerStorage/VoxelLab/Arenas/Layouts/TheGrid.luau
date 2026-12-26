@@ -31,6 +31,7 @@ local obstacles: { Schema.Obstacle } = Draw.turned({
 
 local layout: Schema.Layout = {
 	name = "TheGrid", title = "The Grid",
+	items = { { piece = "GridDeck", at = CFrame.identity } },
 	ground = NexusGround.with(plates, 31.5, 0, 31.5),
 	obstacles = obstacles,
 	traps = {

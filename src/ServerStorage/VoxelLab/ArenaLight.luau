@@ -12,7 +12,9 @@ local GateMotion = require(game:GetService("ReplicatedStorage").VoxelNet.GateMot
 
 -- lamp: what every point of a piece whose name begins with Lamp gives, straight down from there. Without shadows: those are the sun's.
 export type Lamp = { color: Color3, brightness: number, range: number, angle: number }
-export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } }, lamp: Lamp? }
+-- shine: what every point named Shine gives to all sides.
+export type Shine = { color: Color3, brightness: number, range: number }
+export type Light = { air: { [string]: any }, effects: { [string]: { [string]: any } }, lamp: Lamp?, shine: Shine? }
 
 local ArenaLight = {}
 
@@ -53,6 +55,22 @@ ArenaLight.LIGHTS = {
 			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
 		},
 		lamp = { color = Color3.fromRGB(216, 232, 236), brightness = 2.6, range = 44, angle = 88 },
+	},
+	-- An even white light from above on pale decks, and nothing of it below them: whoever stands is seen, and so is every gap.
+	Nexus = {
+		air = {
+			ClockTime = 12.5, GeographicLatitude = 14,
+			Brightness = 1.7, ExposureCompensation = 0.1, ColorShift_Top = Color3.fromRGB(8, 8, 6), ColorShift_Bottom = Color3.new(),
+			Ambient = Color3.fromRGB(70, 71, 74), OutdoorAmbient = Color3.fromRGB(92, 93, 97),
+			EnvironmentDiffuseScale = 0.05, EnvironmentSpecularScale = 0.35, GlobalShadows = true, ShadowSoftness = 0.2,
+		},
+		effects = {
+			Atmosphere = { StartDistance = 70, Density = 0.26, Offset = 0, Haze = 0.3, Glare = 0, Color = Color3.fromRGB(40, 41, 44), Decay = Color3.fromRGB(16, 16, 18) },
+			BloomEffect = { Intensity = 0.45, Size = 18, Threshold = 1.7 },
+			ColorCorrectionEffect = { Contrast = 0.1, Saturation = 0.05, Brightness = 0 },
+		},
+		lamp = { color = Color3.fromRGB(240, 240, 230), brightness = 1.6, range = 50, angle = 100 },
+		shine = { color = Color3.fromRGB(206, 234, 212), brightness = 1.8, range = 34 },
 	},
 } :: { [string]: Light }
 local BLUR = { "DepthOfFieldEffect", "BlurEffect" } -- a fight is no place for them
@@ -149,7 +167,7 @@ function ArenaLight.glow(at: Attachment)
 	glow.Parent = at
 end
 
--- Lights what a piece has named points for: Flame, Lamp..., Glow... . name: the light of the arena.
+-- Lights what a piece has named points for: Flame, Lamp..., Glow..., Shine. name: the light of the arena.
 function ArenaLight.points(origin: Instance, name: string)
 	for _, at in origin:GetChildren() do
 		if not at:IsA("Attachment") then
@@ -160,6 +178,13 @@ function ArenaLight.points(origin: Instance, name: string)
 			ArenaLight.lamp(at, name)
 		elseif at.Name:sub(1, 4) == "Glow" then
 			ArenaLight.glow(at)
+		elseif at.Name == "Shine" then
+			local shine = (ArenaLight.LIGHTS[name] or error(`there is no light {name}`)).shine
+			if shine then
+				local light = Instance.new("PointLight")
+				light.Color, light.Brightness, light.Range, light.Shadows = shine.color, shine.brightness, shine.range, false
+				light.Parent = at
+			end
 		end
 	end
 end

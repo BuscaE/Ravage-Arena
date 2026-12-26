@@ -39,7 +39,7 @@ for i, id in { "SouthRight", "SouthLeft", "NorthRight", "NorthLeft" } do -- besi
 end
 
 local definition: Schema.Definition = {
-	name = "Nexus", title = "The Nexus", light = "Afternoon", -- its own light comes with the fine pieces
+	name = "Nexus", title = "The Nexus", light = "Nexus",
 	items = items, entrances = entrances,
 	layouts = { require(script.Parent.Layouts.TheCore), require(script.Parent.Layouts.TwinDecks), require(script.Parent.Layouts.TheGrid) },
 	within = NexusGround.within, edge = "Drop",

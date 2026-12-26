@@ -25,7 +25,7 @@ function ColosseumRing.items(walls: { [number]: string }?, banners: { [number]: 
 				table.insert(out, { piece = (walls and walls[k]) or "Wall", at = ColosseumRing.segment(k) })
 			end
 			local banner = banners and banners[k]
-			if banner ~= false then
+			if banner ~= false and (banner or k % 4 ~= 2) then -- over a side door only if a layout wants one
 				table.insert(out, { piece = banner or "Banner", at = ColosseumRing.segment(k) * CFrame.new(0, BANNER, 0) })
 			end
 		end
