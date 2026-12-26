@@ -40,7 +40,9 @@ export type Grab = { hold: number, throw: number, lift: number } -- seconds, stu
 -- A move that needs a full meter. Every number is tuned here and nowhere else.
 export type Wave = { kind: "Wave", speed: number, range: number, size: Vector3, targets: number }
 export type Dash = { kind: "Dash", distance: number } -- covered in the active window; untouchable exactly that long
-export type Grow = { kind: "Grow", scale: number, rise: number, time: number, sink: number } -- seconds to grow, at full size, to shrink
+-- rise, time, sink: seconds to grow, at full size, to shrink. aim: added to the pitch of its blows, because an arc that rises
+-- a little passes over everybody's head at ten times the length.
+export type Grow = { kind: "Grow", scale: number, rise: number, time: number, sink: number, aim: number }
 export type Ultimate = Wave | Dash | Grow
 export type Move = {
 	id: string,
@@ -323,7 +325,14 @@ local THRUST: DamageProfile = { id = "Thrust", kind = "Cut", damage = BLADE, min
 local CLEAVER_CUT: DamageProfile = { id = "CleaverCut", kind = "Cut", damage = 200, minSpeed = 12, mass = 7, impulse = 1, stagger = 0.3, shove = 9 }
 local BASH: DamageProfile = { id = "Bash", kind = "Blunt", damage = 60, minSpeed = 5, mass = 7, impulse = 1, stagger = 0.5, maxCells = 10, shove = 16 }
 
+-- The ultimates. No guard, no other blade and no plate stops them; rolling through them or something solid does.
+local AIR_CUT: DamageProfile = { id = "AirCut", kind = "Cut", damage = 255, minSpeed = 10, mass = 4, impulse = 1, stagger = 0.3, shove = 6, unblockable = true }
+local DASH_CUT: DamageProfile = { id = "DashCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2.5, impulse = 0.8, stagger = 0.3, shove = 0, unblockable = true }
+local TITAN_BLOW: DamageProfile = { id = "TitanBlow", kind = "Blunt", damage = 255, minSpeed = 0, mass = 60, impulse = 1, stagger = 1, shove = 30, unblockable = true }
+
 local Weapons = {}
+
+Weapons.TITAN = TITAN_BLOW -- what every blow of a grown weapon does
 
 -- For scripted paths (lab and tests): every contact counts, however slow.
 Weapons.SCRIPTED = { id = "Scripted", kind = "Cut", damage = 255, minSpeed = 0, mass = 2, impulse = 0.8, stagger = 0, shove = 0 } :: DamageProfile
@@ -552,6 +561,38 @@ Weapons.all.Cleaver = {
 	offhand = 1.15, heft = 1,
 }
 
+-- Ultimates. They cannot be feinted or rolled out of: the meter is spent as the windup begins, and whoever is struck in it
+-- has lost it.
+local function ultimate(w: Weapon, m: Move, charge: number, what: Ultimate)
+	m.ultimate = what
+	w.moves[m.id] = m
+	w.ultimate, w.charge = m.id, charge
+end
+-- A wave leaves the blade as the swing begins and flies along the aim. The blade itself cuts nobody.
+ultimate(Weapons.all.Longsword, styled(move("AirSlash", 0.46, 0.14, 0.5, 0.25, 0.3, {}, arc(0, -80, 80, 1.1), AIR_CUT), 0, 1.3, 40, 30, 0), 0.2,
+	{ kind = "Wave", speed = 52, range = 28, size = Vector3.new(5.5, 0.22, 0.7), targets = 3 })
+-- Through everybody in the way. Its blade goes with the body, not with the hand, as high as the aim says.
+ultimate(Weapons.all.Katana, styled(move("FlashDash", 0.34, 0.18, 0.46, 0.25, 0.3, {}, arc(0, 75, -80, 1), DASH_CUT), 0, 1, 25, 35, 0), 0.22,
+	{ kind = "Dash", distance = 9 })
+Weapons.all.Katana.moves.FlashDash.boxes = { { size = Vector3.new(3.6, 0.14, 1), offset = CFrame.new(0, 0, -0.6) } }
+-- The hammer grows as it is raised, and the ground throws everybody near back. What it then does is up to its other moves.
+ultimate(Weapons.all.Hammer, styled(move("Titan", 0.55, 0.1, 0.35, 0.2, 0.4, {}, arc(math.pi / 2, 60, 85, 0, nil, nil, 15), TITAN_BLOW), 0, 1, 20, 0, 0), 0.16,
+	{ kind = "Grow", scale = 10, rise = 0.35, time = 4, sink = 0.4, aim = -0.22 })
+Weapons.all.Hammer.moves.Titan.quake = { radius = 8, stagger = 0.35, shove = 14 }
+
+-- How far a weapon has grown, 0..1, t seconds after it began to.
+function Weapons.grown(what: Ultimate?, t: number): number
+	if not what or what.kind ~= "Grow" or t <= 0 then
+		return 0
+	end
+	return math.clamp(math.min(t / what.rise, (what.rise + what.time + what.sink - t) / what.sink), 0, 1)
+end
+
+-- Its size then, as a multiple of its own; it grows away from the grip.
+function Weapons.scale(what: Ultimate?, grown: number?): number
+	return if what and what.kind == "Grow" then 1 + (what.scale - 1) * (grown or 0) else 1
+end
+
 -- What a move strikes with.
 function Weapons.boxes(w: Weapon, move: string?): { Box }
 	local m = move and w.moves[move]
@@ -682,6 +723,18 @@ function Weapons.validate(w: Weapon)
 		assert(not m.limb or table.find(w.limbs, m.limb), `{name}: limb`)
 		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
 		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
+		local what = m.ultimate
+		if what then
+			assert(w.ultimate == key, `{name}: an ultimate that its weapon does not name`)
+			assert(not table.find(w.openers, key) and m.cancelUntil == 0, `{name}: only a full meter starts it, and nothing takes it back`)
+			if what.kind == "Wave" then
+				positive(what.speed, name); positive(what.range, name); positive(what.targets, name)
+			elseif what.kind == "Dash" then
+				positive(what.distance, name)
+			else
+				positive(what.scale, name); positive(what.rise, name); positive(what.time, name); positive(what.sink, name)
+			end
+		end
 		positive(m.profile.damage, name)
 		positive(m.ease or 1, name)
 		assert((m.lunge or 0) >= 0, `{name}: lunge`)
@@ -697,6 +750,10 @@ function Weapons.validate(w: Weapon)
 	end
 	for _, id in (w.slots or {}) :: { [string]: string } do
 		assert(table.find(w.openers, id), `{w.id}: slot move {id} is not an opener`)
+	end
+	if w.ultimate then
+		assert(w.moves[w.ultimate] and w.moves[w.ultimate].ultimate, `{w.id}: ultimate {w.ultimate} is not one`)
+		positive(w.charge or 0, `{w.id}.charge`)
 	end
 	positive(w.clashWeight or 1, w.id); positive(w.offhand or 1, w.id)
 	local g = w.guard

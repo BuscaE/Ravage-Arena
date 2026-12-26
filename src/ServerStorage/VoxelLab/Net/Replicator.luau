@@ -329,7 +329,7 @@ function Replicator.flush(self: Replicator)
 		-- How large a grown weapon is at any moment follows from when it began to grow.
 		if f.growth ~= sent.growth then
 			sent.growth = f.growth
-			sent.grown = if f.growth then { startTime = now, weapon = f.growth.weapon, move = f.growth.move } else nil
+			sent.grown = if f.growth then { startTime = now - f.growth.t, weapon = f.growth.weapon, move = f.growth.move } else nil
 			broadcast(self, { type = "grown", id = f.id, growth = sent.grown })
 		end
 		if sent.vitals then
