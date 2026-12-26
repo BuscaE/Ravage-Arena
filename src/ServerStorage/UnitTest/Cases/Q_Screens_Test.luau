@@ -11,7 +11,7 @@ return function(t)
 	local HudModel = require(game:GetService("ReplicatedStorage").VoxelNet.HudModel)
 	local PHONES = { Vector2.new(667, 375), Vector2.new(740, 360), Vector2.new(844, 390), Vector2.new(932, 430) }
 	local OTHERS = { Vector2.new(1024, 768), Vector2.new(1280, 720), Vector2.new(1366, 768), Vector2.new(1920, 1080), Vector2.new(2560, 1080), Vector2.new(3840, 2160) }
-	local FINGER, READ = 32, 8.5 -- points: what a finger hits, and letters (capital and what hangs below) that can still be read
+	local FINGER, READ = 39, 8.5 -- points: what a finger hits, and letters (capital and what hangs below) that can still be read
 	-- Where the own body stands in the picture, with the camera as a round begins: nothing to read or to press lies on it.
 	local Shoulder = require(game:GetService("ReplicatedStorage").VoxelNet.Shoulder)
 	local function bodyOn(size)

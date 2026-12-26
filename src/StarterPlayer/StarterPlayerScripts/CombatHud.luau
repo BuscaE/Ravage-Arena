@@ -82,7 +82,7 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, area: Vector2, fro
 	end
 	self.readyScale.Scale = press
 	self.strip.frame.Position = if self.small then UDim2.new(1, -12, 0, 8 + 46 * press) else UDim2.new(1, -12 - 46 * press, 0, 8)
-	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 30) else UDim2.fromOffset(230, 40)
+	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 37) else UDim2.fromOffset(230, 40)
 end
 
 local function bodyOf(parent: Instance, at: UDim2, scale: number): (Frame, Limbs)
@@ -200,7 +200,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local who, wait = text(watch, "Who", UDim2.fromOffset(96, 5), UDim2.fromOffset(248, 30), 26, MIDDLE), text(watch, "Wait", UDim2.fromOffset(96, 34), UDim2.fromOffset(248, 20), 18, MIDDLE)
 	who.TextTruncate, wait.TextTransparency = Enum.TextTruncate.AtEnd, 0.2
 	local function turn(name: string, x: number, by: number): Look.Button
-		return Look.button(watch, name, UDim2.fromOffset(x, 8), UDim2.fromOffset(80, 44), 20, function()
+		return Look.button(watch, name, UDim2.fromOffset(x, 5), UDim2.fromOffset(80, 50), 20, function()
 			controls.watch(by)
 		end)
 	end

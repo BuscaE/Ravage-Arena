@@ -65,7 +65,7 @@ function CombatResults.new(parent: Instance, options: Options): CombatResults
 	end
 	local actions: { Look.Button } = {}
 	for i = 1, 2 do
-		actions[i] = Look.button(canvas, `Action{i}`, UDim2.fromOffset(WIDE - i * 196 + 6, HIGH - 44), UDim2.fromOffset(190, 42), 22, function()
+		actions[i] = Look.button(canvas, `Action{i}`, UDim2.new(), UDim2.fromOffset(190, 42), 22, function()
 			local act = self.result and self.result.actions[i]
 			if act then
 				if options.play then
@@ -75,9 +75,9 @@ function CombatResults.new(parent: Instance, options: Options): CombatResults
 			end
 		end)
 	end
-	local below, record, why = Look.text(canvas, "Below", UDim2.fromOffset(2, 62), UDim2.fromOffset(400, 24), 19, LEFT), Look.text(canvas, "Record", UDim2.new(), UDim2.fromOffset(300, 24), 19, LEFT), Look.text(canvas, "Why", UDim2.fromOffset(150, HIGH - 34), UDim2.fromOffset(248, 22), 17, RIGHT)
+	local below, record, why = Look.text(canvas, "Below", UDim2.fromOffset(2, 62), UDim2.fromOffset(400, 24), 19, LEFT), Look.text(canvas, "Record", UDim2.new(), UDim2.fromOffset(300, 24), 19, LEFT), Look.text(canvas, "Why", UDim2.new(0, 150, 1, -34), UDim2.fromOffset(248, 22), 17, RIGHT)
 	record.TextColor3, why.TextColor3, below.TextTransparency = EMBER, EMBER, 0.15
-	local clock = Look.text(canvas, "Clock", UDim2.fromOffset(2, HIGH - 34), UDim2.fromOffset(150, 22), 17, LEFT)
+	local clock = Look.text(canvas, "Clock", UDim2.new(0, 2, 1, -34), UDim2.fromOffset(150, 22), 17, LEFT)
 	clock.TextTransparency = 0.3
 	self = setmetatable({
 		options = options, gui = gui, dark = dark, canvas = canvas, scale = Look.scaler(canvas),
@@ -89,7 +89,13 @@ function CombatResults.new(parent: Instance, options: Options): CombatResults
 	gui.Parent = parent
 	local function fit()
 		self.scale.Scale = MenuModel.scale(gui.AbsoluteSize)
+		local press, high = MenuModel.measure(gui.AbsoluteSize, UserInputService.PreferredInput == Enum.PreferredInput.Touch)
+		canvas.Size = UDim2.fromOffset(WIDE, high)
+		for i, button in actions do
+			button.frame.Position, button.frame.Size = UDim2.new(0, WIDE - i * 196 + 6, 1, -4 - press), UDim2.fromOffset(190, press + 2)
+		end
 	end
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(fit)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	fit()
 	return self
