@@ -1,0 +1,145 @@
+--!strict
+-- What the ground can do, and what somebody makes of it: goes round a trap that rests, gets out of one that warns, and, if
+-- it is that sort, stands so that the other has one at their back. It is told no more than a player can see (Io.danger).
+-- How soon somebody understands a warning is theirs: their eyes, and the blunders they are prone to.
+
+local Locomotion = require(game:GetService("ReplicatedStorage").VoxelCore.Locomotion)
+local Mind = require(script.Parent.Mind)
+
+local Ground = {}
+
+local MARGIN = 0.6 -- studs it keeps between itself and a trap
+local SOON = 1.5 -- seconds within which a trap that warns is one to get out of
+local LOOK = { 1.5, 3.5 } -- studs ahead at which it looks where it is going
+local TURNS = { 40, 75, 110, 150 } -- degrees by which it goes another way, the least first
+local WORTH = 0.08 -- level below which it does not mind: what costs a man a leg is nothing to a giant
+local GIANT, SHARE = 2, 0.3 -- weight from which on a body is a giant, and how much of a level is left for it
+local TWICE = 2.2 -- times its reaction until a warning on the ground is understood: nobody stares at their feet
+local OVERLOOKS, LATER = 0.6, { 0.5, 1.1 } -- how much of its blunders it makes here, and the seconds that costs
+local FORGETS = 6 -- seconds after which the same trap can only have begun again
+local BACK, NARROW = 5, 0.2 -- studs behind the other at which a trap is of use, and how near it has to be to that point
+local SHREWD = 0.6 -- insight from which on somebody thinks of that
+local PLANS = 0.7 -- seconds for which it keeps to a way round
+local SHOVES, SHOVING = 0.6, 2 -- how likely it then goes for a shove and not for a cut, and for how many seconds it wants to
+
+local function fear(self: Mind.Mind, danger: Mind.Danger?): number
+	if not danger then
+		return 0
+	end
+	return danger.level * (if (self.fighter.character.kit.weight or 1) >= GIANT then SHARE else 1)
+end
+
+-- Has it understood that this one is about to strike? Until then it walks as if there were nothing.
+local function sees(self: Mind.Mind, danger: Mind.Danger?, now: number): boolean
+	if not danger then
+		return false
+	elseif not danger.due then
+		self.warned[danger.trap] = nil
+		return true -- what rests is there to be seen
+	end
+	local at = self.warned[danger.trap]
+	if not at or now > at + FORGETS then
+		at = now + Mind.draw(self.rng, self.archetype.reaction) * TWICE
+			+ (if self.rng:NextNumber() < self.temper.mistake * OVERLOOKS then Mind.draw(self.rng, LATER) else 0)
+		self.warned[danger.trap] = at
+	end
+	return now >= at
+end
+
+local function radius(self: Mind.Mind): number
+	return (self.fighter.character.kit.radius or 1) + MARGIN
+end
+
+local function rolls(self: Mind.Mind, way: Vector3): boolean
+	local look = self.fighter.character.now.frame.LookVector
+	return (self.io.request({ kind = "Roll", yaw = Locomotion.bearing(Locomotion.yawOf(look, 0), way) }))
+end
+
+-- After every decision: has the last word on where it walks. True while it gets out of something, whatever it had in mind.
+function Ground.heed(self: Mind.Mind, now: number): boolean
+	local sense = self.io.danger
+	if not sense then
+		return false
+	end
+	local at, size = self.fighter.character.now.frame.Position, radius(self)
+	local here = sense(at, size, SOON)
+	if fear(self, here) < WORTH or not sees(self, here, now) then
+		here = nil
+	end
+	if here and here.due then
+		local action = self.fighter.machine.action
+		if not (action and action.kind == "Attack") then
+			self.move = here.way
+			-- too late to walk, or no use
+			local pace = Locomotion.params(self.fighter.character.kit.name).walk
+			if not action and (here.trap.kind and here.trap.kind.rolled or here.out > pace * math.max(here.due, 0)) then
+				rolls(self, here.way)
+			end
+			return true
+		end
+	end
+
+	local move = self.move
+	if move.Magnitude < 0.05 then
+		if here then
+			self.move = here.way * 0.5 -- nobody chooses to stand there
+		end
+		return false
+	end
+	local function ahead(way: Vector3): number
+		local worst = 0
+		for _, far in LOOK do
+			local there = sense(at + way * far, size, SOON)
+			worst = math.max(worst, if sees(self, there, now) then fear(self, there) else 0)
+		end
+		return worst
+	end
+	local way = move.Unit
+	local straight = ahead(way)
+	if straight < WORTH then
+		return false
+	end
+	local best, least = nil :: Vector3?, straight
+	for _, degrees in TURNS do
+		for _, side in { self.side, -self.side } do
+			local other = Mind.turned(way, -degrees * side) -- side 1 goes to the right, like the circling
+			local level = ahead(other)
+			if level < least - 1e-3 then
+				best, least = other, level
+			end
+		end
+		if least < WORTH then
+			break
+		end
+	end
+	self.move = if best then best * move.Magnitude elseif here then here.way else Vector3.zero
+	return false
+end
+
+-- Before it decides where to stand: has the other a trap right at their back (cornered), and is that worth a shove (shoves)?
+-- If not, which way round them is it shorter to have it so?
+function Ground.corner(self: Mind.Mind, view: Mind.View, now: number)
+	local sense = self.io.danger
+	if not sense or (self.personality ~= "Tactical" and self.archetype.insight < SHREWD) then
+		return
+	end
+	local there = view.here + view.direction * view.distance
+	self.cornered = sense(there + view.direction * BACK, NARROW, SOON) ~= nil
+	if now < self.plansAt then
+		self.shoves = self.shoves and self.cornered
+		return
+	end
+	self.shoves = self.cornered and self.rng:NextNumber() < SHOVES
+	self.plansAt = now + (if self.cornered then SHOVING else PLANS)
+	for _, degrees in if self.cornered then {} else { 35, 70, 105, 140 } do
+		for _, side in { self.side, -self.side } do
+			-- circling to the right brings the line round to the left behind the other
+			if sense(there + Mind.turned(view.direction, degrees * side) * BACK, NARROW, SOON) then
+				self.side, self.sideAt = side, now + PLANS * 2
+				return
+			end
+		end
+	end
+end
+
+return Ground

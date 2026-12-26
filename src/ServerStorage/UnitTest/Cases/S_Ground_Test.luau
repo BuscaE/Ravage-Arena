@@ -1,0 +1,151 @@
+--!native
+-- Dangerous ground, made up: a square that rests, warns or strikes. Do opponents walk round it, get out of it in time, each
+-- as well as they are able to, and use it?
+return function(t)
+	local Lab = game:GetService("ServerStorage").VoxelLab
+	local Arena = require(Lab.Arena)
+	local Director = require(Lab.AI.Director)
+	local Bouts = require(script.Parent.Parent.Bouts)
+	local expect = t.expect
+
+	local DT = 1 / 60
+	local FLAT = Vector3.new(1, 0, 1)
+
+	-- A square trap as Hazards describes one. due: seconds until it strikes, or nil while it rests.
+	local function square(middle: Vector3, half: number, due: () -> number?): any
+		local trap = { kind = {} }
+		local function gap(at: Vector3): (number, Vector3)
+			local off = (at - middle) * FLAT
+			local x, z = math.abs(off.X) - half, math.abs(off.Z) - half
+			local way = if x > z then Vector3.new(if off.X < 0 then -1 else 1, 0, 0) else Vector3.new(0, 0, if off.Z < 0 then -1 else 1)
+			return math.max(x, z), way
+		end
+		return function(at: Vector3, radius: number, seconds: number)
+			local away, way = gap(at)
+			if away >= radius then return nil end
+			local left = due()
+			return { level = if not left then 0.15 elseif left <= seconds then 1 else 0.5, way = way, out = radius - away, due = left, trap = trap }
+		end, gap
+	end
+
+	-- Runs one scene. each: called every step with the clock, the opponent and the target.
+	local function scene(o: any, each: (clock: number, foe: any, target: any) -> boolean?)
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local arena: any = Arena.new(folder, {})
+		local requests = {}
+		local director: any = Director.new(arena, { seed = o.seed, visible = function() return true end, danger = o.danger, rouse = not o.alone, onRequest = function(_, intent, ok)
+			if ok then requests[intent.move or intent.kind] = (requests[intent.move or intent.kind] or 0) + 1 end
+		end })
+		local foe = director:add({ kind = o.kind, skill = o.skill, personality = o.personality, frame = CFrame.lookAt(o.from, o.to) })
+		local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.lookAt(o.to, o.from), weapon = "Longsword" })
+		target.character.drive = function()
+			local at = target.character.now.frame.Position
+			return CFrame.lookAt(at, at + (foe.fighter.character.now.frame.Position - at) * FLAT)
+		end
+		local clock = 0
+		while clock < o.seconds do
+			clock += DT
+			director:step(DT)
+			arena:step(DT)
+			if each(clock, foe, target) then break end
+		end
+		director:clear(); arena:clear(); folder:Destroy()
+		return requests
+	end
+
+	t.test("ground: walks round a trap that rests on its way, whoever it is", function()
+		local rows = {}
+		for _, kind in { "Raider", "Executioner", "Assassin" } do
+			local inside = {}
+			for i, aware in { true, false } do
+				local danger, gap = square(Vector3.new(0, 0, 12), 3, function() return nil end)
+				inside[i] = 0
+				local arrived = false
+				scene({ kind = kind, seed = 1, from = Vector3.new(0.4, 0, 22), to = Vector3.zero, seconds = 12, danger = if aware then danger else nil }, function(_, foe)
+					local at = foe.fighter.character.now.frame.Position
+					inside[i] += if gap(at) < 0 then DT else 0
+					arrived = arrived or at.Z < 8
+					return arrived
+				end)
+				expect.truthy(arrived, `{kind} never got to the other`)
+			end
+			table.insert(rows, string.format("%s %.1f s in it, %.1f if nobody tells him", kind, inside[1], inside[2]))
+			expect.truthy(inside[1] < 0.05 and inside[2] > 0.2, rows[#rows])
+		end
+		return table.concat(rows, "; ")
+	end)
+
+	-- A map that says: round by the right. Whom is it asked about, and does the opponent go that way?
+	t.test("ground: goes the way a map of the place shows, to the other and to a lost weapon", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local arena: any = Arena.new(folder, {})
+		local asked, turned = {}, true
+		local director: any = Director.new(arena, { seed = 1, visible = function() return true end, guide = function(fighter, wish, to, now)
+			table.insert(asked, to)
+			return if turned then CFrame.Angles(0, math.rad(-90), 0) * wish else wish
+		end })
+		local foe = director:add({ kind = "Gladiator", frame = CFrame.lookAt(Vector3.new(0, 0, 25), Vector3.zero) })
+		local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.lookAt(Vector3.zero, Vector3.zAxis), weapon = "Longsword" })
+		for _ = 1, 90 do director:step(DT) arena:step(DT) end
+		local at = foe.fighter.character.now.frame.Position
+		expect.truthy(at.X > 4 and math.abs(at.Z - 25) < at.X, `went to {at}`)
+		expect.truthy(#asked >= 4 and (asked[#asked] - target.character.now.frame.Position).Magnitude < 1, "asked for the way to the other")
+		-- and now to a weapon on the ground, on the other side of it
+		local lost = at + Vector3.new(6, 0, 6)
+		table.clear(asked)
+		foe.brain.goal = nil
+		require(Lab.AI.Body).fetch(foe.brain, lost, 0)
+		expect.equal(foe.brain.goal, lost)
+		director:clear(); arena:clear(); folder:Destroy()
+	end)
+
+	t.test("ground: gets out from under a trap that warns, a master nearly always, a beginner less often", function()
+		local stood = {}
+		for i, skill in { 0, 0.5, 1 } do
+			stood[i] = 0
+			for seed = 1, 10 do
+				-- it begins to warn right under it, with nobody about who would call it away, and strikes 1.1 s later
+				local clock, danger, gap = 0, nil :: any, nil :: any
+				scene({ kind = "Raider", skill = skill, seed = seed, from = Vector3.zero, to = Vector3.new(0, 0, -90), alone = true, seconds = 2.1,
+					danger = function(...) return if danger then danger(...) else nil end }, function(now, foe)
+					clock = now
+					local at = foe.fighter.character.now.frame.Position
+					if now >= 1 and not danger then danger, gap = square(at * FLAT, 3.5, function() return math.max(2.1 - clock, 0) end) end
+					if now >= 2.1 - DT * 1.5 then
+						stood[i] += if gap(at) < 0.5 then 1 else 0
+						return true
+					end
+					return false
+				end)
+			end
+		end
+		local report = string.format("still in it when it strikes: %d, %d and %d of 10", stood[1], stood[2], stood[3])
+		expect.truthy(stood[3] <= 1 and stood[1] >= stood[2] and stood[2] >= stood[3] and stood[1] >= 2, report)
+		return report
+	end)
+
+	t.test("ground: the tactical ones stand so that the other has the trap at their back, and shove", function()
+		local behind, shoves, n = { 0, 0 }, { 0, 0 }, { 0, 0 }
+		for i, personality in { "Tactical", "Aggressive" } do
+			for seed = 1, 4 do
+				-- at the side of the target, as seen from where it comes
+				local danger, gap = square(Vector3.new(if seed % 2 == 0 then 6 else -6, 0, 0), 2.5, function() return nil end)
+				local requests = scene({ kind = "Gladiator", personality = personality, seed = seed, from = Vector3.new(0, 0, 9), to = Vector3.zero, seconds = 14, danger = danger }, function(clock, foe, target)
+					local at = target.character.now.frame.Position
+					local to = ((at - foe.fighter.character.now.frame.Position) * FLAT)
+					if clock > 3 then
+						n[i] += 1
+						behind[i] += if gap(at + to.Unit * 5) < 0 then 1 else 0
+					end
+				end)
+				shoves[i] += (requests.Kick or 0) + (requests.Bash or 0)
+			end
+		end
+		local report = string.format("behind the other: Tactical %.0f%% of the time and %d shoves, Aggressive %.0f%% and %d", 100 * behind[1] / n[1], shoves[1], 100 * behind[2] / n[2], shoves[2])
+		expect.truthy(behind[1] / n[1] > 1.5 * behind[2] / n[2] and behind[1] / n[1] > 0.25, report)
+		expect.truthy(shoves[1] >= 2 and shoves[1] > shoves[2], report)
+		return report
+	end)
+end
