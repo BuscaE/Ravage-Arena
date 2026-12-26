@@ -168,7 +168,7 @@ return function(probe: RemoteEvent, client: Client)
 		for id, other in world.fighters do
 			-- The newest position received: the drawn one only moves when this client renders.
 			local sample = other.samples[#other.samples]
-			if id ~= world.yourId and other.alive and sample then
+			if id ~= world.yourId and other.alive and sample and not (own.side and other.side == own.side) then
 				local distance = (sample.pos - root.Position).Magnitude
 				if distance < nearest then
 					target, nearest = sample.pos, distance
