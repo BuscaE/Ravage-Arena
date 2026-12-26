@@ -92,6 +92,19 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 	end)
 end
 
+-- A stab: the weapon lies on the line of aim and the hand travels along it.
+local function stab(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, t: number, weight: number)
+	local k = scene.k
+	local arm = k.arms[if action.limb == "LeftArm" then 2 else 1]
+	local dir, edge, along = SwingPose.thrust(move, action.pitch, action.startup, t, arm.side)
+	local trunk = Skeleton.trunk(k, p)
+	local origin = k.pelvis + k.torso + arm.shoulder
+	Skeleton.place(arm, p, trunk, Skeleton.hand(arm, p, trunk):Lerp(origin + dir * math.min(along, k.arm), weight))
+	Skeleton.point(arm, p, trunk, weight, function(): CFrame
+		return SwingPose.frame(dir, edge)
+	end)
+end
+
 -- The foot of a kick travels along the arc; the clip says how far the leg is stretched.
 local function thrust(scene: Scene, p: Posture.Posture, action: Action, move: Weapons.Move, th: number, weight: number)
 	local k = scene.k
@@ -271,6 +284,8 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		end
 		if kicking then
 			thrust(scene, out, action, move, th, weight)
+		elseif move.thrust then
+			stab(scene, out, action, move, at, weight)
 		else
 			follow(scene, out, action, move, th, weight)
 		end
@@ -402,6 +417,18 @@ local function death(scene: Scene, action: Action, t: number, out: Posture.Postu
 	end
 end
 
+-- Stands in for a real roll: the body only ducks.
+local function roll(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
+	Posture.blend(scene.base, scene.base, 0, out)
+	local low = smooth(t / 0.1) * (1 - smooth((t - 0.35) / (action.duration - 0.35)))
+	out[2] -= 0.4 * low
+	out[8] -= 0.8 * low
+	Strain.add(scene.strain, out)
+	if t < 0.1 then
+		pass(scene, origin(scene, action, t, depth), out, t / 0.1, out)
+	end
+end
+
 function posture(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	if action.kind == "Attack" then
 		attack(scene, action, t, out, depth)
@@ -409,6 +436,8 @@ function posture(scene: Scene, action: Action, t: number, out: Posture.Posture, 
 		guard(scene, action, t, out, depth)
 	elseif action.kind == "Stagger" then
 		stagger(scene, action, t, out, depth)
+	elseif action.kind == "Roll" then
+		roll(scene, action, t, out, depth)
 	else
 		death(scene, action, t, out, depth)
 	end

@@ -47,7 +47,10 @@ blender --background --factory-startup --python-exit-code 1 --python pose_kit.py
 - `charkit/voxparts.py` models closed, rigidly weighted parts in cells of 0.2 studs. Raider and Brute are built only from them; Player takes its skeleton and trunk from the `player.json` species, with limbs and head as parts (`kit_hide`).
 - Cells are mapped back through each bone's I-pose transform into the rest mesh, so a source in any pose voxelizes without holes.
 - The inner cells just below each elbow, knee and hip go to the upper bone, to fill the notch a bent joint opens (`--no-joint-cores` to compare).
-- The exporter removes cells that would join limbs anywhere but at their joints, and fails on a broken contract rule. `Documentation/Kit_Report.json` records what it removed and how the character fares at 0.25 and 0.15 studs.
+- `paint(name, rgb, material, toughness, plate)`: the last two are for armour (contract: Toughness, Plate). Model flesh on a high `layer` and put the
+  armour around it on lower ones: then every plate lies on a whole body, which the exporter checks (one patch, one bone, nothing else falls with it).
+- `stance.py -- --out <sheet.jpg> Raider:Katana Assassin:TwinBlades*2 ...` stands kits side by side with their weapons: front, back, from 40 studs, silhouettes.
+- The exporter removes cells that would join limbs anywhere but at their joints, and fails on a broken contract rule. `Documentation/Kit_Report.json` records what it removed and how the character fares at 0.25 and 0.15 studs, its plates, and the parts the game draws it with.
 
 ## Making a new species
 

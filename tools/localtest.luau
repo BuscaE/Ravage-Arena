@@ -9,7 +9,7 @@ local roblox = require("@lune/roblox")
 local taskLib = require("@lune/task")
 
 local ROOT = "src"
-local SERVICES = { "ReplicatedStorage", "ServerStorage", "ServerScriptService" }
+local SERVICES = { "ReplicatedStorage", "ServerStorage", "ServerScriptService", "StarterPlayer" }
 local SKIP = { "^physics:", "fragments fall", "^studio:" } -- names that need the real engine
 
 -- Script tree --------------------------------------------------------------------------------------------------
@@ -49,7 +49,13 @@ end
 -- Engine stand-ins ---------------------------------------------------------------------------------------------
 local clock = 0
 local heartbeat = { Wait = function() clock += 1 / 60; taskLib.wait(); return 1 / 60 end, Connect = function() return { Disconnect = function() end } end }
+local function signal() return { Connect = function() return { Disconnect = function() end } end } end
 local services: { [string]: any } = {
+	UserInputService = {
+		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
+		GetStringForKeyCode = function(_, key) return key.Name end,
+	},
+	GuiService = { ReducedMotionEnabled = false },
 	RunService = { Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
 	Debris = { AddItem = function() end },
 	Stats = {
@@ -77,6 +83,10 @@ local function solids(part)
 	end
 	return list
 end
+roblox.implementMethod("PVInstance", "GetPivot", function(m)
+	local part = if m.ClassName == "Model" then m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true) else m
+	return if part then part.CFrame else CFrame.identity
+end)
 roblox.implementMethod("PVInstance", "PivotTo", function(m, target)
 	if m:IsA("BasePart") then m.CFrame = target; return end
 	local back = m.PrimaryPart.CFrame:Inverse()
@@ -101,6 +111,8 @@ local instanceLib = setmetatable({
 		local i = roblox.Instance.new(class)
 		if i:IsA("BasePart") then
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
+		elseif class == "AudioPlayer" then
+			i.IsPlaying = false
 		end
 		if parent then i.Parent = parent end
 		return i
@@ -152,6 +164,15 @@ roblox.implementMethod("Workspace", "Raycast", function() return nil end) -- no 
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
 roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
 
+-- What the client's own modules touch (tests with t.here).
+roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)
+if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.ViewportSize = roblox.Vector2.new(1280, 720) end
+local emitted: { [string]: number } = {}
+roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
+local played: { any } = {}
+roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
+roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
+
 local game_ = setmetatable({ GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
 
@@ -180,7 +201,7 @@ function load(n)
 		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, Random = Random_,
 		warn = function(...) print("[warn]", ...) end, time = function() return clock end,
 	}
-	for _, t in { "Vector3", "Vector2", "CFrame", "Color3", "Enum", "UDim", "UDim2", "Ray", "Region3", "NumberRange", "NumberSequence", "ColorSequence", "BrickColor", "PhysicalProperties" } do env[t] = roblox[t] end
+	for _, t in { "Vector3", "Vector2", "CFrame", "Color3", "Enum", "UDim", "UDim2", "Ray", "Region3", "NumberRange", "NumberSequence", "NumberSequenceKeypoint", "ColorSequence", "ColorSequenceKeypoint", "Font", "BrickColor", "PhysicalProperties" } do env[t] = roblox[t] end
 	env.Instance = instanceLib
 	env.RaycastParams = { new = function() return {} end }
 	env.OverlapParams = { new = function() return {} end }
@@ -210,7 +231,7 @@ local cases = services.ServerStorage.UnitTest.Cases:GetChildren()
 table.sort(cases, function(a, b) return a.Name < b.Name end)
 for _, case in cases do
 	if case.Name:find(moduleFilter, 1, true) then
-		local t = { expect = expect }
+		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService } }
 		function t.test(name, fn)
 			if not name:find(nameFilter, 1, true) then return end
 			seen += 1

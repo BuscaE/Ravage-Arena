@@ -23,7 +23,7 @@ JOINTS = {
 
 
 def main():
-    b = Builder("Raider", 1600, (255, 92, 36), JOINTS)
+    b = Builder("Raider", 1600, (255, 92, 36), JOINTS, centred=False)  # the guards were fitted with this grid
     b.paint("black", (38, 34, 46), "Fabric")
     b.paint("leather", (88, 56, 40), "Fabric")
     b.paint("crimson", (148, 34, 40), "Fabric")

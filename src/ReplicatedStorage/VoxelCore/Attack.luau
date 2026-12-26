@@ -48,6 +48,9 @@ type Fields = {
 	visible: ((point: Vector3) -> boolean)?, -- false: something solid is between the attacker and that contact
 	stoppedAt: number?, -- attack time at which a clash, block or wall ended the swing
 	stepStart: number, stepDt: number, -- attack time at the start of the last advance, and its length
+	weapon: string?, -- what it is made with
+	ultimate: Weapons.Ultimate?, -- of its move
+	told: { [number]: { [string]: boolean } }, -- kinds of impact already told, by body
 }
 export type Attack = typeof(setmetatable({} :: Fields, Attack))
 
@@ -55,7 +58,7 @@ function Attack.new(id: number, swing: Swing, frame: CFrame): Attack
 	return setmetatable({
 		id = id, swing = swing, frame = frame, elapsed = 0, tick = 0,
 		startup = Attack.STARTUP, active = Attack.ACTIVE, recovery = Attack.RECOVERY,
-		boxes = { Attack.BLADE }, profile = Weapons.SCRIPTED, stepStart = 0, stepDt = 0,
+		boxes = { Attack.BLADE }, profile = Weapons.SCRIPTED, stepStart = 0, stepDt = 0, told = {},
 	} :: Fields, Attack)
 end
 
@@ -69,6 +72,7 @@ export type Held = {
 	elapsed: number?, -- latency advance
 	rewind: number?,
 	visible: ((point: Vector3) -> boolean)?,
+	weapon: string?,
 }
 
 -- A swing of a held weapon (or a kick): the path comes from the posed body, the timing from the move.
@@ -80,7 +84,7 @@ function Attack.held(spec: Held): Attack
 	self.startup, self.active, self.recovery = startup, spec.move.active, spec.move.recovery
 	self.boxes, self.profile = spec.boxes, spec.move.profile
 	self.gripAt, self.owner, self.rewind, self.visible = spec.gripAt, spec.owner, spec.rewind, spec.visible
-	self.elapsed = elapsed
+	self.elapsed, self.weapon, self.ultimate = elapsed, spec.weapon, spec.move.ultimate
 	return self
 end
 

@@ -3,8 +3,9 @@
 -- the Humanoid to walk; the server sees only where the capsule is (MovementGuard).
 --
 -- On two legs the Humanoid still does the walking (slopes, steps and falls are its business) at the speed and in the
--- direction Locomotion says. On one leg its state machine is switched off and the capsule's velocity is set directly,
--- so that a planted foot does not slide at all and the hop has its own height and weight.
+-- direction Locomotion says. On one leg, and while a roll or a dash carries the body, its state machine is switched off
+-- and the capsule's velocity is set directly: a planted foot does not slide at all, a hop has its own height and weight,
+-- and a roll goes exactly as far as Locomotion.roll says and stops at a wall.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +29,7 @@ type Fields = {
 	wish: Vector3, face: number?,
 	footing: number, fall: number, falling: boolean, -- one leg: height of the ground stood on, speed of a fall
 	drift: Vector3, -- horizontal velocity kept while falling
+	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
 }
 
 local Mover = {}
@@ -36,6 +38,7 @@ export type Mover = typeof(setmetatable({} :: Fields, Mover))
 
 local ROOT_HEIGHT = 3 -- root centre above the ground, as the server spawns the capsule
 local STEP = "Mover"
+local RADIUS = 1.1 -- studs between the middle of the capsule and a wall that stops a roll or a dash
 local STEP_UP, DROP = 1.5, 0.6 -- studs of ground rising or falling away that a hopper takes in its stride
 local FEET = { Vector3.zero, Vector3.new(0.8, 0, 0), Vector3.new(-0.8, 0, 0), Vector3.new(0, 0, 0.4), Vector3.new(0, 0, -0.4) }
 
@@ -52,6 +55,7 @@ local function bind(self: Mover): (BasePart?, Humanoid?)
 		self.state = Locomotion.new(Locomotion.yawOf(root.CFrame.LookVector, 0))
 		self.pushed, self.wish, self.drift = Vector3.zero, Vector3.zero, Vector3.zero
 		self.footing, self.fall, self.falling = root.Position.Y - ROOT_HEIGHT, 0, false
+		self.direct = false
 		humanoid.EvaluateStateMachine = true
 	end
 	return root, humanoid
@@ -65,7 +69,8 @@ local function mode(self: Mover, info: Self?): Locomotion.Mode
 	return if left and right then "Dead" elseif left or right then "Hop" else "Normal"
 end
 
-local function advance(self: Mover, dt: number): Vector3
+-- ahead: seconds from the instant the action's time was read to the end of this step.
+local function advance(self: Mover, dt: number, ahead: number): Vector3
 	local info = self.provide()
 	if self.pushed ~= Vector3.zero then
 		Locomotion.shove(self.state, self.pushed)
@@ -73,19 +78,30 @@ local function advance(self: Mover, dt: number): Vector3
 	end
 	return Locomotion.step(self.state, Locomotion.params(if info then info.kit else "Humanoid"), {
 		wish = self.wish, face = self.face, mode = mode(self, info),
-		action = if info then info.action else nil, actionT = if info then info.actionT else 0,
+		action = if info then info.action else nil, actionT = if info then info.actionT + ahead else 0,
 	}, dt)
 end
 
--- What is left of a travel next to the other living bodies, as for server fighters.
+-- A roll or a dash is under way.
+local function carried(info: Self?): boolean
+	return info ~= nil and select(3, Locomotion.carried(info.action, info.actionT)) == true
+end
+
+-- What is left of a travel next to the other living bodies, as for server fighters. A dash goes through them.
 local function apart(self: Mover, root: BasePart, move: Vector3, dt: number): Vector3
+	local info = self.provide()
+	if info and info.action and info.action.kind == "Attack" and carried(info) then
+		return move
+	end
 	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
 	local feet = root.Position - Vector3.yAxis * (ROOT_HEIGHT + self.state.air)
 	return Locomotion.separate(feet, move, self.others(), dt, not planted, -Locomotion.facing(self.state.yaw))
 end
 
-local function hopping(self: Mover): boolean
-	return mode(self, self.provide()) == "Hop"
+-- Whether the capsule's velocity is this module's business now, not the Humanoid's.
+local function driven(self: Mover): boolean
+	local info = self.provide()
+	return mode(self, info) == "Hop" or carried(info)
 end
 
 local function rayParams(self: Mover, root: BasePart): RaycastParams
@@ -97,6 +113,25 @@ local function rayParams(self: Mover, root: BasePart): RaycastParams
 	params.RespectCanCollide = true
 	params.CollisionGroup = root.CollisionGroup
 	return params
+end
+
+-- What is left of a fast travel in front of a wall: the capsule would hit it with more force than it can be held with.
+local function beforeWall(self: Mover, root: BasePart, move: Vector3): Vector3
+	local distance = move.Magnitude
+	if distance < 1e-4 then
+		return move
+	end
+	local hit = workspace:Raycast(root.Position, move.Unit * (distance + RADIUS), rayParams(self, root))
+	if not hit then
+		return move
+	end
+	local into = -hit.Normal * Vector3.new(1, 0, 1)
+	if into.Magnitude < 0.3 then
+		return move -- a slope, not a wall
+	end
+	into = into.Unit
+	local room = math.max(0, (hit.Position - root.Position):Dot(into) - RADIUS)
+	return move - into * math.max(0, move:Dot(into) - room) -- along the wall it goes on
 end
 
 -- The ground under the capsule that its feet at height `feet` could stand on. The middle decides, as it does for the
@@ -135,12 +170,13 @@ local function input(self: Mover, dt: number)
 	if camera then
 		self.face = Locomotion.yawOf(camera.CFrame.LookVector, self.state.yaw)
 	end
-	if hopping(self) then
+	if driven(self) then
 		return
 	end
+	self.direct = false
 	humanoid.EvaluateStateMachine = true
 	dt = math.min(dt, 0.1)
-	local moved = apart(self, root, advance(self, dt), dt)
+	local moved = apart(self, root, advance(self, dt, 0), dt)
 	local speed = moved.Magnitude / math.max(dt, 1e-4)
 	humanoid.WalkSpeed = speed
 	humanoid:Move(if speed > 0.05 then moved.Unit else Vector3.zero, false)
@@ -149,22 +185,24 @@ local function input(self: Mover, dt: number)
 	self.drift = moved / math.max(dt, 1e-4)
 end
 
--- Physics step: hop.
-local function hop(self: Mover, dt: number)
+-- Physics step: hop, roll or dash.
+local function drive(self: Mover, dt: number)
 	if dt <= 0 then
 		return -- the engine sometimes sends an empty frame; 0 / 0 would lose the capsule for good
 	end
 	local root, humanoid = self.root, self.humanoid
-	if not root or not root.Parent or not humanoid or not hopping(self) then
+	if not root or not root.Parent or not humanoid or not driven(self) then
 		return
 	end
-	if humanoid.EvaluateStateMachine then
+	if not self.direct then
+		self.direct = true
 		humanoid.EvaluateStateMachine = false
 		self.footing = root.Position.Y - ROOT_HEIGHT
 	end
 	dt = math.min(dt, 0.1)
 	local feet = root.Position.Y - ROOT_HEIGHT - self.state.air
-	local velocity = advance(self, dt) / math.max(dt, 1e-4)
+	-- the next frame shows the body where this step takes it, so it must be there by then
+	local velocity = advance(self, dt, dt) / math.max(dt, 1e-4)
 	local ground = groundUnder(self, root, feet)
 	if ground and not self.falling and ground >= feet - DROP then
 		self.footing = ground
@@ -181,7 +219,7 @@ local function hop(self: Mover, dt: number)
 	else
 		self.drift = velocity
 	end
-	velocity = apart(self, root, velocity * dt, dt) / math.max(dt, 1e-4)
+	velocity = beforeWall(self, root, apart(self, root, velocity * dt, dt)) / math.max(dt, 1e-4)
 	local height = self.footing + ROOT_HEIGHT + self.state.air
 	local vertical = math.clamp((height - root.Position.Y) / dt, -80, 30)
 	-- gravity takes its share during this step before the capsule moves
@@ -196,13 +234,13 @@ function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> { V
 	local self: Mover = setmetatable({
 		provide = provide, ignore = ignore, others = others, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = 0, falling = false, drift = Vector3.zero,
+		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false,
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)
 	end)
 	RunService.PreSimulation:Connect(function(dt: number)
-		hop(self, dt)
+		drive(self, dt)
 	end)
 	return self
 end
@@ -210,6 +248,11 @@ end
 -- A push ordered by the server (studs/s).
 function Mover.shove(self: Mover, velocity: Vector3)
 	self.pushed += velocity
+end
+
+-- Where a roll would go now: the direction the player asks to walk in, as Pose.Action.yaw; without one, backwards.
+function Mover.rollYaw(self: Mover): number
+	return if self.wish.Magnitude > 0.15 then Locomotion.bearing(self.state.yaw, self.wish) else 0
 end
 
 -- The ground frame under the capsule and the height of its feet above it, for drawing the own body. nil: no capsule.
@@ -220,7 +263,7 @@ function Mover.read(self: Mover): (CFrame?, number)
 	end
 	local position = root.Position
 	local turn = CFrame.Angles(0, self.state.yaw, 0)
-	if self.state.mode == "Hop" then
+	if self.direct or self.state.mode == "Hop" then
 		return CFrame.new(position.X, self.footing, position.Z) * turn, self.state.air
 	end
 	local standing = position.Y - ROOT_HEIGHT

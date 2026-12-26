@@ -129,3 +129,8 @@ AXIS_X = Matrix.Identity(3)
 def point_along_blade(side):
     """Rotation of a wedge that narrows towards -Z and keeps its sharp face on the given side (+1: +X)."""
     return axes(right=(0, -side, 0), up=(side, 0, 0))
+
+
+def flare_along_blade(side):
+    """The opposite: a wedge that grows towards -Z, its slope on the given side."""
+    return axes(right=(0, side, 0), up=(side, 0, 0))

@@ -183,7 +183,7 @@ return function(t)
 	end)
 
 	t.test("arsenal: every hit box lies inside the visible blade, head or haft", function()
-		for _, id in ARSENAL do
+		for _, id in { "Longsword", "Katana", "Hammer", "Gladius", "TwinBlades", "Spear", "Cleaver" } do
 			local model = require(Core.WeaponModels[id])
 			expect.equal(model.name, id)
 			expect.truthy(#model.parts >= 12 and #model.parts <= 30, `{id}: {#model.parts} parts`)

@@ -21,11 +21,14 @@ export type Transport = {
 type Sent = {
 	fighter: any, rev: number, gridRevision: number, count: number, occupancy: buffer, cracks: buffer,
 	action: any, flinch: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?,
+	growth: any, grown: Protocol.Growth?, -- the fighter's own record, and what was told of it
+	vitals: boolean, -- something was spent or earned since the owner was told
+	loadout: string?, -- what the owner was last told it carries
 }
 type Fields = {
 	transport: Transport, clock: () -> number,
 	fighters: { Sent }, clients: { any }, owner: { [number]: any }, ownId: { [any]: number },
-	destroyed: { [number]: { number } }, velocity: { [number]: Vector3 },
+	destroyed: { [number]: { number } }, velocity: { [number]: Vector3 }, by: { [number]: number }, -- since the last flush
 	seq: number, since: number,
 }
 export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
@@ -33,7 +36,7 @@ export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
 function Replicator.new(transport: Transport, clock: () -> number): Replicator
 	return setmetatable({
 		transport = transport, clock = clock, fighters = {}, clients = {}, owner = {}, ownId = {},
-		destroyed = {}, velocity = {}, seq = 0, since = 0,
+		destroyed = {}, velocity = {}, by = {}, seq = 0, since = 0,
 	} :: Fields, Replicator)
 end
 
@@ -72,6 +75,33 @@ local function broadcast(self: Replicator, message: Protocol.Message)
 	end
 end
 
+-- For the owner only: where their stamina and meters stand. What regenerates from here on the client works out itself.
+local function sendVitals(self: Replicator, sent: Sent)
+	local f = sent.fighter
+	local client = self.owner[f.id]
+	if client ~= nil and f.vitals and table.find(self.clients, client) then
+		sent.vitals = false
+		self.transport.send(client, Protocol.encode({ type = "vitals", stamina = f.vitals.stamina, rest = f.vitals.rest, meters = f.vitals.meters }))
+	end
+end
+
+-- The same for what it carries, whenever that is not what the owner was last told.
+local function sendLoadout(self: Replicator, sent: Sent)
+	local f = sent.fighter
+	local client = self.owner[f.id]
+	if client == nil or not f.loadout or not table.find(self.clients, client) then
+		return
+	end
+	local list = ""
+	for place = 1, Protocol.PLACES do
+		list ..= `{f.loadout[place] or ""}/`
+	end
+	if list ~= sent.loadout then
+		sent.loadout = list
+		self.transport.send(client, Protocol.encode({ type = "loadout", places = f.loadout }))
+	end
+end
+
 local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 	local f = sent.fighter
 	local s = f.character.now
@@ -80,7 +110,7 @@ local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 		type = "spawn", id = f.id, rev = sent.rev, kit = f.kitName or "Humanoid", resolution = f.character.resolution or 1,
 		occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {}, missing = missingLimbs(f), alive = alive(f),
 		weapon = s.weapon, hand = s.hand, motion = motion(f),
-		time = now, startTime = now - (s.actionT or 0), action = s.action,
+		time = now, startTime = now - (s.actionT or 0), action = s.action, grown = sent.grown,
 	}
 end
 
@@ -102,7 +132,7 @@ function Replicator.spawned(self: Replicator, f: any)
 	local sent: Sent = {
 		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
 		occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), action = s.action, flinch = s.flinch, supports = s.supports,
-		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand,
+		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand, growth = nil, grown = nil, vitals = true, loadout = nil,
 	}
 	table.insert(self.fighters, sent)
 	broadcast(self, snapshot(self, sent))
@@ -119,12 +149,35 @@ function Replicator.removed(self: Replicator, f: any)
 		self.ownId[client] = nil
 		self.owner[f.id] = nil
 	end
-	self.destroyed[f.id], self.velocity[f.id] = nil :: any, nil :: any
+	self.destroyed[f.id], self.velocity[f.id], self.by[f.id] = nil :: any, nil :: any, nil :: any
 	broadcast(self, { type = "removed", id = f.id })
 end
 
--- Optional hint from the simulation: which cells were destroyed (not merely detached), for effects.
-function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocity: Vector3?)
+-- Pieces the engine replicates by itself (severed parts, corpses, dropped weapons) are marked with when they came off, whom
+-- they belonged to and whose blow it was, so that clients can show them together with the wound. Call before flushing.
+-- A piece belongs to whoever was struck nearest to it since the last flush, or else to the nearest fighter.
+function Replicator.mark(self: Replicator, folder: Instance)
+	for _, piece in folder:GetChildren() do
+		if not piece:IsA("Model") or piece:GetAttribute(Protocol.PIECE.stamp) then
+			continue
+		end
+		local at = piece:GetPivot().Position
+		local owner: number?, best = nil, math.huge
+		for _, sent in self.fighters do
+			local id = sent.fighter.id
+			local away = (sent.fighter.character.now.frame.Position - at).Magnitude + (if self.destroyed[id] then 0 else 1000)
+			if away < best then
+				owner, best = id, away
+			end
+		end
+		piece:SetAttribute(Protocol.PIECE.stamp, Protocol.stamp(self.clock()))
+		piece:SetAttribute(Protocol.PIECE.of, owner)
+		piece:SetAttribute(Protocol.PIECE.by, if owner then self.by[owner] else nil)
+	end
+end
+
+-- Optional hint from the simulation: which cells were destroyed (not merely detached), for effects, and by whom.
+function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocity: Vector3?, by: number?)
 	local list = self.destroyed[f.id] or {}
 	for _, idx in cells do
 		if #list >= Protocol.MAX_DESTROYED then
@@ -134,13 +187,44 @@ function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocit
 	end
 	self.destroyed[f.id] = list
 	self.velocity[f.id] = velocity or self.velocity[f.id] or Vector3.zero
+	self.by[f.id] = by or self.by[f.id]
 end
 
 -- The capsule is client-owned, so a push has to be carried out by its owner.
 function Replicator.shove(self: Replicator, f: any, velocity: Vector3)
 	local client = self.owner[f.id]
 	if client ~= nil and table.find(self.clients, client) then
-		self.transport.send(client, Protocol.encode({ type = "shove", velocity = velocity }))
+		self.transport.send(client, Protocol.encode({ type = "shove", stamp = Protocol.stamp(self.clock()), velocity = velocity }))
+	end
+end
+
+-- What a blow did (Listener.impact of the arena). Told at once: it is for eyes and ears, and the client shows it when the
+-- blow arrives on its screen.
+function Replicator.impact(self: Replicator, e: any)
+	local swing = e.swing
+	if not swing and e.by then
+		local sent = find(self, e.by)
+		local action = sent and sent.fighter.character.now.action
+		swing = action and action.id
+	end
+	broadcast(self, {
+		type = "impact", kind = e.kind, stamp = Protocol.stamp(self.clock()), point = e.point, direction = e.direction,
+		power = e.power, by = e.by, on = e.on, swing = swing or 0, weapon = e.weapon,
+	})
+end
+
+-- The owner's stamina or meters changed other than by regeneration.
+function Replicator.vitals(self: Replicator, f: any)
+	local sent = find(self, f.id)
+	if sent then
+		sent.vitals = true
+	end
+end
+
+-- What a client asked for did not happen, so that it stops showing it.
+function Replicator.refused(self: Replicator, client: any, seq: number, reason: string)
+	if table.find(self.clients, client) then
+		self.transport.send(client, Protocol.encode({ type = "refused", seq = seq, reason = reason }))
 	end
 end
 
@@ -152,6 +236,10 @@ function Replicator.assign(self: Replicator, client: any, id: number)
 	end
 	self.ownId[client] = id
 	self.owner[id] = client
+	local sent = find(self, id)
+	if sent then
+		sent.vitals, sent.loadout = true, nil
+	end
 	if table.find(self.clients, client) then
 		self.transport.send(client, Protocol.encode({ type = "welcome", version = Protocol.VERSION, yourId = id }))
 	end
@@ -169,6 +257,11 @@ function Replicator.ready(self: Replicator, client: any)
 	self.transport.send(client, Protocol.encode({ type = "welcome", version = Protocol.VERSION, yourId = own or 0 }))
 	for _, sent in self.fighters do
 		self.transport.send(client, Protocol.encode(snapshot(self, sent)))
+		if sent.fighter.id == own then
+			sent.loadout = nil
+			sendVitals(self, sent)
+			sendLoadout(self, sent)
+		end
 	end
 end
 
@@ -187,8 +280,11 @@ end
 -- Sends every change since the last call.
 function Replicator.flush(self: Replicator)
 	local now = self.clock()
+	local stamp = Protocol.stamp(now)
 	for _, sent in self.fighters do
 		local f = sent.fighter
+		local by = self.by[f.id]
+		self.by[f.id] = nil :: any
 		local s = f.character.now
 		local grid = f.character.structure.grid
 		local flinched = s.flinch ~= sent.flinch and s.flinch ~= nil
@@ -210,7 +306,7 @@ function Replicator.flush(self: Replicator)
 			sent.supports, sent.flinch = s.supports, s.flinch
 			sent.rev = (sent.rev + 1) % 65536
 			broadcast(self, {
-				type = "body", id = f.id, rev = sent.rev, occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {},
+				type = "body", id = f.id, stamp = stamp, by = by, rev = sent.rev, occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {},
 				destroyed = self.destroyed[f.id] or {}, velocity = self.velocity[f.id] or Vector3.zero,
 				flinch = if flinched then s.flinch else nil,
 			})
@@ -219,17 +315,27 @@ function Replicator.flush(self: Replicator)
 		local isAlive = alive(f)
 		if isAlive ~= sent.alive or s.missing ~= sent.missing then
 			sent.alive, sent.missing = isAlive, s.missing
-			broadcast(self, { type = "status", id = f.id, alive = isAlive, missing = missingLimbs(f) })
+			broadcast(self, { type = "status", id = f.id, stamp = stamp, by = by, alive = isAlive, missing = missingLimbs(f) })
 		end
 		if s.weapon ~= sent.weapon or s.hand ~= sent.hand then
 			sent.weapon, sent.hand = s.weapon, s.hand
-			broadcast(self, { type = "equipped", id = f.id, weapon = s.weapon, hand = s.hand })
+			broadcast(self, { type = "equipped", id = f.id, stamp = stamp, by = by, weapon = s.weapon, hand = s.hand })
 		end
 		-- Actions are never mutated (a change is a clone), so identity is enough.
 		if s.action ~= sent.action then
 			sent.action = s.action
 			broadcast(self, { type = "action", id = f.id, time = now, startTime = now - (s.actionT or 0), action = s.action })
 		end
+		-- How large a grown weapon is at any moment follows from when it began to grow.
+		if f.growth ~= sent.growth then
+			sent.growth = f.growth
+			sent.grown = if f.growth then { startTime = now, weapon = f.growth.weapon, move = f.growth.move } else nil
+			broadcast(self, { type = "grown", id = f.id, growth = sent.grown })
+		end
+		if sent.vitals then
+			sendVitals(self, sent)
+		end
+		sendLoadout(self, sent)
 	end
 end
 

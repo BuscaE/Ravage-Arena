@@ -8,6 +8,9 @@
 -- along the blow than sideways. Close by, voxels are crushed; further out they only lose durability, less and less,
 -- so they stay but are weakened. The energy bounds how much volume that can be, and only part of it can go into
 -- crushing: the rest runs on as cracks, so a blow never merely punches a clean hole.
+--
+-- Armour turns an edge, not a weight: a blow harms it ARMOR times as much as flesh for the same energy and goes on into
+-- what lies behind it.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 local BladeSweep = require(script.Parent.BladeSweep)
@@ -19,10 +22,11 @@ local FULL = 100 -- durability of a sound voxel
 local MAX_CRACK, MIN_CRACK = 75, 10 -- so that one blow never finishes a sound voxel outside the crushed ones
 local DEPTH = 1.5 -- how much further the blow reaches along its direction than across it
 local CRUSH_SHARE = 0.55
+local ARMOR = 2 -- 200: iron goes at once where it is crushed, and hangs by a thread where it is only cracked
 
 export type Blow = {
 	idx: number,
-	damage: number, -- 1 .. 100; 100 crushes a sound voxel
+	damage: number, -- 1 .. 100 on flesh, 100 crushes a sound voxel; up to 200 on armour
 	velocity: Vector3, -- of the contact the damage came from, grid-local, studs/s
 }
 
@@ -112,6 +116,13 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 			break
 		end
 		budget -= cost
+		if grid:armored(idx) then
+			local crushed = amount == FULL
+			amount *= ARMOR
+			if not crushed then
+				amount = math.min(amount, buffer.readu8(grid.tough, idx) - 1)
+			end
+		end
 		table.insert(blows, { idx = idx, damage = amount, velocity = hits.map[source[idx]] })
 	end
 	table.sort(blows, function(a: Blow, b: Blow): boolean

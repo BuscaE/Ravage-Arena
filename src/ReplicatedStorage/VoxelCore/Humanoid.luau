@@ -222,6 +222,12 @@ local function strike(base: Posture, action: Pose.Action, u: number): Posture
 	local l = Humanoid.limbs[action.limb]
 	local bones, grip = table.clone(base.bones), table.clone(base.grip)
 	local d, t = SwingPose.direction(move.arc, action.pitch, u, l.side)
+	local bend = w.bend
+	if move.thrust then
+		local along: number
+		d, t, along = SwingPose.thrust(move, action.pitch, 0, u * move.active, l.side)
+		bend = SwingPose.bendFor(l.root, l.mid, l.tip, along / Config.BaseVoxelSize)
+	end
 	local parent = CFrame.identity
 	bones[B.Pelvis] = CFrame.identity
 	if l.kind == "Arm" then
@@ -233,7 +239,7 @@ local function strike(base: Posture, action: Pose.Action, u: number): Posture
 		bones[B.Torso] = X(0.15)
 		bones[B.Neck] = X(-0.1)
 	end
-	local upper, lower, hold = SwingPose.solve(l.root, l.mid, l.tip, w.bend, parent, d, t)
+	local upper, lower, hold = SwingPose.solve(l.root, l.mid, l.tip, bend, parent, d, t)
 	bones[l.upper], bones[l.lower] = upper, lower
 	grip[action.limb] = hold
 	if w.hands == 2 then
@@ -292,6 +298,17 @@ local function posture(base: Posture, action: Pose.Action, t: number): Posture
 	end
 	if action.move == "Feint" then
 		return blend(start, base, smooth(t / action.duration))
+	elseif action.kind == "Roll" then
+		-- curled up small; a block figure does not turn over
+		local bones = table.clone(base.bones)
+		bones[B.Torso] = X(-0.9)
+		bones[B.LeftThigh], bones[B.RightThigh] = X(1.5), X(1.5)
+		bones[B.LeftShin], bones[B.RightShin] = X(-1.9), X(-1.9)
+		local curled = { bones = bones, grip = base.grip }
+		if t < 0.1 then
+			return blend(start, curled, smooth(t / 0.1))
+		end
+		return blend(curled, base, smooth((t - 0.35) / (action.duration - 0.35)))
 	end
 	-- A flinch: thrown back, then recovering.
 	local bones = table.clone(base.bones)

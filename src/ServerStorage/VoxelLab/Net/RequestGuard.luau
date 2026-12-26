@@ -58,12 +58,13 @@ function RequestGuard.forget(self: RequestGuard, key: any)
 end
 
 -- The request as the simulation takes it: the move by name (which weapon and limb that means is the combat state
--- machine's business). The wire carries degrees, the simulation radians.
-function RequestGuard.toRequest(intent: Protocol.Intent): { kind: string, move: string?, pitch: number, place: number? }
+-- machine's business). The wire carries degrees, the simulation radians. yaw: a roll's direction, as Pose.Action.yaw.
+export type Request = { kind: string, move: string?, pitch: number, place: number?, yaw: number? }
+function RequestGuard.toRequest(intent: Protocol.Intent): Request
 	if intent.kind == "Equip" then
-		return { kind = "Equip", move = nil, pitch = 0, place = intent.move }
+		return { kind = "Equip", move = nil, pitch = 0, place = intent.move, yaw = nil }
 	end
-	return { kind = intent.kind, move = Protocol.MOVES[intent.move], pitch = math.rad(intent.pitch), place = nil }
+	return { kind = intent.kind, move = Protocol.MOVES[intent.move], pitch = math.rad(intent.pitch), place = nil, yaw = intent.yaw }
 end
 
 return RequestGuard

@@ -7,6 +7,10 @@
 -- crawling allowance, so gliding does not pay. A stalled connection hides whole hops: while nothing moves at all that
 -- allowance grows at the pace of hopping, which is all that standing still and jumping ahead can gain. Nobody flies: staying up above the last place stood on is put back.
 --
+-- A roll or a dash is faster than walking. When the server starts one it grants the studs it is worth, once: while it
+-- lasts they replace the walking allowance instead of adding to it, so a client that rolls without leave, twice at once or
+-- too far gets no further than one that walks.
+--
 -- check() is pure (numbers in, verdict out). step() is the engine adapter.
 
 local MovementGuard = {}
@@ -30,6 +34,9 @@ MovementGuard.AIR_TIME = 0.8 -- seconds after which something that does not fall
 MovementGuard.CLIMB = 3 -- studs above the last footing that staying up is allowed
 MovementGuard.HOP_GRACE = 12 -- studs/s of shove allowance when a leg is lost: the client learns of it late
 
+MovementGuard.RIDE_LATE = 0.35 -- seconds after a roll in which the last of it may still arrive
+MovementGuard.RIDE_MARGIN = 2 -- studs beyond it: steps walked before and after that arrive among those of the roll
+
 export type Verdict = { position: Vector3, accepted: boolean, correct: boolean }
 
 type Fields = {
@@ -42,6 +49,7 @@ type Fields = {
 	crawl: number, -- what is left of the crawling allowance
 	still: number, -- seconds since the capsule last moved
 	hopping: boolean?,
+	ride: { id: number, studs: number, spare: number, ends: number }?, -- a roll or dash the server has started
 }
 export type MovementGuard = typeof(setmetatable({} :: Fields, MovementGuard))
 
@@ -50,6 +58,7 @@ function MovementGuard.new(position: Vector3, now: number): MovementGuard
 		position = position, at = now, bank = MovementGuard.MARGIN, shoveStuds = 0, shoveUntil = 0, strikes = 0,
 		rejected = 0, yaw = 0, corrected = 0, why = nil,
 		footing = position.Y, airtime = 0, grounded = true, crawl = MovementGuard.CRAWL_MARGIN, still = 0, hopping = nil,
+		ride = nil,
 	} :: Fields, MovementGuard)
 end
 
@@ -58,7 +67,7 @@ function MovementGuard.reset(self: MovementGuard, position: Vector3, now: number
 	self.position, self.at, self.bank, self.strikes = position, now, MovementGuard.MARGIN, 0
 	self.shoveStuds, self.shoveUntil = 0, 0
 	self.footing, self.airtime, self.grounded, self.crawl = position.Y, 0, true, MovementGuard.CRAWL_MARGIN
-	self.still = 0
+	self.still, self.ride = 0, nil
 end
 
 -- The server ordered the client to be pushed at this speed (studs/s).
@@ -68,6 +77,15 @@ function MovementGuard.shove(self: MovementGuard, speed: number, now: number)
 	end
 	self.shoveStuds += math.abs(speed) * MovementGuard.SHOVE_TIME
 	self.shoveUntil = now + MovementGuard.SHOVE_TIME
+end
+
+-- The server has started an action (by id) that carries the body this many studs within `seconds`. Told once or at every
+-- step, it counts once; a new one takes the place of what was left of the last.
+function MovementGuard.grant(self: MovementGuard, id: number, studs: number, seconds: number, now: number)
+	local ride = self.ride
+	if not ride or ride.id ~= id then
+		self.ride = { id = id, studs = studs, spare = MovementGuard.RIDE_MARGIN, ends = now + seconds }
+	end
 end
 
 local function finite(v: number): boolean
@@ -85,15 +103,26 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 	end
 	self.hopping = hop
 	local rate = math.max(0, speedCap) * MovementGuard.SLACK
-	-- The ceiling follows the cap; a lower cap (a lost leg) also shrinks what was saved up.
-	self.bank = math.min(self.bank + rate * dt, rate * MovementGuard.WINDOW + MovementGuard.MARGIN)
-	self.still = if (observed - self.position).Magnitude < 0.01 then self.still + dt else 0
+	local ride = self.ride
+	if ride and now > ride.ends + MovementGuard.RIDE_LATE then
+		ride, self.ride = nil, nil
+	end
+	local riding = ride ~= nil and now <= ride.ends
+	-- The ceiling follows the cap; a lower cap (a lost leg) also shrinks what was saved up. Nobody walks in a roll.
+	self.bank = math.min(self.bank + (if riding then 0 else rate * dt), rate * MovementGuard.WINDOW + MovementGuard.MARGIN)
+	local moving = (observed - self.position).Magnitude >= 0.01
+	if ride and moving and self.still > MovementGuard.STALL then
+		ride.spare += rate * self.still -- walked while nothing arrived; the bank still has to cover it
+	end
+	self.still = if moving then 0 else self.still + dt
 	local pace = if self.still > MovementGuard.STALL then MovementGuard.HOP_PACE else MovementGuard.CRAWL
 	self.crawl = math.min(self.crawl + pace * dt, MovementGuard.CRAWL_MARGIN)
 	if now > self.shoveUntil then
 		self.shoveStuds = 0
 	end
 	local ok = finite(observed.X) and finite(observed.Y) and finite(observed.Z)
+	local granted = if ride then ride.studs else 0
+	local spare = if ride and riding then math.min(self.bank, ride.spare) else self.bank
 	local distance, rose = 0, 0
 	local grounded, airtime = true, 0
 	local flying = false
@@ -106,7 +135,7 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 			airtime = if grounded then 0 else self.airtime + dt
 			flying = airtime > MovementGuard.AIR_TIME and rose > -0.05 and observed.Y > self.footing + MovementGuard.CLIMB
 		end
-		ok = distance <= self.bank + self.shoveStuds and not flying
+		ok = distance <= granted + spare + self.shoveStuds and not flying
 			and rose <= MovementGuard.RISE_SPEED * dt + MovementGuard.RISE_MARGIN
 	end
 	-- A foot that was down at both ends of this stretch, or that has been "up" for too long, did not hop it.
@@ -118,14 +147,19 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 		self.strikes += 1
 		self.rejected += 1
 		self.why = string.format("moved %.1f, allowed %.1f, rose %.1f, cap %.0f, after %.0f ms%s", distance,
-			(if dragged then self.crawl else self.bank) + self.shoveStuds, rose, speedCap, dt * 1000,
-			if flying then ", flying" elseif dragged then ", on the ground on one leg" else "")
+			(if dragged then self.crawl else granted + spare) + self.shoveStuds, rose, speedCap, dt * 1000,
+			if flying then ", flying" elseif dragged then ", on the ground on one leg" elseif riding then ", rolling" else "")
 		self.corrected += if self.strikes >= MovementGuard.STRIKES then 1 else 0
 		return { position = self.position, accepted = false, correct = self.strikes >= MovementGuard.STRIKES }
 	end
 	local fromShove = math.min(self.shoveStuds, distance)
 	self.shoveStuds -= fromShove
-	self.bank = math.max(0, self.bank - (distance - fromShove))
+	local walked = math.max(0, distance - fromShove - granted)
+	if ride then
+		ride.studs -= math.min(granted, distance - fromShove)
+		ride.spare -= if riding then walked else 0
+	end
+	self.bank = math.max(0, self.bank - walked)
 	if dragged then
 		self.crawl = math.max(0, self.crawl - (distance - fromShove))
 	end
