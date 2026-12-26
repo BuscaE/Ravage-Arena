@@ -76,6 +76,8 @@ export type Kit = {
 	-- Of a kit made from an anatomy: its name, the studs around its middle that belong to it, the height of its eyes at rest
 	-- (studs), how hard it is to push (1 = a human), and the weapons that are part of the body.
 	anatomy: string?, radius: number?, weight: number?, eye: number?, natural: { string }?,
+	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
+	dense: number?, -- how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
 	steady: number?, -- cubic studs of wound that break a blow it is winding up or swinging; nil: CombatState.STEADY
 }
 

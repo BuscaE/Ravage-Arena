@@ -28,4 +28,6 @@ Colossus.rests = { "Pelvis" }
 Colossus.gaits = { [2] = "Normal", [1] = "Kneel", [0] = "Kneel" }
 Colossus.natural = { "ColossusFists" }
 Colossus.radius, Colossus.weight = 3, 10
+-- Measured at a leg: three swings of a hammer or five to six slashes of a longsword bring it down.
+Colossus.clings, Colossus.dense = 0.6, 2
 return Colossus

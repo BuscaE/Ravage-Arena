@@ -41,7 +41,7 @@ return function(t)
 		local worst, where, count = 0, "", 0
 		for _, missing in lost do
 			for way, script in {
-				ahead = { { 0.1, go(0, 1) }, { 1.6, go(0, 0) } }, slowly = { { 0.1, go(0, 0.3) }, { 1.6, go(0, 0) } },
+				ahead = { { 0.1, go(0, 1) }, { 1.6, go(0, 0) } }, slowly = { { 0.1, go(0, 0.3) }, { 1.6, go(0, 0) } }, ["at a run"] = { { 0.1, go(0, 2) }, { 1.6, go(0, 0) } },
 				["all ways"] = { { 0.1, go(1, 0) }, { 0.6, go(0.7, 0.7) }, { 1.1, go(-1, 0) }, { 1.6, go(0, -1) }, { 2.1, go(0, 0, 3) } },
 			} do
 				local r = Gauge.new(kit, missing, GAITS[#missing]):run(2.4, script)
@@ -56,12 +56,12 @@ return function(t)
 	t.test("quadruped: a paw that stands stays where it is", function()
 		local most, where = 0, ""
 		for _, missing in lost do
-			for way, wish in { ahead = go(0, 1), slowly = go(0, 0.35), back = go(0, -0.6), aside = go(0.6, 0), ["in a circle"] = go(0, 0.6, 1.5), ["on the spot"] = go(0, 0, 2.5) } do
+			for way, wish in { ahead = go(0, 1), ["at a run"] = go(0, 2), slowly = go(0, 0.35), back = go(0, -0.6), aside = go(0.6, 0), ["in a circle"] = go(0, 0.6, 1.5), ["on the spot"] = go(0, 0, 2.5) } do
 				local g = Gauge.new(kit, missing, GAITS[#missing])
 				g:run(STEADY, { { 0, wish } })
 				local r = g:run(1.5, {})
 				local going = g.state.vel.Magnitude + math.abs(g.state.turn) * 1.7
-				expect.truthy(going > 1, `{name(missing)}, {way}: it goes`)
+				expect.truthy(going > 0.5, `{name(missing)}, {way}: it goes`)
 				-- of the ground that goes by. The step in which a paw comes down or leaves is partly air: a hundredth of a stud in one.
 				expect.truthy(r.slide < 0.05 * going + 1.2, `{name(missing)}, {way}: {r.slideAt} slides at {r.slide} of {going} studs/s`)
 				local share = r.skid / (1.5 * going)

@@ -216,7 +216,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 			p[c + 1], p[c + 3], p[c + 4], p[c + 5] = 0, 0, -turn * g.side, 0
 			if own > stance then
 				local u = (own - stance) / (1 - stance)
-				local up = math.min(1, pace.speed / 0.8)
+				local up = math.min(1, pace.speed / 0.35) -- also a slow paw leaves the ground
 				p[c + 1] = lift * up * 4 * u * (1 - u)
 				p[c + 3] = 0.7 * up * math.sin(math.pi * u) ^ 2 * (1 - 0.6 * u)
 			end
