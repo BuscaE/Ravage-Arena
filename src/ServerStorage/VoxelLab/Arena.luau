@@ -109,6 +109,9 @@ local LUMP, LUMPS = 30, 3 -- voxels from which on a part of a body bursts on its
 -- Whoever answers a blow against the ground with a roll keeps their footing, for so many seconds after it as well: such
 -- blows are announced long before they land, and the roll that answers them is over by then.
 local FOOTING = 0.35
+-- Seconds in which a shield that was pushed aside covers nothing. Whoever did it recoils for 0.4 of them; the next light blow of
+-- somebody who is ready for it arrives before the shield is up again, that of somebody who waits does not.
+local SHOVED = 0.75
 local BLAME = 3 -- seconds for which whoever struck, shoved or parried a body answers for what happens to it
 local HIGH = 1 -- studs; whoever dies further above the ground does not fold up on their feet
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
@@ -357,8 +360,8 @@ end
 -- The line and height that meet the swing coming at a fighter, as far as its player can have seen it.
 local function guardLine(self: Arena, f: Fighter): (string?, number?)
 	local c = f.character
-	local weapon = c.now.weapon
-	if not weapon then
+	local with, arm = CombatState.guards(capsOf(f))
+	if not with then
 		return nil, nil
 	end
 	local threats: { CombatState.Threat } = {}
@@ -372,7 +375,7 @@ local function guardLine(self: Arena, f: Fighter): (string?, number?)
 			end
 		end
 	end
-	return CombatState.guardLine(weapon, c.now.frame, threats, if c.now.hand == "LeftArm" then -1 else 1)
+	return CombatState.guardLine(with.id, c.now.frame, threats, if arm == "LeftArm" then -1 else 1)
 end
 
 -- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.
@@ -497,8 +500,9 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			end,
 			-- Nobody braces against a blow from behind, even where the raised weapon sticks out into its path.
 			against = function(attacker: number): boolean
-				local swing = byId[attacker].character.attack
-				if swing and swing.profile.unblockable then
+				local blow = byId[attacker].character.now.action
+				local by = if blow then Weapons.get(blow.weapon) else nil
+				if blow and by and not CombatState.holds(weapon, by, by.moves[blow.move :: string]) then
 					return false
 				end
 				local frame = c.now.frame
@@ -581,6 +585,23 @@ local function tell(self: Arena, by: Fighter?, attack: Attack.Attack, on: Fighte
 		weapon = attack.weapon or attack.danger,
 		swing = if by then math.floor(attack.id % SWINGS) else nil, -- a wave belongs to the swing that sent it
 	})
+end
+
+-- Whether this blow has gone into the shield somebody guards with because no shield holds it (CombatState.holds): that pushes the
+-- shield aside, and whoever stood behind it is open.
+local function pushedOpen(f: Fighter, by: Fighter, attack: number, marks: { World.Mark }): boolean
+	local action, blow = f.machine.action, by.character.now.action
+	local guard = if action and action.kind == "Guard" and not action.releasedAt then Weapons.get(action.weapon) else nil
+	local with = if blow and blow.kind == "Attack" then Weapons.get(blow.weapon) else nil
+	if not guard or not guard.strapped or not with or CombatState.holds(guard, with, with.moves[(blow :: Pose.Action).move :: string]) then
+		return false
+	end
+	for _, m in marks do
+		if m.attack == attack and m.kind == "Shield" then
+			return true
+		end
+	end
+	return false
 end
 
 -- Whether a wound can break a blow of this fighter now.
@@ -991,7 +1012,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					if profile.shove > 0 then
 						push(self, victim, way * profile.shove)
 					end
-					local stagger = staggerOf(victim, profile.stagger)
+					local stagger = math.max(staggerOf(victim, profile.stagger), if attacker and pushedOpen(victim, attacker, id, r.marks) then SHOVED else 0)
 					local fells = profile.fells and (victim.character.kit.weight or 1) < GIANT
 					if stagger > 0 or fells then
 						CombatState.interrupt(victim.machine, {
@@ -1223,7 +1244,8 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		if attack then
 			local other = if b and against then { boxes = Weapons.boxes(Weapons.get(against.weapon), against.move), grip = b.character:gripAt(e.alpha, against.limb) } else nil
 			local point, direction, power = Impacts.stopped(attack, e.alpha, other, e.point)
-			table.insert(met, { a = a, b = b, attack = attack, touch = { kind = e.kind, point = point, direction = direction, power = power } })
+			local kind = if e.kind == "Blocked" and against and Weapons.get(against.weapon).strapped then "Shield" else e.kind
+			table.insert(met, { a = a, b = b, attack = attack, touch = { kind = kind, point = point, direction = direction, power = power } })
 		end
 	end
 	debug.profileend()

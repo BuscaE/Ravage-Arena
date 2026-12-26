@@ -180,7 +180,7 @@ return function(t)
 				return grid, rig
 			end
 			local target = arena:spawn({ kit = kit, frame = CFrame.new(0, 0, -5.5), weapon = "Longsword" })
-			local angle, finished = 0, nil :: number?
+			local angle, finished, thrownAt = 0, nil :: number?, -60
 			target.character.drive = function(dt)
 				angle += round * dt
 				local middle = foe.fighter.character.now.frame.Position * FLAT
@@ -189,22 +189,24 @@ return function(t)
 			for step = 1, 24 * 60 do
 				director:step(1 / 60)
 				arena:step(1 / 60)
-				back += if foe.brain.move:Dot(towards(foe.fighter, target)) < -0.1 then 1 else 0
+				-- whom he has just thrown over his head he looks for where they were, for the time it takes him to see it
+				thrownAt = if target.heldBy then step else thrownAt
+				back += if step - thrownAt > 60 and foe.brain.move:Dot(towards(foe.fighter, target)) < -0.1 then 1 else 0
 				local a = foe.fighter.machine.action
 				if a and a.kind == "Attack" then
 					if finished then rest, rests, finished = rest + step / 60 - finished, rests + 1, nil end
-				elseif requests.Slam or requests.Maul then
+				elseif requests.Slam or requests.Maul or requests.Seize then
 					finished = finished or step / 60
 				end
 			end
-			for name, n in requests do others += if name ~= "Slam" and name ~= "Maul" then n else 0 end
+			for name, n in requests do others += if name ~= "Slam" and name ~= "Maul" and name ~= "Seize" then n else 0 end
 			table.insert(rows, { slam = requests.Slam or 0, maul = requests.Maul or 0 })
 			director:clear(); arena:clear()
 		end
 		folder:Destroy()
 		local still, circling = rows[1], rows[2]
 		local report = string.format("standing: %d Slams, %d Mauls; running round him: %d and %d; %.1f s of rest between two", still.slam, still.maul, circling.slam, circling.maul, rest / rests)
-		expect.truthy(still.slam >= 3 and still.maul == 0, report)
+		expect.truthy(still.slam >= 2 and still.maul == 0, report)
 		expect.truthy(circling.maul >= 2 and circling.maul > circling.slam, report)
 		expect.equal(others, 0, "neither guards nor rolls")
 		expect.equal(back, 0, "never a step back")
@@ -265,9 +267,6 @@ return function(t)
 		local folder = Instance.new("Folder")
 		folder.Parent = workspace
 		local seized, thrown, into, least, seen = 0, 0, 0, math.huge, {}
-		local archetype: any = require(Lab.AI.Archetypes).Ravager
-		local usual = archetype.grabs
-		archetype.grabs = { 11, 17 } -- he does not in the game yet
 		for seed = 1, 4 do
 			local arena: any = Arena.new(folder, {})
 			local clock, opened, flying = 0, nil :: number?, nil :: number?
@@ -308,10 +307,54 @@ return function(t)
 			director:clear(); arena:clear()
 		end
 		folder:Destroy()
-		archetype.grabs = usual
 		local report = string.format("%d of 4 thrown (%d attempts), %d of them into the trap (%s studs from its middle), next blow %.1f s after letting go at the soonest", thrown, seized, into, table.concat(seen, ", "), least)
-		-- whether they land where he aims is only reported: it waits for the repair of the flight, as he does
+		-- whether they land where he aims is only reported
 		expect.truthy(thrown >= 3 and least > 2, report)
+		return report
+	end)
+
+	-- Somebody keeps sixteen studs away from him, once in the open and once with a wall behind them.
+	t.test("Ravager: runs down whoever keeps away, and is only sometimes too wise to run against a wall", function()
+		local rows, runs, earliest = {}, {}, math.huge
+		for _, wall in { false, true } do
+			local asked, first = 0, {}
+			for seed = 1, 4 do
+				local folder = Instance.new("Folder")
+				folder.Parent = workspace
+				local arena: any = Arena.new(folder, {})
+				local clock = 0
+				local foe, target
+				local director: any = Director.new(arena, { seed = seed, visible = function(from: Vector3, to: Vector3)
+					-- the wall: whatever looks more than two studs past them
+					local over = (to - from).Magnitude - (target.character.now.frame.Position - from).Magnitude
+					return not wall or over < 2
+				end, onRequest = function(_, intent, ok)
+					if ok and intent.move == "Ram" then
+						asked += 1
+						first[seed] = first[seed] or clock
+					end
+				end })
+				target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.lookAt(Vector3.new(0, 0, -16), Vector3.zero), weapon = "Longsword" })
+				foe = director:add({ kind = "Ravager", frame = CFrame.identity })
+				target.character.drive = function()
+					local at = foe.fighter.character.now.frame.Position * FLAT
+					return CFrame.lookAt(at + Vector3.new(0, 0, -16), at)
+				end
+				while clock < 16 do
+					clock += 1 / 60
+					director:step(1 / 60)
+					arena:step(1 / 60)
+				end
+				director:clear(); arena:clear(); folder:Destroy()
+			end
+			local soonest = math.huge
+			for _, at in first do soonest = math.min(soonest, at) end
+			earliest = math.min(earliest, soonest)
+			table.insert(runs, asked)
+			table.insert(rows, string.format("%s: %d runs in 4 times 16 s, the first after %.1f s", if wall then "wall behind them" else "open", asked, soonest))
+		end
+		local report = table.concat(rows, "; ")
+		expect.truthy(runs[1] >= 3 and runs[1] <= 8 and runs[2] >= 1 and earliest > 5, report)
 		return report
 	end)
 

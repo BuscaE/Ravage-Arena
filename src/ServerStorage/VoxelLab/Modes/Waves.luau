@@ -59,7 +59,7 @@ local ESCORT: Theme = { titles = {}, weight = 0, roles = { "any" }, least = 1, m
 local EVERY = 5 -- waves between two great opponents
 local MORE = 0.75 -- of a purse for every further player: they also get in each other's way
 local MASTER = 0.5 -- share of its price that a master costs more
-local BETTER = 0.12 -- most skill that is bought with what is left
+local BETTER = 0.06 -- most skill that is bought with what is left
 local BESIDE = 0.6 -- share of what a great opponent leaves in the purse that goes to those who come with it
 local UNEVEN = 0.07 -- how far one is better or worse than the rest
 local EASY = 3 -- waves in which nobody hangs back: whoever has just begun would think that nothing happens

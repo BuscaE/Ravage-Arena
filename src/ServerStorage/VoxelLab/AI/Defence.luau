@@ -8,6 +8,7 @@ local Locomotion = require(Core.Locomotion)
 local Vitals = require(Core.Vitals)
 local Weapons = require(Core.Weapons)
 local Adaptation = require(script.Parent.Adaptation)
+local Body = require(script.Parent.Body)
 local Mind = require(script.Parent.Mind)
 local Perception = require(script.Parent.Perception)
 local Tactics = require(script.Parent.Tactics)
@@ -25,22 +26,43 @@ local AGAIN = 2 -- seconds within which the same blow counts as the same again
 local EVADED = 0.17 -- seconds into a roll at which a blow should arrive: in the middle of what nothing can hit
 local PARRIED = 0.16 -- seconds a guard should have been up when a blow meets it to turn it away
 local SPECIAL = 0.75 -- chance to roll out of an ultimate, for those who are not even better at it
+local TAUGHT, FORGETS = 0.35, 14 -- what one blow past its shield teaches it, and seconds until half of that is forgotten
+local AMISS = 0.45 -- rad by which a shield is held too high or too low by mistake
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
--- wrong: chance to take another line than the one that meets the blow; blind: that other is the expected blow's
-local function lineFor(self: Mind.Mind, weapon: string, seen: Perception.Seen, wrong: number, instead: string?): string?
-	local own = Weapons.get(weapon)
-	local right = Weapons.guardAgainst(own, seen.move :: string, seen.side, if self.fighter.character.now.hand == "LeftArm" then -1 else 1)
-	if not own.guard then
-		return nil
+-- wrong: chance to take another line than the one that meets the blow; instead: that other is the expected blow's. With a
+-- shield there is only one line that matters: then it is held too high or too low.
+local function lineFor(self: Mind.Mind, own: Weapons.Weapon, seen: Perception.Seen, wrong: number, instead: string?): (string?, number)
+	local guard = own.guard
+	if not guard then
+		return nil, 0
 	end
+	local right = Weapons.guardAgainst(own, seen.move :: string, seen.side, if self.fighter.character.now.hand == "LeftArm" then -1 else 1)
 	if right and self.rng:NextNumber() >= wrong then
-		return right
-	elseif instead and own.guard.lines[instead] then
-		return instead
+		return right, seen.pitch
+	elseif guard.open then
+		return right, seen.pitch + (if self.rng:NextNumber() < 0.5 then -AMISS else AMISS)
+	elseif instead and guard.lines[instead] then
+		return instead, seen.pitch
 	end
 	local lines = { "Left", "Right", "High" }
-	return lines[self.rng:NextInteger(1, 3)]
+	return lines[self.rng:NextInteger(1, 3)], seen.pitch
+end
+
+-- Does this blow come round what it guards with, or go through it?
+local function gets(own: Weapons.Weapon, seen: Perception.Seen, by: Weapons.Weapon, swing: Weapons.Move): boolean
+	return Weapons.open(own, seen.move :: string, seen.side) or not CombatState.holds(own, by, swing)
+end
+
+-- How likely it steps away from that by now: every time teaches it, and it forgets again.
+local function learnt(self: Mind.Mind, now: number): number
+	return math.min(self.gaps * 0.5 ^ ((now - self.gapsAt) / FORGETS) * TAUGHT, 1) * self.archetype.insight
+end
+
+-- Where it waits for a blow it knows: nil if its guard has no line on that side.
+local function waitingFor(guard: Weapons.Guard, blow: string): (string?, number)
+	local side, height = Adaptation.guard(blow)
+	return if guard.lines[side] then side elseif guard.open then guard.default else nil, height
 end
 
 -- Has it the legs and the breath to roll?
@@ -63,7 +85,7 @@ local function clearance(self: Mind.Mind, seen: Perception.Seen, swing: Weapons.
 end
 
 -- A swing coming this way is judged once: guard it, step out of it, or take the chance.
-function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon: string?, now: number)
+function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, now: number)
 	local here = self.fighter.character.now.frame.Position
 	local remaining = Tactics.threat(seen, here, now)
 	if not remaining then
@@ -90,6 +112,7 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 		end
 	end
 	-- What no guard stops is got out of, sideways, by everybody who can; whoever only walks on walks on.
+	local own = Body.guards(self)
 	local special = swing.ultimate ~= nil or seen.grown > 1
 	if special then
 		if fresh and roll < (if self.archetype.relentless then 0 else math.max(temper.roll, SPECIAL)) then
@@ -110,9 +133,22 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 	self.pressed, self.pressedAt, self.lastBlow = Mind.pressure(self, now) + 1, now, seen.move
 	-- where a step is enough nobody rolls: it costs no breath, and it is back in time
 	local step = clearance(self, seen, swing, remaining) > 0
-	if weapon and (guarding or roll < guard) then
-		self.guardLine = lineFor(self, weapon, seen, wrong, instead)
-		self.guardPitch = seen.pitch
+	-- what gets past a shield catches it out until it has seen that a few times; then it steps back, and strikes into the gap
+	local past = own ~= nil and (guarding or roll < guard) and gets(own, seen, Weapons.get(seen.actionWeapon :: string), swing)
+	local taught = if past then learnt(self, now) else 0
+	if past then
+		self.gaps, self.gapsAt = self.gaps * 0.5 ^ ((now - self.gapsAt) / FORGETS) + 1, now
+	end
+	if past and self.rng:NextNumber() < taught then
+		if guarding then
+			self.io.request({ kind = "GuardDown" })
+		end
+		self.guardAt, self.retreatUntil = nil, over
+		if self.rng:NextNumber() < temper.punish then
+			self.punishUntil, self.nextAttack, self.breathUntil, self.stillUntil = over + 0.6, over, now, now
+		end
+	elseif own and (guarding or roll < guard) then
+		self.guardLine, self.guardPitch = lineFor(self, own, seen, wrong, instead)
 		local wait = Mind.draw(self.rng, self.archetype.guardDelay)
 		if self.rng:NextNumber() < (self.archetype.parry or 0) then
 			wait = math.max(wait, remaining + ARRIVES * swing.active - PARRIED)
@@ -169,7 +205,7 @@ end
 
 -- Takes its guard where it can be seen, for a while.
 function Defence.show(self: Mind.Mind, view: Mind.View, now: number, time: number)
-	local own = view.weapon and Weapons.get(view.weapon)
+	local own = Body.guards(self)
 	if own and own.guard and self.io.request({ kind = "GuardUp", move = own.guard.default, pitch = -0.1 }) then
 		self.guardSince, self.wardUntil = now, now + time
 	end
@@ -178,7 +214,7 @@ end
 -- Takes a guard against somebody who is about to strike: the line they are known for, else a guess at what their weapon
 -- can do from here. The blade moves over to the right line if it sees the blow in time.
 function Defence.brace(self: Mind.Mind, view: Mind.View, now: number): boolean
-	local own = view.weapon and Weapons.get(view.weapon)
+	local own = Body.guards(self)
 	if not own or not own.guard or not view.seen.weapon then
 		return false
 	end
@@ -189,8 +225,8 @@ function Defence.brace(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local pitch = -0.12
 	local likely, sure = Adaptation.likely(self.memory, view.target, "Blow", now)
 	if likely then
-		local side, height = Adaptation.guard(likely)
-		if guard.lines[side] and self.rng:NextNumber() < sure * 1.5 then
+		local side, height = waitingFor(guard, likely)
+		if side and self.rng:NextNumber() < sure * 1.5 then
 			line, pitch = side, height
 		end
 	end
@@ -280,7 +316,7 @@ end
 
 -- Guards while it stands where a blow could come at any moment, with gaps in between that can be read and used.
 function Defence.ward(self: Mind.Mind, view: Mind.View, now: number): boolean
-	local own = view.weapon and Weapons.get(view.weapon)
+	local own = Body.guards(self)
 	if not own or not own.guard or not view.seen.weapon or now < self.wardAt then
 		return false
 	end
@@ -296,8 +332,8 @@ function Defence.ward(self: Mind.Mind, view: Mind.View, now: number): boolean
 		-- it waits for the blow it knows, where it knows it to come
 		local likely, sure = Adaptation.likely(self.memory, view.target, "Blow", now)
 		if likely then
-			local side, height = Adaptation.guard(likely)
-			if guard.lines[side] and self.rng:NextNumber() < sure * 1.5 then
+			local side, height = waitingFor(guard, likely)
+			if side and self.rng:NextNumber() < sure * 1.5 then
 				line, pitch = side, height
 			end
 			ward, pause = Adaptation.towards(ward, sure), pause * (1 - sure)
