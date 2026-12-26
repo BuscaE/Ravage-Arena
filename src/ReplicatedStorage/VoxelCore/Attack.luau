@@ -44,6 +44,7 @@ type Fields = {
 	-- Set for a sword held by an articulated character: grip pose at a fraction of the current step.
 	gripAt: ((alpha: number) -> CFrame)?,
 	owner: any, -- the attacker's structure, which its own sword never hits
+	past: { [any]: boolean }?, -- bodies it goes through without touching them, as long as they stand
 	rewind: number?, -- seconds into the past at which targets are posed (latency compensation)
 	visible: ((point: Vector3) -> boolean)?, -- false: something solid is between the attacker and that contact
 	stoppedAt: number?, -- attack time at which a clash, block or wall ended the swing
