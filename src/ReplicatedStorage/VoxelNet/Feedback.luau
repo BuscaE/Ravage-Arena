@@ -106,8 +106,11 @@ function Seen.swing(self: Seen, start: number, id: number)
 		newest.id = id
 		return
 	end
-	table.insert(self.swings, 1, { start = start, id = id, guessed = {} })
-	self.swings[SWINGS + 1] = nil
+	local swing: Swing = { start = start, id = id, guessed = {} }
+	table.insert(self.swings, 1, swing)
+	if #self.swings > SWINGS then
+		table.remove(self.swings)
+	end
 end
 
 -- Your weapon has just touched that body on screen. False when this swing had touched it before.

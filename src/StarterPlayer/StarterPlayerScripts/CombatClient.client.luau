@@ -8,8 +8,10 @@ local RunService = game:GetService("RunService")
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Protocol = require(ReplicatedStorage:WaitForChild("VoxelNet").Protocol)
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
+local Vitals = require(Core.Vitals)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local CombatInput = require(script.Parent.CombatInput)
@@ -67,11 +69,16 @@ workspace.ChildAdded:Connect(guardAgainst)
 
 local shown = CombatEffects.new(particles)
 
+local vitals = OwnVitals.new(Vitals)
 local mover: Mover.Mover
+local feel: CombatFeel.CombatFeel
 local world = ClientWorld.new({
 	parent = bodies,
 	shove = function(velocity: Vector3)
 		mover:shove(velocity)
+	end,
+	impact = function(e: Protocol.Impact)
+		feel:blow(e)
 	end,
 	pose = Pose,
 	kit = Kit.get,
@@ -93,7 +100,7 @@ task.spawn(function()
 	end)
 end)
 
-local feel = CombatFeel.new(world, shown, CombatSound.new(particles))
+feel = CombatFeel.new(world, shown, CombatSound.new(particles))
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
@@ -125,6 +132,12 @@ worldRemote.OnClientEvent:Connect(function(payload: unknown)
 	if not message then
 		warn("unreadable message from the server")
 		return
+	end
+	if message.type == "vitals" then
+		vitals:receive(message, workspace:GetServerTimeNow())
+		return
+	elseif message.type == "refused" then
+		vitals:refused(message.seq)
 	end
 	world:receive(message)
 end)
@@ -202,12 +215,15 @@ local function attack(move: string)
 end
 
 local function roll()
-	if not world:canRoll() then
+	local now = workspace:GetServerTimeNow()
+	if not world:canRoll() or not vitals:affords(Vitals.ROLL, now) then
 		return
 	end
 	local seq, yaw = nextSequence(), mover:rollYaw()
 	intentRemote:FireServer(Protocol.encodeIntent({ seq = seq, kind = "Roll", move = 0, pitch = 0, yaw = yaw }))
-	world:roll(yaw, workspace:GetServerTimeNow(), seq)
+	if world:roll(yaw, now, seq) then
+		vitals:spend(seq, Vitals.ROLL, now)
+	end
 end
 
 -- A guard is held, not pressed: while the key is down it comes up again after a roll, a swing or a stagger.
@@ -240,6 +256,22 @@ local actions = {
 		local current = if running and running.kind == "Attack" then weapon.moves[running.move] else nil
 		if current and #current.next > 0 and not table.find(current.next, move) then
 			move = current.next[1]
+		end
+		-- a move of an arm that is gone: whatever the rest can still do
+		local wanted = weapon.moves[move]
+		if wanted then
+			local limbs: { [string]: boolean } = {}
+			for name in own.kit.limbs do
+				limbs[name] = not own.state.missing[name]
+			end
+			if not Weapons.usable(wanted, limbs) then
+				for _, opener in weapon.openers do
+					if Weapons.usable(weapon.moves[opener], limbs) then
+						move = opener
+						break
+					end
+				end
+			end
 		end
 		attack(move)
 	end,
