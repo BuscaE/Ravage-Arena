@@ -25,6 +25,12 @@ function Obstacles.wallAt(grip: CFrame, box: { size: Vector3, offset: CFrame }, 
 	return if hit and hit.Normal.Y < FLOOR then hit.Position else nil
 end
 
+-- Where a path first meets anything solid, the ground included.
+function Obstacles.hit(from: Vector3, to: Vector3, exclude: { Instance }, group: string?): Vector3?
+	local hit = cast(from, to, exclude, group)
+	return if hit then hit.Position else nil
+end
+
 -- Is there nothing solid between the two points? Cast both ways, because a ray does not report a part it starts in.
 function Obstacles.visible(from: Vector3, to: Vector3, exclude: { Instance }, group: string?): boolean
 	return cast(from, to, exclude, group) == nil and cast(to, from, exclude, group) == nil

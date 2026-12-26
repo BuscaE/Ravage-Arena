@@ -14,6 +14,7 @@ export type Caps = {
 	tempo: number?, -- windups take this many times as long (1); opponents telegraph with it
 	natural: { string }?, -- weapons that are part of the body and still on it (Weapons.natural); nil: a kick
 	winded: boolean?, -- too little stamina for a roll
+	charged: boolean?, -- the meter of the held weapon is full: its ultimate may be used
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Equip" | "Roll",
@@ -133,9 +134,16 @@ function CombatState.rollable(a: Pose.Action?, t: number, advance: number?): boo
 	return t + 1e-9 >= a.startup + move.active + ROLL_FROM * move.recovery
 end
 
--- Nothing can hit the body at this time of its action.
+-- Nothing can hit the body at this time of its action: in the window of a roll, and while a dash carries it. It follows from
+-- the action alone, so nothing has to be switched off again and nothing can be left on.
 function CombatState.evading(a: Pose.Action?, t: number): boolean
-	return a ~= nil and a.kind == "Roll" and t >= Locomotion.ROLL.evadeFrom and t <= Locomotion.ROLL.evadeTo
+	if not a then
+		return false
+	elseif a.kind == "Roll" then
+		return t >= Locomotion.ROLL.evadeFrom and t <= Locomotion.ROLL.evadeTo
+	end
+	local _, _, carried = Locomotion.carried(a, t)
+	return carried
 end
 
 local function anyArm(caps: Caps): boolean
@@ -149,7 +157,7 @@ local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, 
 		local own = false
 		for _, name in caps.natural or KICK do
 			local w = Weapons.all[name]
-			local move = w.moves[id]
+			local move = w and w.moves[id]
 			for _, limb in if move then w.limbs else {} do
 				if caps.limbs[limb] and (not move.limb or move.limb == limb) then
 					return w, move, limb
@@ -174,6 +182,8 @@ local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, 
 	local move = held.moves[id]
 	if not Weapons.usable(move, caps.limbs) then
 		return nil, nil, "that arm is gone"
+	elseif move.ultimate and not caps.charged then
+		return nil, nil, "meter"
 	end
 	return held, move, move.limb or hand
 end
@@ -215,7 +225,7 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	local w, move, limb = choose(intent.move or "", caps)
 	if not w or not move then
 		return limb
-	elseif not table.find(w.openers, move.id) then
+	elseif not table.find(w.openers, move.id) and not move.ultimate then
 		return "not an opener"
 	elseif (m.readyAt[`{w.id}/{move.id}`] or 0) > now + 1e-9 then
 		return "cooldown"
