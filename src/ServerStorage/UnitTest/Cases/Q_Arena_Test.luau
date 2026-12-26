@@ -104,14 +104,18 @@ return function(t)
 		local ok, why = pcall(function()
 			local G = P.game
 			local other = { Name = "other", DisplayName = "other", UserId = 99, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
-			G.join(other); G.fire("Hello", other, require(game:GetService("ReplicatedStorage").VoxelNet.Protocol).encodeHello())
+			local Protocol = require(game:GetService("ReplicatedStorage").VoxelNet.Protocol)
+			G.join(other); G.fire("Hello", other, Protocol.encodeHello())
 			local net = G.net
 			expect.truthy(P.run(12, function() return net:GetAttribute("Phase") == "Ready" and P.fighter() ~= nil and P.fighter() == P.bound().fighter end), "before the first round"); P.run(0.5)
 			local own, guard = P.fighter(), P.bound().guard
 			local from, rejected = own.character.now.frame.Position, guard.rejected
 			P.wish = Vector3.new(1, 0, 0)
 			local turned = P.yaw + 1; P.yaw = turned
-			expect.truthy(P.run(5, function() return net:GetAttribute("Phase") == "Fight" end), "the fight")
+			expect.equal(P.run(4.5, function() return net:GetAttribute("Phase") == "Fight" end), false, "the other sees nothing yet: no fight")
+			G.fire("Hello", other, Protocol.encodeSeen(G.binding:fighterOf(other).id))
+			local seen = P.now(); expect.truthy(P.run(5, function() return net:GetAttribute("Phase") == "Fight" end), "the fight")
+			expect.truthy(P.now() - seen < 3.2, `{P.now() - seen} s after the other has begun to see`)
 			expect.equal(P.fighter(), own); expect.truthy(((own.character.now.frame.Position - from) * FLAT).Magnitude < 0.2, "stays")
 			expect.truthy(math.abs(select(2, own.character.now.frame:ToOrientation()) - select(2, CFrame.Angles(0, turned, 0):ToOrientation())) < 0.1, "but turns")
 			P.run(1); local walked = ((own.character.now.frame.Position - from) * FLAT).Magnitude
