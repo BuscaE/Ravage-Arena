@@ -46,6 +46,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
 | S.Character [main] | one posed body: motion, history, supports, held weapon |
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
+| S.Grabs [destruction] | taking hold of a body, carrying it, letting go of it: every way in which it ends |
 | S.Harm [main] | shapes and attacks without a hand: what hazards hand to the arena |
 | S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
 | S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
@@ -75,6 +76,7 @@ export type State = {
 	landed: number, flinch: Flinch?,
 	rested: number?,                -- seconds it has stood still with nobody in sight; counted by the client alone (nil = 0 on the server)
 	action: Action?, actionT: number,
+	held: { by: number, limb: string, at: number }?, -- somebody carries it: id, their limb, State.time when it closed
 	weapon: string?, hand: string?, -- held weapon and the limb holding it
 	missing: { [string]: boolean }, -- limbs that no longer work
 	supports: { Rig.Support },
@@ -136,6 +138,20 @@ as `weapon` and no `by`. A shape is a function from a point in the world to a ra
 takes only what lies open. Damage below the toughness of a voxel adds up, so fire of 25 needs four touches for flesh and eight for iron.
 **A voxel that has lost half no longer holds anything together**: fire all around a neck or an ankle severs it after two of the four.
 
+### Being held and thrown
+Two moves of a weapon (`VoxelLab/Grabs.luau`): one with `Move.grab` takes hold of the first body its hand meets, on a contact with
+the volume of the body and not its voxels, and turns by itself into the one with `Move.throws`, which carries the body through its windup
+and lets go of it. Neither harms anybody. No guard helps against it; a roll, a wall between them, being on the same side, or a
+weight above 1.2 does. Whatever ends that second move opens the hand too: a stagger, a wall, death, or `throws.breaks` cubic studs cut out of
+the arm. For 3 s nobody can seize them again.
+- **Held is a state and not an action**, because whoever is held may strike, and that has its own action with a clock that runs on.
+  `State.held` says who holds them; `frame` and `air` come from the hand (`Character.carried`), in the same step, after the holder has moved.
+  The feet do not walk. Everything but `Attack` is refused, ultimates as well.
+- **Let go of, they fall by a formula** that every client works out alike: the staggers `Thrown` (`Locomotion.THROW`: 17 studs in 0.7 s, then
+  `Knockdown`) and `Dropped` (straight down, on their feet). `Locomotion.carried` gives the way, `Locomotion.lifted` the height of the feet.
+  Whoever moves the body reports a wall once; that sets `stopAt`, and they fall straight down from there. Nothing else ends such a fall.
+- `Listener.held(fighter, by?)` tells when it begins and when it ends (`by` nil). The impact `Grab` comes once, with `on`.
+
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
@@ -178,6 +194,13 @@ client steers its capsule to where the ride should be by now, not by speed alone
 the player looks (protocol 5), and the ride starts where the player is by then, as far as `Lead` can tell. Frames are not as
 long as the clock says, so a ride's time never goes back, and the capsule goes back to the Humanoid only in a step that holds
 nothing of the ride any more: either mistake was worth a stud and more on a busy machine.
+
+**A player in somebody's hand** (`Grabs`, message `held` of protocol 6): the server alone says where the body is. The client
+draws its own body from the server's motion, like everybody else's, and puts its capsule there every frame (`Mover.hang`), so
+the camera goes along and a throw begins from the right place. `Follow` takes the capsule for where it is (`MovementGuard.trust`)
+as long as the body is held, thrown or falling: it comes a round trip later. A throw is a ride like a dash and ends the same
+way; whoever is more than 4 studs off then is put where the body is. A body whose capsule is gone falls all the same
+(`Follow.alone`).
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
