@@ -20,6 +20,7 @@ local Kit = require(Core.Kit)
 local World = require(script.Parent.World)
 local Character = require(script.Parent.Character)
 local Obstacles = require(script.Parent.Obstacles)
+local Impacts = require(script.Parent.Impacts)
 
 export type Fighter = {
 	id: number, kitName: string,
@@ -41,6 +42,7 @@ export type Listener = {
 	damaged: ((Fighter, cells: { number }, velocity: Vector3, by: number?) -> ())?, -- once per batch; by: whose blow
 	shove: ((Fighter, velocity: Vector3) -> ())?,
 	clash: ((point: Vector3, a: Fighter, b: Fighter?) -> ())?, -- b is nil for a wall
+	impact: ((Impacts.Impact) -> ())?, -- at most one per swing, body and kind; a touch is told in the step it happens
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
@@ -59,6 +61,8 @@ export type Arena = typeof(setmetatable({} :: Fields, Arena))
 local FAR = CFrame.new(0, 1e6, 0)
 local FLAT = Vector3.new(1, 0, 1)
 local PLACES = 4 -- weapons a fighter can carry
+local LOOSE = 0 -- stands for everything that is no fighter where kinds of impact are counted per body
+local SWINGS = 1048576 -- actions a fighter can have before the ids of its swings would run into another's
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
@@ -106,7 +110,7 @@ local function sync(self: Arena, f: Fighter): Attack.Attack?
 	if attack == running then
 		return nil
 	elseif attack then
-		attack.id = f.id * 1048576 + attack.id -- unique in the arena, so batches have one order
+		attack.id = f.id * SWINGS + attack.id -- unique in the arena, so batches have one order
 	end
 	return if running and self.world.contacts[running] then running else nil
 end
@@ -342,8 +346,9 @@ local function wallHits(self: Arena, swings: { Swing }): { ClashSweep.Wall }
 			longest = if box.size.Z > longest.size.Z then box else longest
 		end
 		for _, seg in s.segments do
-			if Obstacles.wallAt(seg.to, longest, self.walls, self.group) then
-				table.insert(walls, { id = s.fighter.id, alpha = seg.alpha1 })
+			local point = Obstacles.wallAt(seg.to, longest, self.walls, self.group)
+			if point then
+				table.insert(walls, { id = s.fighter.id, alpha = seg.alpha1, point = point })
 				break
 			end
 		end
@@ -356,6 +361,22 @@ local function push(self: Arena, f: Fighter, velocity: Vector3)
 	if self.listener.shove then
 		self.listener.shove(f, velocity)
 	end
+end
+
+-- Tells what a swing met, once per body and kind.
+local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter?, touch: Impacts.Touch)
+	local impact = self.listener.impact
+	local body = if on then on.id else LOOSE
+	local told = attack.told[body] or {}
+	attack.told[body] = told
+	if not impact or told[touch.kind] or (not on and touch.kind ~= "Wall" and next(told)) then
+		return
+	end
+	told[touch.kind] = true
+	impact({
+		kind = touch.kind, point = touch.point, direction = touch.direction, power = touch.power, by = by.id, on = if on then on.id else nil,
+		weapon = attack.weapon, swing = attack.id % SWINGS,
+	})
 end
 
 function Arena.step(self: Arena, delta: number): { World.Report }
@@ -393,6 +414,11 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			for _, r in batch do
 				table.insert(reports, r)
 				local victim = victims[r.structure]
+				for _, m in if listener.impact then r.marks else {} do
+					if owners[m.attack] then
+						tell(self, owners[m.attack], attacks[m.attack], victim, Impacts.marked(m))
+					end
+				end
 				if not victim then
 					continue
 				end
@@ -505,9 +531,11 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	debug.profilebegin("VoxelSweep")
 	local finished, passing = {}, {}
 	local byId: { [number]: Fighter } = {}
+	local bodies: { [World.Structure]: Fighter } = {}
 	local wielded: { [number]: string? } = {} -- what everyone is acting with as the weapons meet
 	for _, f in self.fighters do
 		byId[f.id] = f
+		bodies[f.character.structure] = f
 		local action = f.character.now.action
 		wielded[f.id] = if action then action.weapon else nil
 	end
@@ -515,7 +543,15 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		local stop = stops[s.fighter.id]
 		local segments = if stop then s.attack:stop(stop.alpha, s.segments) else s.segments
 		world:sweep(s.attack, segments)
-		local spent = world:spent(s.attack)
+		local spent, by = world:spent(s.attack)
+		for body, hits in if listener.impact then world.contacts[s.attack] or {} else {} do
+			local on = bodies[body]
+			local first = if s.attack.told[if on then on.id else LOOSE] then nil else Impacts.first(body, hits, s.attack.profile)
+			local held = if by == "Armor" then Impacts.held(body, hits, s.attack.profile) else nil
+			for _, touch in { first or held, held } do
+				tell(self, s.fighter, s.attack, on, touch)
+			end
+		end
 		if spent and spent < (s.attack.stoppedAt or math.huge) then
 			s.attack.stoppedAt = spent -- in the body it struck, or on armour: before anything else could stop it
 			stops[s.fighter.id] = { alpha = 1, reason = "Wall" }
@@ -524,6 +560,18 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			table.insert(finished, s.attack)
 		elseif world:landed(s.attack) then
 			table.insert(passing, s.attack)
+		end
+	end
+	-- Where weapons met weapons and walls, while everybody still holds theirs as they did then.
+	local met: { { a: Fighter, b: Fighter?, attack: Attack.Attack, touch: Impacts.Touch } } = {}
+	for _, e in if listener.impact or listener.clash then events else {} do
+		local a, b = byId[e.a], if e.b then byId[e.b] else nil
+		local attack = a.character.attack
+		local against = b and b.character.now.action
+		if attack then
+			local other = if b and against then { boxes = Weapons.boxes(Weapons.get(against.weapon), against.move), grip = b.character:gripAt(e.alpha, against.limb) } else nil
+			local point, direction, power = Impacts.stopped(attack, e.alpha, other, e.point)
+			table.insert(met, { a = a, b = b, attack = attack, touch = { kind = e.kind, point = point, direction = direction, power = power } })
 		end
 	end
 	debug.profileend()
@@ -547,12 +595,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			CombatState.interrupt(f.machine, { kind = stop.reason, at = s.attack.stoppedAt, duration = duration }, self.clock)
 		end
 	end
-	if listener.clash then
-		for _, e in events do
-			local a = byId[e.a]
-			local attack = a.character.attack
-			local at = if attack and attack.gripAt then (attack.gripAt(e.alpha) * attack.boxes[1].offset).Position else a.character.now.frame.Position
-			listener.clash(at, a, if e.b then byId[e.b] else nil)
+	for _, e in met do
+		tell(self, e.a, e.attack, e.b, e.touch)
+		if listener.clash then
+			listener.clash(e.touch.point, e.a, e.b)
 		end
 	end
 

@@ -141,6 +141,12 @@ function World.cellPosition(s: Structure, idx: number): Vector3
 	return posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)) * s.grid:center(idx)
 end
 
+-- World direction and speed of a motion through a voxel, as contacts record it.
+function World.cellMotion(s: Structure, idx: number, velocity: Vector3): Vector3
+	local world = posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)):VectorToWorldSpace(velocity)
+	return world
+end
+
 function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, standing: boolean, isFragment: boolean?, poses: VoxelView.Poses?, coreRegion: number?, body: Integrity.Body?): Structure
 	local id = self.nextId
 	self.nextId += 1

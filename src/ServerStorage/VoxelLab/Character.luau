@@ -291,6 +291,7 @@ function Character.act(self: Character, action: Pose.Action?, options: SwingOpti
 				return self:gripAt(alpha, limb)
 			end,
 			owner = self.structure, startup = action.startup, elapsed = o.elapsed, rewind = o.rewind, visible = o.visible,
+			weapon = action.weapon,
 		})
 	end
 end
