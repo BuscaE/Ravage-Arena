@@ -12,7 +12,7 @@
 
 local Protocol = {}
 
-Protocol.VERSION = 6
+Protocol.VERSION = 7
 Protocol.FOLDER = "CombatNet"
 -- How the game stands is written in attributes of the folder (SessionModel), and Gate1 to Gate4: where the gates are that are called.
 Protocol.PIECES = { "Combat", "Structures" } -- where in workspace severed parts, corpses and dropped weapons lie
@@ -113,8 +113,11 @@ export type StatusChange = { type: "status", id: number, stamp: number, by: numb
 export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string? }
 -- Whom blows go past (CombatState.spares), and whether it is one of the better ones of its kind. Told the moment it changes.
 export type Stance = { type: "stance", id: number, side: string?, safe: boolean, elite: boolean }
--- held: nil: it is free again. by: who has it, or had it.
-export type Grasp = { type: "held", id: number, stamp: number, by: number, held: Held? }
+-- held: nil: it is free again, and `from` says where: how it stood in the air `t` seconds into the fall that comes with it (the
+-- action sent just before). In a hand a body turns half round in a tenth of a second, so nobody can tell that from what they saw last.
+export type Freed = { pos: Vector3, yaw: number, air: number, t: number }
+-- by: who has it, or had it.
+export type Grasp = { type: "held", id: number, stamp: number, by: number, held: Held?, from: Freed? }
 export type Removed = { type: "removed", id: number }
 export type Shove = { type: "shove", stamp: number, velocity: Vector3 }
 -- What a blow did. by, on: fighters. swing: low byte of the id of the attacker's action,
@@ -573,6 +576,9 @@ function Protocol.encode(message: Message): buffer
 		u16(w, m.id); writeStance(w, m)
 	elseif m.type == "held" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by); writeHeld(w, m.held)
+		if not m.held then
+			vec(w, m.from.pos); f32(w, m.from.yaw); f32(w, m.from.air); f32(w, m.from.t)
+		end
 	elseif m.type == "body" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u16(w, m.rev % 65536)
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
@@ -716,7 +722,13 @@ function readers.stance(r)
 end
 function readers.held(r)
 	local id, stamp, by = ru16(r), ru16(r), ru16(r)
-	return { type = "held", id = id, stamp = stamp, by = by, held = readHeld(r) }
+	local held = readHeld(r)
+	if held then
+		return { type = "held", id = id, stamp = stamp, by = by, held = held }
+	end
+	local pos = rvec(r)
+	local yaw, air = rf32(r), rf32(r)
+	return { type = "held", id = id, stamp = stamp, by = by, from = { pos = pos, yaw = yaw, air = air, t = rf32(r) } }
 end
 function readers.removed(r)
 	return { type = "removed", id = ru16(r) }

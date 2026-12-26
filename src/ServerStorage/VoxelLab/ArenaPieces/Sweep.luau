@@ -9,10 +9,10 @@ return {
 		Carriers = { by = { 0, 0, -24 } },
 	},
 	parts = {
-		{ name = "RailLeft", shape = "Block", size = { 0.8, 0.2, 25.6 }, cf = { -10.4, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 158, 170 }, material = "Metal", shadow = false },
-		{ name = "CarrierLeft", shape = "Block", size = { 1.2, 4.2, 1.6 }, cf = { -10.4, 2.1, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 116, 130 }, material = "Metal", group = "Carriers" },
-		{ name = "RailRight", shape = "Block", size = { 0.8, 0.2, 25.6 }, cf = { 10.4, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 158, 170 }, material = "Metal", shadow = false },
-		{ name = "CarrierRight", shape = "Block", size = { 1.2, 4.2, 1.6 }, cf = { 10.4, 2.1, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 116, 130 }, material = "Metal", group = "Carriers" },
+		{ name = "RailLeft", shape = "Block", size = { 0.8, 0.2, 25.6 }, cf = { -10.4, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
+		{ name = "CarrierLeft", shape = "Block", size = { 1.2, 4.2, 1.6 }, cf = { -10.4, 2.1, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal", group = "Carriers" },
+		{ name = "RailRight", shape = "Block", size = { 0.8, 0.2, 25.6 }, cf = { 10.4, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
+		{ name = "CarrierRight", shape = "Block", size = { 1.2, 4.2, 1.6 }, cf = { 10.4, 2.1, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal", group = "Carriers" },
 		{ name = "Ray", shape = "Block", size = { 19.6, 0.4, 0.4 }, cf = { 0, 3.2, 12, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 236, 244, 255 }, material = "Neon", shadow = false, hidden = true, group = "Beam" },
 	},
 }

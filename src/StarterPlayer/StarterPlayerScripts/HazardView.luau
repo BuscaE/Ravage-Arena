@@ -242,15 +242,16 @@ local function gather(danger: Danger, model: any)
 	danger.share = -1 -- all of it is put into its place again
 end
 
-local function happen(self: HazardView, danger: Danger, what: string)
+local function happen(self: HazardView, danger: Danger, model: any, what: string)
 	local event = EVENTS[danger.kind] and EVENTS[danger.kind][what]
 	if not event then
 		return
 	end
 	-- what falls is loud where it lands, and until then where it stands
-	local lands = what == "Active" or #HazardMotion.areas(danger.kind, danger.size) == 1
-	local area = if lands then HazardMotion.areas(danger.kind, danger.size, danger.heading)[1] else { at = CFrame.identity, size = danger.size }
-	local at = danger.origin * area.at
+	local sign = model:FindFirstChild("Sign")
+	local lands = sign and sign.PrimaryPart and (what == "Active" or #HazardMotion.areas(danger.kind, danger.size) == 1)
+	local at: CFrame = if lands then sign.PrimaryPart.CFrame else danger.origin
+	local size: Vector3 = if lands then sign:GetAttribute("Size") or danger.size else danger.size
 	if self.sound then
 		for _, v in event.voices do
 			self.sound:play(v.name, at.Position + Vector3.yAxis * 2, v.volume, v.speed)
@@ -260,14 +261,14 @@ local function happen(self: HazardView, danger: Danger, what: string)
 		local dust = event.dust
 		for i = 1, dust.places do
 			local along, across = (i - 0.5) / dust.places - 0.5, (i * 0.618) % 1 - 0.5
-			self.effects:burst("dust", (at * CFrame.new(across * area.size.X, dust.high, along * area.size.Z)).Position, Vector3.yAxis, dust.count)
+			self.effects:burst("dust", (at * CFrame.new(across * size.X, dust.high, along * size.Z)).Position, Vector3.yAxis, dust.count)
 		end
 	end
 	if self.effects and event.flash then
 		self.effects:flash(at.Position + Vector3.yAxis * 2, event.flash)
 	end
 	if self.effects and event.ring then
-		self.effects:ring(at.Position + Vector3.yAxis * 0.3, event.ring * math.max(area.size.X, area.size.Z) / 2, true)
+		self.effects:ring(at.Position + Vector3.yAxis * 0.3, event.ring * math.max(size.X, size.Z) / 2, true)
 	end
 end
 
@@ -375,13 +376,13 @@ local function show(self: HazardView, model: any, now: number, still: boolean)
 		return -- what was there before anybody looked has not just happened
 	end
 	if state ~= last.state and inside < FRESH then
-		happen(self, danger, state)
+		happen(self, danger, model, state)
 	end
 	if struck and not last.struck and seconds - from < FRESH then
-		happen(self, danger, "Strike")
+		happen(self, danger, model, "Strike")
 	end
 	if strength < last.strength and state == "Idle" then
-		happen(self, danger, "Hurt")
+		happen(self, danger, model, "Hurt")
 	end
 	if ticks > last.ticks and self.sound then
 		local at = model:FindFirstChild("Sign")

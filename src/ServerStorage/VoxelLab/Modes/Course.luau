@@ -13,7 +13,8 @@ export type Outcome = { why: string, wave: number, winner: number }
 
 export type Course = {
 	-- What clients are told of it; ends: seconds until the phase is over by itself.
-	state: { phase: string, seconds: number?, title: string, wave: number, left: number, kinds: { string }, boss: boolean, returns: number, round: number, goal: number, won: number },
+	state: { phase: string, seconds: number?, title: string, wave: number, left: number, kinds: { string }, boss: boolean, returns: number, round: number, goal: number, won: number,
+		counts: number? }, -- the wave that counts for the best one; nil: `wave` does
 	outcome: Outcome?, -- set when it is over
 	step: (self: Course, dt: number) -> (),
 	-- Whether somebody may have a (new) body now: who fell so many seconds ago, or, without that, somebody who is new.

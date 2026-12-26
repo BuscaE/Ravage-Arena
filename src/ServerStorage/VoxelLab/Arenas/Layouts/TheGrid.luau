@@ -25,13 +25,13 @@ for i = -1, 1 do
 end
 local obstacles: { Schema.Obstacle } = Draw.turned({
 	{ piece = "Generator", at = CFrame.new(-28.6, 0, -28.6) * CFrame.Angles(0, math.rad(45), 0) },
-	{ piece = "GlassScreen", at = CFrame.new(PITCH, 0, -30.2) },
 	{ piece = "Console", at = CFrame.new(-7, 0, 29.6) },
 	{ piece = "Console", at = CFrame.new(29.6, 0, 7) * ACROSS },
 } :: { Schema.Obstacle }, 2)
 
 local layout: Schema.Layout = {
 	name = "TheGrid", title = "The Grid",
+	items = { { piece = "GridDeck", at = CFrame.identity } },
 	ground = NexusGround.with(plates, 31.5, 0, 31.5),
 	obstacles = obstacles,
 	traps = {
@@ -44,8 +44,8 @@ local layout: Schema.Layout = {
 		{ "South", "North" }, { "South", "East", "North", "West" }, { "East", "West" }, { "South", "North", "SouthRight", "SouthLeft", "NorthRight", "NorthLeft" },
 		{ "East", "West", "SouthRight", "NorthRight" },
 	},
-	-- On the seams of the plates, outside of the current.
-	starts = Draw.round({ CFrame.new(-6.75, 0, 16.25), CFrame.new(6.75, 0, 16.25), CFrame.new(16.25, 0, 6.75), CFrame.new(16.25, 0, -6.75) }, 2),
-	duel = Draw.round({ CFrame.new(-6.75, 0, 16.25) }, 2),
+	-- On the bridges, where no current goes.
+	starts = Draw.round({ CFrame.new(0, 0, 11.5), CFrame.new(11.5, 0, 0) * ACROSS, CFrame.new(PITCH, 0, 11.5) * ACROSS, CFrame.new(PITCH, 0, -11.5) * ACROSS }, 2),
+	duel = Draw.round({ CFrame.new(0, 0, 11.5) }, 2),
 }
 return layout

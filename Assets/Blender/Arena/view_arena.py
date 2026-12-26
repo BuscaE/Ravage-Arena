@@ -24,8 +24,8 @@ SWAP = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))
 # colour, the shade, the haze (colour, share per stud, studs from which on), the sky (horizon, overhead).
 MOODS = {
     "Colosseum": ((-0.51, 0.70, -0.40), (1.0, 0.93, 0.84), (146, 148, 168), ((206, 184, 160), 0.003, 60), ((214, 192, 168), (120, 138, 164))),
-    "Underground": ((-0.22, 0.95, -0.24), (0.86, 0.90, 0.92), (152, 157, 166), ((74, 80, 84), 0.006, 70), ((40, 43, 46), (24, 26, 30))),
-    "Nexus": ((0.30, 0.91, -0.28), (0.90, 0.95, 1.0), (120, 130, 150), ((58, 70, 84), 0.004, 70), ((52, 64, 80), (20, 26, 36))),
+    "Underground": ((-0.13, 0.95, -0.29), (0.42, 0.44, 0.45), (105, 112, 124), ((62, 70, 74), 0.006, 50), ((24, 28, 32), (14, 16, 18))),
+    "Nexus": ((-0.12, 0.97, -0.22), (0.70, 0.70, 0.67), (118, 119, 124), ((40, 41, 44), 0.004, 70), ((24, 25, 28), (12, 12, 14))),
     "Wasteland": ((0.56, 0.62, -0.42), (1.0, 0.95, 0.88), (138, 138, 150), ((168, 158, 152), 0.005, 60), ((176, 164, 156), (112, 112, 122))),
 }
 
@@ -90,7 +90,10 @@ def main():
     for one in cast:
         fighter(*one)
 
-    lamps = [SWAP @ Vector((float(a), 5.4, float(c))) for a, _, c in re.findall(r"-- LAMP (\S+) (\S+) (\S+)", text)]
+    lamps = []  # point, colour, range, half the angle of a cone straight down (0: to all sides)
+    for row in re.findall(r"^-- LAMP (.*)$", text, re.M):
+        x, y, z, reach, bright, r, g, b, angle = (float(v) for v in row.split())
+        lamps.append((tuple(SWAP @ Vector((x, y, z))), linear((r * 255, g * 255, b * 255), bright * 0.9), reach, math.radians(angle / 2)))
     rooms = []
     for corners in re.findall(r"-- ROOM (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)", text):
         c = [float(v) for v in corners]
@@ -100,7 +103,7 @@ def main():
         rooms=rooms,
         sun=tuple(SWAP @ Vector(sun)), warm=warm, shade=linear(shade),
         haze=(linear(haze[0]), 0 if args.view in ("plan", "above") else haze[1], haze[2]), sky=tuple(map(linear, sky)),
-        lamps=[(tuple(p), linear((255, 206, 150), 0.7), 15) for p in lamps],
+        lamps=lamps,
     )
     cam = bpy.context.scene.camera
     res = tuple(int(v) for v in args.size.split("x"))

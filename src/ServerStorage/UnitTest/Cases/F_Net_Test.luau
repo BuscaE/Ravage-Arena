@@ -46,7 +46,7 @@ return function(t)
 			{ type = "shove", stamp = 9, velocity = Vector3.new(0, 0, -20) },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 5, kind = "Roll", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.5, yaw = -0.5, from = action(4), fromT = 0.25 } },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 6, kind = "Stagger", move = "Thrown", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.7, yaw = 1 } },
-			{ type = "held", id = 7, stamp = 12, by = 9, held = { by = 9, limb = "LeftArm", at = 77.5 } }, { type = "held", id = 7, stamp = 13, by = 9 },
+			{ type = "held", id = 7, stamp = 12, by = 9, held = { by = 9, limb = "LeftArm", at = 77.5 } }, { type = "held", id = 7, stamp = 13, by = 9, from = { pos = Vector3.new(1.5, 0, -2.25), yaw = -2.5, air = 4.75, t = 0.125 } },
 			impact(),
 			impact({ by = false, on = false, weapon = false, kind = "Quake", power = 0, point = Vector3.new(-9000.5, 1200, 0.25) }),
 			{ type = "vitals", stamp = 77, stamina = 40, rest = 0.7, meters = { Katana = 1, Hammer = 0.5, Longsword = 0 } },
@@ -83,6 +83,7 @@ return function(t)
 		local seized = Protocol.decode(Protocol.encode(messages()[14]))
 		expect.equal(seized.held.by, 9); expect.equal(seized.held.limb, "LeftArm"); expect.equal(seized.held.at, 77.5)
 		local freed = Protocol.decode(Protocol.encode(messages()[15])); expect.equal(freed.by, 9); expect.equal(freed.held, nil)
+		expect.equal(freed.from.pos, Vector3.new(1.5, 0, -2.25)); expect.equal(freed.from.yaw, -2.5); expect.equal(freed.from.air, 4.75); expect.equal(freed.from.t, 0.125)
 		expect.equal(spawn.grown.move, "Titan"); expect.equal(spawn.grown.startTime, 998.125)
 		return `an action is {buffer.len(Protocol.encode(messages()[5]))} B, one that blends out of another {buffer.len(Protocol.encode(messages()[12]))} B`
 	end)
@@ -687,17 +688,17 @@ return function(t)
 				local tip = world:gripOf(own, "RightArm") * CFrame.new(0, 0, -2)
 				local chest = other.corner * other.poses[1] * other.grid:center(other.grid:occupied()[1])
 				other.corner = other.corner + (tip.Position - chest)
-				local point, struck, iron = world:contact(own, skip)
-				if point then return struck, iron end
+				local met = world:contact(own, skip)
+				if met then return met.with, met.what end
 			end
-			return nil, false
+			return nil, nil
 		end
 		local struck, iron = found(nil)
-		expect.truthy(struck == other, "touched"); expect.equal(iron, false)
+		expect.truthy(struck == other, "touched"); expect.equal(iron, "Flesh")
 		expect.equal(found({ [2] = true }), nil, "already counted")
 		for _, idx in other.grid:occupied() do buffer.writeu8(other.grid.tough, idx, 200) end
 		local _, armoured = found(nil)
-		expect.equal(armoured, true)
+		expect.equal(armoured, "Armor")
 	end)
 
 	t.test("own vitals: stamina runs on between messages, a roll is taken off at once and exactly once", function()
@@ -771,10 +772,10 @@ return function(t)
 				local f = world.fighters[S.fighters[1].id]
 				local action = f.state.action
 				if action and f.state.actionT >= action.startup and f.state.actionT <= action.startup + 0.16 then
-					local point, struck = world:contact(f)
-					if point then
+					local met = world:contact(f)
+					if met then
 						seen, at = true, at or f.state.actionT - action.startup
-						expect.equal(struck.id, S.fighters[2].id)
+						expect.equal(met.with.id, S.fighters[2].id)
 					end
 				end
 				cut = cut or S.arena.world.destroyedTotal > 0

@@ -6,11 +6,11 @@ return {
 	},
 	body = { size = { 11.2, 6.5, 1.4 }, offset = { 0, 3.25, 0 } },
 	parts = {
-		{ name = "Foot", shape = "Block", size = { 11.4, 1, 2.2 }, cf = { 0, 0.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 84, 92, 106 }, material = "Metal" },
-		{ name = "Post1", shape = "Block", size = { 0.7, 5.6, 1 }, cf = { -5.3, 3.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 116, 130 }, material = "Metal" },
-		{ name = "Post2", shape = "Block", size = { 0.7, 5.6, 1 }, cf = { 0, 3.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 116, 130 }, material = "Metal" },
-		{ name = "Post3", shape = "Block", size = { 0.7, 5.6, 1 }, cf = { 5.3, 3.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 116, 130 }, material = "Metal" },
-		{ name = "Glass", shape = "Block", size = { 10, 4.8, 0.3 }, cf = { 0, 3.4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 124, 150, 164 }, material = "Glass" },
-		{ name = "Rail", shape = "Block", size = { 11.4, 0.7, 1.1 }, cf = { 0, 6.15, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 158, 170 }, material = "Metal" },
+		{ name = "Foot", shape = "Block", size = { 11.4, 1, 2.2 }, cf = { 0, 0.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 78, 78, 84 }, material = "Metal" },
+		{ name = "Post1", shape = "Block", size = { 0.7, 5.6, 1 }, cf = { -5.3, 3.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
+		{ name = "Post2", shape = "Block", size = { 0.7, 5.6, 1 }, cf = { 0, 3.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
+		{ name = "Post3", shape = "Block", size = { 0.7, 5.6, 1 }, cf = { 5.3, 3.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal" },
+		{ name = "Glass", shape = "Block", size = { 10, 4.8, 0.3 }, cf = { 0, 3.4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 132, 150, 146 }, material = "Glass" },
+		{ name = "Rail", shape = "Block", size = { 11.4, 0.7, 1.1 }, cf = { 0, 6.15, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal" },
 	},
 }

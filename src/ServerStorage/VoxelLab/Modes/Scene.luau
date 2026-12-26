@@ -19,7 +19,9 @@ local Encounters = require(Lab.Encounters.Encounters)
 local Hazards = require(Lab.Hazards.Hazards)
 local Gates = require(Lab.Encounters.Gates)
 local Places = require(Lab.Encounters.Places)
+local Guide = require(Lab.Arenas.Guide)
 local Schema = require(Lab.Arenas.Schema)
+local Spread = require(script.Parent.Spread)
 
 export type Options = {
 	arena: any, -- Arena
@@ -30,12 +32,13 @@ export type Options = {
 	isPlayer: (fighter: any) -> boolean,
 	awake: (fighter: any) -> boolean, -- opponents may go for this player
 }
-type Built = { place: ArenaPlace.Place, hazards: Hazards.Hazards }
+type Built = { place: ArenaPlace.Place, hazards: Hazards.Hazards, spots: { Vector3 } } -- spots: see Spread
 type Anchor = { at: Vector3, since: number }
 type Fields = {
 	options: Options, clock: number,
 	place: ArenaPlace.Place?, gates: Gates.Gates?, director: Director.Director,
 	hazards: Hazards.Hazards?, -- the dangers of this arena
+	spots: { Vector3 }, random: Random, -- where players enter who fight each other, in the world
 	site: number, coming: Built?, -- which site is played on; what stands on the other one, ready
 	building: number, -- counts what has been begun, so that an older one that is ready late knows it is not wanted
 	taking: boolean, -- the last arena is still being taken down
@@ -65,7 +68,7 @@ local STAYS, SETTLED = 15, 20 -- a player who has kept within so many studs for 
 function Scene.new(options: Options): Scene
 	local arena = options.arena
 	local self: Scene = setmetatable({
-		options = options, clock = 0, place = nil, gates = nil, hazards = nil, site = 1, coming = nil, building = 0, taking = false, sweeping = false, introduction = nil, stirred = {}, anchors = {},
+		options = options, clock = 0, place = nil, gates = nil, hazards = nil, spots = {}, random = Random.new(), site = 1, coming = nil, building = 0, taking = false, sweeping = false, introduction = nil, stirred = {}, anchors = {},
 		director = Director.new(arena, { isTarget = options.awake }),
 	} :: Fields, Scene)
 	return self
@@ -128,7 +131,7 @@ end
 -- Everything goes on in this arena from now on.
 local function settle(self: Scene, built: Built)
 	local place = built.place
-	self.place, self.gates, self.hazards = place, gatesOf(self, place), built.hazards
+	self.place, self.gates, self.hazards, self.spots = place, gatesOf(self, place), built.hazards, built.spots
 	table.insert(self.options.arena.walls, place.loose) -- splinters stop neither blades nor eyes
 	local d = self.director.options
 	d.rouse = true
@@ -146,9 +149,16 @@ local function settle(self: Scene, built: Built)
 		end
 		return out
 	end
-	local hazards = built.hazards;
-	(d :: any).danger = function(position: Vector3, radius: number, seconds: number): any
+	local hazards = built.hazards
+	d.danger = function(position: Vector3, radius: number, seconds: number): any
 		return hazards:danger(position, radius, seconds)
+	end
+	-- Its own for each arena, so that nobody follows a way of the last one.
+	local guide = Guide.new(function(from: Vector3, to: Vector3, radius: number, heavy: boolean): (Vector3?, boolean)
+		return place:way(from, to, radius, heavy)
+	end)
+	d.guide = function(f: any, wish: Vector3, to: Vector3, now: number): Vector3
+		return guide:turn(f, wish, to, now)
 	end
 	if self.options.light ~= false then
 		place:shine(if type(self.options.light) == "string" then self.options.light else nil)
@@ -170,8 +180,9 @@ local function leave(self: Scene): Built?
 	if i then
 		table.remove(walls, i)
 	end
-	self.place, self.gates, self.hazards = nil, nil, nil
-	return { place = place, hazards = hazards }
+	local spots = self.spots
+	self.place, self.gates, self.hazards, self.spots = nil, nil, nil, {}
+	return { place = place, hazards = hazards, spots = spots }
 end
 
 local function raze(built: Built, budget: number?)
@@ -196,7 +207,11 @@ local function raise(self: Scene, configuration: Schema.Configuration, site: num
 	})
 	hazards:start(place :: any)
 	hazards:sleep()
-	return { place = place, hazards = hazards }
+	local spots = Spread.spots(configuration, place.grid)
+	for i, spot in spots do
+		spots[i] = place.center:PointToWorldSpace(spot)
+	end
+	return { place = place, hazards = hazards, spots = spots }
 end
 
 -- This arena at once, in place of the one that stands: for the start of the server.
@@ -270,7 +285,7 @@ local function middle(self: Scene): CFrame
 end
 
 -- Where a player enters: where no danger is due, far from the opponents, and beside the other players; against each other:
--- far from all of them. seat: in a duel the first or the second of its two places.
+-- anywhere, far from all of them. seat: in a duel the first or the second of its two places.
 function Scene.start(self: Scene, against: boolean?, seat: number?): CFrame
 	local place, hazards = self.place, self.hazards
 	local duel = if place and seat then place.configuration.duel else nil
@@ -294,7 +309,20 @@ function Scene.start(self: Scene, against: boolean?, seat: number?): CFrame
 		places = safe
 	end
 	if against then
-		return Places.choose(places, standing(self, true), {})
+		local spots: { Vector3 }, others = {}, standing(self, true)
+		for _, spot in self.spots do
+			if not hazards or not hazards:danger(spot, 1, SOON) then
+				table.insert(spots, spot)
+			end
+		end
+		if #spots == 0 then
+			for i, p in places do
+				spots[i] = p.frame.Position
+			end
+		end
+		local spot = Spread.choose(spots, others, self.random) :: Vector3
+		local look = (middle(self).Position - spot) * FLAT
+		return if look.Magnitude > 1 then CFrame.lookAlong(spot, look.Unit) else CFrame.new(spot)
 	end
 	return Places.choose(places, standing(self, false), standing(self, true))
 end

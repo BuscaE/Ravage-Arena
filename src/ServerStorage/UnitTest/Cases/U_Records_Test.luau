@@ -4,14 +4,15 @@ return function(t)
 	local Records = require(game:GetService("ServerStorage").VoxelLab.Modes.Records)
 
 	-- fails: how many calls in a row fail. slow: seconds a call takes.
-	local function world(without)
+	local function world(without, doubtful)
 		local W = { clock = 0, data = {}, fails = 0, slow = 0.2, writes = {}, reads = 0, warnings = {}, threads = {} }
 		local function wait(seconds) table.insert(W.threads, { at = W.clock + seconds, co = coroutine.running() }); coroutine.yield() end
 		local function call() wait(W.slow); if W.fails > 0 then W.fails -= 1; error("the store is not there", 0) end end
 		W.records = Records.new({
+			doubtful = doubtful,
 			store = if without then nil else {
-				read = function(key) call(); W.reads += 1; return W.data[key] end,
-				update = function(key, change) call(); W.data[key] = change(W.data[key]); table.insert(W.writes, W.clock) end,
+				read = function(key) W.calls = (W.calls or 0) + 1; call(); W.reads += 1; return W.data[key] end,
+				update = function(key, change) W.calls = (W.calls or 0) + 1; call(); W.data[key] = change(W.data[key]); table.insert(W.writes, W.clock) end,
 			},
 			now = function() return W.clock end, wait = wait, warn = function(text) table.insert(W.warnings, text) end,
 			spawn = function(fn) local co = coroutine.create(fn); assert(coroutine.resume(co)) end,
@@ -59,6 +60,14 @@ return function(t)
 		W = world(); W.fails = math.huge; W.records:load(7); W.records:note(7, run(4)); W.run(300); expect.equal(#W.warnings, 1, "said once")
 		expect.equal(W.records:of(7).best.Normal, 4); W.fails = 0; W.records:note(7, run(6)); W.run(60); expect.equal(W.data.User_7.best.Normal, 6); expect.equal(W.data.User_7.runs, 2, "the one before went along")
 		W = world(true); W.records:load(7); expect.equal(W.records:note(7, run(4)), 4); expect.equal(select(2, W.records:note(7, run(5))), true); expect.equal(W.records:finish(5), true)
+	end)
+
+	t.test("records: in Studio one call finds out whether anything is saved here; if not, no other is made", function()
+		local W = world(false, true); W.fails = math.huge; for id = 1, 3 do W.records:load(id) end; W.records:note(1, run(4)); W.run(30)
+		expect.equal(W.calls, 1); expect.equal(#W.warnings, 1); expect.equal(W.records:of(1).best.Normal, 4)
+		W.records:note(2, run(6)); W.records:load(4); W.run(30); expect.equal(W.calls, 1); expect.equal(#W.warnings, 1); expect.equal(W.records:finish(5), true)
+		W = world(false, true); for id = 1, 3 do W.records:load(id) end; W.records:note(1, run(4)); W.run(30); expect.equal(W.calls, 4); expect.equal(W.data.User_1.best.Normal, 4)
+		W.fails = 2; W.records:note(2, run(5)); W.run(60); expect.equal(W.data.User_2.best.Normal, 5, "once it has worked, a failure is only a failure")
 	end)
 
 	t.test("records: whatever stands in the store, it is read as something", function()
