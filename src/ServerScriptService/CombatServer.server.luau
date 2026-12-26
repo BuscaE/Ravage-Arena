@@ -283,6 +283,12 @@ if RunService:IsStudio() then
 		if what == "charge" then
 			return Probe.charge(arena, id)
 		end
+		if what == "bring" then
+			return Probe.bring(arena, scene.director, id :: any, bone)
+		end
+		if what == "order" then
+			return Probe.order(arena, id, bone)
+		end
 		return if what == "cut" then Probe.cut(arena, id, bone) else Probe.run(arena, what)
 	end
 	probe.Parent = ServerStorage

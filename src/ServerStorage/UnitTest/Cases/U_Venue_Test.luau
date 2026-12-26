@@ -35,7 +35,7 @@ return function(t)
 
 	t.test("venue: the arena that was voted for; one alone is no choice; an unknown one is any", function()
 		local one = Venue.ARENAS[1]; local other = table.clone(one); other.name, other.title = "Other", "The Other"
-		expect.equal(#Venue.new(1):choices(), 0)
+		expect.equal(#Venue.new(1, { one }):choices(), 0)
 		local venue = Venue.new(1, { one, other }); expect.equal(#venue:choices(), 2); expect.equal(venue:titled("Other"), "The Other")
 		local match = SessionModel.describe({ kind = "open", mode = "FreeForAll" }, nil, 1)
 		for _ = 1, 3 do expect.equal(venue:pick(match, 1, nil, "Other").arena, "Other") end

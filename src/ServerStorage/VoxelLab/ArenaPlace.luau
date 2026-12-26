@@ -197,7 +197,7 @@ local function enclose(self: Place)
 	end
 end
 
--- What shuts an entrance, and what lies behind it. stays: it never opens; then nobody sees the room behind a door, only through bars.
+-- What shuts an entrance, and what lies behind it. stays: it never opens; then only bars show the room.
 local function entrance(self: Place, e: Schema.Entrance, stays: boolean): Gate
 	local at = self.center * e.at
 	local model = ArenaPiece.build(e.piece, at)
@@ -213,7 +213,7 @@ local function entrance(self: Place, e: Schema.Entrance, stays: boolean): Gate
 	model:SetAttribute("Since", 0)
 	model:AddTag(GateMotion.TAG)
 	model.Parent = self.model
-	if e.room and not (stays and e.kind == "Door") then
+	if e.room and (Footprint.barred(e.piece) or not stays) then
 		put(self, e.room, at)
 	end
 	fence(self, at, e.width + 1, e.height, 1)

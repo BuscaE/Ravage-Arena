@@ -58,7 +58,7 @@ local services: { [string]: any } = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
-	GuiService = { ReducedMotionEnabled = false },
+	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
 		Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
@@ -112,6 +112,7 @@ roblox.implementMethod("BasePart", "ReadAssemblyCenterOfMass", function(p)
 	return if m > 0 then sum / m else p.CFrame.Position
 end)
 -- Lune knows these properties but has no default for them.
+local screenSize
 local instanceLib = setmetatable({
 	new = function(class, parent)
 		local i = roblox.Instance.new(class)
@@ -119,6 +120,8 @@ local instanceLib = setmetatable({
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
+		elseif class == "ScreenGui" then
+			i.AbsoluteSize = screenSize()
 		end
 		if parent then i.Parent = parent end
 		return i
@@ -243,7 +246,24 @@ roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock 
 
 -- What the client's own modules touch (tests with t.here).
 roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)
+function screenSize() return workspaceInstance.CurrentCamera.ViewportSize end
 if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.ViewportSize = roblox.Vector2.new(1280, 720) end
+-- What happens to a button, for a test to make happen: t.here.touch(button, "Activated").
+local happenings: { [any]: { [string]: { () -> () } } } = setmetatable({}, { __mode = "k" }) :: any
+for _, name in { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost" } do
+	roblox.implementProperty("GuiObject", name, function(button)
+		return { Connect = function(_, fn)
+			local all = happenings[button] or {}
+			happenings[button] = all
+			all[name] = all[name] or {}
+			table.insert(all[name], fn)
+			return { Disconnect = function() end }
+		end }
+	end, function() end)
+end
+local function touch(button, name)
+	for _, fn in (happenings[button] or {})[name] or {} do fn() end
+end
 local emitted: { [string]: number } = {}
 roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
 local played: { any } = {}
@@ -268,9 +288,16 @@ function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next()
 
 local debug_ = setmetatable({ profilebegin = function() end, profileend = function() end }, { __index = debug })
 local virtual = false -- while the server script runs (t.here.serve): os.clock is the simulation's too
-local os_ = setmetatable({ clock = function() return if virtual then clock else os.clock() end }, { __index = os })
+local spawned = setmetatable({}, { __mode = "k" }) :: any -- threads of the server script -> seconds of work they have done
+local WORK = 0.001 -- what a spawned thread has done between two looks at the clock, so that work with a budget is spread over frames as in the engine
+local os_ = setmetatable({ clock = function()
+	if not virtual then return os.clock() end
+	local co = coroutine.running()
+	if spawned[co] then spawned[co] += WORK end
+	return clock + (spawned[co] or 0)
+end }, { __index = os })
 -- While the server script runs, a thread that waits does so in the simulation's time, and G.step wakes it.
-local sleepers: { { at: number, thread: thread } }, spawned = {}, setmetatable({}, { __mode = "k" }) :: any
+local sleepers: { { at: number, thread: thread } } = {}
 local function resume(co: thread, ...)
 	local ok, why = coroutine.resume(co, ...)
 	if not ok then error(debug.traceback(co, tostring(why)), 0) end
@@ -285,7 +312,7 @@ local task_ = {
 	spawn = function(fn, ...)
 		if not virtual or type(fn) ~= "function" then return taskLib.spawn(fn, ...) end
 		local co = coroutine.create(fn)
-		spawned[co] = true
+		spawned[co] = 0
 		resume(co, ...)
 		return co
 	end,
@@ -489,7 +516,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve, look = look }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve, look = look, touch = touch }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])

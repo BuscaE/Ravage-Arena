@@ -26,6 +26,7 @@ local Impacts = require(script.Parent.Impacts)
 local Ultimates = require(script.Parent.Ultimates)
 local Lead = require(script.Parent.Lead)
 local Harm = require(script.Parent.Harm)
+local Grabs = require(script.Parent.Grabs)
 
 export type Fighter = {
 	id: number, kitName: string,
@@ -46,6 +47,7 @@ export type Fighter = {
 	rolled: number?, -- when it was last in the middle of a roll
 	wronged: { by: Fighter, at: number }?, -- whose blow, quake or parry it felt last, see culprit
 	fell: { by: Fighter?, what: string? }?, -- what killed it
+	grip: Grabs.Grip?, heldBy: Grabs.Body?, loose: number?, -- whom it has hold of, who has hold of it, see Grabs
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll",
@@ -63,6 +65,7 @@ export type Listener = {
 	dropped: ((Fighter, model: Model) -> ())?,
 	-- by: see culprit; else who set off the danger that did it. what: the weapon or the kind of danger.
 	died: ((Fighter, cause: string, by: Fighter?, what: string?) -> ())?,
+	held: ((Fighter, by: Grabs.Body?) -> ())?, -- somebody has taken hold of it; nil: it is free again
 }
 export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number?, side: string?, safe: boolean? }
 -- A danger of the arena under way, see Harm. by: who set it off, if anybody did.
@@ -107,6 +110,7 @@ local LUMP, LUMPS = 30, 3 -- voxels from which on a part of a body bursts on its
 -- blows are announced long before they land, and the roll that answers them is over by then.
 local FOOTING = 0.35
 local BLAME = 3 -- seconds for which whoever struck, shoved or parried a body answers for what happens to it
+local HIGH = 1 -- studs; whoever dies further above the ground does not fold up on their feet
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
 
 function Arena.new(folder: Folder, options: (World.Options & { resolution: number? })?): Arena
@@ -153,8 +157,10 @@ local function capsOf(f: Fighter): CombatState.Caps
 	local v = now.vel
 	return {
 		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo, tells = f.tells,
-		natural = Weapons.natural(f.character.kit.natural, f.status.plates), winded = not Vitals.affords(f.vitals, Vitals.ROLL),
-		charged = now.weapon ~= nil and Vitals.full(f.vitals, now.weapon),
+		natural = Weapons.natural(f.character.kit.natural, f.status.plates),
+		-- whoever hangs in somebody's hand has no ground to roll on and no room for an ultimate
+		winded = f.heldBy ~= nil or not Vitals.affords(f.vitals, Vitals.ROLL),
+		charged = f.heldBy == nil and now.weapon ~= nil and Vitals.full(f.vitals, now.weapon),
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
 	}
 end
@@ -235,12 +241,25 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	return f
 end
 
+-- Opens the hand of a fighter, if it holds somebody.
+local function release(self: Arena, by: Grabs.Body)
+	local on = by.grip and by.grip.on
+	Grabs.open(by, self.clock)
+	if on and self.listener.held then
+		self.listener.held(on :: any, nil)
+	end
+end
+
 function Arena.remove(self: Arena, f: Fighter)
 	local i = table.find(self.fighters, f)
 	if not i then
 		return
 	end
 	table.remove(self.fighters, i)
+	release(self, f)
+	if f.heldBy then
+		release(self, f.heldBy)
+	end
 	for j = #self.waves, 1, -1 do
 		if self.waves[j].by == f then
 			self.world:cancel(self.waves[j].wave.attack)
@@ -361,7 +380,9 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 	if type(intent) ~= "table" then
 		return false, "bad intent"
 	end
-	if intent.kind == "Pickup" then
+	if f.heldBy and intent.kind ~= "Attack" and intent.kind ~= "GuardDown" then
+		return false, "held"
+	elseif intent.kind == "Pickup" then
 		return pickup(self, f)
 	elseif intent.kind == "Equip" then
 		return draw(self, f, intent.place)
@@ -488,10 +509,17 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 	return list
 end
 
+-- Whether something solid has stopped a body in its rush: along a wall it goes on.
+local function crashes(c: Character.Character, dt: number): boolean
+	local _, speed, under = Locomotion.carried(c.now.action, c.now.actionT)
+	local went = (c.now.frame.Position - c.prev.frame.Position) * FLAT
+	return under and went.Magnitude < 0.5 * speed * dt
+end
+
 local function wallHits(self: Arena, swings: { Swing }): { ClashSweep.Wall }
 	local walls: { ClashSweep.Wall } = {}
 	for _, s in swings do
-		if s.attack.ultimate then
+		if s.attack.ultimate or s.attack.rush then
 			continue -- a dash is stopped by its legs, and a giant weapon would always touch something
 		end
 		local longest = s.attack.boxes[1]
@@ -630,14 +658,14 @@ end
 local function anticipate(self: Arena, f: Fighter, dt: number)
 	local c, attack, before = f.character, f.character.attack, f.character.lead
 	c.lead = nil
-	if f.rtt == 0 or not attack or (attack.ultimate and attack.ultimate.kind == "Dash") then
+	if f.rtt == 0 or not attack or f.heldBy or (attack.ultimate and attack.ultimate.kind == "Dash") then
 		return
 	end
 	local seen: { Lead.Seen } = {}
 	for i = 0, 2 do
 		local state = c:stateAt(1, i * Lead.SPAN)
 		local action = state.action
-		if action and (action.kind == "Stagger" or action.kind == "Held" or select(3, Locomotion.carried(action, state.actionT))) then
+		if state.held or (action and (action.kind == "Stagger" or select(3, Locomotion.carried(action, state.actionT)))) then
 			return
 		end
 		seen[i + 1] = { at = state.frame.Position, yaw = Locomotion.yawOf(state.frame.LookVector, 0) }
@@ -922,6 +950,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					striker = striker or owners[id]
 				end
 				blame(self, victim, striker)
+				if victim.grip then
+					Grabs.harmed(victim, r.cells)
+				end
 				local danger, first = dangers[r.attacks[1]], attacks[r.attacks[1]]
 				local by = striker or (if danger then self:culprit(victim) or danger.by else nil)
 				if lived[victim] and not victim.status.alive then
@@ -961,9 +992,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 						push(self, victim, way * profile.shove)
 					end
 					local stagger = staggerOf(victim, profile.stagger)
-					if stagger > 0 then
+					local fells = profile.fells and (victim.character.kit.weight or 1) < GIANT
+					if stagger > 0 or fells then
 						CombatState.interrupt(victim.machine, {
-							kind = "Hit", duration = stagger, yaw = yawOf(victim, way),
+							kind = if fells then "Knockdown" else "Hit", duration = if fells then nil else stagger, yaw = yawOf(victim, way),
 						}, self.clock)
 						local ended = sync(self, victim)
 						if ended then
@@ -1014,7 +1046,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			local action = f.character.now.action
 			if not action or action.kind ~= "Death" then
 				f.character:die(0)
-			elseif f.character.now.actionT >= action.duration then
+			elseif f.character.now.actionT >= action.duration or f.character.now.air > HIGH then
 				world:release(f.character.structure)
 				f.character:refresh()
 			end
@@ -1041,17 +1073,43 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	-- 2. Every body moves.
 	debug.profilebegin("VoxelPose")
 	self.clock += dt
-	for _, f in self.fighters do
-		growOn(self, f)
-		f.character:step(dt)
-		local now = f.character.now
-		if now.action and now.action.kind == "Roll" and now.actionT >= Locomotion.ROLL.evadeFrom then
-			f.rolled = self.clock
+	local crashed = {}
+	local function solid(from: Vector3, to: Vector3): Vector3?
+		return Obstacles.hit(from, to, self.walls, self.group)
+	end
+	for _, held in { false, true } do -- whoever is held goes where the hand has gone
+		for _, f in self.fighters do
+			if (f.heldBy ~= nil) ~= held then
+				continue
+			elseif f.heldBy then
+				Grabs.carry(f.heldBy, self.clock, solid)
+			end
+			growOn(self, f)
+			local c = f.character
+			c:step(dt)
+			local now = c.now
+			if now.action and now.action.kind == "Roll" and now.actionT >= Locomotion.ROLL.evadeFrom then
+				f.rolled = self.clock
+			end
+			if c.blocked and now.action then
+				local rush = c.attack and c.attack.rush
+				if now.action.move == "Thrown" then
+					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT }, self.clock)
+					sync(self, f)
+				elseif c.attack and rush and crashes(c, dt) then
+					tell(self, f, c.attack, nil, { kind = "Wall", point = c:led(1, now.frame) * Vector3.new(0, CHEST, -(c.kit.radius or 1)), direction = now.frame.LookVector, power = 1 })
+					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT, duration = rush.crash }, self.clock)
+					table.insert(crashed, sync(self, f) :: Attack.Attack)
+				end
+			end
+			anticipate(self, f, dt)
+			Vitals.step(f.vitals, dt)
 		end
-		anticipate(self, f, dt)
-		Vitals.step(f.vitals, dt)
 	end
 	debug.profileend()
+	if #crashed > 0 then
+		commit(crashed)
+	end
 
 	-- 3. Paths of all swings, cut short where they meet a weapon or a wall.
 	debug.profilebegin("VoxelClash")
@@ -1091,7 +1149,25 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		local stop = stops[s.fighter.id]
 		local segments = if stop then s.attack:stop(stop.alpha, s.segments) else s.segments
 		local what = s.attack.ultimate
-		if s.attack.giant then
+		if s.attack.grab then
+			local on, alpha, point = Grabs.reach(s.fighter, self.fighters :: any, s.attack, segments, self.clock, function(other, at, velocity)
+				tell(self, s.fighter, s.attack, other :: any, Impacts.missed({ structure = other.character.structure, point = at, velocity = velocity }))
+			end)
+			if on then
+				-- the hand is closed before anything that would have stopped it further on
+				stops[s.fighter.id], stop = nil, nil
+				s.attack:stop(alpha, segments)
+				local victim = on :: any
+				tell(self, s.fighter, s.attack, victim, { kind = "Grab", point = point, direction = s.fighter.character.now.frame.LookVector, power = 1 })
+				blame(self, victim, s.fighter)
+				Grabs.seize(s.fighter, on, self.clock)
+				if listener.held then
+					listener.held(victim, s.fighter)
+				end
+			end
+		elseif s.attack.throws then
+			-- whoever is in the hand is let go of below
+		elseif s.attack.giant then
 			overrun(self, s.fighter, s.attack, segments)
 		elseif not what or what.kind == "Dash" then -- the blade that sends a wave or grows harms nobody itself
 			for _, e in world:sweep(s.attack, segments) or {} do
@@ -1183,6 +1259,18 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		local cutShort = {}
 		for _, f in self.fighters do
 			CombatState.update(f.machine, self.clock, capsOf(f))
+		end
+		for _, f in self.fighters do
+			local on = f.grip and f.grip.on
+			Grabs.step(f, self.clock)
+			if on and not f.grip then
+				blame(self, on :: any, f)
+				if listener.held then
+					listener.held(on :: any, nil)
+				end
+			end
+		end
+		for _, f in self.fighters do
 			local ended = sync(self, f)
 			if ended then
 				table.insert(cutShort, ended)

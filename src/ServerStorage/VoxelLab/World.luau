@@ -46,7 +46,7 @@ export type Structure = {
 	-- then has missed it for good.
 	evades: ((alpha: number, rewind: number?) -> boolean)?,
 	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
-	dense: number?, -- how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
+	dense: { [number]: number }?, -- by bone, how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
 	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
 	collapses: ((Integrity.Status) -> boolean)?,
 }

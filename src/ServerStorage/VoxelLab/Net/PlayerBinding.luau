@@ -18,7 +18,7 @@ PlayerBinding.__index = PlayerBinding
 PlayerBinding.WALK_SPEED = Config.WalkSpeed or 12
 PlayerBinding.HOP_SPEED = Config.HopSpeed or 6
 PlayerBinding.RESPAWN = 5
-PlayerBinding.PINNED = 1.5 -- studs/s for somebody who lies on the ground or is held
+PlayerBinding.PINNED = 1.5 -- studs/s for somebody who lies on the ground
 PlayerBinding.HEARD = 0.25 -- seconds after which a client has surely heard that it was knocked down
 PlayerBinding.ROOT_SIZE = Vector3.new(2, 2, 1)
 PlayerBinding.CAPSULE_GROUP = "Capsule"
@@ -59,7 +59,7 @@ function PlayerBinding.speedFor(status: any, action: any?, actionT: number?): nu
 		return PlayerBinding.WALK_SPEED
 	elseif not status.alive then
 		return 0
-	elseif action and (action.kind == "Held" or action.move == "Knockdown") and (actionT or 0) > PlayerBinding.HEARD then
+	elseif action and action.move == "Knockdown" and (actionT or 0) > PlayerBinding.HEARD then
 		return PlayerBinding.PINNED
 	end
 	return if status.locomotion == "Hop" then PlayerBinding.HOP_SPEED else PlayerBinding.WALK_SPEED
@@ -153,22 +153,21 @@ local function lead(self: PlayerBinding, b: Bound, fighter: any, root: BasePart,
 	local options = self.options
 	guard.ride = nil -- a new body counts its actions from the start
 	local follow = PlayerBinding.follow(options.arena, fighter, guard)
-	local last, air = frame, 0
 	fighter.character.drive = function(dt: number): (CFrame, number)
+		local now = os.clock()
 		-- A client can delete or move anything in its own character; only the root position is read.
-		if root.Parent then
-			local status, state = fighter.status, fighter.character.now
-			local now = os.clock()
-			local studs, seconds = PlayerBinding.ride(state.action)
-			if studs > 0 then
-				guard:grant(state.action.id, studs, seconds, now)
-			end
-			last, air = follow:step(dt, {
-				root = root, now = now, speedCap = PlayerBinding.speedFor(status, state.action, state.actionT),
-				groundAt = options.groundAt, hop = status ~= nil and status.locomotion == "Hop", advance = fighter.machine.advance,
-			})
+		if not root.Parent then
+			return follow:alone(dt, now)
 		end
-		return last, air
+		local status, state = fighter.status, fighter.character.now
+		local studs, seconds = PlayerBinding.ride(state.action)
+		if studs > 0 then
+			guard:grant(state.action.id, studs, seconds, now)
+		end
+		return follow:step(dt, {
+			root = root, now = now, speedCap = PlayerBinding.speedFor(status, state.action, state.actionT),
+			groundAt = options.groundAt, hop = status ~= nil and status.locomotion == "Hop", advance = fighter.machine.advance,
+		})
 	end
 	b.follow = follow
 end

@@ -54,6 +54,8 @@ type Fields = {
 	live: boolean?, -- its active window has begun
 	giant: boolean?, -- made with a grown weapon: it is not swept against voxels
 	spares: boolean?, -- goes through loose pieces without touching them
+	grab: Weapons.Grab?, throws: Weapons.Throws?, -- of its move: such a hand harms nobody
+	rush: Weapons.Rush?,
 	danger: string?, -- no hand behind it: the kind of danger of the arena that this is (Harm)
 	most: number?, met: { [any]: boolean }?, -- how many bodies it may harm, and those it has
 	touchedAt: { [any]: number }, -- when it first touched each body, on the clock of whoever runs it
@@ -92,6 +94,7 @@ function Attack.held(spec: Held): Attack
 	self.boxes, self.profile = spec.boxes, spec.move.profile
 	self.gripAt, self.owner, self.rewind, self.visible = spec.gripAt, spec.owner, spec.rewind, spec.visible
 	self.elapsed, self.weapon, self.ultimate, self.quake = elapsed, spec.weapon, spec.move.ultimate, spec.move.quake
+	self.grab, self.throws, self.rush = spec.move.grab, spec.move.throws, spec.move.rush
 	return self
 end
 
