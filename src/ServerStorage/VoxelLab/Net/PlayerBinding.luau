@@ -31,10 +31,12 @@ export type Options = {
 	loadout: { string }, -- the first is in hand
 	spawnFrame: () -> CFrame, -- ground frame
 	groundAt: (Vector3) -> number?,
+	returns: ((fallen: number) -> boolean)?, -- whether somebody who fell so many seconds ago stands up again; nil: after RESPAWN
 }
 type Bound = {
 	player: Player, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
-	pings: { number }, rtt: number, respawnAt: number?,
+	pings: { number }, rtt: number, fellAt: number?,
+	voxels: number, -- of the whole body
 }
 type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
 export type PlayerBinding = typeof(setmetatable({} :: Fields, PlayerBinding))
@@ -111,17 +113,14 @@ function PlayerBinding.capsule(name: string, frame: CFrame): (Model, BasePart, H
 	return model, root, humanoid
 end
 
-local function spawnFighter(self: PlayerBinding, b: Bound)
+-- A whole body for the capsule, where that stands. meters: what an earlier body had earned.
+local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: MovementGuard.MovementGuard, frame: CFrame, weapon: string, meters: { [string]: number }?)
 	local options = self.options
-	local frame = options.spawnFrame()
-	local model, root, humanoid = PlayerBinding.capsule(b.player.Name, frame)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-	b.player.Character = model
-	model.Parent = workspace
-	root:SetNetworkOwner(b.player)
-
-	local guard = MovementGuard.new(root.Position, os.clock())
-	local fighter = options.arena:spawn({ kitName = options.kit, frame = frame, weapon = options.loadout[1], loadout = options.loadout })
+	local fighter = options.arena:spawn({ kitName = options.kit, frame = frame, weapon = weapon, loadout = options.loadout })
+	if meters then
+		fighter.vitals.meters = table.clone(meters)
+	end
+	guard.ride = nil -- a new body counts its actions from the start
 	local last, air = frame, 0
 	fighter.character.drive = function(_dt: number): (CFrame, number)
 		-- A client can delete or move anything in its own character; only the root position is read.
@@ -136,17 +135,34 @@ local function spawnFighter(self: PlayerBinding, b: Bound)
 		end
 		return last, air
 	end
-	b.model, b.humanoid, b.guard, b.fighter, b.respawnAt = model, humanoid, guard, fighter, nil
+	b.fighter, b.fellAt, b.voxels = fighter, nil, fighter.character.structure.grid.count
 	self.byId[fighter.id] = b
 	options.replicator:assign(b.player, fighter.id)
 end
 
-local function despawn(self: PlayerBinding, b: Bound)
+local function spawnFighter(self: PlayerBinding, b: Bound)
+	local frame = self.options.spawnFrame()
+	local model, root, humanoid = PlayerBinding.capsule(b.player.Name, frame)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+	b.player.Character = model
+	model.Parent = workspace
+	root:SetNetworkOwner(b.player)
+
+	local guard = MovementGuard.new(root.Position, os.clock())
+	b.model, b.humanoid, b.guard = model, humanoid, guard
+	embody(self, b, root, guard, frame, self.options.loadout[1])
+end
+
+local function disembody(self: PlayerBinding, b: Bound)
 	if b.fighter then
 		self.byId[b.fighter.id] = nil
 		self.options.arena:remove(b.fighter)
 		b.fighter = nil
 	end
+end
+
+local function despawn(self: PlayerBinding, b: Bound)
+	disembody(self, b)
 	if b.model then
 		b.model:Destroy()
 		b.model = nil
@@ -163,11 +179,44 @@ function PlayerBinding.respawn(self: PlayerBinding, player: Player)
 	end
 end
 
+-- Everybody who stands gets back what they have lost, limbs and weapons, on the spot; what they have earned they keep.
+function PlayerBinding.mend(self: PlayerBinding)
+	for _, b in self.bound do
+		local fighter, guard = b.fighter, b.guard
+		local root = b.model and b.model.PrimaryPart
+		if not fighter or not fighter.status.alive or not guard or not root then
+			continue
+		end
+		local held, complete = fighter.character.now.weapon, true
+		for place, weapon in self.options.loadout do
+			complete = complete and fighter.loadout[place] == weapon
+		end
+		if fighter.character.structure.grid.count < b.voxels or not complete then
+			local weapon = if table.find(self.options.loadout, held) then held else self.options.loadout[1]
+			local frame, meters = fighter.character.now.frame, fighter.vitals.meters
+			disembody(self, b)
+			embody(self, b, root, guard, frame, weapon, meters)
+		end
+	end
+end
+
+-- Players in the game, and how many of them stand.
+function PlayerBinding.count(self: PlayerBinding): (number, number)
+	local all, alive = 0, 0
+	for _, b in self.bound do
+		if b.fighter then
+			all += 1
+			alive += if b.fighter.status.alive then 1 else 0
+		end
+	end
+	return all, alive
+end
+
 function PlayerBinding.add(self: PlayerBinding, player: Player)
 	if self.bound[player] then
 		return
 	end
-	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, respawnAt = nil }
+	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0 }
 	self.bound[player] = b
 	local function connected()
 		if self.bound[player] == b and not b.fighter then
@@ -236,7 +285,7 @@ function PlayerBinding.step(self: PlayerBinding, now: number)
 		if not b.fighter then
 			continue
 		end
-		if not b.respawnAt then
+		if not b.fellAt then
 			table.insert(b.pings, player:GetNetworkPing())
 			if #b.pings > PING_SAMPLES then
 				table.remove(b.pings, 1)
@@ -245,11 +294,16 @@ function PlayerBinding.step(self: PlayerBinding, now: number)
 		end
 		local lost = not b.model or not b.model:FindFirstChild("HumanoidRootPart")
 		local dead = b.fighter.status ~= nil and not b.fighter.status.alive
-		if not b.respawnAt and (dead or lost) then
-			b.respawnAt = now + PlayerBinding.RESPAWN
-		elseif b.respawnAt and now >= b.respawnAt then
-			despawn(self, b)
-			spawnFighter(self, b)
+		if dead or lost then
+			local fellAt = b.fellAt or now
+			b.fellAt = fellAt
+			local returns = self.options.returns or function(fallen: number): boolean
+				return fallen >= PlayerBinding.RESPAWN
+			end
+			if returns(now - fellAt) then
+				despawn(self, b)
+				spawnFighter(self, b)
+			end
 		end
 	end
 end
