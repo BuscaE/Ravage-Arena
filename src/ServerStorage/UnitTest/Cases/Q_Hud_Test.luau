@@ -99,6 +99,12 @@ return function(t)
 		expect.equal(word.title, "THE PIT"); expect.equal(word.below, "Gladiator, Raider x2, Elite Raider in 7"); expect.equal(word.strength, 1)
 		expect.equal(model:word(run("Breath", { wave = 3 }), 1, true, NOW + 2).title, "WAVE 3", "there is no last one")
 		expect.equal(model:word(run("Breath", { boss = true, kinds = { "Ravager", "Gladiator" } }), 1, true, NOW + 2).title, "THE RAVAGER")
+		-- one alone, whom the title names already: what helps against them, and the seconds
+		local alone = run("Breath", { ends = NOW + 8, title = "The Gladiator", kinds = { "Gladiator" }, wave = 1 })
+		expect.equal(model:word(alone, 1, true, NOW + 2).title, "THE GLADIATOR"); expect.equal(model:word(alone, 1, true, NOW + 2).below, "Guard the blow, then strike back   6")
+		expect.equal(model:word(run("Breath", { ends = NOW + 8, boss = true, kinds = { "Stalker" } }), 1, true, NOW + 2).below, "Takes its speed from four legs   6")
+		expect.equal(model:word(run("Breath", { ends = NOW + 8, title = "One of Them", kinds = { "Raider*" }, wave = 1 }), 1, true, NOW + 2).below, "Elite Raider in 6", "the title does not name them")
+		for kind in require(game:GetService("ServerStorage").VoxelLab.Modes.Waves).KINDS do expect.truthy(HudModel.HINTS[kind] ~= nil, `something to say about {kind}`) end
 		model:word(run("Fight"), 1, true, NOW + 8)
 		expect.equal(model:word(run("Fight"), 1, true, NOW + 9).title, "FIGHT"); expect.equal(model:word(run("Fight"), 1, true, NOW + 11), nil, "it goes again")
 		-- fallen: first the own end, then that and when they are back, then the watching says so
@@ -131,6 +137,21 @@ return function(t)
 		local free = header(Sessions.free(4)); expect.equal(free.line, "3:07"); expect.equal(free.hurry, false); expect.equal(free.sides, nil)
 		expect.equal(header(Sessions.free(4, { phase = "Overtime" })).line, "OVERTIME"); expect.equal(header(Sessions.free(4, { phase = "Overtime" })).hurry, true)
 		local duel = header(Sessions.duel()); expect.equal(#duel.sides, 2); expect.equal(duel.sides[1].won, 1); expect.equal(duel.goal, 2); expect.equal(duel.line, "1:11")
+	end)
+
+	t.test("hud: the results: what everybody did, and until when whoever went early was there", function()
+		local MenuModel = require(game:GetService("ReplicatedStorage").VoxelNet.MenuModel)
+		local r = MenuModel.results(Sessions.results("Endless", 4), 1, NOW)
+		expect.equal(table.concat(r.columns, " "), "Felled Limbs Parries Helped Falls")
+		expect.equal(table.concat(r.rows[1].cells, " "), "19 11 3 5 1"); expect.equal(r.rows[1].note, ""); expect.equal(r.rows[3].note, "until wave 11")
+		r = MenuModel.results(Sessions.results("Duel", 2), 1, NOW)
+		expect.equal(table.concat(r.columns, " "), "Rounds Limbs Parries Falls"); expect.equal(table.concat(r.rows[2].cells, " "), "1 9 6 2")
+		-- alone there is nobody to compare with
+		r = MenuModel.results(Sessions.results("Endless", 1), 1, NOW)
+		expect.equal(#r.rows, 0)
+		local told = {}
+		for _, f in r.figures do told[f.title] = f.value end
+		expect.equal(told.Limbs, "11"); expect.equal(told.Parries, "3")
 	end)
 
 	t.test("hud: the list: the others of a run, and in a free for all the best and always oneself", function()
