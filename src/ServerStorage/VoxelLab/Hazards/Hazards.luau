@@ -8,7 +8,11 @@ local Site = require(script.Parent.Site)
 local Schema = require(script.Parent.Parent.Arenas.Schema)
 
 -- The arena as it was built (ArenaPlace.Place), as far as it matters here. model: nil: nothing is built (tests).
-export type Place = { configuration: { traps: { Schema.Trap } }, center: CFrame, model: Model?, obstacle: ((any, id: string) -> { model: Model }?)?, count: ((any, id: string, stands: boolean) -> ())? }
+export type Place = {
+	configuration: { traps: { Schema.Trap } }, center: CFrame, model: Model?,
+	obstacle: ((any, id: string) -> { model: Model }?)?, count: ((any, id: string, stands: boolean) -> ())?,
+	danger: ((any, id: string, areas: { { at: CFrame, size: Vector3 } }?) -> ())?, -- the ways of opponents lead round it
+}
 export type Options = {
 	now: (() -> number)?, -- the clock that clients know as well; nil: the server's
 	kinds: { [string]: Trap.Kind }?, -- in place of those in Kinds
@@ -19,6 +23,7 @@ export type Options = {
 export type Danger = { level: number, way: Vector3, out: number, due: number?, trap: Trap.Trap }
 type Fields = {
 	arena: any, options: Options, place: Place?, traps: { Trap.Trap }, sites: { [Trap.Trap]: Site.Site }, folder: Folder?,
+	marked: { [Trap.Trap]: boolean }, -- those that the ways lead round
 	stats: { steps: number, time: number, worst: number },
 }
 
@@ -30,7 +35,7 @@ local LATE = 0.15 -- seconds at most that a player's body may be behind its play
 local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
 
 function Hazards.new(arena: any, options: Options?): Hazards
-	return setmetatable({ arena = arena, options = options or {}, place = nil, traps = {}, sites = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
+	return setmetatable({ arena = arena, options = options or {}, place = nil, traps = {}, sites = {}, marked = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
 end
 
 local function clock(self: Hazards): number
@@ -77,14 +82,30 @@ function Hazards.clear(self: Hazards)
 	self.place = nil
 	table.clear(self.traps)
 	table.clear(self.sites)
+	table.clear(self.marked)
+end
+
+-- Whom a danger can meet.
+local function living(self: Hazards): { any }
+	local bodies, harms = {}, self.options.harms
+	for _, f in self.arena.fighters do
+		if f.status.alive and f.character.active and (not harms or harms(f)) then
+			table.insert(bodies, f)
+		end
+	end
+	return bodies
 end
 
 local function write(self: Hazards, trap: Trap.Trap)
-	local site = self.sites[trap]
+	local site, place = self.sites[trap], self.place
 	if site then
-		Site.write(site, trap)
+		Site.write(site, trap, living(self))
 	end
-	local place = self.place
+	local coming = trap.began ~= nil and (trap.state == "Warning" or trap.state == "Activation" or trap.state == "Active")
+	if place and place.danger and coming ~= (self.marked[trap] or false) then
+		self.marked[trap] = coming
+		place:danger(trap.id, if coming then trap:areas() else nil)
+	end
 	if place and place.count and trap.of then
 		place:count(trap.of, trap.kind.solid ~= nil and not trap.gone and (not trap.began or trap.state == "Warning"))
 	end
@@ -116,15 +137,9 @@ function Hazards.mend(self: Hazards)
 end
 
 local function io(self: Hazards, now: number): Trap.Io
-	local arena, harms = self.arena, self.options.harms
-	local bodies = {}
-	for _, f in arena.fighters do
-		if f.status.alive and f.character.active and (not harms or harms(f)) then
-			table.insert(bodies, f)
-		end
-	end
+	local arena = self.arena
 	return {
-		now = now, bodies = bodies, others = self.traps,
+		now = now, bodies = living(self), others = self.traps,
 		harm = function(body: any, shape: any): number
 			return arena:harm(body, shape)
 		end,
@@ -185,7 +200,8 @@ function Hazards.step(self: Hazards)
 		if kind.step and trap.began then
 			kind.step(trap, world)
 		end
-		if #entered > 0 or resting ~= (trap.began == nil) then
+		local site = self.sites[trap]
+		if #entered > 0 or resting ~= (trap.began == nil) or (site and site.waits) then
 			write(self, trap)
 		end
 	end

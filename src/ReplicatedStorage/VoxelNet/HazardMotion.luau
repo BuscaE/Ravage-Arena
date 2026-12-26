@@ -89,6 +89,18 @@ local CURVES: { [string]: Curve } = {
 		warn = function(u, seconds) return if u < 0.3 then 0 else 0.012 + 0.012 * math.sin(seconds * 50) end,
 		go = function(u) return math.max(0.024, u * u) end, back = away, hits = 0,
 	},
+	Press = {
+		warn = function(u, seconds) return 0.05 * smooth(math.min(1, u * 1.5)) + 0.004 * math.sin(seconds * 45) * u end,
+		go = function(u) return 0.05 + 0.95 * u * u end, back = away, hits = 0.45, -- a man's height above the plate
+	},
+	Crusher = {
+		warn = function(u, seconds) return if u < 0.3 then 0 else 0.035 + 0.015 * math.sin(seconds * 42) end,
+		go = function(u) return 0.05 + 0.95 * u * (2 - u) end, back = away, hits = 0,
+	},
+	Bulkhead = {
+		warn = function(u, seconds) return if u < 0.3 then 0 else 0.02 + 0.012 * math.sin(seconds * 42) end,
+		go = function(u) return 0.03 + 0.97 * u * u end, back = away, hits = 0.4,
+	},
 	-- One tug, and it is up.
 	RingGate = {
 		warn = function(u, seconds) return if u < 0.4 then 0 else 0.03 + 0.012 * math.sin(seconds * 40) end,
