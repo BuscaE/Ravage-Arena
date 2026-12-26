@@ -55,14 +55,15 @@ return { id = "IronVanguard", kit = "Player",
 	paint = { 12, 1, 5, 3, ... }, -- count, paint: over the filled cells of the kit in its order
 	dress = { { name = "Crest1", bone = "Head", shape = "Wedge", size = { ... }, cf = { ... }, color = { ... }, material = "Fabric", on = { 5021, 3, ... } }, ... } } -- on: first cell, count
 ```
+A cell is named by its number in the kit: `x + 19 * (y + 30 * z)`, from 0, air counted too. `size` and `cf` are studs, measured from the lowest corner of the kit; it faces -Z, its left arm is at low x.
 `VoxelCore/Dress` (pure) turns it into `Kit.get("Player", skin)`: the same kit with other paint, kept once made. An unknown id gives the plain body, never an error.
-`StarterPlayerScripts/Adorn` builds, removes and re-hangs ornaments, inside the view's model, so that `CombatVeil` fades them along with the own body.
+`VoxelNet/Adorn` builds, removes and re-hangs ornaments, inside the view's model, so that `CombatVeil` fades them along with the own body.
 ### How the screens learn of it
-`Protocol` goes from 7 to 8: `Spawn` gets `skin` and `look` (of the weapon in hand), `Equipped` gets `look`; one byte each, ids are added to `WORDS` (117 of 254 used). A look belongs to a
+`Protocol` goes from 7 to 8: `Spawn` gets `skin` and `look` (of the weapon in hand), `Equipped` gets `look`; one byte each when empty. Ids travel spelled out until the collection stands; then they are added to `WORDS` (117 of 254 used). A look belongs to a
 **place** of the loadout: whoever picks up a foreign Longsword carries it as it looks.
 | case | what happens |
 |---|---|
-| lost arm, corpse | the server's piece has the right colours by itself, and one more attribute, `Skin`. Once it is complete (`Pieces` waits for that) the client reads its `V_` names and hangs those ornaments on it whose cells are all in it. They sit in a folder of their own, never inside the piece (its parts are counted), and go with it. Until it arrives `Remains` draws the cells without ornaments |
+| lost arm, corpse | the server's piece has the right colours by itself, and one more attribute, `Skin`. Once it is complete (`Pieces` waits for that) the client reads its `V_` names and hangs those ornaments on it whose cells are all in it. They sit in a folder of their own, never inside the piece (its parts are counted), and go with it. Until it arrives they hang on the drawing of `Remains` |
 | dropped weapon, death, spectating | nothing special: built by the server with its look; the same fighters, the same pieces |
 | coming back, new round, `mend` between waves; joining late | a new body takes what is worn now, whole again; `Spawn` has the cells that are left, so what should be gone is not built |
 | change of skin | in hall and lobby at once (a new body, at most every 2 s); in a match with the next body, and the shop says so |
@@ -213,7 +214,7 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 ## 9. Order of work
 | step | what | who |
 |---|---|---|
-| 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests | shop |
+| 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests. **Built**: `Looks/Sample`, `WeaponLooks/SampleSword`, `V_Dress`, `V_Adorn`, `V_Wear`. To look at it in Studio: `CombatProbe:Invoke("wear", "Sample", "SampleSword")` and `Invoke("model", 6, "Sample")`, then `Invoke("cut", id, bone)`. The sample goes with 1b | shop |
 | 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
 | 1c | **Daybreak** for the Longsword; `Styles` with trail, hit and AirSlash | modeller; shop |
 | **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
