@@ -7,12 +7,12 @@ return {
 	},
 	body = { size = { 12, 6, 6 }, offset = { 0, 3, 0 } },
 	parts = {
-		{ name = "Bed", shape = "Block", size = { 12, 1.4, 5 }, cf = { 0, 1.8, 0, 0.99452, -0.10453, 0, 0.10453, 0.99452, 0, 0, 0, 1 }, color = { 124, 74, 64 }, material = "Metal" },
+		{ name = "Bed", shape = "Block", size = { 12, 1.4, 5 }, cf = { 0, 1.8, 0, 0.99452, -0.10453, 0, 0.10453, 0.99452, 0, 0, 0, 1 }, color = { 112, 72, 70 }, material = "Metal" },
 		{ name = "Boiler", shape = "Block", size = { 6, 4.4, 4.6 }, cf = { -2, 3, 0, 0.99452, -0.10453, 0, 0.10453, 0.99452, 0, 0, 0, 1 }, color = { 72, 70, 76 }, material = "Metal" },
-		{ name = "Stack", shape = "Block", size = { 1.6, 4, 1.6 }, cf = { -3.6, 7.8, 0.4, 0.96126, -0.27564, 0, 0.27564, 0.96126, 0, 0, 0, 1 }, color = { 124, 74, 64 }, material = "Metal" },
-		{ name = "Wheel1", shape = "Cylinder", size = { 0.9, 4, 4 }, cf = { -4, 1.8, -2.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 124, 74, 64 }, material = "Metal" },
-		{ name = "Wheel2", shape = "Cylinder", size = { 0.9, 4, 4 }, cf = { 4, 1.8, -2.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 124, 74, 64 }, material = "Metal" },
-		{ name = "Wheel3", shape = "Cylinder", size = { 0.9, 4, 4 }, cf = { 4, 1.8, 2.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 124, 74, 64 }, material = "Metal" },
+		{ name = "Stack", shape = "Block", size = { 1.6, 4, 1.6 }, cf = { -3.6, 7.8, 0.4, 0.96126, -0.27564, 0, 0.27564, 0.96126, 0, 0, 0, 1 }, color = { 112, 72, 70 }, material = "Metal" },
+		{ name = "Wheel1", shape = "Cylinder", size = { 0.9, 4, 4 }, cf = { -4, 1.8, -2.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 72, 70 }, material = "Metal" },
+		{ name = "Wheel2", shape = "Cylinder", size = { 0.9, 4, 4 }, cf = { 4, 1.8, -2.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 72, 70 }, material = "Metal" },
+		{ name = "Wheel3", shape = "Cylinder", size = { 0.9, 4, 4 }, cf = { 4, 1.8, 2.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 72, 70 }, material = "Metal" },
 		{ name = "Arm", shape = "Block", size = { 6, 0.9, 0.9 }, cf = { 2.9, 4, 0.6, 0.92718, 0.37461, 0, -0.37461, 0.92718, 0, 0, 0, 1 }, color = { 72, 70, 76 }, material = "Metal" },
 	},
 }

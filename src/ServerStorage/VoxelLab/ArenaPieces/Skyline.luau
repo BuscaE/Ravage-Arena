@@ -20,6 +20,6 @@ return {
 		{ name = "Pier2", shape = "Block", size = { 7, 44, 8 }, cf = { 106, 21, -46, 0.71934, 0, -0.69466, 0, 1, 0, 0.69466, 0, 0.71934 }, color = { 112, 98, 86 }, material = "Slate", shadow = false },
 		{ name = "Hanging", shape = "Block", size = { 9, 3, 6 }, cf = { 80, 38, -71, 0.44287, 0.56685, -0.69466, -0.78801, 0.61566, 0, 0.42767, 0.5474, 0.71934 }, color = { 112, 98, 86 }, material = "Slate", shadow = false },
 		{ name = "Chimney", shape = "Cylinder", size = { 56, 8, 8 }, cf = { 88, 28, 40, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 70, 60, 60 }, material = "Slate", shadow = false },
-		{ name = "ChimneyRing", shape = "Cylinder", size = { 2, 9.4, 9.4 }, cf = { 88, 49, 40, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 124, 74, 64 }, material = "Metal", shadow = false },
+		{ name = "ChimneyRing", shape = "Cylinder", size = { 2, 9.4, 9.4 }, cf = { 88, 49, 40, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 112, 72, 70 }, material = "Metal", shadow = false },
 	},
 }
