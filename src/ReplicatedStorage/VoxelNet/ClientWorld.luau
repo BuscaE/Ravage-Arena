@@ -11,6 +11,7 @@ local Protocol = require(script.Parent.Protocol)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
 local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
 local Locomotion = require(script.Parent.Parent.VoxelCore.Locomotion)
+local CombatState = require(script.Parent.Parent.VoxelCore.CombatState)
 
 local ClientWorld = {}
 ClientWorld.__index = ClientWorld
@@ -18,7 +19,7 @@ ClientWorld.__index = ClientWorld
 ClientWorld.DELAY = 0.07 -- the server assumes this when it rewinds targets
 ClientWorld.SAMPLES = 20
 ClientWorld.PREDICTION_TIMEOUT = 0.6 -- what the server has neither confirmed nor refused is given up after this
-ClientWorld.BUFFER = 0.25 -- seconds before the end of an action from which on a roll asked for follows it, as on the server
+ClientWorld.BUFFER = 0.25 -- seconds a roll that was asked for too early waits for the body to be free, as on the server
 
 export type Options = {
 	parent: Instance,
@@ -417,8 +418,9 @@ function ClientWorld.canRoll(self: ClientWorld): boolean
 	return true
 end
 
--- Starts your own roll on screen (and with it, through Mover, for real) before the server has answered: at once, or when
--- the action under way ends if that is soon. yaw as Pose.Action.yaw. seq: of the intent, to recognise a refusal.
+-- Starts your own roll on screen (and with it, through Mover, for real) before the server has answered: at once, or as soon
+-- as the action under way lets go of the body, by the rule the server uses. yaw as Pose.Action.yaw. seq: of the intent, to
+-- recognise a refusal.
 -- Returns false when nothing will be shown until the server says so.
 function ClientWorld.roll(self: ClientWorld, yaw: number, now: number, seq: number?): boolean
 	local f = self.fighters[self.yourId]
@@ -426,15 +428,16 @@ function ClientWorld.roll(self: ClientWorld, yaw: number, now: number, seq: numb
 		return false
 	end
 	local a = f.state.action
-	if a and a.kind ~= "Guard" then
-		local left = f.startTime + a.duration - now
-		if a.kind == "Death" or a.kind == "Held" or left > ClientWorld.BUFFER then
+	local t = math.max(0, now - f.startTime)
+	if a and not CombatState.rollable(a, t) then
+		local waits = if a.kind == "Attack" then a.stopAt ~= nil or t >= a.startup
+			else a.kind == "Roll" or a.move == "Feint" or a.move == "Draw"
+		if not waits then
 			return false
 		end
 		self.wanted = { yaw = yaw, seq = seq, untilTime = now + ClientWorld.BUFFER }
 		return true
 	end
-	local t = math.max(0, now - f.startTime)
 	begin(f, {
 		id = 0, kind = "Roll", weapon = f.state.weapon or "", move = nil, limb = f.state.hand or "", pitch = 0, startup = 0,
 		duration = Locomotion.ROLL.time, yaw = yaw, from = a, fromT = if a then t else nil,
@@ -619,11 +622,11 @@ function ClientWorld.render(self: ClientWorld, now: number)
 				f.ownClock = false
 			end
 			local wanted = self.wanted
-			if wanted and (now > wanted.untilTime or not s.action) then
+			if wanted and now > wanted.untilTime then
 				self.wanted = nil
-				if not s.action then
-					self:roll(wanted.yaw, now, wanted.seq)
-				end
+			elseif wanted and CombatState.rollable(s.action, s.actionT) then
+				self.wanted = nil
+				self:roll(wanted.yaw, now, wanted.seq)
 			end
 			s.actionT = shownTime(f, s.actionT)
 		else

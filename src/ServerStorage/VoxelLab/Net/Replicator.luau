@@ -81,7 +81,7 @@ local function sendVitals(self: Replicator, sent: Sent)
 	local client = self.owner[f.id]
 	if client ~= nil and f.vitals and table.find(self.clients, client) then
 		sent.vitals = false
-		self.transport.send(client, Protocol.encode({ type = "vitals", stamina = f.vitals.stamina, rest = f.vitals.rest, meters = f.vitals.meters }))
+		self.transport.send(client, Protocol.encode({ type = "vitals", stamp = Protocol.stamp(self.clock()), stamina = f.vitals.stamina, rest = f.vitals.rest, meters = f.vitals.meters }))
 	end
 end
 
