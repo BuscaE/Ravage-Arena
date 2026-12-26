@@ -159,6 +159,7 @@ def fire_vent():
     for k, (w, h, r) in enumerate(((3.6, 4.4, 0), (2.6, 6, 45), (1.4, 6.9, 20))):
         p.box(f"Flame{k + 1}", (w, h, w), (0, h / 2, 0), EMBER if k < 2 else (255, 250, 225), "Neon", rotation=turn("Y", r), group="Flames", **FLAT)
     p.hidden = ("Flames",)
+    p.points["Mouth"] = (0, 0.1, 0)
     p.finish()
 
 
@@ -180,6 +181,8 @@ def drum():
     p.post("Lid", (2.1, 0.2), (0, 3.5, 0), BLACK, group="Drum")
     p.post("Burn", (9, 0.2), (0, -0.12, 0), BLACK, group="Scorch", **FLAT)
     p.hidden = ("Scorch",)
+    p.points["Leak"] = (0, 3.7, 0)
+    p.body = ((2.8, 3.7, 2.8), (0, 1.85, 0))
     p.finish()
 
 
@@ -189,8 +192,8 @@ def ruin():
     p.box("Side", (3.4, 13, 6), (-3.4, 0, 0.6), STONE, "Slate")
     p.box("Foot", (11, 1.4, 7.4), (0, 0, 1), SEAM, "Slate")
     p.box("Lean", (6, 4, 3), (2, 10, 2.6), STONE, "Slate", rotation=turn("X", -14))
-    for k, (x, y, z, s) in enumerate(((-2.6, 33, -9, 3.4), (1.8, 36, -12, 4), (0.4, 31, -6.6, 2.8), (3, 39, -8, 2.4))):
-        p.box(f"Stone{k + 1}", (s, s * 0.8, s), (x, y, z), STONE, "Slate", rotation=turn("Y", 30 * k) @ turn("X", 20), group="Stones")
+    for k, (x, z, s) in enumerate(((-2.6, -9, 3.4), (1.8, -12, 4), (0.4, -6.6, 2.8), (3, -8, 2.4))):
+        p.box(f"Stone{k + 1}", (s, s * 0.8, s), (x, 30 + s * 0.4, z), STONE, "Slate", rotation=turn("Y", 30 * k) @ turn("X", 20), group="Stones")
     for k, (x, z, s) in enumerate(((-2.6, -9, 3), (2, -12, 3.6), (0.6, -6.4, 2.4), (3.2, -8.4, 2))):
         p.box(f"Shard{k + 1}", (s, 0.8, s * 0.8), (x, 0.4, z), STONE, "Slate", rotation=turn("Y", 40 * k), group="Shards", **FLAT)
     p.hidden = ("Stones", "Shards")
