@@ -11,7 +11,7 @@ return function(t)
 
 	for i, kinds in { { "Raider", "Raider", "Brute" }, { "Gladiator", "Assassin", "Sentinel" }, { "Assassin", "Executioner", "Raider", "Gladiator" } } do
 		t.test(`group: {table.concat(kinds, ", ")} take turns that can be read`, function()
-			local r = Bouts.group({ kinds = kinds, style = "Allround", seed = i, seconds = 25, sparring = true })
+			local r = Bouts.group({ kinds = kinds, style = "Allround", seed = i, seconds = 10 * (#kinds + 1), sparring = true })
 			local least, rate = Bouts.rhythm(r)
 			local had, behind = {}, 0
 			for _, b in r.blows do

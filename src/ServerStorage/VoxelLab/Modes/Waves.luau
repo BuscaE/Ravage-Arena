@@ -59,8 +59,9 @@ local ESCORT: Theme = { titles = {}, weight = 0, roles = { "any" }, least = 1, m
 local EVERY = 5 -- waves between two great opponents
 local MORE = 0.75 -- of a purse for every further player: they also get in each other's way
 local MASTER = 0.5 -- share of its price that a master costs more
-local BETTER = 0.12 -- most skill that is bought with what is left
+local BETTER = 0.06 -- most skill that is bought with what is left
 local BESIDE = 0.6 -- share of what a great opponent leaves in the purse that goes to those who come with it
+local FIRST = 0.08 -- how much worse than the rest somebody is whose question is new, and a great opponent: it is asked before it is pressed
 local UNEVEN = 0.07 -- how far one is better or worse than the rest
 local EASY = 3 -- waves in which nobody hangs back: whoever has just begun would think that nothing happens
 local MOST = 6 -- bodies at once, whatever else is said (frame time)
@@ -278,8 +279,9 @@ function Waves.new(difficulty: string, seed: number): Source
 			})
 		end
 		local better = math.clamp(left / spent, 0, 1) * BETTER
-		for _, c in comers do
-			c.skill = math.clamp(profile.skill(wave) + better + rng:NextNumber(-UNEVEN, UNEVEN), 0, 1)
+		for i, c in comers do
+			local new = if i > 1 then 0 elseif t.theme == NEWCOMER then FIRST elseif t.theme == GREAT then FIRST * 2 else 0
+			c.skill = math.clamp(profile.skill(wave) + better - new + rng:NextNumber(-UNEVEN, UNEVEN), 0, 1)
 		end
 		return {
 			wave = wave, theme = t.theme, title = t.title, comers = comers, boss = t.theme == GREAT,

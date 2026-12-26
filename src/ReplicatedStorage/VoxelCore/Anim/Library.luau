@@ -88,7 +88,7 @@ for id, w in Weapons.all do
 	for move in w.moves do
 		assert(Library.has(`{id}_{move}`), `there is no clip for {id} {move}`)
 	end
-	for _, name in if w.guard then { "Guard", "Idle", "Walk", "Run" } else {} do
+	for _, name in if w.guard and w.strapped then { "Guard" } elseif w.guard then { "Guard", "Idle", "Walk", "Run" } else {} do
 		assert(Library.has(`{id}_{name}`), `there is no clip for {id} {name}`)
 	end
 end

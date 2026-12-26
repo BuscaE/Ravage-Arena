@@ -28,11 +28,12 @@ function Tactics.body(f: any): Body
 		return known
 	end
 	local unit = kit.unit or Config.BaseVoxelSize
-	local arm, leg = kit.limbs.RightArm, kit.limbs.RightLeg
+	local arm, leg = kit.limbs.RightArm or kit.limbs.FrontRightLeg, kit.limbs.RightLeg or kit.limbs.BackRightLeg
 	local grid = f.character.structure.grid
+	local ahead = math.max((grid.sz / 2 - arm.root.Z) * unit, 0) -- on four legs the paws that strike are far before the middle
 	local body = {
 		shoulder = arm.root.Y * unit,
-		arm = ((arm.root - arm.mid).Magnitude + (arm.mid - arm.tip).Magnitude) * unit,
+		arm = ((arm.root - arm.mid).Magnitude + (arm.mid - arm.tip).Magnitude) * unit + (if ahead > 0.6 then ahead else 0),
 		hip = leg.root.Y * unit,
 		leg = ((leg.root - leg.mid).Magnitude + (leg.mid - leg.tip).Magnitude) * unit,
 		radius = grid.sx * grid.voxelSize * 0.2,

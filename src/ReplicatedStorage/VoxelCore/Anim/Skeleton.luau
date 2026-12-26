@@ -301,6 +301,16 @@ function Skeleton.place(arm: Arm, p: Posture.Posture, trunk: Trunk, hand: Vector
 	p[c], p[c + 1], p[c + 2] = to.X * arm.side, to.Y, to.Z
 end
 
+-- Turns the elbow about the line from the shoulder to the hand so that the outer side of the forearm looks at `way` (rest
+-- space) as nearly as it can. The hand stays where it is.
+function Skeleton.face(arm: Arm, p: Posture.Posture, trunk: Trunk, way: Vector3)
+	local c = arm.first
+	local shoulder, hand, hinge = armOf(arm, p, trunk)
+	local out = hinge * arm.side
+	local turn = math.atan2(out:Cross(hand - shoulder).Unit:Dot(way), out:Dot(way))
+	p[c + 3] = (p[c + 3] + turn * arm.side + math.pi) % (2 * math.pi) - math.pi
+end
+
 -- Where a hand is in rest space.
 function Skeleton.hand(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
 	local _, hand = armOf(arm, p, trunk)
