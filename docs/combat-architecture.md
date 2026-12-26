@@ -41,6 +41,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | R.Locomotion [movement] | pure movement: walk, lunge, hop (load, take-off, flight, landing), falls |
 | R.CombatState [combat] | pure state machine: requests, buffer, chain, cancel, cooldown, guard, stagger |
 | R.ClashSweep [combat] | blade against blade; which swings stop, and when |
+| S.Climbs | the wall beside a body that it could go up |
 | S.Obstacles [combat] | world geometry against blades and contacts |
 | S.Lead [combat] | where the body of a striking player is by now, while the server still has it where it was |
 | S.World [main] | structures, contacts, the cut transaction, fragments, dropped weapons |
@@ -166,6 +167,11 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
+- **Up a wall first**: `rush.climb = { height, gap }` (the Stalker's `Drop`). Within its windup the body rears up, turns, runs `height` studs up the
+  wall beside it, hangs there looking over its back, and then leaps off with the way of the rush. `VoxelLab/Climbs` looks for the wall with plain
+  rays: any flat upright surface within reach that goes on high enough above it, so an arena need not know about it. The request asks
+  for it itself and is refused with "no wall"; `Arena:climbable(fighter, move)` tells beforehand. The only thing that travels is the yaw of the
+  wall, in the action's `yaw`; `Locomotion.climbed` and `lifted` say the rest on every side. The frame stays at the foot of the wall.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
