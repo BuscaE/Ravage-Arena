@@ -110,11 +110,12 @@ def wear(kit, skin):
 
 
 def dress_objects(kit, world, gone=()):
-    """The ornaments of a kit that wears a skin, each on its bone (world[bone]) as long as all cells under it are there."""
+    """The ornaments of a kit that wears a skin, each on its bone (world[bone]) as long as no cell under it is gone or cut open."""
+    open_ = {(x + a, y + b, z + c) for x, y, z in gone for a, b, c in ((0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))}
     s, (sx, _, sz) = kit["voxel"], kit["size"]
     middle = Matrix.Translation((sx / 2 * s, -sz / 2 * s, 0))  # the space of a kit begins at the corner of its grid, a drawn body stands about its middle
     return [part_object("Dress" + d["name"], d["shape"], d["size"], d["cf"], d["look"], world[d["bone"]] @ middle)
-            for d in kit.get("dress", ()) if d["bone"] in world and all(c in kit["cells"] and c not in gone for c in d["on"])]
+            for d in kit.get("dress", ()) if d["bone"] in world and not open_.intersection(d["on"])]
 
 
 def stand(path, weapon=None, both=False, offset=0.0, pose=None):

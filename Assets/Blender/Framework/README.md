@@ -50,7 +50,22 @@ blender --background --factory-startup --python-exit-code 1 --python pose_kit.py
 - `paint(name, rgb, material, toughness, plate)`: the last two are for armour (contract: Toughness, Plate). Model flesh on a high `layer` and put the
   armour around it on lower ones: then every plate lies on a whole body, which the exporter checks (one patch, one bone, nothing else falls with it).
 - `stance.py -- --out <sheet.jpg> Raider:Katana Assassin:TwinBlades*2 ...` stands kits side by side with their weapons: front, back, from 40 studs, silhouettes.
+  `Player+IronVanguard:Longsword+Daybreak` is a skin and a weapon look.
 - The exporter removes cells that would join limbs anywhere but at their joints, and fails on a broken contract rule. `Documentation/Kit_Report.json` records what it removed and how the character fares at 0.25 and 0.15 studs, its plates, and the parts the game draws it with.
+
+## Skins
+
+A skin is other paint on the cells of a kit and ornaments on top, which only the screens draw (rules and format: `docs/ravage-shop-plan.md`, part 2). One script
+each, `../Characters/Player/Skins/<Id>/build.py`, on `dresskit.py`; it checks the rules and refuses to write what breaks one.
+
+```
+../blender.sh dresskit.py -- 58,40,34 255,236,170:Neon                       # how far colours are from an open wound: 20, Neon 30
+../blender.sh ../Characters/Player/Skins/IronVanguard/build.py -- --draft    # writes the module in spite of broken rules, to look at it
+../blender.sh ../Characters/Player/Skins/IronVanguard/build.py               # module, Source/<Id>.blend, Documentation/Skin_Report.json
+../blender.sh dressviews.py -- --out sheet.jpg Player+IronVanguard:Longsword # in the game's camera and poses, from afar, beside all opponents, cut apart
+```
+
+Look at the camera view first: its owner sees nothing else for the whole match. Looks of weapons: `../Weapons/README.md`.
 
 ## Making a new species
 

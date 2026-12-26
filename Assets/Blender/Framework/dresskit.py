@@ -4,7 +4,7 @@ A skin is a script Characters/<Kit>/Skins/<Id>/build.py that makes a Skin, paint
 
   ../../../../blender.sh build.py                       (from the folder of the skin; `-- --draft` writes the module and nothing else)
 
-finish() checks the rules, saves <Id>.blend beside the script, writes VoxelCore/Looks/<Id>.luau and Documentation/Skin_Report.json. What breaks a
+finish() checks the rules, saves Source/<Id>.blend beside the script, writes VoxelCore/Looks/<Id>.luau and Documentation/Skin_Report.json. What breaks a
 rule is not written. Pictures: dressviews.py.
 
 Everything is in cells of the kit's grid, in the axes of the game: x = 0 is the character's left, y = 0 the sole, z = 0 the front. The Player is
@@ -318,7 +318,8 @@ class Skin:
         os.makedirs(os.path.join(folder, "Documentation"), exist_ok=True)
         with open(os.path.join(folder, "Documentation", "Skin_Report.json"), "w", encoding="utf-8", newline="\n") as f:
             f.write("{\n" + ",\n".join(f" {json.dumps(k)}: {rows(v)}" for k, v in report.items()) + "\n}\n")
-        self._blend(os.path.join(folder, self.name + ".blend"))
+        os.makedirs(os.path.join(folder, "Source"), exist_ok=True)
+        self._blend(os.path.join(folder, "Source", self.name + ".blend"))
 
     def _module(self, path):
         used = [n for n in self.paints if n in self.worn.values()]

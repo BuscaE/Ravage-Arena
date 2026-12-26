@@ -4,7 +4,7 @@
 
 camera  what its owner sees for the whole match: the game's camera behind the left shoulder, standing, running, on guard, striking
 turn    from the front, the side, behind and behind above, standing
-far     as others see it from 40 studs, from the front and from behind, beside the plain body
+far     as others see it from 40 studs, from the front and from behind, beside the plain body with the plain weapon
 line    beside all opponents, front and back
 cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back
 hilt    a weapon alone: both flats, the edge, hilt and point near by
@@ -75,7 +75,7 @@ def actor(kit, weapon, moment, at=Matrix(), gone=None, blow=()):
     s, (sx, _, sz) = kit["voxel"], kit["size"]
     middle = Matrix.Translation((-sx / 2 * s, sz / 2 * s, 0))
     cells = {c: v for c, v in kit["cells"].items() if kit["bones"][v[0] - 1] not in (gone or ()) and c not in blow}
-    left, world, made = {**kit, "cells": cells}, {}, []
+    world, made = {}, []
     for number, name in enumerate(kit["bones"], 1):
         if name in (gone or ()) or number not in moment["bones"]:
             continue
@@ -83,7 +83,7 @@ def actor(kit, weapon, moment, at=Matrix(), gone=None, blow=()):
         ob = body(kit, cells, number, name)
         ob.matrix_world = world[name]
         made.append(ob)
-    made += stance.dress_objects(left, world)
+    made += stance.dress_objects(kit, world, set(kit["cells"]) - set(cells))
     if weapon:
         made += stance.weapon_objects(weapon, at @ SWAP4 @ moment["grip"] @ SWAP4)
     return made
@@ -147,7 +147,7 @@ def camera(fighter, weapon, kit, shot):
         way = Vector((0, -math.cos(tilt), -math.sin(tilt)))  # it looks along -Z of the game: -Y here
         path = shot(f"camera{i}")
         look(Vector((-ASIDE, 0, ABOVE)) - way * BEHIND, way, 1080, 1080, path)
-        crop(path, 0.60, 0.36, 520, 640)
+        crop(path, 0.62, 0.36, 700, 640)
         clear(made)
 
 
@@ -166,8 +166,8 @@ def far(fighter, weapon, kit, shot):
     plain = dressed(fighter)
     for name, spin in (("front", math.radians(20)), ("back", math.radians(200))):
         made = []
-        for k, dress in enumerate((kit, plain)):
-            made += actor(dress, weapon, moment, Matrix.Translation((4 - 8 * k, 0, 0)) @ Matrix.Rotation(spin, 4, "Z"))
+        for k, (dress, arm) in enumerate(((kit, weapon), (plain, weapon and weapon.partition("+")[0]))):
+            made += actor(dress, arm, moment, Matrix.Translation((4 - 8 * k, 0, 0)) @ Matrix.Rotation(spin, 4, "Z"))
         way = Vector((0, 1, -0.12)).normalized()
         path = shot("far_" + name)
         look(Vector((0, 0, 3)) - way * 40, way, 1920, 1080, path)
@@ -216,7 +216,7 @@ def hilt(weapon, shot):
     turns = Matrix.Rotation(math.radians(90), 4, "Z")  # the point to the right
     for ob in made:
         ob.matrix_world = turns @ Matrix.Translation(-middle) @ ob.matrix_world
-    look(Vector((0, 0, 40)), (0, 0.0001, -1), 1560, 460, shot("hilt_flat"), scale=long * 1.06)
+    look(Vector((0, 0, 40)), (0, 0.0001, -1), 1560, 560, shot("hilt_flat"), scale=long * 1.06)
     look(Vector((0, -40, 0)), (0, 1, 0), 1560, 200, shot("hilt_edge"), scale=long * 1.06)
     grip = turns @ Vector((0, -middle.y - 0.45, -middle.z))
     for name, at, wide in (("near", grip, 2.6), ("blade", Vector((long * 0.12, 0, 0)), 2.6), ("point", Vector((long / 2 - 0.9, 0, 0)), 2.6)):
