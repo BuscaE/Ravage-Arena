@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
 local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Pose = require(ReplicatedStorage.VoxelCore.Pose)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatSound = require(script.Parent.CombatSound)
@@ -22,7 +23,7 @@ local GUESSED = 0.6 -- power of a contact the server has not measured yet
 
 type Track = { -- what has already been shown of a fighter's current action
 	start: number, swung: boolean, touched: { [number]: boolean }, tip: Vector3?, heavy: number,
-	model: Model?, trail: Trail?, airborne: boolean, foot: number, weapon: string?,
+	model: Model?, trail: Trail?, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
 }
 type Fields = {
 	world: ClientWorld.ClientWorld, effects: CombatEffects.CombatEffects, sound: CombatSound.CombatSound,
@@ -132,6 +133,25 @@ local function guess(f: any, struck: any, iron: boolean, move: any, heft: number
 	return if iron then "Armor" elseif move.profile.kind == "Blunt" then "Crush" elseif heft >= 0.7 then "Heavy" else "Flesh"
 end
 
+local TWO = { RightLeg = 0, LeftLeg = 0.5 } -- where in the cycle feet come down whose animator does not tell
+
+-- The ground under a limb, as the body is drawn.
+local function below(f: any, name: string): Vector3
+	local ground, limb = f.state.frame.Position, f.kit.limbs and f.kit.limbs[name]
+	local pose = limb and f.poses[limb.tail or limb.lower]
+	if not pose then
+		return ground
+	end
+	local at = (f.corner * pose * CFrame.new(limb.tip * (f.kit.unit or 0))).Position
+	return Vector3.new(at.X, ground.Y, at.Z)
+end
+
+-- How much of a shock there reaches the camera.
+local function felt(there: Vector3): number
+	local camera = workspace.CurrentCamera
+	return if camera then math.max(0, 1 - (camera.CFrame.Position - there).Magnitude / SHAKE_REACH) else 0
+end
+
 local function steps(self: CombatFeel, f: any, t: Track)
 	local s = f.state
 	local heavy = t.heavy
@@ -142,15 +162,33 @@ local function steps(self: CombatFeel, f: any, t: Track)
 		self.effects:burst("dust", ground, Vector3.yAxis, 8)
 	end
 	t.airborne = airborne
-	-- a foot comes down twice in every cycle of the gait
-	local foot = math.floor(s.phase / math.pi + 0.5)
-	if foot ~= t.foot and s.walk > 0.35 and not airborne then
-		self.sound:play("step", ground, (0.12 + 0.5 * heavy) * s.walk, 1.35 - 0.7 * heavy)
-		if heavy > 0.6 then
-			self.effects:burst("dust", ground, Vector3.yAxis, 4)
+	local kit: Pose.Kit = f.kit
+	local beats: { [string]: number } = if kit.beats then kit.beats(s) else TWO
+	for limb, at in beats do
+		local landed
+		landed, t.beats[limb] = Feedback.landed(t.beats[limb], (s.phase / (2 * math.pi) - at) % 1)
+		if landed and s.walk > 0.35 and not airborne then
+			local step, there = Feedback.step(heavy, s.walk), below(f, limb)
+			self.sound:play("step", there, step.volume, step.speed)
+			self.effects:burst("dust", there, Vector3.yAxis, step.dust)
+			-- one after the other they do not add up to a quake
+			self.shaking = math.max(self.shaking, step.shake * felt(there))
 		end
 	end
-	t.foot = foot
+	local a = s.action
+	local crash = if a and kit.crash then kit.crash(a) else nil
+	if a and crash and s.actionT >= crash and not t.crashed then
+		t.crashed = true
+		if s.actionT < crash + 0.3 then
+			local r, there = Feedback.crash(heavy), if a.kind == "Attack" then below(f, a.limb) else ground
+			for _, voice in r.sounds do
+				self.sound:play(voice.name, there, voice.volume, voice.speed)
+			end
+			self.effects:burst("dust", there, Vector3.yAxis, r.dust)
+			self.effects:ring(there, r.ring, r.flat)
+			self.shaking = math.max(self.shaking, r.shake * felt(there))
+		end
+	end
 end
 
 local function follow(self: CombatFeel, id: number, f: any)
@@ -160,7 +198,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 	local t = self.tracks[id]
 	if not t then
 		t = {
-			start = -1, swung = false, touched = {}, tip = nil, airborne = false, foot = 0, weapon = s.weapon,
+			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon,
 			heavy = Feedback.weight(f.grid.count * f.grid.voxelSize ^ 3),
 		} :: Track
 		self.tracks[id] = t
@@ -178,7 +216,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 		end
 	end
 	if f.startTime ~= t.start then
-		t.start, t.swung, t.touched, t.tip = f.startTime, false, {}, nil
+		t.start, t.swung, t.touched, t.tip, t.crashed = f.startTime, false, {}, nil, false
 	end
 	steps(self, f, t)
 

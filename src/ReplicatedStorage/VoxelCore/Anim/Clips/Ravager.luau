@@ -53,7 +53,7 @@ return {
 		Arc = { 0.7, 0, 1, 1, 2.05, 1, 2.35, 0 },
 	}, {
 		RightFoot = { { 0.08, 0.42, 0.22, 0.34 }, { 2.62, 2.92 } }, LeftFoot = { { 0.46, 0.85, 0.2, -0.36 }, { 2.25, 2.58 } },
-	}),
+	}, { Down = 2.4 }), -- where its weight comes down, in stretches
 	-- Gathers itself, pushes off the ground and rears up, both fists together over its head, and falls forward with them. The
 	-- blow throws its hips up once more; then the fists walk back to where they stand, one after the other.
 	RavagerFists_Slam = Keys.blow({ 0.95, 0.18, 0.95 }, STANCE, {
@@ -81,5 +81,5 @@ return {
 		RightHandX = { 0.3, 0.55, 0.6, 0.3 }, RightHandY = { 0.3, -0.25, 0.6, -0.55 }, RightHandZ = { 0.3, -0.45, 0.6, -0.7 },
 		LeftHandX = { 0.3, 0.5, 0.6, 0.3 }, LeftHandY = { 0.3, -0.35, 0.6, -0.55 }, LeftHandZ = { 0.3, -0.5, 0.6, -0.7 },
 		Both = { 0.08, 1, 0.3, 0, 0.55, 1, 0.8, 1, 1, 0.75 },
-	}),
+	}, { Down = 1.08 }), -- seconds
 }

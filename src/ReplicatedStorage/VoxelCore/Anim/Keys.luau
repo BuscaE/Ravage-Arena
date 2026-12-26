@@ -76,7 +76,7 @@ end
 
 -- A blow whose stretches last this many seconds. Every channel begins and ends as in `stance`, so a track gives only what
 -- happens in between; one that is not named keeps the stance's value. steps: { RightFoot = { Step }, ... }.
-function Keys.blow(stretches: { number }, stance: { [string]: number }, tracks: { [string]: { number } }, steps: { [string]: { Step } }?): Clip.Data
+function Keys.blow(stretches: { number }, stance: { [string]: number }, tracks: { [string]: { number } }, steps: { [string]: { Step } }?, info: { [string]: number }?): Clip.Data
 	for foot, list in steps or {} do
 		stepped(foot, list, stance, tracks)
 	end
@@ -100,11 +100,11 @@ function Keys.blow(stretches: { number }, stance: { [string]: number }, tracks: 
 		table.insert(full, #stretches); table.insert(full, rest)
 		out[name] = track(full, seconds, false)
 	end
-	return { marks = marks, tracks = out }
+	return { marks = marks, tracks = out, info = info }
 end
 
 -- Something that begins in `stance` and ends elsewhere, over `length` seconds; moments are shares of it.
-function Keys.once(length: number, stance: { [string]: number }, tracks: { [string]: { number } }): Clip.Data
+function Keys.once(length: number, stance: { [string]: number }, tracks: { [string]: { number } }, info: { [string]: number }?): Clip.Data
 	local out = {}
 	for name, value in stance do
 		out[name] = { value }
@@ -116,7 +116,7 @@ function Keys.once(length: number, stance: { [string]: number }, tracks: { [stri
 			return at * length
 		end, false)
 	end
-	return { marks = { length }, tracks = out }
+	return { marks = { length }, tracks = out, info = info }
 end
 
 return Keys

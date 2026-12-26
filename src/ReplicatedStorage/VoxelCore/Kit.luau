@@ -213,6 +213,7 @@ function Kit.load(data: Data): Pose.Kit
 			return fill(data, runs, look, regions, durability), rig
 		end,
 		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift, fall = animator.fall,
+		beats = animator.beats, crash = animator.crash,
 		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
 		radius = anatomy.radius, weight = anatomy.weight, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
 		clings = anatomy.clings, dense = anatomy.dense,

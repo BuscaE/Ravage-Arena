@@ -113,6 +113,18 @@ local function clipOf(k: Skeleton.Skeleton, s: State, name: string, mirror: bool
 	return Library.get((if right and left then "Armless_" elseif right or left then "OneArm_" else "Unarmed_") .. name, mirror)
 end
 
+-- How much a body is carried off the fight, and by which share of a cycle the left foot is ahead of the right one.
+local function carriedOf(pace: Pace): number
+	return pace.run * smooth(pace.ahead * 1.4 - 0.3)
+end
+local function apartOf(k: Skeleton.Skeleton, pace: Pace): number
+	local apart = 0.5 - 0.22 * pace.aside
+	if k.kind then
+		apart += (Library.get(`{k.kind}_Run`).info.Feet - 0.5) * carriedOf(pace) -- it leaps off both feet
+	end
+	return apart
+end
+
 -- Two legs. Returns how much of the posture is locomotion.
 local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boolean, pace: Pace, p: Posture.Posture, tuned: boolean?): number
 	local moving = pace.moving
@@ -125,7 +137,7 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	Clip.sample(clipOf(k, s, "Run", mirror, tuned), body, run)
 	Posture.blend(walk, run, pace.run, walk, 1, 12)
 	-- the weapon is only carried off the fight when running ahead, and only then the other hand may let go of it
-	local carried = pace.run * smooth(pace.ahead * 1.4 - 0.3)
+	local carried = carriedOf(pace)
 	Posture.blend(walk, run, carried, walk, 13, 26)
 	Posture.blend(walk, run, carried, walk, 37, 38)
 	Posture.blend(p, walk, moving, p, 1, 26)
@@ -141,11 +153,10 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 		walking, running = Library.tuned("Move_Walk") or walking, Library.tuned("Move_Run") or running
 	end
 	local lift = if k.kind then moving else math.min(1, pace.speed / 1.2)
-	local apart, raise = 0.5 - 0.22 * pace.aside, 0
+	local apart, raise = apartOf(k, pace), 0
 	if k.kind then
 		local slow, fast = Library.get(`{k.kind}_Walk`).info.Step, Library.get(`{k.kind}_Run`).info.Step
 		raise = slow + (fast - slow) * pace.run
-		apart += (Library.get(`{k.kind}_Run`).info.Feet - 0.5) * carried -- it leaps off both feet
 	end
 	local time = pace.stance / pace.cadence -- seconds a foot stands
 	for _, g in k.legs do
@@ -208,6 +219,28 @@ function Gait.knuckles(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace,
 		-- in the air the fist hangs back from the wrist
 		Skeleton.plant(arm, p, trunk, hand, CFrame.Angles(0, -home.HandYaw * arm.side - s.turn * time * z, 0) * CFrame.Angles(Skeleton.BACK - 0.6 * up, 0, 0))
 	end
+end
+
+local beats: { [string]: number } = {}
+-- Where in the cycle (0..1) each limb that carries the body comes down on the ground. The table is used again.
+function Gait.beats(k: Skeleton.Skeleton, s: State): { [string]: number }
+	table.clear(beats)
+	if s.missing.LeftLeg or s.missing.RightLeg then
+		return beats -- it hops or drags itself
+	end
+	local pace = Gait.pace(k, s.vel, s.turn)
+	beats.RightLeg, beats.LeftLeg = 0, (1 - apartOf(k, pace)) % 1
+	if k.kind and Library.get(`{k.kind}_Idle`).info.HandZ then
+		local slow, fast = Library.get(`{k.kind}_Walk`).info, Library.get(`{k.kind}_Run`).info
+		local first = slow.Lead + (fast.Lead - slow.Lead) * pace.run
+		if not s.missing.RightArm then
+			beats.RightArm = first % 1
+		end
+		if not s.missing.LeftArm then
+			beats.LeftArm = (first + slow.Pair + (fast.Pair - slow.Pair) * pace.run) % 1
+		end
+	end
+	return beats
 end
 
 -- One leg. Hop_Cycle has three stretches: landing, bending and pushing off, flight. Which one it is in, and how far, is

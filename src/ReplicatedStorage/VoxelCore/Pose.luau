@@ -69,6 +69,9 @@ export type Kit = {
 	body: any?, -- Integrity.Plan
 	STRIDE: number, -- studs per gait cycle
 	fall: number?, -- seconds of the pose of action "Death"; nil: the dead are left to physics at once
+	-- For eye and ear only: where in the gait cycle (0..1) each limb comes down on the ground, and the second of an action in
+	-- which the body's whole weight does.
+	beats: ((State) -> { [string]: number })?, crash: ((Action) -> number?)?,
 	-- Optional, replaces STRIDE: radians the gait advances while the body moves by `move` (body frame, studs) and turns.
 	gait: ((state: State, move: Vector3, turn: number, dt: number) -> number)?,
 	CORE_REGION: number,

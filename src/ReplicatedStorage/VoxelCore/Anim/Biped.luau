@@ -22,6 +22,7 @@ export type Animator = {
 	gait: ((State, Vector3, number, number) -> number)?,
 	STRIDE: number, shift: number?, -- studs by which bones are moved besides being turned, in all
 	fall: number?, -- seconds a dying body is posed before physics takes over
+	beats: ((State) -> { [string]: number })?, crash: ((Pose.Action) -> number?)?, -- see Pose.Kit
 }
 
 local MOVED = 0.55 -- leg lengths the pelvis is moved at most, in all
@@ -83,8 +84,26 @@ function Biped.new(spec: Spec): Animator
 		return locals, if #s.supports > 0 then low else 0, grips
 	end
 
+	-- Second in which a monster's weight comes down on the ground in this action.
+	local function crash(a: Pose.Action): number?
+		local name = if a.kind == "Attack" then `{a.weapon}_{a.move}` elseif a.kind == "Death" then `{k.kind}_Death` else nil
+		if not k.kind or not name or not Library.own(name) then
+			return nil
+		end
+		local down = Library.get(name).info.Down
+		if not down or a.kind == "Death" then
+			return down
+		end
+		local struck = a.startup + Weapons.get(a.weapon).moves[a.move :: string].active
+		return struck + (down - 2) * (a.duration - struck)
+	end
+
 	return {
 		animate = animate,
+		beats = function(s: State): { [string]: number }
+			return Gait.beats(k, s)
+		end,
+		crash = crash,
 		gait = function(state: State, _move: Vector3, _turn: number, dt: number): number
 			return Gait.advance(k, state.vel, state.turn, dt)
 		end,
