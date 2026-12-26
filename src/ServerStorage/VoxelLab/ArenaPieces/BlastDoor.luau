@@ -6,7 +6,7 @@ return {
 	},
 	moves = {
 		Upper = { by = { 0, 10.5, 0 } },
-		Lower = { by = { 0, -10.6, 0 } },
+		Lower = { by = { 0, -12.6, 0 } },
 	},
 	parts = {
 		{ name = "JambLeft", shape = "Block", size = { 1.6, 20.2, 1.8 }, cf = { -8.6, 10.1, -0.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal" },

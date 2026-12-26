@@ -30,6 +30,7 @@ ground, front to -Z, which is into the arena.
 - **Whatever slides into a wall** needs room in it: its own module's wall, not that of the neighbour, where there may be a window or a door. Nothing of a
   leaf sticks out of its outline (`P_Doors_Test` looks for it with rays over the whole way). `HallDock` has two leaves to each side for that reason,
   `BlastDoor` opens up and down, the bars of `FortGate` sink into the ground. Only the bars of the Colosseum look out over their gate when they are up.
+  Bodies pass after 1.5 of 2 seconds, so what sinks has farther to go than its own height.
 - **Everything flat has its own height**, or it flickers (`P_Sign_Test`): paint on the ground up to 0.055, plates of the traps from 0.06 to 0.115, the
   teeth of the sign of danger at 0.13.
 

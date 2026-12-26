@@ -5,7 +5,7 @@ return {
 	points = {
 	},
 	moves = {
-		Grille = { by = { 0, -19.1, 0 } },
+		Grille = { by = { 0, -25, 0 } },
 	},
 	parts = {
 		{ name = "PierLeft", shape = "Block", size = { 6, 25, 7 }, cf = { -10.6, 12.5, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate", solid = true },

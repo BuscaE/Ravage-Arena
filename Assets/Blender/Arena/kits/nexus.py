@@ -117,7 +117,7 @@ def blast_door():
         p.box("UpperBrace" + name, (1.2, 8.2, 1.4), (side * 4.6, 14.7, 1.4), PLATE, "Metal", rotation=turn("Z", side * -30), group="Upper")
         p.box("LowerBrace" + name, (1.2, 8.2, 1.4), (side * 4.6, 4.7, 1.4), PLATE, "Metal", rotation=turn("Z", side * 30), group="Lower")
     p.moves["Upper"] = {"by": (0, 10.5, 0)}
-    p.moves["Lower"] = {"by": (0, -10.6, 0)}
+    p.moves["Lower"] = {"by": (0, -12.6, 0)}  # farther than it needs: bodies pass before the way is done (GateMotion.PASS)
     p.finish()
 
 

@@ -158,6 +158,32 @@ return function(t)
 		end)
 	end
 
+	t.test("doors: as soon as bodies pass, nothing stands in the middle of the opening any more", function()
+		local done, told = {}, {}
+		for _, name in ARENAS do
+			for _, e in (require((Lab.Arenas :: any)[name]) :: any).entrances do
+				if done[e.piece] then continue end
+				done[e.piece] = true
+				local wide = if e.kind == "Gate" then 11 else 3.5 -- two side by side, or one alone
+				local least = 0 -- how far something still reaches into the way
+				for _, p in ArenaPiece.build(e.piece, CFrame.identity):GetDescendants() do
+					local move = if p:IsA("BasePart") then moveOf(p) else nil
+					if not move then continue end
+					local bars = (p.Parent :: Instance).Name == "Grille"
+					local share = if bars then GateMotion.height(true, GateMotion.PASS) / GateMotion.LIFT else GateMotion.leaf(true, GateMotion.PASS)
+					local cf, s = HazardMotion.moved(move, share) * (p :: BasePart).CFrame, (p :: BasePart).Size / 2
+					local x = math.abs(cf.RightVector.X) * s.X + math.abs(cf.UpVector.X) * s.Y + math.abs(cf.LookVector.X) * s.Z
+					local y = math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z
+					local across, along = wide / 2 - (math.abs(cf.Position.X) - x), math.min(cf.Position.Y + y, 7 - (cf.Position.Y - y))
+					least = math.max(least, math.min(across, along))
+				end
+				expect.truthy(least <= 0.1, `{e.piece}: something stands {least} in the way after {GateMotion.PASS} s`)
+				table.insert(told, e.piece)
+			end
+		end
+		return table.concat(told, " ")
+	end)
+
 	t.test("doors: a leaf that goes into the recess of the next door is found", function()
 		local built = build("Nexus", 1)
 		local gate
