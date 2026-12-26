@@ -669,17 +669,22 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 	if not f or not f.alive or f.state.action or not weapons then
 		return false
 	end
-	local weaponId, hand = f.state.weapon, f.state.hand
-	local weapon = weaponId and weapons.all[weaponId]
-	local move = weapon and weapon.moves[moveName]
-	if not move or not hand then
-		return false
+	local weaponId = f.state.weapon
+	local limbs: { [string]: boolean }, legs = {}, 0
+	for name, limb in f.kit.limbs or {} do
+		limbs[name] = not f.state.missing[name]
+		legs += if limb.kind == "Leg" and limbs[name] then 1 else 0
+	end
+	-- by the rule of the server; whether the meter is full it will say itself
+	local weapon, move, limb = CombatState.choose(moveName, { alive = true, limbs = limbs, weapon = weaponId, hand = f.state.hand, natural = f.kit.natural, charged = true })
+	if not weapon or not move or (weapon.hands == 0 and legs < 2) then
+		return false -- a kick on the only leg is a leap, and that begins with the server's word
 	end
 	local growth = f.growth -- the server corrects the aim of a grown weapon's blows
-	local held = growth and growth.weapon == weaponId and weapon.moves[growth.move]
+	local held = growth and growth.weapon == weapon.id and weapon.moves[growth.move]
 	local grow = held and held.ultimate
 	local action = {
-		id = 0, kind = "Attack", weapon = weaponId, move = moveName, limb = hand,
+		id = 0, kind = "Attack", weapon = weapon.id, move = move.id, limb = limb,
 		pitch = math.clamp(pitch + (if grow and grow.kind == "Grow" then grow.aim else 0), move.arc.pitchMin, move.arc.pitchMax),
 		startup = move.startup, duration = move.startup + move.active + move.recovery,
 	}

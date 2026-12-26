@@ -470,7 +470,6 @@ local function attack(move: string)
 		return
 	end
 	local seq = send("Attack", index)
-	-- Kicks are not predicted: only the held weapon's moves are.
 	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow(), seq)
 end
 
