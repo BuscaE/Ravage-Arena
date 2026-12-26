@@ -4,12 +4,12 @@ from . import Clip, merged
 from .stances import SPEAR as IDLE
 from .stances import breathing
 
-# The near shoulder against the iron, low, and the spear drawn back level at the hip, its point beside the rim: there the
-# wall ends.
+# Sat back on the rear foot behind the iron and looking out beside it, on the side of the spear: that lies low and level at the
+# hip, and there the wall ends.
 GUARD = merged(IDLE, dict(
-    hips=(0.0, -0.17, 0.0), hips_r=(-38, 6, 1), chest=(-22, 8, 0), head=(0, 6, 0),
-    R=(0.16, -0.54, 0.16), RE=44, RB=(-3, 4, "R"), L=(-0.14, -0.60, 0.20), LE=-100, LT=150,
-    RF=(0.14, -0.36, 48, 6), LF=(0.08, 0.31, 4)))
+    hips=(0.14, -0.18, -0.15), hips_r=(-14, 2, 2), chest=(-9, 6, 1), head=(0, 6, 0),
+    R=(0.06, -0.56, 0.20), RE=40, RB=(0, 2, "R"), L=(-0.14, -0.60, 0.20), LE=-100, LT=150,
+    RF=(0.17, -0.38, 48, 0), LF=(0.04, 0.31, 4)))
 
 # Drawn in, a step, and the whole man behind it. The spear stays out of the way: its turn comes after.
 BASH = [
