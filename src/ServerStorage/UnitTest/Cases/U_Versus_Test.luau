@@ -3,7 +3,7 @@ return function(t)
 	local expect = t.expect
 	local Modes = game:GetService("ServerStorage").VoxelLab.Modes
 	local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
-	local Duel, FreeForAll, Tally = require(Modes.Duel), require(Modes.FreeForAll), require(Modes.Tally)
+	local Course, Duel, FreeForAll, Tally = require(Modes.Course), require(Modes.Duel), require(Modes.FreeForAll), require(Modes.Tally)
 	local DT = 1 / 20
 
 	-- count players in a match of this mode and format, with bodies as PlayerBinding gives them.
@@ -150,6 +150,19 @@ return function(t)
 		W.phase("Fight"); W.fall(1, 2); W.run(0.1); expect.equal(W.course.state.won, 2); W.phase("Fight"); expect.equal(W.course.state.round, 3)
 		W.fall(1, nil); local o = W.finish(); expect.equal(o.why, "Goal"); expect.equal(o.winner, 2); expect.equal(W.tally.entries[2].rounds, 2); expect.equal(W.tally.entries[1].rounds, 1)
 		W = match("Duel", "Five", 2); for _ = 1, 2 do W.phase("Fight"); W.fall(1, 2); W.run(0.1) end; expect.equal(W.course.state.phase, "Round"); W.phase("Fight"); W.fall(1, 2); expect.equal(W.finish().winner, 2)
+	end)
+
+	t.test("nobody is in a fight against others before they see it; and nobody can hold it up for good", function()
+		for mode, course in { Duel = Duel, FreeForAll = FreeForAll } do
+			local W = match(mode, if mode == "Duel" then "Three" else "Kills", 2)
+			W.run(1); W.players[2].blind = true; W.run(course.READY + 1); expect.equal(W.course.state.phase, "Ready", mode); expect.equal(W.safe(1), true); expect.equal(W.awake, false)
+			W.players[2].blind = false; W.run(0.1); expect.equal(W.course.state.phase, "Fight", mode)
+			W = match(mode, if mode == "Duel" then "Three" else "Kills", 2)
+			W.run(1); W.players[1].blind = true; local began = W.clock; W.phase("Fight"); local waited = W.clock - began
+			expect.truthy(waited < course.READY + Course.WAIT + 0.1 and waited > course.READY + Course.WAIT - 1.2, `{mode}: {waited} s`)
+			W = match(mode, if mode == "Duel" then "Three" else "Last", 2) -- who leaves while the others wait for them
+			W.run(1); W.players[2].blind = true; W.run(course.READY + 1); W.leave(2); expect.equal(W.finish().winner, 1)
+		end
 	end)
 
 	t.test("duel: both fall in one step: the same round again, twice at most, then it counts for nobody and it still comes to an end", function()

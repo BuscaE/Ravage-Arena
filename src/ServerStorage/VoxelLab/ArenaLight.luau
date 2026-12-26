@@ -41,7 +41,7 @@ ArenaLight.LIGHTS = {
 	},
 	-- Under the ground there is no sun. What stands in for it comes weakly and almost straight down through the ceiling, which casts no
 	-- shadow, so that everybody still has one under his feet. The light one sees by falls from the lamps: cold pools with dark
-	-- between them. Six of ten burn (HallCeiling).
+	-- between them. Six of ten burn (HallCeiling). What stands between two pools is painted lighter instead (pillars, pumps).
 	Underground = {
 		air = {
 			ClockTime = 12.5, GeographicLatitude = 18,

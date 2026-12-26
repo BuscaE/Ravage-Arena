@@ -28,6 +28,7 @@ local ROUND = 135 -- seconds a round may take with everything round it
 local FREE, FALLS = 150, 3
 local APART = 6 -- studs between capsule and body that are more than the line explains
 local APART_FOR = 1 -- seconds they may be so far apart
+local STAYS, FARTHER = 2.5, 18 -- studs a body may move before the fight begins, and that lie at least between any two when it does
 
 type Fall = { who: string, at: number, back: number?, hurt: boolean, distance: number? }
 
@@ -107,6 +108,26 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local worst: { [string]: number } = {} -- by phase: the longest a capsule was away from its body
 	local farthest = 0
 	local path: { string } = {}
+	local places: { [Player]: Vector3 } = {} -- where each stood soon after Ready had begun
+	local strayed, nearest = 0, math.huge
+	local function starting(at: string, seconds: number)
+		if at ~= "Ready" or seconds < 0.7 then
+			return
+		end
+		local list: { Vector3 } = {}
+		for _, player in Players:GetPlayers() do
+			local fighter = binding:fighterOf(player)
+			if fighter and fighter.status.alive then
+				local here = fighter.character.now.frame.Position * Vector3.new(1, 0, 1)
+				places[player] = places[player] or here
+				strayed = math.max(strayed, (here - places[player]).Magnitude)
+				for _, other in list do
+					nearest = math.min(nearest, (here - other).Magnitude)
+				end
+				table.insert(list, here)
+			end
+		end
+	end
 	local frames: { number } = {} -- while a match runs
 	RunService.Heartbeat:Connect(function(dt: number)
 		local now, at = os.clock(), phase()
@@ -117,7 +138,9 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			table.insert(path, string.format("%s %.1f", at, now - began))
 			last, since = at, now
 			table.clear(wholeAt)
+			table.clear(places)
 		end
+		starting(at, now - since)
 		local safe = at == "Ready" or at == "Round" or at == "Over" or at == "Results" or at == "Gather" or at == "Hall"
 		for _, player in Players:GetPlayers() do
 			local fighter = binding:fighterOf(player)
@@ -498,6 +521,10 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	for at, seconds in worst do
 		longest = math.max(longest, seconds)
 		table.insert(late, string.format("%s %.1f s", at, seconds))
+	end
+	if nearest < math.huge then
+		check("before a fight everybody stays where they are, far from the others", strayed <= STAYS and nearest >= FARTHER,
+			string.format("moved %.1f studs at most, never nearer than %.0f", strayed, nearest))
 	end
 	check("capsule and body stay together", longest < APART_FOR, string.format("longest apart: %s; farthest %.0f studs", if #late > 0 then table.concat(late, ", ") else "never", farthest))
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)

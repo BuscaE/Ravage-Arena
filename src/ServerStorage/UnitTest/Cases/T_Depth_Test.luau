@@ -162,11 +162,11 @@ return function(t)
 
 	t.test("depth: an arm of the Ravager is never gone with one blow, and after three to five at the same place it is", function()
 		local rows = {}
-		for _, case in { { "Slash", 1, 0 }, { "Slash", -2, -0.3 }, { "Backslash", -2, 0 } } do
+		for _, case in { { "Slash", 1, 0 }, { "Slash", -2, -0.3 }, { "Backslash", -2, 0 }, { "Swing", -1, 0 }, { "Swing", 2, -0.3 } } do
 			local folder = Instance.new("Folder"); folder.Parent = workspace
 			local arena = Arena.new(folder, { looseCubes = false })
 			local home, there = CFrame.new(case[2], 0, 0), CFrame.new(0, 0, -5) * CFrame.Angles(0, math.pi, 0)
-			local a = arena:spawn({ kit = Kit.get("Player"), frame = home, weapon = "Longsword" })
+			local a = arena:spawn({ kit = Kit.get("Player"), frame = home, weapon = if case[1] == "Swing" then "Hammer" else "Longsword" })
 			local v = arena:spawn({ kit = Kit.get("Ravager"), frame = there })
 			a.character.drive = function() return home, 0 end
 			v.character.drive = function() return there, 0 end
@@ -184,8 +184,8 @@ return function(t)
 			arena:clear(); folder:Destroy()
 		end
 		local row = table.concat(rows, " ")
-		for _, blows in rows do expect.truthy(blows >= 3 and blows <= 5, row) end
-		return row
+		for i, blows in rows do expect.truthy(if i <= 3 then blows >= 3 and blows <= 5 else blows >= 2 and blows <= 3, row) end
+		return `sword and hammer: {row}`
 	end)
 
 	t.test("depth: a Ravager is worn down by a sword, not cut in two with the first blow", function()

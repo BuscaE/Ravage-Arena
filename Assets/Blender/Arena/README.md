@@ -27,7 +27,8 @@ ground, front to -Z, which is into the arena.
 - **Named points** are lit by `ArenaLight.points`: `Flame`, `Lamp...`, `Glow...`, `Smoke...`, `Shine`. The hazards use `Mouth`, `Leak` and `Nozzle`.
 - **Spikes and stakes** stand where `HazardMotion.SPIKE` and `STAKE` say, because the server harms there. After a change of those numbers build `Spikes` and
   `SpikePit` again.
-- **What is painted on the ground** ends below 0.1: the sign of danger lies at 0.13 (`P_Sign_Test`).
+- **Everything flat has its own height**, or it flickers (`P_Sign_Test`): paint on the ground up to 0.055, plates of the traps from 0.06 to 0.115, the
+  teeth of the sign of danger at 0.13.
 
 ## Colours that mean something
 
@@ -57,3 +58,6 @@ To see a layout without Studio, from exactly the parts the game builds (the ligh
 OUT=<folder> bash view.sh Nexus TheGrid 4 0.5 plan,eye --cast "Player:Longsword:0,16,10; Colossus::0,-26,180"
 WITHOUT=HallCeiling ...                          # leaves a piece out, to look in from above
 ```
+
+Under a roof no sky may show: `find_sky.py` searches for it with rays. And there the engine lights the shade with `Ambient`, not with `OutdoorAmbient`;
+`measure_wounds.py` reckons with that. What stands between two lamps of the Underground is painted lighter than the rest.

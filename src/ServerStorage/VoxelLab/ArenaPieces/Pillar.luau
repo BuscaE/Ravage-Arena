@@ -13,9 +13,7 @@ return {
 		{ name = "Claw1", shape = "Block", size = { 0.28, 3.2, 0.2 }, cf = { -1.5, 6.1, -3.48, 0.98769, 0.15643, 0, -0.15643, 0.98769, 0, 0, 0, 1 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
 		{ name = "Claw2", shape = "Block", size = { 0.28, 3.5, 0.2 }, cf = { -0.6, 6.65, -3.48, 0.98769, 0.15643, 0, -0.15643, 0.98769, 0, 0, 0, 1 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
 		{ name = "Claw3", shape = "Block", size = { 0.28, 3, 0.2 }, cf = { 0.3, 5.8, -3.48, 0.98769, 0.15643, 0, -0.15643, 0.98769, 0, 0, 0, 1 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
-		{ name = "Claw4", shape = "Block", size = { 0.2, 2.9, 0.28 }, cf = { 3.48, 6.15, 0.6, 1, 0, 0, 0, 0.98481, -0.17365, 0, 0.17365, 0.98481 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
-		{ name = "Claw5", shape = "Block", size = { 0.2, 3.4, 0.28 }, cf = { 3.48, 5.9, 1.5, 1, 0, 0, 0, 0.98481, -0.17365, 0, 0.17365, 0.98481 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
+		{ name = "Claw4", shape = "Block", size = { 0.2, 3.3, 0.28 }, cf = { 3.48, 6.05, 1.1, 1, 0, 0, 0, 0.98481, -0.17365, 0, 0.17365, 0.98481 }, color = { 52, 44, 46 }, material = "SmoothPlastic" },
 		{ name = "StoneA", shape = "Block", size = { 0.3, 1.6, 3 }, cf = { -3.45, 6.4, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 148, 138, 130 }, material = "SmoothPlastic" },
-		{ name = "StoneB", shape = "Block", size = { 2.8, 1.6, 0.3 }, cf = { 1, 6, 3.45, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 76, 70, 73 }, material = "SmoothPlastic" },
 	},
 }

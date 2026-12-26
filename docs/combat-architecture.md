@@ -164,6 +164,8 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
   `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
 - With a leg lost it is refused ("needs all legs").
+- It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
+  while it is in the air becomes `Dropped`, and then `Knockdown`.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
