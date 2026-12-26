@@ -210,7 +210,11 @@ services.Workspace = workspaceInstance
 
 local Random_ = {}
 Random_.__index = Random_
-function Random_.new(seed) return setmetatable({ s = (seed or 1) % 2147483647 + 1 }, Random_) end
+function Random_.new(seed)
+	local r = setmetatable({ s = (seed or 1) % 2147483647 + 1 }, Random_)
+	for _ = 1, 5 do r:next() end -- up to there neighbouring seeds give nearly the same numbers; those of the engine do not
+	return r
+end
 function Random_:next() self.s = (self.s * 48271) % 2147483647; return self.s / 2147483647 end
 function Random_:NextNumber(a, b) local u = self:next(); return if a then a + (b - a) * u else u end
 function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next() * (b - a + 1))) end
