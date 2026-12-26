@@ -166,16 +166,17 @@ function Hazards.step(self: Hazards)
 	debug.profilebegin("Hazards")
 	local world = io(self, clock(self))
 	for _, trap in self.traps do
-		local near = false
-		if trap.when == "Near" and not trap.began and not trap.asleep then
-			for _, area in trap:areas() do
+		local kind, resting = trap.kind, trap.began == nil
+		local go = trap.when == "Round"
+		if resting and not trap.asleep and world.now >= trap.next then
+			for _, area in if trap.when == "Near" then trap:areas() else {} do
 				for _, f in world.bodies do
-					near = near or Trap.gap(area, f.character.now.frame.Position) < 0
+					go = go or Trap.gap(area, f.character.now.frame.Position) < 0
 				end
 			end
+			go = go and not (kind.waits and kind.waits(trap, world))
 		end
-		local kind, resting = trap.kind, trap.began == nil
-		local entered = trap:step(world.now, near)
+		local entered = trap:step(world.now, go)
 		for _, state in entered do
 			if kind.enter then
 				kind.enter(trap, state, world)
@@ -201,6 +202,9 @@ function Hazards.danger(self: Hazards, position: Vector3, radius: number, second
 	local now = clock(self)
 	local worst: Danger? = nil
 	for _, trap: Trap.Trap in self.traps do
+		if trap:far(position, radius) then
+			continue
+		end
 		local due = trap:due(now)
 		if not due and (trap.began or trap.gone or trap.when == "Struck") then
 			continue -- it is over, or nothing happens unless somebody breaks it

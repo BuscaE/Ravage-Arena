@@ -189,6 +189,82 @@ return function(t)
 		return table.concat(out, ", ")
 	end)
 
+	t.test("stone: it crushes who stands under it and nobody at the rim", function()
+		local out = {}
+		for _, kit in { "Player", "Brute", "Stalker", "Ravager", "Colossus" } do
+			local s = stage({ { id = "f", kind = "FallingStone", at = CFrame.identity, size = Vector3.new(7, 7, 7) } }, { { kit, CFrame.new(0.4, 0, 0.3) }, { "Player", CFrame.new(5, 0, 0) } })
+			local f, near = s.bodies[1], s.bodies[2]
+			local before = f.character.structure.grid.count
+			s.untilState(s.hazards.traps[1], "Activation")
+			s.run(1.3)
+			local lost = before - f.character.structure.grid.count
+			expect.truthy(lost > 40, `{kit} {lost}`); expect.equal(s.lost[near], 0)
+			if kit == "Player" then expect.equal(f.status.alive, false) elseif kit == "Colossus" then expect.equal(f.status.alive, true) end
+			table.insert(out, `{kit} {lost} of {before} {if f.status.alive then "lives" else f.status.cause}`)
+			s.done()
+		end
+		return table.concat(out, ", ")
+	end)
+
+	t.test("gate: it tears whoever stands on it a little and throws them to their side, and does not come up under a giant", function()
+		local grille = { id = "g", kind = "RingGate", at = CFrame.identity, size = Vector3.new(16, 8, 1.6) }
+		local s = stage({ grille }, { { "Player", CFrame.new(1, 0, 0.3) }, { "Brute", CFrame.new(-4, 0, -0.4) }, { "Player", CFrame.new(4, 0, 4) } })
+		local a, b, far = s.bodies[1], s.bodies[2], s.bodies[3]
+		s.untilState(s.hazards.traps[1], "Activation")
+		s.run(1)
+		expect.truthy(s.lost[a] > 5 and s.lost[a] <= 90 and a.status.alive, `{s.lost[a]}`)
+		expect.truthy(s.lost[b] > 5 and b.status.alive, `{s.lost[b]}`); expect.equal(s.lost[far], 0)
+		local za, zb = a.character.now.frame.Position.Z, b.character.now.frame.Position.Z
+		expect.truthy(za > 1.9 and zb < -1.9, `{za}, {zb}: clear of it`)
+		local out = `{s.lost[a]} and {s.lost[b]} voxels, thrown to {za} and {zb}`
+		s.done()
+		s = stage({ grille }, { { "Colossus", CFrame.new(2, 0, 2) } })
+		s.run(12, nil, true)
+		expect.equal(s.hazards.traps[1].round, 0, "too heavy")
+		s.bodies[1].character.drive = function() return CFrame.new(0, 0, 9), 0 end
+		s.arena:step(DT)
+		s.run(0.1, nil, true)
+		expect.equal(s.hazards.traps[1].round, 1)
+		s.done()
+		return out
+	end)
+
+	-- Falls as a body will: with the ground gone from under its middle.
+	local function falling(f, trap, x, z)
+		local y, v = 0, 0
+		f.character.drive = function(dt)
+			local over = math.abs(x) < trap.size.X / 2 and math.abs(z) < trap.size.Z / 2
+			local ground = if over and #trap.kind.solid(trap) == 0 then -trap.size.Y else 0
+			v = if y > ground then v + 60 * dt else 0
+			y = math.max(math.min(y, 0) - v * dt, ground)
+			return CFrame.new(x, y, z), 0
+		end
+	end
+	t.test("pit: it takes the ground away, impales who falls, and nobody comes up again on their legs; the rim is safe", function()
+		local out = {}
+		for _, kit in { "Player", "Brute", "Stalker", "Ravager" } do
+			local s = stage({ { id = "p", kind = "SpikePit", at = CFrame.identity, size = Vector3.new(12, 7, 9) } }, { { kit, CFrame.new(0.6, 0, 0.8) }, { "Player", CFrame.new(7.4, 0, 0) } })
+			local f, near, trap = s.bodies[1], s.bodies[2], s.hazards.traps[1]
+			falling(f, trap, 0.6, 0.8)
+			expect.equal(#trap.kind.solid(trap), 1, "shut it is ground")
+			s.untilState(trap, "Activation")
+			expect.equal(#trap.kind.solid(trap), 0)
+			s.run(0.35)
+			expect.equal(s.lost[f], 0, "it falls")
+			local before = f.character.structure.grid.count
+			s.run(0.5)
+			local first = before - f.character.structure.grid.count
+			s.run(1.3)
+			expect.truthy(first > 20, `{kit} {first}`); expect.equal(f.status.alive, false, kit); expect.equal(s.died[f].what, "SpikePit")
+			expect.equal(s.lost[near], 0)
+			table.insert(out, `{kit} {first}, then {before - f.character.structure.grid.count} of {before} {f.status.cause}`)
+			s.untilState(trap, "Cooldown")
+			expect.equal(#trap.kind.solid(trap), 1)
+			s.done()
+		end
+		return table.concat(out, ", ")
+	end)
+
 	t.test("place: pieces, signs and what is solid; the pillar is the one that stands there already", function()
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local model = Instance.new("Model"); model.Parent = folder
