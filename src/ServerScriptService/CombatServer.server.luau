@@ -20,6 +20,7 @@ local Archetypes = require(Lab.AI.Archetypes)
 local Colosseum = require(Lab.Arenas.Colosseum)
 local Configure = require(Lab.Arenas.Configure)
 local Host = require(Lab.Modes.Host)
+local Records = require(Lab.Modes.Records)
 local Scene = require(Lab.Modes.Scene)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
@@ -116,7 +117,7 @@ local host: Host.Host? = nil
 if auto ~= "Free" then
 	local mode, difficulty = string.match(auto, "^(%a+):?(%a*)$")
 	host = Host.new({
-		arena = arena, scene = scene, net = net, remote = sessionRemote,
+		arena = arena, scene = scene, net = net, remote = sessionRemote, records = Records.open(),
 		auto = if SessionModel.mode(mode) then { kind = "open", mode = mode, difficulty = if difficulty ~= "" then difficulty else nil } else nil,
 	})
 	task.spawn(function()
@@ -167,6 +168,9 @@ binding = PlayerBinding.new({
 })
 if host then
 	host.binding = binding
+	game:BindToClose(function()
+		(host :: Host.Host):close()
+	end)
 end
 
 arena.listener = {

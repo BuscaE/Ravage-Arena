@@ -25,8 +25,8 @@ export type Io = {
 	arena: () -> (string, string), -- titles of the arena that stands and of its layout
 	course: (match: SessionModel.Match, io: Course.Io) -> Course.Course,
 	clean: () -> (), -- the match is over, and what it has left goes
-	-- Writes down how far somebody got, once, when the match ends for them. Returns their best wave and whether this is it.
-	record: ((match: SessionModel.Match, entry: Tally.Entry, wave: number) -> (number, boolean))?,
+	-- Writes down what somebody has done, once, when the match ends for them. Returns their best wave and whether this is it.
+	record: ((match: SessionModel.Match, entry: Tally.Entry, wave: number, won: boolean) -> (number, boolean))?,
 	warn: ((text: string) -> ())?,
 }
 type Seat = { role: SessionModel.Role, ready: boolean, vote: string, since: number, again: boolean }
@@ -217,12 +217,12 @@ end
 
 -- Match --------------------------------------------------------------------------------------------------------------
 -- The match is over for this one.
-local function finish(self: Session, id: number)
+local function finish(self: Session, id: number, won: boolean)
 	local match, entry, course = self.match, self.tally.entries[id], self.course
 	if match and entry and course and not self.done[id] then
 		local best, record = 0, false
 		if self.io.record then
-			best, record = self.io.record(match, entry, course.state.wave)
+			best, record = self.io.record(match, entry, course.state.wave, won)
 		end
 		self.done[id] = { best = best, record = record }
 	end
@@ -253,7 +253,7 @@ end
 
 local function toResults(self: Session, outcome: Course.Outcome)
 	for _, id in self.tally.order do
-		finish(self, id)
+		finish(self, id, id == outcome.winner)
 	end
 	self.results = {
 		why = outcome.why, wave = outcome.wave, winner = outcome.winner, seconds = self.io.now() - self.since, lines = linesOf(self, outcome.winner),
@@ -326,7 +326,7 @@ end
 local function leave(self: Session, id: number)
 	local was = self.seats[id]
 	if was and was.role == "In" and self.stage == "Match" then
-		finish(self, id)
+		finish(self, id, false)
 	end
 	local course = self.course
 	if self.seats[id] then
@@ -418,6 +418,15 @@ local function automatic(self: Session, ask: SessionModel.Ask)
 		self:ask(if queue[1] and queue[1].loaded then queue[1].id else first.id, ask)
 	elseif self.stage == "Gather" and #those(self, "In") >= modeOf(self.match :: SessionModel.Match).least then
 		load(self)
+	end
+end
+
+-- The server closes: what has been done so far counts.
+function Session.close(self: Session)
+	if self.stage == "Match" then
+		for _, id in self.tally.order do
+			finish(self, id, false)
+		end
 	end
 end
 

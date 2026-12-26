@@ -16,13 +16,16 @@ local Difficulty = require(script.Parent.Difficulty)
 local Duel = require(script.Parent.Duel)
 local Endless = require(script.Parent.Endless)
 local FreeForAll = require(script.Parent.FreeForAll)
+local Records = require(script.Parent.Records)
 local Scene = require(script.Parent.Scene)
 local Session = require(script.Parent.Session)
+local Tally = require(script.Parent.Tally)
 local Waves = require(script.Parent.Waves)
 
 export type Options = {
 	arena: any, scene: Scene.Scene, net: Instance, remote: RemoteEvent,
 	auto: SessionModel.Ask?, -- see Session.new
+	records: Records.Records,
 }
 type Asker = { tokens: number, at: number }
 type Fields = {
@@ -36,6 +39,7 @@ local Host = {}
 Host.__index = Host
 export type Host = typeof(setmetatable({} :: Fields, Host))
 
+local CLOSE = 25 -- seconds the engine gives a server that closes, less a few
 local RATE, BURST = 4, 8 -- asks per second of one client
 
 local function playerOf(id: number): Player?
@@ -223,6 +227,11 @@ function Host.new(options: Options): Host
 			options.scene:clean()
 			options.scene:mend()
 		end,
+		record = function(match: SessionModel.Match, entry: Tally.Entry, wave: number, won: boolean): (number, boolean)
+			return options.records:note(entry.id, {
+				mode = match.mode, difficulty = match.difficulty, wave = wave, kills = entry.kills, monsters = entry.monsters, won = won,
+			})
+		end,
 		warn = function(text: string)
 			warn(`[Session] {text}`)
 		end,
@@ -268,7 +277,16 @@ end
 
 -- Its client is running and listens.
 function Host.hears(self: Host, player: Player)
-	self.heard[player] = true
+	if not self.heard[player] then
+		self.heard[player] = true
+		self.options.records:load(player.UserId)
+	end
+end
+
+-- The server closes. Yields until what has been done is written.
+function Host.close(self: Host)
+	self.session:close()
+	self.options.records:finish(CLOSE)
 end
 
 function Host.forget(self: Host, player: Player)
