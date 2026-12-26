@@ -27,7 +27,10 @@ export type Plan = {
 	parts: { Part },
 	legsToWalk: number, -- working legs needed for normal movement; fewer = hop
 	legsToLive: number,
+	gaits: { [number]: Gait }?, -- by the number of working legs, for a body that does not hop
 }
+-- Limp: slower. Crawl: it drags itself. Kneel: it cannot leave its place.
+export type Gait = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel"
 type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number }
 -- Cells of separate paths that show a link to be strong enough. While all of them are there, it still is.
 export type Proofs = { [Bound]: { number } }
@@ -39,7 +42,7 @@ export type Status = {
 	limbs: { [string]: boolean }, -- every part by name, plates excepted: does it still work
 	plates: { [string]: boolean }, -- armour plates and shields by name: is it still on
 	arms: number, legs: number,
-	locomotion: "Normal" | "Hop" | "Dead",
+	locomotion: Gait | "Dead",
 	canKick: boolean,
 	integrity: { [string]: number }, -- fraction of each region that remains
 }
@@ -397,9 +400,11 @@ function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proof
 		cause = "LegsLost"
 	end
 	local alive = cause == nil
+	local gaits = body.plan.gaits
+	local gait: Gait = if gaits and gaits[legs] then gaits[legs] elseif legs >= body.plan.legsToWalk then "Normal" else "Hop"
 	return {
 		revision = grid.revision, alive = alive, cause = cause, limbs = limbs, plates = plates, arms = arms, legs = legs,
-		locomotion = if not alive then "Dead" elseif legs >= body.plan.legsToWalk then "Normal" else "Hop",
+		locomotion = if alive then gait else "Dead",
 		canKick = alive, integrity = integrity,
 	}
 end
