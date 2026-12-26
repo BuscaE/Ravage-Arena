@@ -127,6 +127,34 @@ return function(t)
 		close()
 	end)
 
+	t.test("shatter: a blade that is inside the body when it bursts still cuts what it had touched, in the chunks", function()
+		local Attack = require(Core.Attack)
+		local Weapons = require(Core.Weapons)
+		local w, c, s, close = lab("Raider", true)
+		local voxels = s.grid.count
+		local spec = Weapons.get("Longsword")
+		local a = Attack.new(1, { roll = 0, height = 3.6, startAngle = 1.1, endAngle = -1.1 }, AT * CFrame.new(0, 0, 2.6))
+		a.boxes, a.profile = spec.boxes, spec.moves.Slash.profile
+		local touched = 0
+		repeat
+			local segments, done = a:advance(1 / 60)
+			w:sweep(a, segments)
+			local hits = (w.contacts[a] or {})[s]
+			touched = if hits then #hits.order else 0
+		until touched >= 10 or done
+		expect.truthy(touched >= 10, "the blade is in the body")
+		w:shatter(s, AT.Position + Vector3.yAxis * 3.6, Vector3.new(0, 0, -40))
+		local followed = 0
+		for _, hits in w.contacts[a] do followed += #hits.order end
+		expect.equal(followed, touched, "no contact lost")
+		local destroyed = 0
+		for _, r in w:commit(a) do destroyed += r.destroyed; expect.equal(r.stale, 0) end
+		expect.equal(destroyed, touched)
+		Support.check(w, voxels, 0.03)
+		close()
+		return `{touched} contacts`
+	end)
+
 	t.test("shatter: the clients get one message about the body and one about its death", function()
 		local Arena = require(Lab.Arena)
 		local Replicator = require(Lab.Net.Replicator)
