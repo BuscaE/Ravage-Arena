@@ -58,6 +58,15 @@ local STUMBLE_SPEED = 8 -- studs/s of shove from which a flying hopper also land
 local KICK_HEIGHT = 0.45
 local STRAIGHTEN = 1.75 -- studs/s at which the leg straightens out of a load that was given up
 
+-- A roll: seconds and studs in all, and between which action times nothing can hit the body (the arena tests that at the
+-- instant the attacker saw). Everybody rolls the same.
+Locomotion.ROLL = table.freeze({ time = 0.55, distance = 7, evadeFrom = 0.06, evadeTo = 0.3 })
+-- Its speed: full after PUSH_OFF seconds, held until OVER (the body is over its shoulder), then eased down to RISING studs/s,
+-- the pace at which the feet take over, so that a roll runs on into a walk instead of stopping dead.
+local PUSH_OFF, OVER, RISING = 0.05, 0.26, 3
+local ROLL_REST = Locomotion.ROLL.time - OVER
+local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER - PUSH_OFF / 2 + ROLL_REST / 2)
+
 local HUMAN: Params = {
 	walk = 12, accel = 60, brake = 75, turn = 14, back = 0.7, side = 0.85,
 	load = 0.14, flight = 0.32, land = 0.1, speed = 9.6, height = 0.75,
@@ -101,11 +110,64 @@ function Locomotion.yawOf(look: Vector3, fallback: number): number
 	return if look.X * look.X + look.Z * look.Z > 1e-8 then math.atan2(-look.X, -look.Z) else fallback
 end
 
+-- World direction of a yaw as Pose.Action gives it: seen from a body with this facing, 0 = backwards, positive = to its left.
+function Locomotion.direction(facing: number, yaw: number): Vector3
+	return Vector3.new(math.sin(facing - yaw), 0, math.cos(facing - yaw))
+end
+
+-- The other way round: the Action.yaw of a world direction.
+function Locomotion.bearing(facing: number, direction: Vector3): number
+	return (facing - math.atan2(direction.X, direction.Z) + math.pi) % (2 * math.pi) - math.pi
+end
+
+-- How far a roll has carried the body `t` seconds after its start (studs), and how fast it goes then (studs/s). Whoever
+-- moves, checks or draws a roll uses this: nothing before the start, the whole distance after the end.
+function Locomotion.roll(t: number): (number, number)
+	if t <= 0 then
+		return 0, 0
+	elseif t < PUSH_OFF then
+		return ROLL_SPEED * t * t / (2 * PUSH_OFF), ROLL_SPEED * t / PUSH_OFF
+	elseif t < OVER then
+		return ROLL_SPEED * (t - PUSH_OFF / 2), ROLL_SPEED
+	elseif t < Locomotion.ROLL.time then
+		local s = (t - OVER) / ROLL_REST
+		local slowed = ROLL_SPEED - RISING
+		return ROLL_SPEED * (OVER - PUSH_OFF / 2) + ROLL_REST * (ROLL_SPEED * s - slowed * (s ^ 3 - s ^ 4 / 2)),
+			ROLL_SPEED - slowed * s * s * (3 - 2 * s)
+	end
+	return Locomotion.ROLL.distance, 0
+end
+
+-- An action that carries the body by itself, whatever the legs want, and holds its facing: a roll, or a dash through the
+-- active window of its move. Studs covered at action time t, the speed then, and whether it is carrying the body.
+function Locomotion.carried(action: Pose.Action?, t: number): (number, number, boolean)
+	if not action then
+		return 0, 0, false
+	elseif action.kind == "Roll" then
+		local at, speed = Locomotion.roll(t)
+		return at, speed, t < Locomotion.ROLL.time
+	elseif action.kind == "Attack" then
+		local weapon = Weapons.all[action.weapon]
+		local move = weapon and weapon.moves[action.move :: string]
+		local dash = move and move.ultimate
+		if move and dash and dash.kind == "Dash" then
+			local u = (math.min(t, action.stopAt or math.huge) - action.startup) / move.active
+			local under = u > 0 and u < 1 and t < (action.stopAt or math.huge)
+			return dash.distance * math.clamp(u, 0, 1), if under then dash.distance / move.active else 0, under
+		end
+	end
+	return 0, 0, false
+end
+
 -- What an action does to the feet: the share of the own speed that is left, and a forward speed it adds (two legs).
 -- Heavier weapons root their wielder more. A move's `lunge` is the studs it steps forward around the start of the blow.
 function Locomotion.combat(action: Pose.Action?, actionT: number): (number, number)
 	if not action or action.kind == "Death" then
 		return 1, 0
+	elseif action.kind == "Roll" then
+		return if actionT < Locomotion.ROLL.time then 0 else 1, 0 -- the roll itself moves the body, see carried
+	elseif action.kind == "Held" then
+		return 0, 0 -- whoever holds it decides where it is
 	end
 	local weapon = Weapons.all[action.weapon]
 	local heft = (weapon and weapon.heft) or 0.5
@@ -114,6 +176,8 @@ function Locomotion.combat(action: Pose.Action?, actionT: number): (number, numb
 	elseif action.kind == "Stagger" then
 		if action.move == "Draw" then
 			return 0.8, 0
+		elseif action.move == "Knockdown" then
+			return 0, 0
 		end
 		return if action.move == "Feint" then 0.85 else 0.35, 0
 	end
@@ -218,8 +282,25 @@ local function turnTo(s: State, face: number?, rate: number, h: number): number
 	return math.abs(d)
 end
 
+-- What is left of a shove carries the body for h seconds and dies away.
+local function pushed(s: State, h: number): Vector3
+	local left = math.exp(-KNOCK_DECAY * h)
+	local moved = s.knock * ((1 - left) / KNOCK_DECAY)
+	s.knock = if s.knock.Magnitude * left < 0.05 then Vector3.zero else s.knock * left
+	return moved
+end
+
+-- t: action time at the start of this slice; negative while the action has not begun.
 local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number, h: number): Vector3
-	local factor, lunge = Locomotion.combat(input.action, t)
+	local action = input.action
+	local covered = Locomotion.carried(action, t)
+	local reached, speed, carrying = Locomotion.carried(action, t + h)
+	if action and (carrying or reached > covered) then
+		local way = Locomotion.direction(s.yaw, if action.kind == "Roll" then action.yaw or 0 else math.pi)
+		s.velocity = way * (if carrying then math.min(speed, p.walk) else RISING) -- what the feet go on with
+		return way * (reached - covered) + pushed(s, h)
+	end
+	local factor, lunge = Locomotion.combat(action, math.max(t, 0))
 	turnTo(s, input.face, p.turn, h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
@@ -229,10 +310,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 	local braking = target.Magnitude < s.velocity.Magnitude or target:Dot(s.velocity) < 0
 	local before = s.velocity
 	s.velocity = approach(s.velocity, target, (if braking or lunge > 0 then p.brake else p.accel) * h)
-	local left = math.exp(-KNOCK_DECAY * h)
-	local moved = (before + s.velocity) * (h / 2) + s.knock * ((1 - left) / KNOCK_DECAY)
-	s.knock = if s.knock.Magnitude * left < 0.05 then Vector3.zero else s.knock * left
-	return moved
+	return (before + s.velocity) * (h / 2) + pushed(s, h)
 end
 
 -- One slice of a hop, never longer than what is left of the stage. Returns the travel and the time used.
@@ -374,11 +452,10 @@ function Locomotion.step(s: State, p: Params, input: Input, dt: number): Vector3
 		guard += 1
 		local h = math.min(Locomotion.STEP, dt - done)
 		local t = (input.actionT or 0) - dt + done -- actionT is the action's time at the end of this step
-		t = math.max(t, 0)
 		if s.mode == "Normal" then
 			moved += walk(s, p, input, wish, t, h)
 		else
-			local travel, used = hopping(s, p, input, wish, t, h)
+			local travel, used = hopping(s, p, input, wish, math.max(t, 0), h)
 			moved += travel
 			h = used
 		end

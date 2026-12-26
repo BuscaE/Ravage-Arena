@@ -294,6 +294,97 @@ return function(t)
 		expect.near(travel, 1.5, 0.35, "lunge")
 	end)
 
+	local function rolling(yaw, id)
+		return { id = id or 5, kind = "Roll", weapon = "", limb = "", pitch = 0, startup = 0, duration = Locomotion.ROLL.time, yaw = yaw }
+	end
+
+	t.test("roll: a quick start, a controlled end, and exactly its distance", function()
+		local ROLL = Locomotion.ROLL
+		expect.equal(ROLL.time, 0.55); expect.equal(ROLL.distance, 7)
+		expect.equal(Locomotion.roll(-1), 0); expect.equal(Locomotion.roll(0), 0)
+		expect.equal(Locomotion.roll(ROLL.time), ROLL.distance); expect.equal(Locomotion.roll(9), ROLL.distance)
+		local previous, top = 0, 0
+		for i = 1, 5500 do
+			local time = i / 10000
+			local at, speed = Locomotion.roll(time)
+			expect.truthy(at >= previous, "never backwards")
+			if time < ROLL.time - 1e-9 then expect.near((at - previous) * 10000, speed, 0.05, `speed is the slope at {time}`) end
+			previous, top = at, math.max(top, speed)
+		end
+		expect.near(select(1, Locomotion.roll(ROLL.time - 1e-7)), ROLL.distance, 1e-4, "arrives without a step")
+		expect.truthy(Locomotion.roll(0.1) > 1, "gone within a tenth of a second")
+		expect.truthy(Locomotion.roll(ROLL.evadeTo) > ROLL.distance * 0.6, "most of the way while nothing can hit")
+		local _, last = Locomotion.roll(ROLL.time - 1e-6)
+		expect.truthy(last < 4, `ends at {last} studs/s`)
+		return string.format("top speed %.1f studs/s, %.1f studs untouchable", top, Locomotion.roll(ROLL.evadeTo) - Locomotion.roll(ROLL.evadeFrom))
+	end)
+
+	t.test("roll: goes where its yaw says, whatever the keys and the camera do meanwhile, at any frame rate", function()
+		for facing = -3, 3 do
+			for _, case in { { 0, -FORWARD }, { math.pi, FORWARD }, { -math.pi / 2, RIGHT }, { math.pi / 2, -RIGHT } } do
+				local world = CFrame.Angles(0, facing, 0):VectorToWorldSpace(case[2])
+				expect.near((Locomotion.direction(facing, case[1]) - world).Magnitude, 0, 1e-5, "direction")
+				local d = (Locomotion.bearing(facing, world) - case[1] + math.pi) % (2 * math.pi) - math.pi
+				expect.near(d, 0, 1e-5, "and back")
+			end
+		end
+		local p = Locomotion.params("Player")
+		for _, hz in { 15, 30, 60, 144 } do
+			local s = Locomotion.new(0.4)
+			run(s, p, { wish = RIGHT, face = 0.4, mode = "Normal" }, 0.5, hz)
+			local travel, clock = Vector3.zero, 0
+			while clock < Locomotion.ROLL.time do
+				clock += 1 / hz
+				travel += Locomotion.step(s, p, { wish = RIGHT, face = 2.5, mode = "Normal", action = rolling(1.1), actionT = clock }, 1 / hz)
+				if clock < Locomotion.ROLL.time then expect.near(s.yaw, 0.4, 1e-6, "the body does not turn in a roll") end
+			end
+			-- the last frame may already hold a few steps of walking
+			local along = travel:Dot(Locomotion.direction(0.4, 1.1))
+			expect.near(along, Locomotion.ROLL.distance, 0.25, `{hz} Hz`)
+			expect.truthy((travel - Locomotion.direction(0.4, 1.1) * along).Magnitude < 0.6, `straight at {hz} Hz`)
+			local stop = run(s, p, { wish = Vector3.zero, mode = "Normal" }, 0.5, hz)
+			expect.truthy(stop.Magnitude < 0.6, `and then stands: {stop.Magnitude}`)
+		end
+	end)
+
+	t.test("dash: a move that dashes covers its distance in its active window, forward, and stops where it is stopped", function()
+		local Weapons = require(Core.Weapons)
+		local move = table.clone(Weapons.get("Katana").moves.Kesa)
+		move.ultimate = { kind = "Dash", distance = 9 }
+		Weapons.all.Katana.moves.Kesa, move = move, Weapons.all.Katana.moves.Kesa
+		local dash = Weapons.all.Katana.moves.Kesa
+		local ok, why = pcall(function()
+			local p = Locomotion.params("Player")
+			for _, case in { { nil, 9 }, { dash.startup + dash.active / 3, 3 } } do
+				local action = { id = 1, kind = "Attack", weapon = "Katana", move = "Kesa", limb = "RightArm", pitch = 0, startup = dash.startup, duration = 0.6, stopAt = case[1] }
+				local s, travel, clock = Locomotion.new(0), Vector3.zero, 0
+				for _ = 1, 40 do
+					clock += 1 / 60
+					local before = clock <= dash.startup
+					local d = Locomotion.step(s, p, { wish = RIGHT * 0, mode = "Normal", action = action, actionT = clock }, 1 / 60)
+					if before then expect.truthy(d.Magnitude < 0.3, "nothing before the window") end
+					travel += d
+				end
+				expect.near(-travel.Z, case[2], 0.35, "studs forward")
+			end
+		end)
+		Weapons.all.Katana.moves.Kesa = move
+		if not ok then error(why, 0) end
+	end)
+
+	t.test("knocked down or held, a body does not walk", function()
+		local p = Locomotion.params("Player")
+		for _, action in { { id = 1, kind = "Stagger", move = "Knockdown", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1.3 }, { id = 1, kind = "Held", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1, by = 2 } } do
+			local s, clock = Locomotion.new(0), 0
+			local travel = 0
+			for _ = 1, 30 do
+				clock += 1 / 60
+				travel += Locomotion.step(s, p, { wish = FORWARD, mode = "Normal", action = action, actionT = clock }, 1 / 60).Magnitude
+			end
+			expect.equal(travel, 0, action.kind)
+		end
+	end)
+
 	local function fighter(arena, kit, frame)
 		return arena:spawn({ kitName = kit, frame = frame, weapon = "Sword" })
 	end
