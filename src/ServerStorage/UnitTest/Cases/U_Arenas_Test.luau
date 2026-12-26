@@ -1,0 +1,441 @@
+-- What may be played: where bodies can walk, every rule of Check with a configuration that breaks just that one, and what
+-- Configure draws, two hundred times for every layout.
+return function(t)
+	local Lab = game:GetService("ServerStorage").VoxelLab
+	local Check = require(Lab.Arenas.Check)
+	local Configure = require(Lab.Arenas.Configure)
+	local Draw = require(Lab.Arenas.Draw)
+	local Grid = require(Lab.Arenas.Grid)
+	local Rotation = require(Lab.Arenas.Rotation)
+	local Colosseum = require(Lab.Arenas.Colosseum)
+	local expect = t.expect
+	local DEFINITIONS = { Colosseum, require(Lab.Arenas.Underground), require(Lab.Arenas.Nexus), require(Lab.Arenas.Wasteland) } -- every arena there is
+	local SEEDS = 200
+	local MAN, STALKER, GIANT = { radius = 1.1, heavy = false }, { radius = 2.6, heavy = false }, { radius = 3, heavy = true }
+	local HALF = CFrame.Angles(0, math.pi, 0)
+	local kinds = Lab.Hazards.Kinds
+	-- Kinds that a layout names and nobody has written yet count as spikes here; one test says which they are.
+	local function kind(name)
+		local file = kinds:FindFirstChild(name)
+		return if file then require(file) else { when = "Round" }
+	end
+
+	-- A hall 60 by 60 with a gate on either side; more: what is different.
+	local function door(id, at)
+		return {
+			id = id, kind = "Gate", at = at, width = 15, height = 19, piece = "Gate", room = "Chamber", behind = Vector3.new(17, 20, 25),
+			waiting = { { at = CFrame.new(0, 0, 14), large = true }, { at = CFrame.new(-4, 0, 12), large = false } },
+		}
+	end
+	local function hall(more)
+		local c = {
+			arena = "Test", layout = "Hall", title = "Hall", seed = 1, danger = 0.5, light = "Afternoon",
+			items = {}, obstacles = {}, ground = nil, traps = {}, trapSet = "Plain",
+			entrances = { door("A", CFrame.new(0, 0, 30)), door("B", HALF * CFrame.new(0, 0, 30)) }, closed = {},
+			starts = Draw.round({ CFrame.new(-6, 0, 6), CFrame.new(-10, 0, 1) }, 4), duel = { CFrame.new(0, 0, 8), HALF * CFrame.new(0, 0, 8) },
+			within = Draw.hall(60, 60), edge = "Fence",
+		}
+		for key, value in more or {} do c[key] = value end
+		return c
+	end
+	-- As ground that is too high to step on, because ground can have any size; less than 1.6 deep, nobody can stand on it.
+	local function wall(x, z, wide, deep, high)
+		return { at = CFrame.new(x, high or 12, z), size = Vector3.new(wide, high or 12, deep) }
+	end
+	local function floor(more)
+		local list = { { at = CFrame.identity, size = Vector3.new(120, 4, 120) } }
+		for _, slab in more or {} do table.insert(list, slab) end
+		return list
+	end
+	local function spikes(id, x, z, more)
+		local trap = { id = id, kind = "Spikes", at = CFrame.new(x, 0, z), size = Vector3.new(6, 2.6, 6), turn = 0 }
+		for key, value in more or {} do trap[key] = value end
+		return trap
+	end
+	local function rules(c, wish)
+		local w = { danger = 1, entrances = 1, largest = 3 }
+		for key, value in wish or {} do w[key] = value end
+		local found, says = {}, {}
+		for _, f in Check.faults(c, w, { kind = kind }) do
+			found[f.rule] = (found[f.rule] or 0) + 1
+			table.insert(says, `{f.rule}: {f.what}`)
+		end
+		return found, table.concat(says, "\n")
+	end
+	local function breaks(rule, c, wish)
+		local found, says = rules(c, wish)
+		expect.truthy(found[rule], `{rule} is not found; found: {says}`)
+		for name in found do expect.equal(name, rule, says) end
+		return says
+	end
+	local function passes(c, wish)
+		local _, says = rules(c, wish)
+		expect.equal(says, "")
+	end
+
+	-- Grid ------------------------------------------------------------------------------------------------------------
+	t.test("grid: round a wall, over a ramp, not up a step; what is free, what is reached", function()
+		local slope = math.atan2(5, 14)
+		local g = Grid.new(hall({ ground = floor({
+			wall(0, 0, 30, 2), -- across the middle
+			{ at = CFrame.new(-20, 5, -20), size = Vector3.new(14, 5, 14) }, -- a platform with a ramp towards +X
+			{ at = CFrame.new(-6, 2.5, -20) * CFrame.Angles(0, 0, -slope), size = Vector3.new(math.sqrt(14 * 14 + 25), 5, 10) },
+		}) }))
+		local from, to = Vector3.new(0, 0, 10), Vector3.new(0, 0, -8)
+		expect.equal(g:straight(from, Vector3.new(20, 0, 10), MAN), true)
+		expect.equal(g:straight(from, to, MAN), false)
+		local at, turns, last = from, 0, nil
+		for _ = 1, 200 do -- a body that goes where it is told
+			local next, there = g:way(MAN, at, to)
+			expect.equal(there, true)
+			local goal = next or to
+			if last and (goal - last).Magnitude > 0.5 then turns += 1 end
+			last = goal
+			local step = (goal - at) * Vector3.new(1, 0, 1)
+			at += if step.Magnitude > 0.5 then step.Unit * 0.5 else step
+			expect.truthy(math.abs(at.X) > 15 + 0.5 or math.abs(at.Z) > 1 + 0.5, `goes through the wall at {at}`)
+			if (at - to).Magnitude < 0.6 then break end
+		end
+		expect.truthy((at - to).Magnitude < 0.6, `ends at {at}`)
+		local studs = g:distance(MAN, from, to)
+		expect.truthy(studs > 34 and studs < 46, `{studs} studs round the wall`)
+		local up = g:distance(MAN, Vector3.new(-20, 0, -8), Vector3.new(-20, 5, -20))
+		expect.truthy(up > 30, `{up} studs to a platform 12 away: by the ramp`)
+		local reached, count = g:reach({ g:nearest(from, MAN, 4) }, MAN)
+		expect.truthy(reached[g:under(Vector3.new(-20, 5, -20))], "nobody comes onto the platform")
+		expect.equal(g:under(Vector3.new(-20, 5, -20)) ~= g:under(Vector3.new(-20, 0, 20)), true)
+		return `{turns} turns, {studs} studs round the wall, {up} up the ramp, {count} cells`
+	end)
+
+	t.test("grid: wide bodies need wide gaps; what breaks holds those who go round, not those who go through", function()
+		local function gap(wide) return Grid.new(hall({ ground = floor({ wall(-15 - wide / 2, 0, 30, 2), wall(15 + wide / 2, 0, 30, 2) }) })) end
+		local from, to = Vector3.new(0, 0, 12), Vector3.new(0, 0, -12)
+		expect.truthy(gap(4.5):distance(MAN, from, to)); expect.equal(gap(4.5):distance(GIANT, from, to), nil)
+		expect.equal(gap(1):distance(MAN, from, to), nil); expect.truthy(gap(8):distance(GIANT, from, to))
+		local shut = hall({ ground = floor({ wall(-19, 0, 28, 2), wall(19, 0, 28, 2) }), obstacles = { { piece = "Barricade", at = CFrame.identity, breaks = true } } })
+		local g = Grid.new(shut)
+		expect.equal(g:distance(MAN, from, to), nil); expect.equal(g:distance(STALKER, from, to), nil); expect.truthy(g:distance(GIANT, from, to))
+		g:stand(1, false)
+		expect.truthy(g:distance(MAN, from, to), "it is broken, and still in the way")
+		local fresh = Grid.new(shut)
+		g:stand(1, true)
+		expect.equal(g:distance(MAN, from, to), nil)
+		for n = 1, g.count do expect.near(g.room[n], fresh.room[n], 1e-6); expect.near(g.wide[n], fresh.wide[n], 1e-6) end
+	end)
+
+	t.test("grid: over and under a bridge; nobody walks along a brink; a way leads round what is active", function()
+		local g = Grid.new(hall({ ground = floor({ { at = CFrame.new(0, 10, 0), size = Vector3.new(60, 2, 7.4) } }) }))
+		local over, under = g:under(Vector3.new(1, 10, 1)), g:under(Vector3.new(1, 0, 1))
+		expect.truthy(over and under and over ~= under); expect.near(g.y[over], 10, 1e-3); expect.near(g.y[under], 0, 1e-3)
+		expect.equal(g:free(over, MAN), true); expect.equal(g:free(under, MAN), true); expect.equal(g:free(under, GIANT), false, "8 studs of headroom")
+		expect.equal(g:distance(MAN, Vector3.new(1, 0, 1), Vector3.new(1, 10, 1)), nil)
+		expect.equal(g:free(g:under(Vector3.new(1, 10, 3.5)), MAN), false, "on the edge")
+		local plain = Grid.new(hall())
+		local from, to = Vector3.new(0, 0, 14), Vector3.new(0, 0, -14)
+		expect.equal(plain:way(MAN, from, to), nil)
+		plain:mark("fire", { { at = CFrame.identity, size = Vector3.new(12, 3, 6) } })
+		local round = plain:way(MAN, from, to)
+		expect.truthy(round and math.abs(round.X) > 2, `goes by {round}`)
+		plain:mark("fire", nil)
+		expect.equal(plain:way(MAN, from, to), nil)
+		for n = 1, plain.count do expect.equal(plain.cost[n], 0) end
+	end)
+
+	t.test("guide: turns a wish towards the way and keeps its length; whoever does not go there is left alone; asks seldom", function()
+		local Guide = require(Lab.Arenas.Guide)
+		local asked, corner = 0, Vector3.new(10, 0, 0) -- the way goes to the right, the goal is straight on
+		local guide = Guide.new(function() asked += 1; return corner, true end)
+		local function who(at) return { character = { now = { frame = CFrame.new(at) }, kit = { radius = 1.1, weight = 1 } } } end
+		local man, goal = who(Vector3.zero), Vector3.new(0, 0, -20)
+		local out = guide:turn(man, Vector3.new(0, 0, -0.6), goal, 0)
+		expect.near(out.X, 0.6, 1e-5); expect.near(out.Z, 0, 1e-5)
+		out = guide:turn(man, Vector3.new(-0.5, 0, -0.5), goal, 0) -- a step to the left on the way stays one
+		expect.near(out.Magnitude, math.sqrt(0.5), 1e-5); expect.near(out.X, 0.5, 1e-5); expect.near(out.Z, -0.5, 1e-5)
+		for _, wish in { Vector3.new(0, 0, 1), Vector3.new(1, 0, 0), Vector3.new(-1, 0, -0.2), Vector3.zero } do expect.equal(guide:turn(man, wish, goal, 0), wish) end
+		asked = 0
+		for i = 1, 60 do guide:turn(man, Vector3.new(0, 0, -1), goal, i / 20) end
+		expect.truthy(asked >= 8 and asked <= 11, `asked {asked} times in 3 seconds`)
+		corner = nil
+		out = guide:turn(who(Vector3.zero), Vector3.new(0, 0, -1), goal, 0)
+		expect.near(out.Z, -1, 1e-6, "straight on is free")
+	end)
+
+	-- Check -----------------------------------------------------------------------------------------------------------
+	t.test("check: a plain hall is right, also with a trap, for two, and for giants", function()
+		passes(hall()); passes(hall(), { duel = true }); passes(hall({ traps = { spikes("One", 18, 0) } }))
+		passes(hall({ traps = { spikes("One", 18, 0), spikes("Two", -18, 0) } }), { duel = true })
+	end)
+
+	t.test("check: names", function()
+		breaks("Names", hall({ items = { { piece = "Nothing", at = CFrame.identity } } }))
+		breaks("Names", hall({ traps = { spikes("One", 18, 0), spikes("One", -18, 0) } }))
+		breaks("Names", hall({ traps = { spikes("One", 18, 0, { of = "Nobody" }) } }))
+		breaks("Names", hall({ ground = { { at = CFrame.identity, size = Vector3.new(120, 4, 120), look = "Nothing" } } }))
+		local entrances = hall().entrances
+		breaks("Names", hall({ entrances = { entrances[1], entrances[1] } }))
+		local found = Check.faults(hall({ traps = { spikes("One", 18, 0, { kind = "Nothing" }) } }), { danger = 1, entrances = 1, largest = 1.1 })
+		expect.equal(found[1] and found[1].rule, "Names", "a kind nobody has written")
+	end)
+
+	t.test("check: traps on each other, on an obstacle, before an entrance, under a start", function()
+		breaks("Overlap", hall({ traps = { spikes("One", 18, 0), spikes("Two", 22, 2, { turn = 0.5 }) } }))
+		breaks("Overlap", hall({ obstacles = { { piece = "Pillar", at = CFrame.new(20, 0, 3) } }, traps = { spikes("One", 18, 0) } }))
+		breaks("Overlap", hall({ traps = { spikes("One", 0, 25) } }))
+		breaks("Overlap", hall({ traps = { spikes("One", 6, 6) } }))
+		breaks("Overlap", hall({ traps = { spikes("One", 0, 11), spikes("Two", 0, -11) } }), { duel = true })
+		-- in front of a gate that stays shut there may be something, and what belongs to it may be on it
+		local e = hall().entrances
+		passes(hall({ entrances = { e[1] }, closed = { e[2] }, traps = { spikes("One", 0, -26) } }))
+	end)
+
+	t.test("check: a pillar that can fall only one way, or only to and fro", function()
+		local function column(more)
+			local c = hall({
+				obstacles = { { piece = "FallingPillar", at = CFrame.new(20, 0, 0), id = "Column" } },
+				traps = { { id = "Fall", kind = "FallingPillar", at = CFrame.new(20, 0, 0), size = Vector3.new(5.4, 12, 5.4), of = "Column" } },
+				within = Draw.hall(80, 80), starts = Draw.round({ CFrame.new(-3, 0, 5), CFrame.new(3, 0, 5) }, 2),
+				entrances = { door("A", CFrame.new(0, 0, 40)), door("B", HALF * CFrame.new(0, 0, 40)) },
+			})
+			table.insert(c.starts, CFrame.new(-10, 0, 0)); table.insert(c.starts, CFrame.new(-14, 0, 0))
+			table.insert(c.starts, CFrame.new(-10, 0, 5)); table.insert(c.starts, CFrame.new(-10, 0, -5))
+			for _, o in more do table.insert(c.obstacles, o) end
+			return c
+		end
+		passes(column({}))
+		local north, south = { piece = "Pillar", at = CFrame.new(20, 0, -12) }, { piece = "Pillar", at = CFrame.new(20, 0, 12) }
+		passes(column({ north }))
+		breaks("Heading", column({ north, south })) -- to and fro
+	end)
+
+	t.test("check: neighbours that strike at the same time", function()
+		breaks("Turn", hall({ traps = { spikes("One", 18, 0), spikes("Two", 18, 9, { turn = 0.95 }) } }))
+		passes(hall({ traps = { spikes("One", 18, 0), spikes("Two", 18, 9, { turn = 0.5 }) } }))
+	end)
+
+	t.test("check: entrances without room, and none for the largest", function()
+		local e = hall().entrances
+		local small = table.clone(e[2]); small.width, small.height = 6, 9
+		small.waiting = { { at = CFrame.new(0, 0, 8), large = false } }
+		breaks("Entrance", hall({ entrances = { small } })); passes(hall({ entrances = { small } }), { largest = 1.1 })
+		local full = table.clone(e[1]); full.waiting = { { at = CFrame.new(8, 0, 14), large = true } }
+		breaks("Entrance", hall({ entrances = { full } }), { largest = 1.1 })
+		breaks("Entrance", hall({ entrances = { e[1] }, ground = floor({ wall(0, 29, 20, 1.4), wall(0, 27, 20, 1.4), wall(0, 25, 20, 1.4), wall(0, 23, 20, 1.4) }) }))
+	end)
+
+	t.test("check: ground nobody gets to, or nobody gets away from", function()
+		breaks("Reach", hall({ ground = floor({ { at = CFrame.new(20, 5, 0), size = Vector3.new(12, 5, 12) } }) }), { largest = 1.1 })
+		-- a floor with a hole 2 deep: down one goes by oneself, up nobody does
+		local c = hall({ ground = {
+			{ at = CFrame.new(-23, 0, 0), size = Vector3.new(74, 4, 120) }, { at = CFrame.new(43, 0, 0), size = Vector3.new(34, 4, 120) },
+			{ at = CFrame.new(20, 0, 33), size = Vector3.new(12, 4, 54) }, { at = CFrame.new(20, 0, -33), size = Vector3.new(12, 4, 54) },
+			{ at = CFrame.new(20, -2, 0), size = Vector3.new(12, 2, 12) },
+		} })
+		local says = breaks("Reach", c, { largest = 1.1 })
+		expect.truthy(says:find("gets away"), says)
+	end)
+
+	t.test("check: a passage too narrow for the largest, unless there is another way; a refuge where it never gets at anybody", function()
+		local function split(wide, more)
+			local list = { wall(-15 - wide / 2, 12, 30, 2), wall(15 + wide / 2, 12, 30, 2) }
+			for _, slab in more or {} do table.insert(list, slab) end
+			local e = hall().entrances
+			return hall({ ground = floor(list), entrances = { e[1] }, closed = { e[2] }, starts = Draw.round({ CFrame.new(0, 0, 9), CFrame.new(0, 0, 5) }, 4), duel = nil })
+		end
+		passes(split(12))
+		local c = split(4.5)
+		c.starts = { CFrame.new(-12, 0, 0), CFrame.new(-8, 0, 0), CFrame.new(-4, 0, 0), CFrame.new(0, 0, 0), CFrame.new(4, 0, 0), CFrame.new(8, 0, 0), CFrame.new(12, 0, 0), CFrame.new(16, 0, 0) }
+		local found, says = rules(c)
+		expect.truthy(found.Narrow, says); expect.truthy(found.Refuge, says) -- one follows from the other
+		passes(c, { largest = 1.1 })
+		-- the same wall open at its end
+		local open = hall({ ground = floor({ wall(-17.25, 12, 30, 2), wall(9.25, 12, 14, 2) }) })
+		open.starts = c.starts; open.duel = nil
+		passes(open)
+		-- a dead end five wide and eleven deep: men get in, a giant neither gets in nor reaches to its end
+		breaks("Refuge", hall({ ground = floor({ wall(24.5, 3.25, 11, 1.5), wall(24.5, -3.25, 11, 1.5) }) }))
+	end)
+
+	t.test("check: more danger than wished; too little safe ground; nowhere to go", function()
+		breaks("Danger", hall(), { danger = 0.4 }); passes(hall(), { danger = 0.5 })
+		local strips = {} -- narrow enough that everybody gets out of them
+		for i, x in { -24, -14, 14, 24 } do
+			strips[i] = { id = `Strip{i}`, kind = "Spikes", at = CFrame.new(x, 0, 0), size = Vector3.new(6, 3, 48), turn = i % 2 * 0.5 }
+		end
+		local starts = Draw.round({ CFrame.new(-3, 0, 5), CFrame.new(-6, 0, 1) }, 4)
+		breaks("Safe", hall({ traps = strips, starts = starts })); passes(hall({ traps = { strips[1], strips[2], strips[3] }, starts = starts }))
+		breaks("Escape", hall({ traps = { { id = "Wide", kind = "Spikes", at = CFrame.new(20, 0, 0), size = Vector3.new(16, 3, 16) } } }))
+	end)
+
+	t.test("check: starts that are too few, in the air, in something, too near to each other or to an entrance", function()
+		local good = hall().starts
+		local function with(at) local list = table.clone(good); list[8] = at; return hall({ starts = list }) end
+		local few = table.clone(good); few[8] = nil
+		breaks("Start", hall({ starts = few }))
+		breaks("Start", with(CFrame.new(20, 6, 20))); breaks("Start", with(good[1] * CFrame.new(1, 0, 0))); breaks("Start", with(CFrame.new(0, 0, 22)))
+		local c = with(CFrame.new(20, 0, 0)); c.obstacles = { { piece = "Pillar", at = CFrame.new(20, 0, 0) } }
+		breaks("Start", c)
+	end)
+
+	t.test("check: places of a duel that are not the same, and an arena that is not", function()
+		local two = { duel = true }
+		breaks("Duel", hall({ duel = { CFrame.new(0, 0, 8), HALF * CFrame.new(3, 0, 8) } }), two)
+		breaks("Duel", hall({ duel = { CFrame.new(0, 0, 4), HALF * CFrame.new(0, 0, 4) } }), two)
+		breaks("Duel", hall({ duel = { CFrame.new(0, 0, 8) } }), two)
+		breaks("Duel", hall({ obstacles = { { piece = "Pillar", at = CFrame.new(20, 0, 0) } } }), two)
+		breaks("Duel", hall({ traps = { spikes("One", 18, 0) } }), two)
+	end)
+
+	-- Configure and Rotation --------------------------------------------------------------------------------------------
+	t.test("layouts: every kind of danger they name exists", function()
+		local missing = {}
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				for _, set in layout.traps do
+					for _, trap in set.of do
+						if not kinds:FindFirstChild(trap.kind) then missing[trap.kind] = layout.name end
+					end
+				end
+			end
+		end
+		local list = {}
+		for name, layout in missing do table.insert(list, `{name} ({layout})`) end
+		table.sort(list)
+		expect.equal(table.concat(list, ", "), "")
+	end)
+
+	t.test("layouts: as they were drawn they are right, with every group of entrances that lets the largest in", function()
+		local n = 0
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local c = Configure.of(d, layout.name)
+				local grid = Grid.new(c)
+				local large = false
+				for _, group in layout.entrances do
+					local own = table.clone(c); own.entrances, own.closed = {}, {}
+					local wide = false
+					for _, e in d.entrances do
+						local open = table.find(group, e.id) ~= nil
+						table.insert(if open then own.entrances else own.closed, e)
+						wide = wide or (open and e.width >= 7)
+					end
+					expect.equal(#own.entrances, #group, `{layout.name} names an entrance that is not there`)
+					large = large or wide
+					for _, f in Check.faults(own, { danger = 1, entrances = 1, largest = if wide then 3 else 1.1 }, { grid = grid, kind = kind }) do
+						error(`{layout.name}, {table.concat(group, " ")}: {f.rule}: {f.what}`)
+					end
+					n += 1
+				end
+				expect.truthy(large, `no way in for a giant in {layout.name}`)
+			end
+		end
+		return `{n} groups`
+	end)
+
+	for _, d in DEFINITIONS do
+		for _, layout in d.layouts do
+			t.test(`layouts: {d.name}, {layout.name}, {SEEDS} seeds: always right, hardly ever the plain one`, function()
+				local plain, drawn, sets, traps, history, thrown = 0, 0, {}, {}, {}, {}
+				for seed = 1, SEEDS do
+					local wish = { danger = 0.25 + seed % 4 * 0.25, entrances = 1 + seed % 3, largest = if seed % 2 == 0 then 3 else 1.1, duel = layout.duel ~= nil and seed % 5 == 0 or nil, layout = layout.name }
+					local c, report = Configure.pick(d, seed, history, wish, { kind = kind })
+					history = Rotation.note(history, c)
+					plain += if report.plain then 1 else 0
+					drawn += report.attempts
+					sets[c.trapSet] = true
+					local ids = {}
+					for _, trap in c.traps do table.insert(ids, trap.id) end
+					table.sort(ids); traps[table.concat(ids, " ")] = true
+					for _, f in report.faults do thrown[f.rule] = (thrown[f.rule] or 0) + 1 end
+					if not report.plain then expect.truthy(c.danger <= wish.danger + 1e-6) end
+				end
+				local count, kindsOf, rules = 0, 0, ""
+				for _ in traps do count += 1 end
+				for _ in sets do kindsOf += 1 end
+				for rule, n in thrown do rules ..= ` {rule} {n}` end
+				expect.truthy(plain <= SEEDS / 100, `the plain set {plain} times:{rules}`)
+				return string.format("plain %d, drawn %.2f times, %d sets, %d choices of traps%s", plain, drawn / SEEDS, kindsOf, count, if rules ~= "" then "; thrown away for" .. rules else "")
+			end)
+		end
+	end
+
+	t.test("configure: the same seed gives the same; the last layout does not come again; what was used lately comes last", function()
+		local wish = { danger = 0.8, entrances = 2, largest = 3 }
+		local history, seen, before = {}, {}, nil
+		for seed = 1, 40 do
+			local a, b = Configure.pick(Colosseum, seed, history, wish, { kind = kind }), Configure.pick(Colosseum, seed, history, wish, { kind = kind })
+			expect.equal(a.layout, b.layout); expect.equal(a.trapSet, b.trapSet); expect.equal(#a.traps, #b.traps); expect.equal(#a.entrances, #b.entrances)
+			for i, trap in a.traps do expect.equal(b.traps[i].id, trap.id) end
+			for i, e in a.entrances do expect.equal(b.entrances[i].id, e.id) end
+			expect.truthy(a.layout ~= before, `{a.layout} twice`)
+			before = a.layout; seen[a.layout] = (seen[a.layout] or 0) + 1
+			history = Rotation.note(history, a)
+			expect.truthy(#history <= 12)
+			expect.truthy(#a.entrances >= 2 and #a.entrances + #a.closed == #Colosseum.entrances)
+		end
+		local least = math.huge
+		for _, layout in Colosseum.layouts do least = math.min(least, seen[layout.name] or 0) end
+		expect.truthy(least >= 6, `a layout came only {least} times in 40`)
+		return `the rarest layout {least} times in 40`
+	end)
+
+	t.test("configure: nothing can be drawn: the layout as it was made by hand", function()
+		local d = table.clone(Colosseum)
+		local layout = table.clone(Colosseum.layouts[2])
+		layout.name = "Broken"
+		local far = spikes("Mid", 0, 0, { size = Vector3.new(40, 3, 40) })
+		layout.traps = { layout.traps[1], { name = "Bad", of = { far }, least = 1, most = 1, danger = 0.9 } }
+		d.layouts = { layout }
+		local plain = 0
+		for seed = 1, 6 do
+			local c, report = Configure.pick(d, seed, {}, { danger = 1, entrances = 1, largest = 3 }, { kind = kind })
+			expect.equal(c.trapSet, "Plain")
+			if report.plain then plain += 1; expect.equal(report.attempts, 20) end
+			expect.truthy(#report.faults > 0 or report.attempts == 1)
+		end
+		-- not even that one: no traps
+		layout.traps = { { name = "Plain", of = { far }, least = 1, most = 1, danger = 0.1 } }
+		local c, report = Configure.pick(d, 1, {}, { danger = 1, entrances = 1, largest = 3 }, { kind = kind })
+		expect.equal(report.plain, true); expect.equal(#c.traps, 0)
+	end)
+
+	t.test("configure: no danger wished: no traps, and what closes their pits is ground", function()
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local wish = { danger = 0, entrances = 2, largest = 1.1, layout = layout.name, duel = layout.duel ~= nil or nil }
+				local c, report = Configure.pick(d, 3, {}, wish, { kind = kind })
+				expect.equal(#c.traps, if layout.traps[1].danger == 0 then #layout.traps[1].of else 0, layout.name); expect.equal(report.plain, false); expect.equal(c.danger, 0)
+				local plugs, seen = 0, {}
+				for _, set in layout.traps do for _, trap in set.of do if trap.plug and not seen[trap.id] then seen[trap.id] = true; plugs += 1 end end end
+				expect.equal(#(c.ground or {}), #(layout.ground or d.ground or {}) + plugs)
+				for _, f in Check.faults(c, wish, { kind = kind }) do error(`{layout.name}: {f.rule}: {f.what}`) end
+			end
+		end
+	end)
+
+	t.test("configure: what it does in one go is short", function()
+		if not t.here then return "see Studio" end
+		local last, longest, all = os.clock(), 0, 0
+		local start = last
+		local function breathe() local now = os.clock(); longest = math.max(longest, now - last); last = now; all += 1 end
+		for _, layout in Colosseum.layouts do Configure.pick(table.clone(Colosseum), 5, {}, { danger = 1, entrances = 1, largest = 3, layout = layout.name }, { kind = kind, breathe = breathe }) end
+		breathe()
+		return string.format("%d pieces, the longest %.0f of %.0f ms", all, longest * 1000, (last - start) * 1000)
+	end)
+
+	t.test("rotation: never the same arena twice, all of them in turn, the same seed the same", function()
+		local list = {}
+		for i, name in { "A", "B", "C", "D" } do list[i] = { name = name } end
+		local history, count = {}, {}
+		for seed = 1, 200 do
+			local d = Rotation.next(list, seed, history)
+			expect.equal(Rotation.next(list, seed, history).name, d.name)
+			local last = history[#history]
+			expect.truthy(not last or last.arena ~= d.name, "twice")
+			count[d.name] = (count[d.name] or 0) + 1
+			history = Rotation.note(history, { arena = d.name, layout = "", trapSet = "", entrances = {} })
+		end
+		for _, d in list do expect.truthy(count[d.name] >= 40, `{d.name} {count[d.name]} times in 200`) end
+		expect.equal(Rotation.next({ list[1] }, 1, history).name, "A")
+		expect.equal(Rotation.due(5), true); expect.equal(Rotation.due(0), false); expect.equal(Rotation.due(6), false); expect.equal(Rotation.due(6, 3), true)
+	end)
+end

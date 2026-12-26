@@ -11,7 +11,7 @@ export type Ground = {
 	next: Encounters.Source,
 	enter: (comer: Encounters.Comer) -> any, stands: (opponent: any) -> boolean, leave: (opponent: any) -> (),
 	mend: () -> (), clean: () -> (),
-	call: ((fight: Encounters.Fight) -> ())?, begin: ((fight: Encounters.Fight) -> ())?,
+	call: ((fight: Encounters.Fight) -> ())?, begin: ((fight: Encounters.Fight) -> ())?, ended: (() -> ())?,
 	mood: ((opponent: any) -> Encounters.Mood)?, bring: ((opponent: any) -> any)?, report: ((opponent: any, what: string) -> ())?,
 	move: ((wave: number) -> ())?, moved: (() -> boolean)?,
 }

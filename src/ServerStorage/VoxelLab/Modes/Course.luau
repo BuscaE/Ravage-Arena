@@ -5,8 +5,8 @@
 local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
 local Tally = require(script.Parent.Tally)
 
--- One who takes part, as the surroundings see them. fighter: id of the body, 0: none.
-export type Player = { id: number, alive: boolean, fighter: number }
+-- One who takes part, as the surroundings see them. fighter: id of the body, 0: none. whole: share of the body that is left.
+export type Player = { id: number, alive: boolean, fighter: number, whole: number }
 -- Somebody has fallen. player: UserId, if it was one. kind: of the opponent, if it was one. by: UserId of who did it.
 export type Fall = { player: number?, kind: string?, by: number? }
 export type Outcome = { why: string, wave: number, winner: number }

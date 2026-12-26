@@ -57,7 +57,7 @@ class Piece(Weapon):
         lines = []
         for ob in sorted(bpy.context.scene.collection.all_objects, key=lambda o: o["order"]):
             more = (", solid = true" if ob.get("solid") else "") + (", shadow = false" if ob.get("dull") else "") + (", hidden = true" if ob.get("group") in self.hidden else "") + (f', group = "{ob["group"]}"' if ob.get("group") else "")
-            lines.append(export_weapon.part_line(ob, more))
+            lines.append(re.sub(r'\.\d{3}", shape', '", shape', export_weapon.part_line(ob, more)))  # without the number Blender gives to the second of a name
         assert len(lines) <= BUDGET, f"{self.name}: {len(lines)} parts; the budget is {BUDGET}"
         points = "".join(f"\t\t{n} = {{ {', '.join(map(export_weapon.number, p))} }},\n" for n, p in self.points.items())
         number, solid = export_weapon.number, sum(bool(o.get("solid")) for o in bpy.context.scene.collection.all_objects)

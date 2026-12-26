@@ -9,8 +9,8 @@ return {
 		Falls = { about = { 0, 0, -2.7 }, axis = { 1, 0, 0 }, turn = -90 },
 	},
 	parts = {
-		{ name = "Plinth", shape = "Block", size = { 5.4, 1.2, 5.4 }, cf = { 0, 0.6, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 76, 70, 73 }, material = "SmoothPlastic" },
-		{ name = "Stub", shape = "Cylinder", size = { 0.5, 4.3, 4.3 }, cf = { 0, 1.45, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 134, 126, 120 }, material = "SmoothPlastic" },
+		{ name = "Plinth", shape = "Block", size = { 5.4, 1, 5.4 }, cf = { 0, 0.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 76, 70, 73 }, material = "SmoothPlastic" },
+		{ name = "Stub", shape = "Cylinder", size = { 0.2, 4.3, 4.3 }, cf = { 0, 1.1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 134, 126, 120 }, material = "SmoothPlastic" },
 		{ name = "Base", shape = "Cylinder", size = { 0.8, 5, 5 }, cf = { 0, 1.6, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 148, 138, 130 }, material = "SmoothPlastic", group = "Falls" },
 		{ name = "Drum1", shape = "Cylinder", size = { 4.2, 4.4, 4.4 }, cf = { 0, 4.1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 148, 138, 130 }, material = "SmoothPlastic", group = "Falls" },
 		{ name = "Drum2", shape = "Cylinder", size = { 4.2, 4.28, 4.28 }, cf = { 0, 8.3, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 134, 126, 120 }, material = "SmoothPlastic", group = "Falls" },

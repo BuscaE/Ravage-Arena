@@ -206,14 +206,20 @@ way; whoever is more than 4 studs off then is put where the body is. A body whos
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
 draws those, a corpse or a dropped weapon itself until the real ones are complete (attribute `Parts`), at most 0.8 s.
 
-**Encounters** (`VoxelLab/Encounters`): `Acts` names who fights in which order and skips kinds without an archetype, so waves
-grow as opponents are finished. `Encounters` is the course (Breath, Fight, Won or Lost) and knows no engine; `CombatServer`
-hands it the arena. The state goes to clients as attributes of the net folder (see `Protocol`). The arena tells where people
-enter with tagged parts: `PlayerSpawn` and `OpponentSpawn` (the foot of the part, looking along its front; attribute `Large`
-where a monster fits). Player and opponent places should be 25 studs or more apart. Without such parts two circles are used.
-Opponents go for a player 3 s after its client has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+**Sessions and matches** (`VoxelLab/Modes`). `Session` is the only one that starts and ends a match: Hall, Gather, Loading,
+Match, Results, and from there once more or back. It knows no engine; what everybody may know of it, what a client may ask and
+who may do what stand in `VoxelNet/SessionModel` (attributes of the net folder, asks over the remote `Session`). A match is a
+`Course`: `Endless`, `FreeForAll`, `Duel`, pure as well. `Host` joins them to players and remotes, `Scene` is what they need of
+the world: the arena that stands, gates, opponents, dangers. The next arena is built on a second site 400 studs away while the
+last one is still played in (`Scene.prepare`, `ready`, `swap`). `CombatServer` brings all of it together and steps it.
+The workspace attribute `Auto`, set before the start, says what begins without a menu ("Endless", "Endless:Hard", "Menu", "Free").
 
-**The arena and its gates.** `CombatServer` builds `ArenaPlace` at its `CENTER`; the workspace attribute `PlainFloor = true`
+**Encounters** (`VoxelLab/Encounters`) is the course of an endless run: Breath, Fight, Won, Move, Lost. Who comes is asked of
+`Modes/Waves`, wave by wave. An opponent that has had nothing to do with any player for 25 s comes in by another way; after 60 s,
+if the player has stayed where they were, it is taken out and written to the log. Opponents go for a player 3 s after its client
+has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
+
+**The arena and its gates.** `Scene` builds `ArenaPlace` from a Configuration at one of its two sites; the workspace attribute `PlainFloor = true`
 (set before the start) or a test session gives a bare floor instead. `Gates` (pure) chooses who comes from where: the gate in
 view and 40 to 60 studs from the players, never the one behind a lone player as long as there is another; one gate in the first act,
 two in the second, three later. 3 s before a fight (`Encounters.CALL`) the opponents stand behind the bars and the clients

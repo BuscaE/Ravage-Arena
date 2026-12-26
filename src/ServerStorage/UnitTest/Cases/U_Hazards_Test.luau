@@ -189,6 +189,168 @@ return function(t)
 		return table.concat(out, ", ")
 	end)
 
+	t.test("stone: it crushes who stands under it and nobody at the rim", function()
+		local out = {}
+		for _, kit in { "Player", "Brute", "Stalker", "Ravager", "Colossus" } do
+			local s = stage({ { id = "f", kind = "FallingStone", at = CFrame.identity, size = Vector3.new(7, 7, 7) } }, { { kit, CFrame.new(0.4, 0, 0.3) }, { "Player", CFrame.new(5, 0, 0) } })
+			local f, near = s.bodies[1], s.bodies[2]
+			local before = f.character.structure.grid.count
+			s.untilState(s.hazards.traps[1], "Activation")
+			s.run(1.3)
+			local lost = before - f.character.structure.grid.count
+			expect.truthy(lost > 40, `{kit} {lost}`); expect.equal(s.lost[near], 0)
+			if kit == "Player" then expect.equal(f.status.alive, false) elseif kit == "Colossus" then expect.equal(f.status.alive, true) end
+			table.insert(out, `{kit} {lost} of {before} {if f.status.alive then "lives" else f.status.cause}`)
+			s.done()
+		end
+		return table.concat(out, ", ")
+	end)
+
+	t.test("gate: it tears whoever stands on it a little and throws them to their side, and does not come up under a giant", function()
+		local grille = { id = "g", kind = "RingGate", at = CFrame.identity, size = Vector3.new(16, 8, 1.6) }
+		local s = stage({ grille }, { { "Player", CFrame.new(1, 0, 0.3) }, { "Brute", CFrame.new(-4, 0, -0.4) }, { "Player", CFrame.new(4, 0, 4) } })
+		local a, b, far = s.bodies[1], s.bodies[2], s.bodies[3]
+		s.untilState(s.hazards.traps[1], "Activation")
+		s.run(1)
+		expect.truthy(s.lost[a] > 5 and s.lost[a] <= 90 and a.status.alive, `{s.lost[a]}`)
+		expect.truthy(s.lost[b] > 5 and b.status.alive, `{s.lost[b]}`); expect.equal(s.lost[far], 0)
+		local za, zb = a.character.now.frame.Position.Z, b.character.now.frame.Position.Z
+		expect.truthy(za > 1.9 and zb < -1.9, `{za}, {zb}: clear of it`)
+		local out = `{s.lost[a]} and {s.lost[b]} voxels, thrown to {za} and {zb}`
+		s.done()
+		s = stage({ grille }, { { "Colossus", CFrame.new(2, 0, 2) } })
+		s.run(12, nil, true)
+		expect.equal(s.hazards.traps[1].round, 0, "too heavy")
+		s.bodies[1].character.drive = function() return CFrame.new(0, 0, 9), 0 end
+		s.arena:step(DT)
+		s.run(0.1, nil, true)
+		expect.equal(s.hazards.traps[1].round, 1)
+		s.done()
+		return out
+	end)
+
+	-- What a danger of the Underground does to somebody in it, and to somebody beside it.
+	local function under(kind, size, kit, at, beside, seconds)
+		local s = stage({ { id = "u", kind = kind, at = CFrame.identity, size = size } }, { { kit, CFrame.new(at) }, { "Player", CFrame.new(beside) } })
+		local f, near, trap = s.bodies[1], s.bodies[2], s.hazards.traps[1]
+		local before = f.character.structure.grid.count
+		s.untilState(trap, "Activation")
+		s.run(seconds)
+		local r = { lost = before - f.character.structure.grid.count, of = before, alive = f.status.alive, at = f.character.now.frame.Position, says = "", stats = f.status }
+		expect.equal(s.lost[near], 0, `{kind}: beside it`)
+		r.says = `{kit} {r.lost} of {before}{if r.alive then "" else " " .. tostring(f.status.cause)}`
+		s.done()
+		return r
+	end
+	t.test("press: nothing is left of who stands on its plate, and it does not try to bend a giant", function()
+		local size = Vector3.new(9, 9, 9)
+		local man = under("Press", size, "Player", Vector3.new(0.5, 0, 0.4), Vector3.new(6.7, 0, 0), 0.9)
+		expect.equal(man.alive, false); expect.truthy(man.lost > 0.9 * man.of, man.says)
+		local brute = under("Press", size, "Brute", Vector3.new(0.5, 0, 0.4), Vector3.new(6.7, 0, 0), 0.9)
+		expect.equal(brute.alive, false, "plates do not help")
+		local s = stage({ { id = "u", kind = "Press", at = CFrame.identity, size = size } }, { { "Colossus", CFrame.identity } })
+		s.run(12, nil, true)
+		expect.equal(s.hazards.traps[1].round, 0)
+		s.done()
+		return `{man.says}, {brute.says}`
+	end)
+
+	t.test("crusher: it hurts and throws, away from its wall", function()
+		local out = {}
+		for _, kit in { "Player", "Brute", "Ravager", "Colossus" } do
+			local r = under("Crusher", Vector3.new(8, 6, 9), kit, Vector3.new(0.5, 0, 3), Vector3.new(6, 0, 2), 0.9)
+			expect.truthy(r.alive and r.lost > 20, r.says)
+			expect.truthy(r.at.Z < (if kit == "Player" or kit == "Brute" then -2 else 2.9), `{kit} at {r.at}`)
+			table.insert(out, `{r.says} to {math.round(r.at.Z * 10) / 10}`)
+		end
+		return table.concat(out, ", ")
+	end)
+
+	t.test("bulkhead: it kills a man under it and dents a monster", function()
+		local out = {}
+		for _, kit in { "Player", "Ravager", "Colossus" } do
+			local r = under("Bulkhead", Vector3.new(14, 8, 1.6), kit, Vector3.new(0.5, 0, 0.2), Vector3.new(0, 0, 4), 0.9)
+			expect.equal(r.alive, kit ~= "Player", r.says); expect.truthy(r.lost > 30, r.says)
+			table.insert(out, r.says)
+		end
+		return table.concat(out, ", ")
+	end)
+
+	t.test("steam: it scalds a little and pushes everybody along, a giant hardly", function()
+		local out = {}
+		for _, kit in { "Player", "Brute", "Stalker", "Colossus" } do
+			local r = under("Steam", Vector3.new(6, 6, 14), kit, Vector3.new(0.5, 0, 5), Vector3.new(5.5, 0, 0), 2.4)
+			expect.truthy(r.alive and r.lost < 60, r.says)
+			local way = 5 - r.at.Z
+			if kit == "Colossus" then expect.truthy(way < 3, `{way}`) else expect.truthy(way > 8, `{kit} {way}`) end
+			table.insert(out, `{r.says} pushed {math.round(way * 10) / 10}`)
+		end
+		return table.concat(out, ", ")
+	end)
+
+	t.test("walls: what shuts the way is solid only when nobody stands inside of it, and the ways are told", function()
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local model = Instance.new("Model"); model.Parent = folder
+		local now, marks = 0, {}
+		local arena = Arena.new(folder, { looseCubes = false })
+		local h = Hazards.new(arena, { now = function() return now end })
+		h:start({ configuration = { traps = { { id = "gate", kind = "RingGate", at = CFrame.identity, size = Vector3.new(16, 8, 1.6) } } }, center = CFrame.identity, model = model,
+			danger = function(_, id, areas) table.insert(marks, { id, areas ~= nil }) end })
+		local f = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(2, 0, 3) })
+		local at = CFrame.new(2, 0, 3)
+		f.character.drive = function() return at, 0 end
+		arena:step(DT)
+		local trap = h.traps[1]
+		local function solid() return model.Hazards:FindFirstChild("Solid", true) end
+		local function untilState(state) while trap.state ~= state do now += DT; h:step() end end
+		untilState("Activation")
+		expect.equal(#marks, 1); expect.equal(marks[1][2], true)
+		at = CFrame.new(2, 0, 0.2); arena:step(DT)
+		untilState("Active")
+		expect.equal(solid(), nil, "somebody stands in it")
+		at = CFrame.new(2, 0, 3); arena:step(DT); now += DT; h:step()
+		expect.truthy(solid() and solid().CanCollide, "now it is a wall")
+		untilState("Deactivation")
+		expect.equal(solid(), nil); expect.equal(#marks, 2); expect.equal(marks[2][2], false)
+		h:clear(); arena:clear(); folder:Destroy()
+	end)
+
+	-- Falls as a body will: with the ground gone from under its middle.
+	local function falling(f, trap, x, z)
+		local y, v = 0, 0
+		f.character.drive = function(dt)
+			local over = math.abs(x) < trap.size.X / 2 and math.abs(z) < trap.size.Z / 2
+			local ground = if over and #trap.kind.solid(trap) == 0 then -trap.size.Y else 0
+			v = if y > ground then v + 60 * dt else 0
+			y = math.max(math.min(y, 0) - v * dt, ground)
+			return CFrame.new(x, y, z), 0
+		end
+	end
+	t.test("pit: it takes the ground away, impales who falls, and nobody comes up again on their legs; the rim is safe", function()
+		local out = {}
+		for _, kit in { "Player", "Brute", "Stalker", "Ravager" } do
+			local s = stage({ { id = "p", kind = "SpikePit", at = CFrame.identity, size = Vector3.new(12, 7, 9) } }, { { kit, CFrame.new(0.6, 0, 0.8) }, { "Player", CFrame.new(7.4, 0, 0) } })
+			local f, near, trap = s.bodies[1], s.bodies[2], s.hazards.traps[1]
+			falling(f, trap, 0.6, 0.8)
+			expect.equal(#trap.kind.solid(trap), 1, "shut it is ground")
+			s.untilState(trap, "Activation")
+			expect.equal(#trap.kind.solid(trap), 0)
+			s.run(0.35)
+			expect.equal(s.lost[f], 0, "it falls")
+			local before = f.character.structure.grid.count
+			s.run(0.5)
+			local first = before - f.character.structure.grid.count
+			s.run(1.3)
+			expect.truthy(first > 20, `{kit} {first}`); expect.equal(f.status.alive, false, kit); expect.equal(s.died[f].what, "SpikePit")
+			expect.equal(s.lost[near], 0)
+			table.insert(out, `{kit} {first}, then {before - f.character.structure.grid.count} of {before} {f.status.cause}`)
+			s.untilState(trap, "Cooldown")
+			expect.equal(#trap.kind.solid(trap), 1)
+			s.done()
+		end
+		return table.concat(out, ", ")
+	end)
+
 	t.test("place: pieces, signs and what is solid; the pillar is the one that stands there already", function()
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local model = Instance.new("Model"); model.Parent = folder
@@ -337,6 +499,39 @@ return function(t)
 		s.run(10, nil, true)
 		expect.truthy(s.hazards.traps[1].round > 0 and s.hazards.traps[2].round > 0)
 		s.done()
+	end)
+
+	t.test("pieces: every kind stands on its piece, moves by it, and is seen", function()
+		local HazardView = require(game:GetService("StarterPlayer").StarterPlayerScripts.HazardView)
+		local sizes = {}
+		for _, name in { "AssemblyLine", "ContainerYard", "PumpHall", "ExecutionGrounds", "FallenArena", "BrokenColosseum" } do
+			for _, set in require(Lab.Arenas.Layouts[name]).traps do
+				for _, trap in set.of do sizes[trap.kind] = trap.size end
+			end
+		end
+		local names = {}
+		for kind, size in sizes do
+			if kind == "FallingPillar" then continue end
+			local folder = Instance.new("Folder"); folder.Parent = workspace
+			local model = Instance.new("Model"); model.Parent = folder
+			local now = 0
+			local h = Hazards.new(Arena.new(folder, { looseCubes = false }), { now = function() return now end })
+			h:start({ configuration = { traps = { { id = "x", kind = kind, at = CFrame.new(3, 0, 5) * CFrame.Angles(0, 1, 0), size = size } } }, center = CFrame.new(0, 10, 0), model = model })
+			local piece = model.Hazards:GetChildren()[1]
+			local told = 0
+			local view = HazardView.new({ burst = function() told += 1 end, ring = function() told += 1 end }, { play = function() told += 1 end }, function() return { piece } end)
+			local moves = {}
+			for _, g in piece:GetChildren() do if g:IsA("Model") and (g:GetAttribute("by") or g:GetAttribute("turn")) then moves[g:GetChildren()[1]] = g:GetChildren()[1].CFrame end end
+			view:frame(now)
+			while h.traps[1].state ~= "Active" do now += DT; h:step(); view:frame(now) end
+			for p, home in moves do expect.truthy((p.CFrame.Position - home.Position).Magnitude > 0.5, `{kind}: {p.Name} stands still`) end
+			expect.truthy(told > 0, `{kind} is silent`)
+			while h.traps[1].state ~= "Idle" do now += DT; h:step(); view:frame(now) end
+			for p, home in moves do expect.truthy(p.Transparency == 1 or (p.CFrame.Position - home.Position).Magnitude < 1e-3, `{kind}: {p.Name} is not back`) end
+			h:clear(); folder:Destroy()
+			table.insert(names, kind)
+		end
+		return table.concat(names, ", ")
 	end)
 
 	t.test("cost: ten fields of spikes at once under eight bodies", function()
