@@ -485,7 +485,11 @@ for _, case in cases do
 				if name:find(pattern) then skipped += 1; return end
 			end
 			local t0 = os.clock()
-			local ok, result = pcall(fn)
+			-- What an expectation says is enough; anything else is a crash, and that wants to know where.
+			local ok, result = xpcall(fn, function(e)
+				local said = tostring(e)
+				return if said:find(": expected ", 1, true) or said:find(" @@ ", 1, true) then e else `{said} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}`
+			end)
 			table.clear(walls)
 			run += 1
 			if ok then passed += 1 else failed += 1 end
