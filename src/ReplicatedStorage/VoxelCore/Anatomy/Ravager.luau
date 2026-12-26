@@ -14,4 +14,8 @@ Ravager.regions = regions
 Ravager.gaits = { [2] = "Normal", [1] = "Limp" }
 Ravager.natural = { "RavagerFists", "Kick" } -- the kick is what is left to it without arms
 Ravager.radius, Ravager.weight, Ravager.clings = 2.4, 3, 1
+-- It stands on its arms and holds them out in front, so they are hit most. They have to be worked on: three to five clean sword
+-- blows at one place, where a cut across is only 9 to 16 voxels.
+local FIRM = 2.5
+Ravager.firm = { LeftUpperArm = FIRM, LeftForearm = FIRM, LeftHand = FIRM, RightUpperArm = FIRM, RightForearm = FIRM, RightHand = FIRM }
 return Ravager
