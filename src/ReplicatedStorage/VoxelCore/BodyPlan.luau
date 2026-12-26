@@ -34,6 +34,7 @@ export type Anatomy = {
 	natural: { string }, -- weapons that are part of the body
 	eyes: string, -- the bone it sees with
 	radius: number, -- studs around its middle that belong to it
+	weight: number, -- 1 = a human; a blow shoves a body that much less
 }
 
 local BodyPlan = {}

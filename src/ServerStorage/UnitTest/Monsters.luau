@@ -61,28 +61,31 @@ function Monsters.Ravager()
 end
 
 function Monsters.Colossus()
-	local sx = 24
+	local sx = 26
 	local palette = table.clone(FLESH)
 	-- left and right plates look alike and are two paints
 	for _, plate in { "Chest", "Back", "LeftShoulder", "RightShoulder", "LeftThigh", "RightThigh", "LeftShin", "RightShin" } do
 		table.insert(palette, { 88, 92, 104, "Slate", 255, plate })
 	end
 	return build("Colossus", 0.5, { sx, 32, 11 }, {
-		{ "Pelvis", "", 12, 12, 6 }, { "Torso", "Pelvis", 12, 14, 6 }, { "Neck", "Torso", 12, 26, 5 }, { "Head", "Neck", 12, 27, 5 },
+		{ "Pelvis", "", 13, 12, 6 }, { "Torso", "Pelvis", 13, 14, 6 }, { "Neck", "Torso", 13, 26, 5 }, { "Head", "Neck", 13, 27, 5 },
 		{ "LeftUpperArm", "Torso", 3, 25, 5 }, { "LeftForearm", "LeftUpperArm", 3, 18, 5 }, { "LeftHand", "LeftForearm", 3, 11, 5 },
-		{ "RightUpperArm", "Torso", 21, 25, 5 }, { "RightForearm", "RightUpperArm", 21, 18, 5 }, { "RightHand", "RightForearm", 21, 11, 5 },
-		{ "LeftThigh", "Pelvis", 9, 11, 6 }, { "LeftShin", "LeftThigh", 9, 6, 6 }, { "LeftFoot", "LeftShin", 9, 2, 6 },
-		{ "RightThigh", "Pelvis", 15, 11, 6 }, { "RightShin", "RightThigh", 15, 6, 6 }, { "RightFoot", "RightShin", 15, 2, 6 },
-		{ "Core", "Torso", 12, 20.5, 3.5 },
-	}, { LeftHand = { 3, 9.5, 5 }, RightHand = { 21, 9.5, 5 } }, palette, mirrored({
-		{ "Pelvis", 7, 11, 3, 17, 14, 9 }, { "Torso", 6, 14, 2, 18, 26, 9 }, { "Core", 10, 19, 2, 14, 22, 5, 2 },
-		{ "Neck", 10, 26, 3, 14, 27, 7 }, { "Head", 9, 27, 2, 15, 32, 8 },
+		{ "RightUpperArm", "Torso", 23, 25, 5 }, { "RightForearm", "RightUpperArm", 23, 18, 5 }, { "RightHand", "RightForearm", 23, 11, 5 },
+		{ "LeftThigh", "Pelvis", 9, 11, 6 }, { "LeftShin", "LeftThigh", 9, 6, 6 }, { "LeftFoot", "LeftShin", 9, 3, 6 },
+		{ "RightThigh", "Pelvis", 17, 11, 6 }, { "RightShin", "RightThigh", 17, 6, 6 }, { "RightFoot", "RightShin", 17, 3, 6 },
+		{ "Core", "Torso", 13, 20.5, 3.5 },
+	}, { LeftHand = { 3, 9.5, 5 }, RightHand = { 23, 9.5, 5 } }, palette, mirrored({
+		{ "Pelvis", 7, 11, 3, 19, 14, 9 }, { "Torso", 6, 14, 2, 20, 26, 9 }, { "Core", 11, 19, 2, 15, 22, 5, 2 },
+		{ "Neck", 11, 26, 3, 15, 27, 7 }, { "Head", 10, 27, 2, 16, 32, 8 },
 		{ "LeftUpperArm", 1, 18, 3, 5, 26, 7 }, { "LeftUpperArm", 5, 23, 3, 6, 26, 7 }, { "LeftForearm", 1, 11, 3, 5, 18, 7 }, { "LeftHand", 1, 8, 3, 5, 11, 7 },
-		{ "LeftThigh", 7, 6, 3, 11, 11, 8 }, { "LeftShin", 7, 2, 3, 11, 6, 8 }, { "LeftFoot", 7, 0, 1, 11, 2, 9 },
-		{ "Torso", 7, 16, 1, 17, 25, 2, 3 }, { "Torso", 7, 16, 9, 17, 25, 10, 4 },
+		{ "LeftThigh", 7, 6, 3, 11, 11, 8 }, { "LeftShin", 7, 3, 3, 11, 6, 8 }, { "LeftFoot", 7, 0, 1, 11, 2, 9 }, { "LeftFoot", 7, 2, 3, 11, 3, 8 },
+		{ "Torso", 8, 16, 1, 18, 25, 2, 3 }, { "Torso", 8, 16, 9, 18, 25, 10, 4 },
 		{ "LeftUpperArm", 0, 21, 3, 1, 26, 7, 5, right = 1 }, { "LeftUpperArm", 1, 26, 3, 5, 27, 7, 5, right = 1 },
 		{ "LeftUpperArm", 0, 26, 3, 1, 27, 7, 5, right = 1 },
-		{ "LeftThigh", 7, 6, 2, 11, 10, 3, 7, right = 1 }, { "LeftShin", 7, 2, 2, 11, 6, 3, 9, right = 1 },
+		-- around the front and both sides without a gap at knee or ankle; the back of the leg lies open
+		{ "LeftFoot", 6, 2, 2, 12, 3, 3, 9, right = 1 }, { "LeftFoot", 6, 2, 3, 7, 3, 7, 9, right = 1 }, { "LeftFoot", 11, 2, 3, 12, 3, 7, 9, right = 1 },
+		{ "LeftThigh", 6, 6, 2, 12, 11, 3, 7, right = 1 }, { "LeftThigh", 6, 6, 3, 7, 11, 7, 7, right = 1 }, { "LeftThigh", 11, 6, 3, 12, 11, 7, 7, right = 1 },
+		{ "LeftShin", 6, 3, 2, 12, 6, 3, 9, right = 1 }, { "LeftShin", 6, 3, 3, 7, 6, 7, 9, right = 1 }, { "LeftShin", 11, 3, 3, 12, 6, 7, 9, right = 1 },
 	}, sx))
 end
 

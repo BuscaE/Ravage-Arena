@@ -68,6 +68,11 @@ function Impacts.held(s: World.Structure, hits: BladeSweep.Hits, profile: Weapon
 	return if best then touch(s, hits, best, profile) else nil
 end
 
+-- A weapon that would have struck a body which got out of its way.
+function Impacts.missed(e: World.Evasion): Touch
+	return { kind = "Evaded", point = e.point, direction = unit(e.velocity), power = 0.5 }
+end
+
 -- What a mark of a committed batch is to eyes and ears. Everything but a deep cut keeps its kind.
 function Impacts.marked(mark: World.Mark): Touch
 	return {
