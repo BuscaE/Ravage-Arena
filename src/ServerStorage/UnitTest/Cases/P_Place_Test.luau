@@ -731,6 +731,48 @@ return function(t)
 		end)
 	end)
 
+	t.test("view: every door opens the way its piece says and shuts again, bars and leaves, whichever way the gate looks", function()
+		local ArenaView = require(game:GetService("StarterPlayer").StarterPlayerScripts.ArenaView)
+		local HazardMotion = require(game:GetService("ReplicatedStorage").VoxelNet.HazardMotion)
+		local ArenaPiece = require(Lab.ArenaPiece)
+		local told = {}
+		for _, name in { "Gate", "FortGate", "SideDoor", "HallDoor", "HallUpperDoor", "HallDock", "BlastDoor", "ShaftDoor", "Cleft" } do
+			local at = CFrame.new(40, 7, -90) * CFrame.Angles(0, 0.8, 0)
+			local gate = ArenaPiece.build(name, at)
+			local folder = Instance.new("Folder"); gate.Parent = folder
+			gate:SetAttribute("Up", false); gate:SetAttribute("Since", 0)
+			local heard = {}
+			local view = ArenaView.new(nil, { play = function(_, what) table.insert(heard, what) end }, function(tag) return if tag == GateMotion.TAG then { gate } else {} end)
+			local rest, moving = {}, {}
+			for _, d in gate:GetDescendants() do
+				if d:IsA("BasePart") then
+					rest[d] = d.CFrame
+					local group = d.Parent
+					local move = { by = group:GetAttribute("by"), about = group:GetAttribute("about"), axis = group:GetAttribute("axis"), turn = group:GetAttribute("turn") }
+					if group ~= gate and (move.by or move.turn) then
+						moving[d] = at * HazardMotion.moved(move, 1) * at:Inverse() * d.CFrame
+					elseif group.Name == "Grille" then
+						moving[d] = d.CFrame + Vector3.yAxis * GateMotion.LIFT
+					end
+				end
+			end
+			expect.truthy(next(moving) ~= nil, `{name}: something of it moves`)
+			local function run(since, seconds) for i = 0, math.round(seconds * 60) do view:frame(since + i / 60) end end
+			local function off(part, wanted) return (part.CFrame.Position - wanted.Position).Magnitude + (part.CFrame.LookVector - wanted.LookVector).Magnitude end
+			run(100, 0.1)
+			for d, home in rest do expect.near(off(d, home), 0, 1e-3, `{name}: shut`) end
+			gate:SetAttribute("Up", true); gate:SetAttribute("Since", 200); run(200, GateMotion.RISE + 0.1)
+			local count = 0
+			for d, home in rest do expect.near(off(d, moving[d] or home), 0, 1e-2, `{name}: {d.Name} when it is open`); count += if moving[d] then 1 else 0 end
+			local opened = #heard; expect.truthy(opened > 0, `{name}: it is heard`)
+			gate:SetAttribute("Up", false); gate:SetAttribute("Since", 300); run(300, GateMotion.FALL + 0.1)
+			for d, home in rest do expect.near(off(d, home), 0, 1e-2, `{name}: shut again`) end
+			expect.truthy(#heard > opened, `{name}: it is heard as it shuts`)
+			table.insert(told, `{name} {count}`)
+		end
+		return `parts that move: {table.concat(told, ", ")}`
+	end)
+
 	-- With real fighters, who are only held up by what t.here.walls says outside Studio.
 	t.test("barricade: a hammer in a fighter's hands breaks it, a sword stops at it, and nobody behind it is touched", function()
 		local Arena = require(Lab.Arena)

@@ -131,6 +131,31 @@ function Feedback.weight(volume: number): number
 	return math.clamp((volume - Feedback.MAN) / (4 * Feedback.MAN), 0, 1)
 end
 
+-- What it looks and sounds like when a limb of such a body comes down. walk: 0 standing .. 1 on the way. A giant is felt
+-- before it is seen: shake is a share of a quake's, for whoever stands beside it.
+export type Step = { volume: number, speed: number, dust: number, shake: number }
+function Feedback.step(heavy: number, walk: number): Step
+	return {
+		volume = (0.12 + 0.5 * heavy) * walk, speed = 1.35 - 0.7 * heavy,
+		dust = if heavy > 0.3 then math.round(2 + 6 * heavy) else 0, shake = 0.36 * heavy * walk,
+	}
+end
+-- And when all of its weight comes down at once.
+function Feedback.crash(heavy: number): Recipe
+	return recipe({ voice("crush", 0.35 + 0.6 * heavy, 0.95 - 0.4 * heavy) }, { dust = math.round(8 + 14 * heavy), ring = 5 * heavy, flat = true, shake = 0.7 * heavy })
+end
+
+-- Has a limb come down since the last look? was, now: how far (share of a cycle) its last beat lay back then and lies back now.
+-- A beat that wavers to and fro is not a second one. Second result: what to remember.
+function Feedback.landed(was: number?, now: number): (boolean, number)
+	if not was then
+		return false, now
+	elseif now - was > 0.5 then
+		return false, was
+	end
+	return was - now > 0.5, now
+end
+
 -- What a client saw of its own swings before the server told it -------------------------------------------------------
 -- A cut shown deeper than it was is not taken back; one that was deeper than shown is made up for.
 local function same(guessed: string, fact: string): boolean

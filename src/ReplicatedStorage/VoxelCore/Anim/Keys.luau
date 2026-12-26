@@ -41,14 +41,14 @@ local function track(list: { number }, seconds: (number) -> number, loop: boolea
 end
 
 -- One cycle of `length` seconds.
-function Keys.loop(length: number, tracks: { [string]: { number } }): Clip.Data
+function Keys.loop(length: number, tracks: { [string]: { number } }, info: { [string]: number }?): Clip.Data
 	local out = {}
 	for name, list in tracks do
 		out[name] = track(list, function(at: number): number
 			return at * length
 		end, true)
 	end
-	return { marks = { length }, loop = true, tracks = out }
+	return { marks = { length }, loop = true, tracks = out, info = info }
 end
 
 -- A foot is somewhere else only after it has been lifted: when it leaves the ground, when it stands again, where (channels X
@@ -76,7 +76,7 @@ end
 
 -- A blow whose stretches last this many seconds. Every channel begins and ends as in `stance`, so a track gives only what
 -- happens in between; one that is not named keeps the stance's value. steps: { RightFoot = { Step }, ... }.
-function Keys.blow(stretches: { number }, stance: { [string]: number }, tracks: { [string]: { number } }, steps: { [string]: { Step } }?): Clip.Data
+function Keys.blow(stretches: { number }, stance: { [string]: number }, tracks: { [string]: { number } }, steps: { [string]: { Step } }?, info: { [string]: number }?): Clip.Data
 	for foot, list in steps or {} do
 		stepped(foot, list, stance, tracks)
 	end
@@ -100,7 +100,23 @@ function Keys.blow(stretches: { number }, stance: { [string]: number }, tracks: 
 		table.insert(full, #stretches); table.insert(full, rest)
 		out[name] = track(full, seconds, false)
 	end
-	return { marks = marks, tracks = out }
+	return { marks = marks, tracks = out, info = info }
+end
+
+-- Something that begins in `stance` and ends elsewhere, over `length` seconds; moments are shares of it.
+function Keys.once(length: number, stance: { [string]: number }, tracks: { [string]: { number } }, info: { [string]: number }?): Clip.Data
+	local out = {}
+	for name, value in stance do
+		out[name] = { value }
+	end
+	for name, list in tracks do
+		local full = { 0, stance[name] or 0 }
+		table.move(list, 1, #list, 3, full)
+		out[name] = track(full, function(at: number): number
+			return at * length
+		end, false)
+	end
+	return { marks = { length }, tracks = out, info = info }
 end
 
 return Keys
