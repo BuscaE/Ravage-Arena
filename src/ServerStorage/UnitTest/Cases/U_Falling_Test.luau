@@ -12,6 +12,7 @@ return function(t)
 	local Nexus, Wasteland = require(Lab.Arenas.Nexus), require(Lab.Arenas.Wasteland)
 	local Hazards = require(Lab.Hazards.Hazards)
 	local VoxelGrid = require(Core.VoxelGrid)
+	local Spread = require(Lab.Modes.Spread)
 	local expect = t.expect
 	local DT = 1 / 60
 	local FLAT = Vector3.new(1, 0, 1)
@@ -366,6 +367,33 @@ return function(t)
 		hazards:clear(); arena:clear(); folder:Destroy()
 		return string.format("%.2f s down, %d voxels, %s", fell, lost, if died[f] then "dead" else "alive")
 	end)
+
+	for _, name in { "Colosseum", "Underground", "Wasteland", "Nexus" } do
+		t.test(`falling: {name}: everywhere somebody is put there is ground under them`, function()
+			local theme = require(Lab.Arenas:FindFirstChild(name))
+			local wrong, all = {}, 0
+			for _, layout in theme.layouts do
+				with(theme, layout.name, function(s)
+					local params = RaycastParams.new()
+					local function look(what, frame)
+						all += 1
+						local hit = workspace:Raycast(frame.Position + Vector3.yAxis * 1.6, Vector3.yAxis * -(1.6 + Falling.REACH), params)
+						if not hit or math.abs(hit.Position.Y - frame.Position.Y) > 0.6 then
+							table.insert(wrong, `{layout.name} {what} {if hit then string.format("%.1f lower", frame.Position.Y - hit.Position.Y) else "nothing"}`)
+						end
+					end
+					for i, frame in s.place.starts do look(`start {i}`, frame) end
+					for i, frame in s.place.configuration.duel or {} do look(`duel {i}`, CENTER * frame) end
+					for i, gate in s.place.gates do
+						for k, w in gate.entrance.waiting do look(`gate {i} place {k}`, gate.frame * w.at) end
+					end
+					for i, spot in Spread.spots(s.place.configuration, s.place.grid) do look(`spot {i}`, CENTER * CFrame.new(spot)) end
+				end)
+			end
+			expect.equal(#wrong, 0, table.concat(wrong, ", "):sub(1, 500))
+			return `{all} places`
+		end)
+	end
 
 	t.test("falling: what comes off somebody and a dropped weapon do not lie about in the dark", function()
 		return with(Nexus, "TheCore", function(s)

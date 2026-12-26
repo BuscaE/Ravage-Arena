@@ -131,8 +131,9 @@ local function allowed(self: Legs, from: Vector3, move: Vector3, over: Vector3):
 	if result.Magnitude < 1e-6 or not open(self, from, result) then
 		return Vector3.zero
 	end
-	-- a player who hangs over the edge already is not held there
-	if not Falling.over(over, result.Unit) and not floorAt(self, from + result + result.Unit * 0.5) and not (self.options.rim and not floorAt(self, from)) then
+	-- a player who hangs over the edge already is not held there, and in a lab without a floor nobody is
+	if not Falling.over(over, result.Unit) and not floorAt(self, from + result + result.Unit * 0.5)
+		and ((self.options.falls and not self.options.rim) or floorAt(self, from)) then
 		return Vector3.zero
 	end
 	return result

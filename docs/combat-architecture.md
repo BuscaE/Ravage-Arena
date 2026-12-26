@@ -213,6 +213,15 @@ way; whoever is more than 4 studs off then is put where the body is. A body whos
 protocol 7), together with the fall: the way of a throw is told from the body's own facing, and in the hand that turns half
 round in a tenth of a second. A client that went by its own picture, one long frame old, threw the capsule 32 studs away.
 
+**Over an edge** (`VoxelCore/Falling`): whoever has no ground within 2.5 studs under their feet falls, every body by the same rule
+and with the gravity of throws. `Legs` does it for opponents (option `falls`; the labs have no floor), `Follow` for players on the
+server and `Mover` on their own screen. `character.fell` tells the arena, which breaks off what they are doing (stagger "Falling")
+and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge, and
+so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
+clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
+down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
+`FallEye` keeps the camera up.
+
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
 draws those, a corpse or a dropped weapon itself until the real ones are complete (attribute `Parts`), at most 0.8 s.
