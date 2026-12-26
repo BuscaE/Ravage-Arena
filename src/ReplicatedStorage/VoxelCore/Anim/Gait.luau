@@ -99,8 +99,10 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	Clip.sample(clipOf(s, "Walk", mirror), body, walk)
 	Clip.sample(clipOf(s, "Run", mirror), body, run)
 	Posture.blend(walk, run, pace.run, walk, 1, 12)
-	-- the weapon is only carried off the fight when running ahead
-	Posture.blend(walk, run, pace.run * smooth(pace.ahead * 1.4 - 0.3), walk, 13, 26)
+	-- the weapon is only carried off the fight when running ahead, and only then the other hand may let go of it
+	local carried = pace.run * smooth(pace.ahead * 1.4 - 0.3)
+	Posture.blend(walk, run, carried, walk, 13, 26)
+	Posture.blend(walk, run, carried, walk, 37, 38)
 	Posture.blend(p, walk, moving, p, 1, 26)
 	Posture.blend(p, walk, moving, p, 37, 38)
 

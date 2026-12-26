@@ -24,16 +24,16 @@ LONGSWORD = dict(
     RF=(0.09, -0.27, 38), LF=(0.05, 0.24, 4), arc=0, both=0)
 
 
-# Both hands on the hilt in front of the belly, tip at the opponent's throat, right foot ahead, back heel off the ground.
+# Both hands on the hilt well in front of the belly, elbows out so that the arms go around it, tip at the opponent's throat, right foot ahead, back heel off the ground.
 KATANA = dict(
-    hips=(0.0, -0.12, 0.02), hips_r=(8, 4, 0), chest=(-4, 8, 0), head=(0, 1, 0),
-    R=(-0.60, -0.36, 0.60), RE=14, RB=(6, 27), L=(-0.40, -0.55, 0.35), LE=14, LT=0,
+    hips=(0.0, -0.12, 0.02), hips_r=(8, 4, 0), chest=(-1, 8, 0), head=(0, 1, 0),
+    R=(-0.56, -0.17, 0.77), RE=14, RB=(-7, 33), L=(-0.40, -0.55, 0.35), LE=62, LT=0,
     RF=(0.03, 0.22, 2), LF=(0.05, -0.28, 14, 16), arc=0, both=1)
 
 # Low and wide, the hammer held across the body with its head over the right shoulder.
 HAMMER = dict(
     hips=(0.02, -0.13, -0.02), hips_r=(-24, 6, 0), chest=(-6, 12, 2), head=(0, 4, 0),
-    R=(-0.34, -0.12, 0.60), RE=34, RB=(-66, 48, "F"), L=(-0.40, -0.55, 0.40), LE=26, LT=0,
+    R=(-0.51, -0.01, 0.69), RE=18, RB=(-60, 47, "F"), L=(-0.40, -0.55, 0.40), LE=55, LT=0,
     RF=(0.15, -0.26, 42), LF=(0.12, 0.26, 10), arc=0, both=1)
 
 # On the right leg alone.

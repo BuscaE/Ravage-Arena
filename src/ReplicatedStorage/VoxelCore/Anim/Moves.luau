@@ -209,6 +209,18 @@ local function ground(scene: Scene, p: Posture.Posture, share: number)
 	Strain.add(scene.strain, p)
 end
 
+-- The arms go on holding the weapon as they do in the stance; share: how much of that the hand's place keeps.
+local function keep(scene: Scene, p: Posture.Posture, share: number)
+	local left = scene.state.hand == "LeftArm"
+	local c, o = if left then Posture.LeftArm else Posture.RightArm, if left then Posture.RightArm else Posture.LeftArm
+	local both = scene.base[38]
+	-- with both hands on it there is no room to swing it about in front of the body
+	Posture.blend(p, scene.base, share + (0.95 - share) * both, p, c, c + 3)
+	Posture.blend(p, scene.base, 1, p, c + 4, c + 6)
+	Posture.blend(p, scene.base, both, p, o, o + 3)
+	p[38] = both
+end
+
 local function attack(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local w = Weapons.get(action.weapon)
 	local move = w.moves[action.move :: string]
@@ -234,9 +246,7 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		Strain.add(scene.strain, out)
 		-- the arms keep what they hold
 		if scene.state.weapon then
-			local c = if scene.state.hand == "LeftArm" then Posture.LeftArm else Posture.RightArm
-			Posture.blend(out, scene.base, 0.75, out, c, c + 6)
-			out[38] = scene.base[38]
+			keep(scene, out, 0.75)
 		end
 	else
 		ground(scene, out, if hopping(scene) then 1 else scene.legs)
@@ -359,10 +369,7 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	ground(scene, out, if hopping(scene) and why ~= "LegLost" then 1 else scene.legs)
 	-- a hand that still holds something keeps holding it
 	if state.weapon and why ~= "Parried" and why ~= "Draw" then
-		local c = if state.hand == "LeftArm" then Posture.LeftArm else Posture.RightArm
-		Posture.blend(out, scene.base, 0.6, out, c, c + 3)
-		Posture.blend(out, scene.base, 1, out, c + 4, c + 6)
-		out[38] = scene.base[38]
+		keep(scene, out, 0.6)
 	end
 	-- the blow moves the trunk at once, arms and feet are pulled along
 	local into = math.min(if why == "LegLost" then 0.13 elseif name then 0.09 else 0.065, 0.3 * action.duration)
