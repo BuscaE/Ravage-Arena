@@ -74,10 +74,10 @@ def lunge(body, action, marks, times, rows):
     if studs == 0:
         return
     start, stop = 0.6 * marks[0], marks[1]  # as in Locomotion.combat
-    rise = studs / (stop - start) / ACCEL
+    rise = abs(studs) / (stop - start) / ACCEL
 
     def ramp(tau):
-        return ACCEL * max(0, tau) ** 2 / 2 / studs
+        return ACCEL * max(0, tau) ** 2 / 2 / abs(studs)
     foot = {side: kit.CHANNELS.index(side + "FootZ") for side in ("Right", "Left")}
     for t, row in zip(times, rows):
         carried = ramp(t - start) - ramp(t - start - rise) - ramp(t - stop) + ramp(t - stop - rise)

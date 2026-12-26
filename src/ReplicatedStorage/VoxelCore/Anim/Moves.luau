@@ -437,7 +437,7 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	Skeleton.point(arm, out, trunk, 1, function(): CFrame
 		return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
 	end)
-	local trailing = (w.heft or 0) > 0.9 -- its stance has it behind the body
+	local trailing = Library.get(`{action.weapon}_Idle`).info.Trails ~= nil -- its stance has it low behind the body
 	local released = action.releasedAt
 	local up = math.min(t, released or math.huge) / g.raise
 	if up < 1 then
@@ -582,8 +582,9 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	local from = action.from
 	if not name and from and from.kind == "Attack" then
 		-- after its own blow the body is turned far away: thrown back as fast as a standing one, the weapon would whip around
-		local move = Weapons.get(from.weapon).moves[from.move :: string]
-		if (action.fromT or 0) > from.startup + move.active then
+		local w = Weapons.get(from.weapon)
+		local heavy = (w.heft or 0) > 0.9 -- and a great weapon that already falls does not turn round at once
+		if (action.fromT or 0) > from.startup + (if heavy then 0 else w.moves[from.move :: string].active) then
 			into *= 1.5
 		end
 	elseif not name and from and from.move == "Knockdown" then

@@ -12,8 +12,8 @@ return function(t)
 	local Library = require(Core.Anim.Library)
 	local expect = t.expect
 
-	local ARSENAL = { Longsword = { "Slash", "Backslash", "Chop" }, Katana = { "Kesa", "Rise", "Crosscut" }, Hammer = { "Swing", "Smash" } }
-	local WEAPONS = { "Longsword", "Katana", "Hammer" }
+	local ARSENAL = { Longsword = { "Slash", "Backslash", "Chop" }, Katana = { "Kesa", "Rise", "Crosscut" }, Hammer = { "Swing", "Smash" }, Cleaver = { "Execute", "Reap", "Cleave" } }
+	local WEAPONS = { "Longsword", "Katana", "Hammer", "Cleaver" }
 	local DT = 1 / 120
 
 	local bodies = {}
