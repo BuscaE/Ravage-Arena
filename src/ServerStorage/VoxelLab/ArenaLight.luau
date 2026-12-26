@@ -41,7 +41,7 @@ ArenaLight.LIGHTS = {
 	},
 	-- Under the ground there is no sun. What stands in for it comes weakly and almost straight down through the ceiling, which casts no
 	-- shadow, so that everybody still has one under his feet. The light one sees by falls from the lamps: cold pools with dark
-	-- between them. Six of ten burn (HallCeiling). What stands between two pools is painted lighter instead (pillars, pumps).
+	-- between them. Six of ten burn (HallCeiling).
 	Underground = {
 		air = {
 			ClockTime = 12.5, GeographicLatitude = 18,
@@ -78,7 +78,7 @@ ArenaLight.LIGHTS = {
 		air = {
 			ClockTime = 15.3, GeographicLatitude = 47.5,
 			Brightness = 2.5, ExposureCompensation = 0, ColorShift_Top = Color3.fromRGB(13, 10, 7), ColorShift_Bottom = Color3.new(),
-			Ambient = Color3.fromRGB(44, 40, 48), OutdoorAmbient = Color3.fromRGB(104, 100, 112),
+			Ambient = Color3.fromRGB(60, 55, 64), OutdoorAmbient = Color3.fromRGB(122, 116, 128),
 			EnvironmentDiffuseScale = 0.25, EnvironmentSpecularScale = 0.2, GlobalShadows = true, ShadowSoftness = 0.2,
 		},
 		effects = {

@@ -244,7 +244,8 @@ local function look(folder)
 end
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
 -- As large as the real one (seconds since 1970): what says "long ago" with a 0 must be long ago here too.
-roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 1.7e9 + clock end)
+-- Never a whole number: Lune keeps those with 32 bits in an attribute (1700000034 is read as 1700000000), the engine with 64.
+roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 1.7e9 + 1 / 7 + clock end)
 
 -- What the client's own modules touch (tests with t.here).
 roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)

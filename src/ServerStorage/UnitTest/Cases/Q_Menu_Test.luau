@@ -134,7 +134,7 @@ return function(t)
 			end
 			P.run(0.3)
 			local after = left()
-			expect.truthy(after <= SessionModel.HURRY and after > 1, `{after} s are left after a {how}`)
+			expect.truthy(after <= SessionModel.HURRY and after > 1, `{after} s are left after a {how}, before {before}, {phase()} of wave {P.state().course.wave}, stands {P.fighter() and P.fighter().status.alive}`)
 			expect.equal(flash.Visible, false, "nothing more to press")
 			P.client.press("Ready")
 			until_(P, 5, "the fight", function() return phase() == "Fight" end)

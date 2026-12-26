@@ -97,7 +97,7 @@ return function(t)
 					check(`{id} parried at {share}`, at + 1, { { 0.1, ask(id) }, { at, suffer({ kind = "Parried" }) } })
 				end
 			end
-			check(`{id} feint`, 1, { { 0.1, ask(id) }, { 0.1 + 0.2 * m.startup, function(g) g:ask("Feint") end } })
+			check(`{id} feint`, 1, { { 0.1, ask(id) }, { 0.1 + math.min(0.2 * m.startup, 0.9 * m.cancelUntil), function(g) g:ask("Feint") end } })
 			check(`{id} and bite`, 2.4, { { 0.1, ask(id) }, { 0.2 + m.startup + m.active, ask("Bite") } })
 		end
 		check("Claw with the left", 1.6, { { 0.1, ask("Claw") } }, { "FrontRightLeg" })
