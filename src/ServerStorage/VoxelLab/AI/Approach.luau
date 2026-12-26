@@ -1,0 +1,58 @@
+--!strict
+-- Somebody is coming in. A blow at arm's length is quicker than any reflex, so what is done about it is decided while they
+-- are still on their way: strike into the rush, take a guard, step out, or be caught out. Each is judged once per approach
+-- and shows before it matters, so that somebody who stops short, or comes from the side, has beaten it.
+
+local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
+local Defence = require(script.Parent.Defence)
+local Mind = require(script.Parent.Mind)
+
+local Approach = {}
+
+local COMING = 3 -- studs/s towards it from which somebody is on their way in
+local AGAIN = 1.4 -- seconds until the next approach is judged
+local TIME = 0.42 -- until they can strike: later there is no time for an answer, earlier no need for one
+
+-- Is there a blow that would come round just as they arrive?
+local function timely(self: Mind.Mind, view: Mind.View, coming: number): boolean
+	local moves = Weapons.get(view.weapon :: string).moves
+	for _, s in self.archetype.strikes[view.weapon :: string] or {} do
+		local arrival = view.distance - coming * (moves[s.move].startup * self.archetype.tempo + 0.06)
+		if not s.shin and arrival >= s.near - 0.4 and arrival <= s.far then
+			return true
+		end
+	end
+	return false
+end
+
+-- True when it has taken a guard.
+function Approach.read(self: Mind.Mind, view: Mind.View, now: number): boolean
+	local seen, distance, temper = view.seen, view.distance, self.temper
+	local coming = -seen.velocity:Dot(view.direction)
+	if coming < COMING or not seen.weapon or seen.action == "Attack" or seen.action == "Stagger" then
+		return false
+	end
+	if view.weapon and now >= self.meetAt and timely(self, view, coming) then
+		self.meetAt = now + AGAIN
+		if self.rng:NextNumber() < temper.meet then
+			self.punishUntil, self.nextAttack = now + 0.5, now
+			self.braceAt = now + 0.5 -- one answer is enough
+			return false
+		end
+	end
+	local _, theirs = Weapons.reach(Weapons.get(seen.weapon), 2.5)
+	local time = (distance - theirs) / coming
+	if now < self.braceAt or time > TIME or distance < theirs - 2 then
+		return false
+	end
+	self.braceAt = now + AGAIN
+	local roll = self.rng:NextNumber()
+	if roll < temper.brace then
+		return Defence.brace(self, view, now)
+	elseif roll < temper.brace + temper.backstep then
+		self.retreatUntil = now + self.rng:NextNumber(0.35, 0.6)
+	end
+	return false
+end
+
+return Approach

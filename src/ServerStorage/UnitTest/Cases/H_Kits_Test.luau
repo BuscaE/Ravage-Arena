@@ -12,24 +12,59 @@ return function(t)
 		{ "LeftThigh", "Pelvis" }, { "LeftShin", "LeftThigh" }, { "LeftFoot", "LeftShin" },
 		{ "RightThigh", "Pelvis" }, { "RightShin", "RightThigh" }, { "RightFoot", "RightShin" },
 	}
+	-- The monsters' skeletons as the contract lists them, written out again: a kit and the game's anatomy could both be wrong.
+	local function with(list: { { string } }, more: { { string } }): { { string } }
+		return table.move(more, 1, #more, #list + 1, table.clone(list))
+	end
+	local STALKER = {
+		{ "Pelvis", "" }, { "Spine", "Pelvis" }, { "Chest", "Spine" }, { "Neck", "Chest" }, { "Head", "Neck" }, { "Jaw", "Head" },
+		{ "Tail1", "Pelvis" }, { "Tail2", "Tail1" }, { "Tail3", "Tail2" },
+	}
+	for _, leg in { { "FrontLeft", "Chest" }, { "FrontRight", "Chest" }, { "BackLeft", "Pelvis" }, { "BackRight", "Pelvis" } } do
+		STALKER = with(STALKER, { { leg[1] .. "Upper", leg[2] }, { leg[1] .. "Lower", leg[1] .. "Upper" }, { leg[1] .. "Paw", leg[1] .. "Lower" } })
+	end
+	local FISTS = { "LeftHand", "RightHand" }
+	-- soles: what stands on the ground. limb, neck: the faces of flesh that must hold them on when all plates have fallen.
+	local SKELETONS = {
+		Fighter = { bones = BONES, voxel = 0.2, grips = FISTS, soles = { "LeftFoot", "RightFoot" }, limb = 6, neck = 6 },
+		Ravager = {
+			bones = with(BONES, { { "Jaw", "Head" }, { "LeftFingers", "LeftHand" }, { "RightFingers", "RightHand" } }),
+			voxel = 0.4, grips = FISTS, soles = { "LeftFoot", "RightFoot" }, limb = 9, neck = 12,
+		},
+		Colossus = {
+			bones = with(BONES, { { "Core", "Torso" } }), voxel = 0.5, grips = FISTS, soles = { "LeftFoot", "RightFoot" }, limb = 9, neck = 12,
+		},
+		Stalker = {
+			bones = STALKER, voxel = 0.25, grips = { "FrontLeftPaw", "FrontRightPaw", "Jaw" },
+			soles = { "FrontLeftPaw", "FrontRightPaw", "BackLeftPaw", "BackRightPaw" }, limb = 9, neck = 12,
+		},
+	}
 	-- cells at most, height in studs with everything that stands up from the head
-	local ROSTER = {
+	local ROSTER: { { name: string, budget: number, low: number, high: number, anatomy: string? } } = {
 		{ name = "Player", budget = 1600, low = 5.8, high = 6.2 },
 		{ name = "Raider", budget = 1600, low = 6, high = 6.6 },
 		{ name = "Brute", budget = 3200, low = 7, high = 7.8 },
 		{ name = "Gladiator", budget = 1600, low = 5.5, high = 6 },
 		{ name = "Assassin", budget = 1200, low = 5.3, high = 5.8 },
+		{ name = "Sentinel", budget = 2000, low = 6, high = 6.3 },
+		{ name = "Executioner", budget = 3200, low = 6.5, high = 7 },
+		{ name = "Champion", budget = 2000, low = 6, high = 6.5 },
+		{ name = "Ravager", budget = 2600, low = 10, high = 12, anatomy = "Ravager" },
 	}
-	local JOINT_REACH = 0.45 -- studs below a shoulder or hip pivot where the limb may still touch the trunk
+	local JOINT_REACH = 2.25 -- cells below a shoulder or hip pivot where the limb may still touch the trunk
+	local TRUNK = { Pelvis = true, Torso = true, Core = true, Spine = true, Chest = true }
+	local HEAD = { Neck = true, Head = true, Jaw = true }
 
 	local function chain(bone: string): string
-		if bone == "Pelvis" or bone == "Torso" then
+		if TRUNK[bone] then
 			return "trunk"
-		elseif bone == "Neck" or bone == "Head" then
+		elseif HEAD[bone] then
 			return "head"
+		elseif string.find(bone, "Tail") then
+			return "tail"
 		end
-		local side = if string.sub(bone, 1, 4) == "Left" then "Left" else "Right"
-		return side .. if string.find(bone, "Thigh") or string.find(bone, "Shin") or string.find(bone, "Foot") then "Leg" else "Arm"
+		local side = string.match(bone, "^%a-Left") or string.match(bone, "^%a-Right") :: string
+		return side .. if string.find(bone, "Arm") or string.find(bone, "arm") or string.find(bone, "Hand") or string.find(bone, "Fingers") then "Arm" else "Leg"
 	end
 
 	-- cells[i] = bone name, i = x + sx*(y + sy*z); only occupied cells are present.
@@ -67,6 +102,7 @@ return function(t)
 
 	for _, entry in ROSTER do
 		local name, budget = entry.name, entry.budget
+		local skeleton = SKELETONS[entry.anatomy or "Fighter"]
 		local function load()
 			local data = require(Kits:FindFirstChild(name))
 			local cells, paints = decode(data)
@@ -80,9 +116,10 @@ return function(t)
 		t.test(`kits: {name} has the runtime skeleton, a valid palette and fits its budget`, function()
 			local data, cells = load()
 			expect.equal(data.name, name)
-			expect.equal(data.voxel, 0.2)
-			expect.equal(#data.bones, #BONES)
-			for i, b in BONES do
+			expect.equal(data.anatomy, entry.anatomy)
+			expect.equal(data.voxel, skeleton.voxel)
+			expect.equal(#data.bones, #skeleton.bones)
+			for i, b in skeleton.bones do
 				expect.equal(data.bones[i][1], b[1])
 				expect.equal(data.bones[i][2], b[2])
 				local p = Vector3.new(data.bones[i][3], data.bones[i][4], data.bones[i][5])
@@ -106,15 +143,23 @@ return function(t)
 			expect.truthy(total <= budget, `{total} cells, budget {budget}`)
 			local tall = data.size[2] * data.voxel
 			expect.truthy(tall >= entry.low and tall <= entry.high, `{tall} studs tall`)
-			for _, b in BONES do
+			for _, b in skeleton.bones do
 				expect.truthy(perBone[b[1]], `{b[1]} carries cells`)
 			end
 			-- left is -X in the game's space
-			expect.truthy(data.bones[5][3] < data.bones[8][3] and data.bones[11][3] < data.bones[14][3], "left limbs on -X")
+			local at = {}
+			for _, b in data.bones do
+				at[b[1]] = b[3]
+			end
+			for bone, x in at do
+				if string.find(bone, "Left") then
+					expect.truthy(x < at[(string.gsub(bone, "Left", "Right"))], `{bone} on -X`)
+				end
+			end
 		end)
 
 		t.test(`kits: {name} is one body whose limbs meet the trunk only at their joints`, function()
-			local data, cells, _, pivot = load()
+			local data, cells, paints, pivot = load()
 			local seed = next(cells) :: number
 			local seen, stack, reached = { [seed] = true }, { seed }, 0
 			while #stack > 0 do
@@ -133,7 +178,14 @@ return function(t)
 			end
 			expect.equal(reached, total, "one 6-connected component")
 
-			local sections = { LeftArm = 0, RightArm = 0, LeftLeg = 0, RightLeg = 0, head = 0 }
+			local sections, root = {}, {}
+			for _, b in skeleton.bones do
+				local limb = chain(b[1])
+				if limb ~= "trunk" then
+					sections[limb] = 0
+					root[limb] = root[limb] or b[1]
+				end
+			end
 			local sx, sy = data.size[1], data.size[2]
 			for i, bone in cells do
 				local a = chain(bone)
@@ -145,19 +197,19 @@ return function(t)
 						expect.truthy(not b or a == b or a == "trunk", `{bone} touches {other}`)
 						continue
 					end
-					sections[a] += 1
-					if a == "head" then
-						expect.equal(bone, "Neck", "only the neck meets the trunk")
+					if not data.palette[paints[i]][6] and not data.palette[paints[n]][6] then
+						sections[a] += 1 -- plates hold nothing on
+					end
+					if a == "head" or a == "tail" then
+						expect.equal(bone, root[a], `only the {root[a]} meets the trunk`)
 					else
-						local side = if string.sub(a, 1, 4) == "Left" then "Left" else "Right"
-						local joint = pivot[side .. if string.find(a, "Arm") then "UpperArm" else "Thigh"]
 						local low = math.min(i // sx % sy, n // sx % sy) + 0.5
-						expect.truthy(low >= joint.Y - JOINT_REACH / data.voxel - 0.01, `{bone} touches the trunk {joint.Y - low} cells below the joint`)
+						expect.truthy(low >= pivot[root[a]].Y - JOINT_REACH - 0.01, `{bone} touches the trunk {pivot[root[a]].Y - low} cells below the joint`)
 					end
 				end
 			end
 			for limb, faces in sections do
-				expect.truthy(faces >= 6, `{limb} cross-section {faces}`)
+				expect.truthy(faces >= if limb == "head" then skeleton.neck else skeleton.limb, `{limb} cross-section {faces}`)
 			end
 		end)
 
@@ -200,7 +252,7 @@ return function(t)
 		t.test(`kits: {name} has its grips in its fists and stands on the ground`, function()
 			local data, cells = load()
 			local sx, sy = data.size[1], data.size[2]
-			for _, hand in { "LeftHand", "RightHand" } do
+			for _, hand in skeleton.grips do
 				local grip = data.grips[hand]
 				local nearest = math.huge
 				for i, bone in cells do
@@ -211,13 +263,17 @@ return function(t)
 				end
 				expect.truthy(nearest <= 1.5, `{hand} grip is {nearest} cells from the hand`)
 			end
-			local grounded = { LeftFoot = false, RightFoot = false }
+			local grounded = {}
 			for i, bone in cells do
-				if i // sx % sy == 0 and grounded[bone] ~= nil then
+				if i // sx % sy == 0 then
 					grounded[bone] = true
 				end
 			end
-			expect.truthy(grounded.LeftFoot and grounded.RightFoot, "both soles on the ground")
+			for _, sole in skeleton.soles do
+				expect.truthy(grounded[sole], `{sole} on the ground`)
+				grounded[sole] = nil
+			end
+			expect.equal(next(grounded), nil, "nothing else on the ground")
 		end)
 	end
 

@@ -46,7 +46,7 @@ def main():
         pivots[name] = Vector(((sx / 2 - x) * s, (z - kit["size"][2] / 2) * s, y * s))
 
     world, objects = {}, {}
-    for name, parent in export_kit.BONES:
+    for name, parent in export_kit.ANATOMY.bones:
         matrix = world[parent].copy() if parent else Matrix.Identity(4)
         if name in POSE:
             axis, angle = POSE[name]
