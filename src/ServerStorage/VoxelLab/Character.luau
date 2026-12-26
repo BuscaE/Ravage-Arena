@@ -401,14 +401,15 @@ function Character.destroy(self: Character)
 	self.active = false
 end
 
--- Commits finished swings, then the swings that this cut short, until nothing changes. Every swing is committed once.
-function Character.commit(world: World.World, characters: { Character }, finished: { Attack.Attack }): { World.Report }
+-- Commits finished swings and what running ones have left behind, then the swings that this cut short, until nothing
+-- changes. Every swing ends once.
+function Character.commit(world: World.World, characters: { Character }, finished: { Attack.Attack }, running: { Attack.Attack }?): { World.Report }
 	local reports = {}
-	while #finished > 0 do
-		for _, r in world:commitAll(finished) do
+	while #finished > 0 or running do
+		for _, r in world:commitAll(finished, running) do
 			table.insert(reports, r)
 		end
-		finished = {}
+		finished, running = {}, nil
 		for _, c in characters do
 			local ended = c:refresh()
 			if ended then
@@ -440,6 +441,7 @@ function Character.updateAll(world: World.World, characters: { Character }, dt: 
 	debug.profileend()
 	debug.profilebegin("VoxelSweep")
 	finished = {}
+	local passing = {}
 	for _, c in characters do
 		local attack = c.attack
 		if attack then
@@ -447,6 +449,8 @@ function Character.updateAll(world: World.World, characters: { Character }, dt: 
 			world:sweep(attack, segments)
 			if done then
 				table.insert(finished, attack)
+			elseif world:landed(attack) then
+				table.insert(passing, attack)
 			end
 			if attack:phase() == "Idle" then
 				c:act(nil)
@@ -454,7 +458,7 @@ function Character.updateAll(world: World.World, characters: { Character }, dt: 
 		end
 	end
 	debug.profileend()
-	for _, r in Character.commit(world, characters, finished) do
+	for _, r in Character.commit(world, characters, finished, passing) do
 		table.insert(reports, r)
 	end
 	return reports

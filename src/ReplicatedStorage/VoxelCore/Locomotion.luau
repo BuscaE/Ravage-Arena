@@ -10,7 +10,7 @@
 local Weapons = require(script.Parent.Weapons)
 local Pose = require(script.Parent.Pose)
 
-export type Mode = "Normal" | "Hop" | "Dead" -- as Integrity.Status.locomotion
+export type Mode = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel" | "Dead" -- as Integrity.Status.locomotion
 export type Stage = "Stand" | "Load" | "Flight" | "Land"
 export type Params = {
 	walk: number, accel: number, brake: number, turn: number, -- two legs: studs/s, studs/s^2, rad/s
@@ -70,6 +70,9 @@ local CATCH_UP = 0.1 -- seconds of a ride that somebody who hears of it late mak
 local NEW_RIDE = 0.1 -- seconds its action time must fall back to be another ride, not a clock put right
 local ROLL_REST = Locomotion.ROLL.time - OVER
 local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER - PUSH_OFF / 2 + ROLL_REST / 2)
+
+-- Share of its speed that is left to a body that moves without all of its legs and does not hop.
+local PACE: { [string]: number } = { Limp = 0.6, Crawl = 0.25, Kneel = 0 }
 
 local HUMAN: Params = {
 	walk = 12, accel = 60, brake = 75, turn = 14, back = 0.7, side = 0.85,
@@ -329,7 +332,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 	turnTo(s, input.face, p.turn, h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
-		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor)
+		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1))
 	end
 	target += Locomotion.facing(s.yaw) * lunge
 	local braking = target.Magnitude < s.velocity.Magnitude or target:Dot(s.velocity) < 0
@@ -477,7 +480,7 @@ function Locomotion.step(s: State, p: Params, input: Input, dt: number): Vector3
 		guard += 1
 		local h = math.min(Locomotion.STEP, dt - done)
 		local t = (input.actionT or 0) - dt + done -- actionT is the action's time at the end of this step
-		if s.mode == "Normal" then
+		if s.mode ~= "Hop" then
 			moved += walk(s, p, input, wish, t, h)
 		else
 			local travel, used = hopping(s, p, input, wish, math.max(t, 0), h)

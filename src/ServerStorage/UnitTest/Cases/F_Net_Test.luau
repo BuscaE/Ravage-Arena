@@ -502,12 +502,15 @@ return function(t)
 			if i == 31 then expect.near(t, shown + 0.31, 1e-6, "caught up") end
 		end
 		grid:damage(grid:index(3, 0, 0), 1)
-		world:receive({ type = "body", id = 2, rev = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), supports = {}, destroyed = { grid:index(3, 0, 0) }, velocity = Vector3.zero })
-		expect.equal(world.fighters[2].grid.count, grid.count)
+		world:receive({ type = "body", id = 2, stamp = Protocol.stamp(11.1), by = 1, rev = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), supports = {}, destroyed = { grid:index(3, 0, 0) }, velocity = Vector3.zero })
+		expect.equal(world.fighters[2].grid.count, grid.count, "your own cut, at once")
 		for _, d in world.fighters[2].view.model:GetDescendants() do
 			if d:IsA("BasePart") then expect.equal(d.CanCollide, false) end
 		end
-		world:receive({ type = "status", id = 2, alive = false, missing = {} })
+		world:receive({ type = "status", id = 2, stamp = Protocol.stamp(11.2), alive = false, missing = {} })
+		world:render(11.25)
+		expect.truthy(world.fighters[2].view, "it has not died on this screen yet")
+		world:render(11.28)
 		expect.equal(world.fighters[2].view, nil, "the corpse is the server's")
 		world:clear()
 		expect.equal(#folder:GetChildren(), 0)

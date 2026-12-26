@@ -17,9 +17,13 @@ def srgb_to_linear(v):
     return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
 
 
-def material(name, rgb, roblox="SmoothPlastic"):
+def material(name, rgb, roblox="SmoothPlastic", toughness=None, plate=None):
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat["srgb"], mat["roblox"] = list(rgb), roblox
+    if toughness is not None:
+        mat["toughness"] = toughness
+    if plate:
+        mat["plate"] = plate
     rgba = (*[srgb_to_linear(c) for c in rgb], 1.0)
     mat.diffuse_color = rgba
     if not mat.node_tree:
@@ -61,8 +65,10 @@ class Builder:
         self.name, self.count, self.mats, self.rig, self.posed = name, 0, {}, rig, True
         return self
 
-    def paint(self, name, rgb, roblox="SmoothPlastic"):
-        self.mats[name] = material(f"MAT_{self.name}_{name}", rgb, roblox)
+    def paint(self, name, rgb, roblox="SmoothPlastic", toughness=None, plate=None):
+        """toughness: 1 to 255, 100 (or None) = flesh. plate: the armour plate these cells belong to; left and right
+        plates are two paints, and several paints (iron and its trim) may share one plate."""
+        self.mats[name] = material(f"MAT_{self.name}_{name}", rgb, roblox, toughness, plate)
 
     def _armature(self, joints):
         from export_kit import BONES
