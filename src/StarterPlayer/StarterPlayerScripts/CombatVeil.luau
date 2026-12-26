@@ -20,11 +20,12 @@ local SPEED = 6 -- per second: how fast a part of a body clears and becomes soli
 type Piece = { box: Veil.Box, veil: Veil.Veil, count: number, parts: { BasePart }, glowing: { Instance }, shown: number } -- count: of all that is in the model
 -- A part of a body, where it is in its bone, and how see-through it is now; -1: nobody has said yet.
 type Cell = { part: BasePart, bone: number, at: Vector3, size: Vector3, amount: number }
-type Body = { view: any, count: number, cells: { Cell }, size: number, wide: number, busy: boolean }
+type Body = { view: any, count: number, worn: number, cells: { Cell }, size: number, wide: number, busy: boolean }
 -- What lies about: a corpse, a limb, a weapon. It is stiff, so its parts stand in as many frames as it has bones, for good.
 type Lying = { root: BasePart, count: number, cells: { Cell }, frames: { CFrame }, size: number, wide: number, busy: boolean }
 type Fields = {
 	bodies: { [any]: Body }, lying: { [Instance]: Lying | false }, counted: number, -- false: not looked at yet
+	worn: { [Instance]: { [any]: BasePart } }, -- what hangs on something that lies about, and is not in it (Adorn)
 	find: () -> { any }, pieces: { [any]: Piece }, looked: number,
 	body: Instance?, bodyShown: number,
 	models: { Instance }, -- all pieces: no ray of the camera stops at them
@@ -36,7 +37,7 @@ export type CombatVeil = typeof(setmetatable({} :: Fields, CombatVeil))
 
 function CombatVeil.new(find: (() -> { any })?): CombatVeil
 	return setmetatable({
-		bodies = {}, lying = {}, counted = 0, find = find or function(): { any }
+		bodies = {}, lying = {}, worn = {}, counted = 0, find = find or function(): { any }
 			return CollectionService:GetTagged(Veil.TAG)
 		end, pieces = {}, looked = math.huge, body = nil, bodyShown = 0, models = {},
 	} :: Fields, CombatVeil)
@@ -152,7 +153,15 @@ local function forget(body: Body)
 	end
 end
 
--- The parts of a fighter as ClientWorld draws it. before: what was known of the same body until a wound changed it.
+local function size(list: { [any]: any }?): number
+	local n = 0
+	for _ in list or {} do
+		n += 1
+	end
+	return n
+end
+
+-- The parts of a fighter as ClientWorld draws it, with the ornaments it wears. before: what was known of the same body until a wound changed it.
 local function bodyOf(f: any, before: Body?): Body
 	local known: { [BasePart]: number } = {}
 	if before then
@@ -160,21 +169,28 @@ local function bodyOf(f: any, before: Body?): Body
 			known[cell.part] = cell.amount
 		end
 	end
-	local grid, size = f.grid, f.grid.voxelSize
+	local grid, unit = f.grid, f.grid.voxelSize
 	local cells: { Cell }, seen: { [any]: boolean } = {}, {}
 	for _, b in f.view.owner do
 		if not seen[b] then
 			seen[b] = true
-			local whole = Vector3.new(b.sx, b.sy, b.sz) * size
+			local whole = Vector3.new(b.sx, b.sy, b.sz) * unit
 			table.insert(cells, {
-				part = b.part, bone = b.bone, at = Vector3.new(b.x, b.y, b.z) * size + whole / 2, size = whole, amount = known[b.part] or -1,
+				part = b.part, bone = b.bone, at = Vector3.new(b.x, b.y, b.z) * unit + whole / 2, size = whole, amount = known[b.part] or -1,
 			})
 		end
 	end
+	local hung = if f.adorn then f.adorn.hung else nil
+	for i, part in hung or {} do
+		local ornament = f.adorn.dress.ornaments[i]
+		table.insert(cells, {
+			part = part, bone = ornament.bone, at = ornament.offset.Position, size = Vector3.one * math.max(part.Size.X, part.Size.Y, part.Size.Z), amount = known[part] or -1,
+		})
+	end
 	return {
-		view = f.view, count = f.view.boxCount, cells = cells, busy = true,
-		size = Vector3.new(grid.sx, grid.sy, grid.sz).Magnitude * size * 2, -- however it is turned
-		wide = Veil.wide(grid.sy * size),
+		view = f.view, count = f.view.boxCount, worn = size(hung), cells = cells, busy = true,
+		size = Vector3.new(grid.sx, grid.sy, grid.sz).Magnitude * unit * 2, -- however it is turned
+		wide = Veil.wide(grid.sy * unit),
 	}
 end
 
@@ -236,7 +252,7 @@ function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters
 		if not close and (not body or not body.busy) then
 			continue
 		end
-		if not body or body.count ~= f.view.boxCount or body.view ~= f.view then
+		if not body or body.count ~= f.view.boxCount or body.view ~= f.view or body.worn ~= size(if f.adorn then f.adorn.hung else nil) then
 			body = bodyOf(f, body)
 			self.bodies[f] = body
 		end
@@ -249,7 +265,7 @@ function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters
 	self:remains(window, dt)
 end
 
-local function lyingOf(model: Instance, cells: { Cell }?): Lying | false
+local function lyingOf(model: Instance, cells: { Cell }?, worn: { [any]: BasePart }?): Lying | false
 	local root = if model:IsA("Model") and model.PrimaryPart then model.PrimaryPart else model:FindFirstChildWhichIsA("BasePart", true)
 	if not root then
 		return false
@@ -258,9 +274,13 @@ local function lyingOf(model: Instance, cells: { Cell }?): Lying | false
 	for _, cell in cells or {} do
 		known[cell.part] = cell.amount
 	end
-	local out: Lying = { root = root, count = #model:GetDescendants(), cells = {}, frames = {}, size = 0, wide = 1, busy = true }
+	local out: Lying = { root = root, count = #model:GetDescendants() + size(worn), cells = {}, frames = {}, size = 0, wide = 1, busy = true }
 	local low, high = Vector3.zero, Vector3.zero
-	for _, part in partsOf(model) do
+	local parts = partsOf(model)
+	for _, part in worn or {} do
+		table.insert(parts, part)
+	end
+	for _, part in parts do
 		if part.Transparency >= 1 or part.Size.Magnitude < SPECK then
 			continue
 		end
@@ -293,18 +313,23 @@ function CombatVeil.lies(self: CombatVeil, model: Instance, cells: { any }?)
 	end
 end
 
+-- Something that lies about wears these.
+function CombatVeil.wears(self: CombatVeil, model: Instance, parts: { [any]: BasePart })
+	self.worn[model] = parts
+end
+
 function CombatVeil.remains(self: CombatVeil, window: Veil.Window?, dt: number)
 	self.counted += dt
 	local count = self.counted >= LOOK
 	self.counted = if count then 0 else self.counted
 	for model, was in self.lying do
 		if not model.Parent then
-			self.lying[model] = nil
+			self.lying[model], self.worn[model] = nil, nil
 			continue
 		end
-		local now = was
-		if not now or not now.root:IsDescendantOf(model) or (count and now.count ~= #model:GetDescendants()) then
-			now = lyingOf(model, if now then now.cells else nil) -- it has been struck again, or not all of it was here
+		local now, worn = was, self.worn[model]
+		if not now or not now.root:IsDescendantOf(model) or (count and now.count ~= #model:GetDescendants() + size(worn)) then
+			now = lyingOf(model, if now then now.cells else nil, worn) -- it has been struck again, or not all of it was here
 			self.lying[model] = now
 		end
 		if now then

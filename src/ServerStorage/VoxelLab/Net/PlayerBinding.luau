@@ -30,6 +30,7 @@ PlayerBinding.UNSEEN = 20 -- seconds after which it is fair game although its cl
 local PING_SAMPLES = 9
 local FALLEN = 10 -- studs under a start place at which somebody has fallen out of the world
 
+export type Outfit = { skin: string?, looks: { [string]: string }? } -- see Kit.get; by weapon, see WeaponModel.build
 export type Options = {
 	arena: any,
 	replicator: Replicator.Replicator,
@@ -44,7 +45,7 @@ export type Options = {
 	stance: ((player: Player) -> (string?, boolean, boolean?))?,
 }
 type Bound = {
-	player: Player, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
+	player: Player, outfit: Outfit, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
 	pings: { number }, rtt: number, fellAt: number?,
 	voxels: number, -- of the whole body
 	bornAt: number, awakeAt: number?, -- when it was put in, and from when on opponents may go for it
@@ -183,7 +184,11 @@ local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: Move
 		side, safe, still = options.stance(b.player)
 		b.still = still == true
 	end
-	local fighter = options.arena:spawn({ kitName = options.kit, frame = frame, weapon = weapon, loadout = options.loadout, side = side, safe = safe })
+	local looks: { [number]: string } = {}
+	for place, id in options.loadout do
+		looks[place] = (b.outfit.looks or {})[id]
+	end
+	local fighter = options.arena:spawn({ kitName = options.kit, skin = b.outfit.skin, frame = frame, weapon = weapon, loadout = options.loadout, looks = looks, side = side, safe = safe })
 	if meters then
 		fighter.vitals.meters = table.clone(meters)
 	end
@@ -250,6 +255,14 @@ end
 
 local function wanted(self: PlayerBinding, b: Bound): boolean
 	return b.connected and (not self.options.body or self.options.body(b.player))
+end
+
+-- What this player's bodies wear, from the next one on.
+function PlayerBinding.dress(self: PlayerBinding, player: Player, outfit: Outfit)
+	local b = self.bound[player]
+	if b then
+		b.outfit = outfit
+	end
 end
 
 -- A new, whole fighter now, at a new place.
@@ -329,7 +342,7 @@ function PlayerBinding.add(self: PlayerBinding, player: Player)
 	if self.bound[player] then
 		return
 	end
-	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false, connected = false, follow = nil, still = false }
+	local b: Bound = { player = player, outfit = {}, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false, connected = false, follow = nil, still = false }
 	self.bound[player] = b
 	local function connected()
 		b.connected = true

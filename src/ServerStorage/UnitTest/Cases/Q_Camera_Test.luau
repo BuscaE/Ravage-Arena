@@ -371,6 +371,43 @@ return function(t)
 		return note
 	end)
 
+	t.test("camera: what a skin hangs on a body clears with it, and with what is left of it", function()
+		local Core = ReplicatedStorage.VoxelCore
+		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
+		local Adorn, Kit = require(ReplicatedStorage.VoxelNet.Adorn), require(Core.Kit)
+		local eye = Vector3.new(-1.75, 10.8, 11.75)
+		local me, other = drawn(1, "Player", Vector3.zero, 0), drawn(2, "Player", Vector3.new(-1.4, 4, 9.5), 0)
+		other.kit = Kit.get("Player", "Sample")
+		other.adorn = Adorn.body(other.kit.dress, other.grid, other.view)
+		local fighters, veil = { me, other }, CombatVeil.new(function() return {} end)
+		local function run(n) for _ = 1, n do veil:others(eye, me, fighters, function() return nil end, DT) end end
+		local function worn(hung, amount, note)
+			local n = 0
+			for _, part in hung do n += 1; expect.near(part.LocalTransparencyModifier, amount, 1e-6, `{note}: {part.Name}`) end
+			expect.truthy(n >= 3, `{note}: {n} ornaments`)
+			return n
+		end
+		for _, part in other.adorn.hung do part.LocalTransparencyModifier = 0 end
+		run(12)
+		local n = worn(other.adorn.hung, Veil.GONE, "right before the lens")
+		other.state = setmetatable({ frame = CFrame.new(0, 0, -20) }, { __index = other.state }); other.corner = CFrame.new(0, 0, -20)
+		run(20)
+		worn(other.adorn.hung, 0, "far away")
+		-- a corpse, whose ornaments are kept beside it
+		fighters[2] = nil
+		local corpse, beside = drawn(3, "Player", Vector3.new(-1.4, 4, 9.5), 0), Instance.new("Folder")
+		local model = corpse.view.model
+		local hung = { }
+		for i, part in other.adorn.hung do
+			local p = part:Clone(); p.LocalTransparencyModifier = 0; p.CFrame = corpse.corner * (corpse.poses[other.kit.dress.ornaments[i].bone] or CFrame.identity) * other.kit.dress.ornaments[i].offset; p.Parent = beside
+			hung[i] = p
+		end
+		local _ = corpse.view.owner
+		veil:lies(model); run(2); veil:wears(model, hung); run(40)
+		worn(hung, Veil.GONE, "on a corpse")
+		return `{n} ornaments`
+	end)
+
 	t.test("camera: an arena that is taken down in front of the lens is forgotten, and one that arrives in parts clears as a whole", function()
 		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
 		local folder, there = Instance.new("Folder"), {}

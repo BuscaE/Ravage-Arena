@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Protocol = require(ReplicatedStorage:WaitForChild("VoxelNet").Protocol)
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+local Adorn = require(ReplicatedStorage.VoxelNet.Adorn)
 local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
@@ -59,6 +60,9 @@ bodies.Parent = root
 local particles = Instance.new("Folder")
 particles.Name = "Effects"
 particles.Parent = root
+local ornaments = Instance.new("Folder") -- on the pieces that lie about; those of a fighter are with its body
+ornaments.Name = "Ornaments"
+ornaments.Parent = root
 
 -- The server keeps its hit-test bodies in a Camera so that they are not replicated. That is engine behaviour rather
 -- than a documented promise: if they ever arrive, hide them and say so.
@@ -132,6 +136,13 @@ task.spawn(function()
 		end,
 		lies = function(piece: Instance)
 			veil:lies(piece)
+		end,
+		dress = function(piece: Instance)
+			local skin = piece:GetAttribute(Protocol.PIECE.skin)
+			local dress = if type(skin) == "string" then Kit.dress(skin) else nil
+			if dress then
+				veil:wears(piece, Adorn.follow(piece, dress, ornaments))
+			end
 		end,
 	})
 end)
@@ -481,7 +492,6 @@ local function attack(move: string)
 		return
 	end
 	local seq = send("Attack", index)
-	-- Kicks are not predicted: only the held weapon's moves are.
 	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow(), seq)
 end
 

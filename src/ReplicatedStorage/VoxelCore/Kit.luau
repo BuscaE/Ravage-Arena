@@ -11,6 +11,7 @@ local BodyPlan = require(script.Parent.BodyPlan)
 local Biped = require(script.Parent.Anim.Biped)
 local Outline = require(script.Parent.Anim.Outline)
 local Humanoid = require(script.Parent.Humanoid)
+local Dress = require(script.Parent.Dress)
 
 export type Data = {
 	name: string, voxel: number, size: { number },
@@ -204,6 +205,7 @@ function Kit.load(data: Data): Pose.Kit
 		name = if anatomy.name == "Biped" then nil else data.name, rig = rig, limbs = limbs, unit = data.voxel, extents = extents,
 		gaits = if anatomy.name == "Biped" then nil else anatomy.gaits,
 		outline = Outline.of(whole, rig),
+		shield = if table.find(platesOf(data), "Shield") then "LeftArm" else nil, -- always there, see docs/asset-contract
 	}) else still(limbs)
 	local head = boundsOf(anatomy.eyes)
 	local function byBone(values: { [string]: number }?): { [number]: number }?
@@ -232,17 +234,40 @@ end
 
 local loaded: { [string]: Pose.Kit } = { Humanoid = Humanoid :: any }
 
--- The kit of that name: one of the characters in Kits, or the block mannequin.
-function Kit.get(name: string): Pose.Kit
+local function dataOf(folder: string, name: string): any
+	local modules = script.Parent:FindFirstChild(folder)
+	local module = modules and modules:FindFirstChild(name)
+	return if module then (require :: any)(module) else nil
+end
+
+-- The kit in this skin (Looks/*); nil if there is no such skin for it.
+local function worn(kit: Pose.Kit, skin: string): Pose.Kit?
+	local key = `{kit.name}/{skin}`
+	if not loaded[key] then
+		local data = dataOf("Looks", skin)
+		if not data or data.kit ~= kit.name then
+			return nil
+		end
+		loaded[key] = Dress.wear(kit, data)
+	end
+	return loaded[key]
+end
+
+-- The kit of that name: one of the characters in Kits, or the block mannequin. skin: what it wears; one that nobody knows is
+-- none.
+function Kit.get(name: string, skin: string?): Pose.Kit
 	local kit = loaded[name]
 	if not kit then
-		local folder = script.Parent:FindFirstChild("Kits")
-		local module = folder and folder:FindFirstChild(name)
-		assert(module, `there is no kit {name}`)
-		kit = Kit.load((require :: any)(module))
+		kit = Kit.load(assert(dataOf("Kits", name), `there is no kit {name}`))
 		loaded[name] = kit
 	end
-	return kit
+	return if skin then worn(kit, skin) or kit else kit
+end
+
+-- What a skin hangs on whoever wears it.
+function Kit.dress(skin: string): Dress.Dress?
+	local data = dataOf("Looks", skin)
+	return if data then Kit.get(data.kit, skin).dress else nil
 end
 
 return Kit
