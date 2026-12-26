@@ -207,7 +207,15 @@ Whoever loses sight of everybody hears after 1.5 s where the nearest player stan
 **Ways round things.** `Route` turns the wish of somebody who walks (`Legs:steer` with `ahead`) by the least angle at which rays
 of the body's width pass, and keeps to that side. It needs no map, so barricades may break and stand up again. It does not
 find the way out of a maze: obstacles must bulge towards whoever comes. Giants go through barricades instead (`Options.through`).
-`Legs` slides along whatever it touches and keeps the speed that goes along it.
+`Legs` slides along whatever it touches and keeps the speed that goes along it. Where walls, pits or platforms lie between, the wish
+is turned before that by a map: `Arenas/Grid` (cells of 2 studs, one node for every ground in them, room to the next wall for men and for
+giants) reckons once for each target which node is next from everywhere, `ArenaPlace.way` asks it in the world, `Arenas/Guide` does so every
+0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`).
+
+**Which arena, and how it is laid out** (`VoxelLab/Arenas`). `Schema` is the contract; an arena is data. `Rotation` says which one comes,
+`Configure.pick` draws layout, traps and entrances from a seed and from what was played lately, `Check` refuses what is unfair and says
+which rule and where. What was refused is drawn again, up to 20 times, then it is the layout as drawn by hand. A new layout is right when
+`U_Arenas_Test` is green: as drawn, with every group of entrances, and with 200 seeds.
 
 **The player's camera** (`Shoulder`) looks over the left shoulder and 20 degrees down; that view strikes level. It is moved, never
 turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks.
