@@ -131,10 +131,7 @@ end
 -- A set piece. Fire is for the clients to draw: particles are not sent, only the emitter is.
 local function put(self: Place, piece: string, at: CFrame): Model
 	local model = ArenaPiece.build(piece, at)
-	local flame = (model.PrimaryPart :: BasePart):FindFirstChild("Flame")
-	if flame then
-		ArenaLight.fire(flame :: Attachment)
-	end
+	ArenaLight.points(model.PrimaryPart :: BasePart, self.configuration.light)
 	model.Parent = self.model
 	return model
 end
