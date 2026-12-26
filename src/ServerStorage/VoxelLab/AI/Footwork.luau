@@ -9,7 +9,9 @@ local FLAT = Mind.FLAT
 local CALM_TURN = 1.6 -- rad/s, with nobody about
 local RUSHED = 6 -- studs/s towards it
 local WAITING = 2.5 -- studs beyond its own reach at which it waits for its turn
-local STALK = 9 -- studs beyond its reach
+local USED = 4 -- studs beyond its reach from which its pause can still be used
+local STALK = 5 -- studs beyond its reach up to which it does not run
+local WALKING, HURRIED = 0.6, 0.8 -- shares of its speed; the second when others wait for their turn
 
 -- The gap it wants to the target now.
 function Footwork.wanted(self: Mind.Mind, view: Mind.View, turn: boolean, now: number): number
@@ -51,7 +53,8 @@ end
 function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: boolean, punishing: boolean, now: number)
 	local temper = self.temper
 	local direction = view.direction
-	if now < self.stillUntil and not self.archetype.relentless then
+	-- the pause after a blow is there to be used: with nobody near enough for that it walks on
+	if now < self.stillUntil and not self.archetype.relentless and view.distance < view.reach + USED then
 		self.state, self.move = "Recover", Vector3.zero
 		return
 	end
@@ -75,13 +78,15 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 	if off > 0 and -view.seen.velocity:Dot(direction) > RUSHED and view.distance < view.reach + 6 then
 		off = 0
 	end
-	-- it stalks up to somebody and only breaks into a run when it goes for them
-	local pace = if turn or view.distance > view.reach + STALK then temper.walk else temper.walk * 0.6
+	-- it stalks up to somebody, goes in at a walk, and breaks into a run only if that is its way
+	local pace = if view.distance > view.reach + STALK or (turn and self.charging) then temper.walk
+		elseif turn then math.min(temper.walk, if self.io.crowded(view.target) then HURRIED else WALKING)
+		else temper.walk * 0.6
 	local radial = direction * (if off > 0 then math.min(off / 1.2, 1) * pace else math.max(off / 1.2, -temper.yield) * temper.walk)
 	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * math.max(temper.circle, if near > 0 then 0.35 + near else 0) * math.clamp(1.6 - math.abs(off) / 1.5, if near > 0 then 0.4 else 0, 1)
 	local flank = self.archetype.flank
 	if flank and turn and off > 0.5 then
-		strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * flank -- in on a curve
+		strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * flank * (if self.charging or punishing then 1 else WALKING) -- in on a curve
 	end
 	if now < self.retreatUntil then
 		self.state, self.move = "Retreat", -direction * 0.8 + strafe
