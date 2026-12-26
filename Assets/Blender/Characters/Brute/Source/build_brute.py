@@ -78,9 +78,8 @@ def trunk(b):
     b.box(cols(-3, 3), (-7, -6), (14, 18), "Torso", "rustChest", layer=1)
     for z in (15, 17):
         b.box(cols(-3, 3), (-7, -6), (z, z + 1), "Torso", "ironChest", layer=2)
-    for k in range(-4, 5):
-        z = round(22.5 + k * 0.6)
-        b.box(cols(k), (-6, -5), (z - 1, min(z + 1, 25)), "Torso", "leatherChest", layer=2)
+    for k, z in ((-4, 19), (-2, 20), (3, 24)):
+        b.box(cols(k, k + 1), (-6, -5), (z, min(z + 2, 25)), "Torso", "leatherChest", layer=2)
     b.box(cols(-4, 4), (-6, -5), (24, 25), "Torso", "ironChest", layer=3)
     b.box(cols(-3, 3), (-6, -5), (22, 24), "Torso", "ironChest", layer=3)
     b.box(cols(-2, 2), (-6, -5), (21, 22), "Torso", "rustChest", layer=3)
@@ -95,15 +94,16 @@ def trunk(b):
 
 def cuirass(b):
     """Iron, one cell thick, around front and both sides of the trunk; hide inside it and behind. A cell is iron when
-    anything next to it, corners included, is outside: so the shell has no open layer and holds together as one plate."""
+    a cell beside, above or below it is outside, or one across a corner of its own layer: so the shell has no open layer
+    and holds together as one plate."""
     back, trunk = 2, set()
     for half, front, cut, z0, z1 in ((4, -5, 2.0, 13, 14), (5, -6, 2.5, 14, 19), (6, -5, 2.0, 19, 25)):
         trunk |= {(x, y, z) for x in range(-half, half + 1) for y in range(front, back) for z in range(z0, z1)
                   if half + 0.5 - abs(x) + min(y + 0.5 - front, back - y - 0.5) > cut}
 
     def covered(x, y, z):
-        return all((x + i, y + j, min(24, max(13, z + k))) in trunk or y + j >= back
-                   for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1))
+        around = [(i, j, 0) for i in (-1, 0, 1) for j in (-1, 0, 1)] + [(0, 0, -1), (0, 0, 1)]
+        return all((x + i, y + j, min(24, max(13, z + k))) in trunk or y + j >= back for i, j, k in around)
 
     for y, z in sorted({(y, z) for _, y, z in trunk}):
         row = [x for x, yy, zz in trunk if (yy, zz) == (y, z)]
