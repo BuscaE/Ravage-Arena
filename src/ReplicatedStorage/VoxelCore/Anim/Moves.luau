@@ -670,7 +670,7 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		ground(scene, out, if hopping(scene) and why ~= "LegLost" then 1 else scene.legs)
 	end
 	-- a hand that still holds something keeps holding it
-	if state.weapon and why ~= "Parried" and why ~= "Draw" then
+	if state.weapon and why ~= "Parried" and why ~= "Draw" and not (why == "ShieldOpen" and state.weapon == "Spear") then
 		keep(scene, out, 0.6)
 	end
 	-- the blow moves the trunk at once, arms and feet are pulled along
