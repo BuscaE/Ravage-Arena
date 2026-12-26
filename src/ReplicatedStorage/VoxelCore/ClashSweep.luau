@@ -22,9 +22,9 @@ export type Participant = {
 	parry: ((alpha: number) -> boolean)?, -- Guard: is a block at this moment a parry
 	against: ((attacker: number) -> boolean)?, -- Guard: can it be braced against this attacker at all
 }
-export type Wall = { id: number, alpha: number }
+export type Wall = { id: number, alpha: number, point: Vector3? }
 export type Kind = "Clash" | "Blocked" | "Parried" | "Wall"
-export type Event = { alpha: number, kind: Kind, a: number, b: number? } -- a is always a swing
+export type Event = { alpha: number, kind: Kind, a: number, b: number?, point: Vector3? } -- a is always a swing; point: of a wall
 export type Stop = { alpha: number, reason: Kind, other: number? }
 
 local ClashSweep = {}
@@ -94,6 +94,30 @@ function ClashSweep.time(a: Box, a0: CFrame, a1: CFrame, b: Box, b0: CFrame, b1:
 		prev = nextPose
 	end
 	return nil
+end
+
+-- Where two weapons cross: the middle of the shortest line between the middle lines of their boxes.
+function ClashSweep.point(a: { Box }, gripA: CFrame, b: { Box }, gripB: CFrame): Vector3
+	local best, nearest = gripA.Position, math.huge
+	for _, boxA in a do
+		local fa = gripA * boxA.offset
+		local pa, da = fa.Position, fa.ZVector * boxA.size.Z / 2
+		for _, boxB in b do
+			local fb = gripB * boxB.offset
+			local pb, db = fb.Position, fb.ZVector * boxB.size.Z / 2
+			local r = pa - pb
+			local aa, bb, ab, ar, br = da:Dot(da), db:Dot(db), da:Dot(db), da:Dot(r), db:Dot(r)
+			local det = aa * bb - ab * ab
+			local s = if det > 1e-6 * aa * bb then math.clamp((ab * br - bb * ar) / det, -1, 1) else 0
+			local t = math.clamp((ab * s + br) / bb, -1, 1)
+			s = math.clamp((ab * t - ar) / aa, -1, 1)
+			local x, y = pa + da * s, pb + db * t
+			if (x - y).Magnitude < nearest then
+				best, nearest = (x + y) / 2, (x - y).Magnitude
+			end
+		end
+	end
+	return best
 end
 
 -- First alpha at which two participants touch within [lo, hi]. a must be a swing.
@@ -172,7 +196,7 @@ function ClashSweep.resolve(participants: { Participant }, walls: { Wall }?): ({
 		end
 	end
 	for _, w in walls or {} do
-		table.insert(events, { alpha = w.alpha, kind = "Wall" :: Kind, a = w.id })
+		table.insert(events, { alpha = w.alpha, kind = "Wall" :: Kind, a = w.id, point = w.point })
 	end
 	table.sort(events, function(x: Event, y: Event)
 		if x.alpha ~= y.alpha then
