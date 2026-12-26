@@ -161,6 +161,7 @@ return function(probe: RemoteEvent, client: Client)
 		return Vector3.zero
 	end
 
+	local frozen = 0 -- counts photographs, so that an old one does not go off in a new one
 	local mode = "idle"
 	local friends = false -- goes for those on its own side, whom no blow of it can harm, and for nobody else
 	local aim, nextAttack, lowerGuard = 0, 0, math.huge
@@ -432,6 +433,28 @@ return function(probe: RemoteEvent, client: Client)
 				camera.CameraType = Enum.CameraType.Scriptable
 				camera.CFrame = CFrame.lookAt(command.at + Vector3.new(0, 18, 30), command.at)
 			end
+		elseif command.cmd == "freeze" then
+			-- The picture stands still at one moment of a move, for a photograph: when fighter `id` is `at` seconds into
+			-- `move`, or, without a move, after `at` seconds. The game goes on behind it. "thaw" lets it run again.
+			frozen += 1
+			local mine, began = frozen, os.clock()
+			local till = began + 12
+			local connection: RBXScriptConnection
+			connection = RunService.RenderStepped:Connect(function()
+				local f = if command.id then world.fighters[command.id] else nil
+				local action = f and f.state.action
+				local due = if command.move then action ~= nil and action.move == command.move and f.state.actionT >= command.at else os.clock() - began >= command.at
+				if mine ~= frozen or os.clock() > till then
+					connection:Disconnect()
+				elseif due then
+					connection:Disconnect()
+					rawset(world, "render", function() end)
+					probe:FireServer({ kind = "frozen", at = if action then f.state.actionT else os.clock() - began })
+				end
+			end)
+		elseif command.cmd == "thaw" then
+			frozen += 1
+			rawset(world, "render", nil)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "fight" then
