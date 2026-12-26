@@ -23,7 +23,7 @@ export type Self = {
 	action: Pose.Action?, actionT: number,
 }
 type Fields = {
-	provide: () -> Self?, ignore: { Instance }, others: () -> { Vector3 },
+	provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }),
 	root: BasePart?, humanoid: Humanoid?,
 	state: Locomotion.State, pushed: Vector3,
 	wish: Vector3, face: number?,
@@ -38,7 +38,7 @@ export type Mover = typeof(setmetatable({} :: Fields, Mover))
 
 local ROOT_HEIGHT = 3 -- root centre above the ground, as the server spawns the capsule
 local STEP = "Mover"
-local RADIUS = 1.1 -- studs between the middle of the capsule and a wall that stops a roll or a dash
+local RADIUS = Locomotion.RADIUS -- studs between the middle of the capsule and a wall that stops a roll or a dash
 local STEP_UP, DROP = 1.5, 0.6 -- studs of ground rising or falling away that a hopper takes in its stride
 local FEET = { Vector3.zero, Vector3.new(0.8, 0, 0), Vector3.new(-0.8, 0, 0), Vector3.new(0, 0, 0.4), Vector3.new(0, 0, -0.4) }
 
@@ -95,7 +95,8 @@ local function apart(self: Mover, root: BasePart, move: Vector3, dt: number): Ve
 	end
 	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
 	local feet = root.Position - Vector3.yAxis * (ROOT_HEIGHT + self.state.air)
-	return Locomotion.separate(feet, move, self.others(), dt, not planted, -Locomotion.facing(self.state.yaw))
+	local at, gaps = self.others()
+	return Locomotion.separate(feet, move, at, dt, not planted, -Locomotion.facing(self.state.yaw), gaps)
 end
 
 -- Whether the capsule's velocity is this module's business now, not the Humanoid's.
@@ -229,8 +230,8 @@ local function drive(self: Mover, dt: number)
 end
 
 -- provide: what the client knows about its own fighter (nil before it has one). ignore: never ground. others: where the
--- other living fighters are shown to stand (on the ground).
-function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> { Vector3 }): Mover
+-- other living fighters are shown to stand (on the ground), and how near to each this one may come.
+function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number })): Mover
 	local self: Mover = setmetatable({
 		provide = provide, ignore = ignore, others = others, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,

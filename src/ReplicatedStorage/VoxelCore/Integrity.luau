@@ -11,6 +11,7 @@
 -- voxels of armour plates, which only lie on a body.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
+local Connectivity = require(script.Parent.Connectivity)
 
 -- Cells at resolution 1, max exclusive; with `bone`, only the cells that bone carries.
 export type CellBox = { min: Vector3, max: Vector3, bone: number? }
@@ -34,8 +35,9 @@ export type Gait = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel"
 type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number }
 -- Cells of separate paths that show a link to be strong enough. While all of them are there, it still is.
 export type Proofs = { [Bound]: { number } }
--- A plan applied to one grid. proofs are those of the undamaged grid; each structure keeps its own copy.
-export type Body = { plan: Plan, bound: { Bound }, proofs: Proofs }
+-- A plan applied to one grid. proofs and thin (see Connectivity.thin) are those of the undamaged grid; each structure keeps
+-- its own copy.
+export type Body = { plan: Plan, bound: { Bound }, proofs: Proofs, thin: { [number]: { number } } }
 export type Status = {
 	revision: number,
 	alive: boolean, cause: string?,
@@ -212,7 +214,8 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 		local _, _, proof = Integrity.strength(grid, from, to, entry.need)
 		proofs[entry] = proof :: { number }
 	end
-	return { plan = plan, bound = bound, proofs = proofs }
+	Connectivity.weakest(grid, Connectivity.label(grid), math.huge, false) -- finds the ways around the thin spots
+	return { plan = plan, bound = bound, proofs = proofs, thin = table.clone(Connectivity.thin(grid)) }
 end
 
 local function remaining(grid: VoxelGrid.VoxelGrid, list: { number }): number
@@ -369,11 +372,14 @@ function Integrity.loosePlates(body: Body, held: { [number]: number }): { [numbe
 end
 
 -- One verdict for the grid as it is now. Voxels only ever disappear, so nothing that stopped working works again.
-function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proofs?): Status
-	local counts: { [number]: number } = {}
-	for _, idx in grid:occupied() do
-		local r = buffer.readu8(grid.region, idx)
-		counts[r] = (counts[r] or 0) + 1
+-- held: cells per region, if the caller has counted them.
+function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proofs?, held: { [number]: number }?): Status
+	local counts: { [number]: number } = held or {}
+	if not held then
+		for _, idx in grid:occupied() do
+			local r = buffer.readu8(grid.region, idx)
+			counts[r] = (counts[r] or 0) + 1
+		end
 	end
 	local limbs, integrity, plates = {}, {}, {}
 	local arms, legs = 0, 0

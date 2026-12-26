@@ -318,4 +318,99 @@ return function(t)
 		end
 		return `{found} components with bridges`
 	end)
+	t.test("bridge: what a grid remembers of its thin spots and bounds after cuts is what a fresh look finds", function()
+		local rng = Random.new(23)
+		local spots = 0
+		local function key(list)
+			table.sort(list)
+			return table.concat(list, " ")
+		end
+		local function names(set) local list = {}; for idx in set do table.insert(list, idx) end; return key(list) end
+		local function boxes(bounds)
+			local list = {}
+			for _, b in bounds do table.insert(list, `{b.bone}:{b.x0},{b.y0},{b.z0},{b.x1},{b.y1},{b.z1}`) end
+			return key(list)
+		end
+		local kit = require(game:GetService("ReplicatedStorage").VoxelCore.Kit).get("Raider")
+		for n = 1, 12 do
+			local g = if n <= 3 then kit.build(1, 0.3, 100) else block(9, 11, 7)
+			if n > 3 then for _, idx in g:occupied() do buffer.writeu8(g.bone, idx, 1 + select(2, g:coords(idx)) // 4) end end
+			Connectivity.thin(g)
+			local bounds = g:boneBounds()
+			for _ = 1, 6 do
+				local lost, all = {}, g:occupied()
+				local middle = all[rng:NextInteger(1, #all)]
+				for _, idx in all do
+					if (g:center(idx) - g:center(middle)).Magnitude < g.voxelSize * 2.2 and rng:NextNumber() < 0.8 then
+						g:damage(idx, 255); lost[buffer.readu8(g.bone, idx)] = true
+					end
+				end
+				local found = Connectivity.label(g)
+				local body = Connectivity.body(found.components)
+				local load, voxel = 0, nil
+				for _, c in found.components do
+					local idx, l = Connectivity.worstBridgeInFull(g, c, 4)
+					if l > load then voxel, load = idx, l end
+				end
+				local worst, worstLoad = Connectivity.weakest(g, found, 4, false)
+				expect.equal(worst, voxel, "voxel"); expect.equal(worstLoad, load, "load")
+				for _, c in found.components do
+					if c ~= body then
+						for _, idx in c.cells do lost[buffer.readu8(g.bone, idx)] = true end
+						g:extract(c.cells)
+					end
+				end
+				bounds = g:shrunk(bounds, lost, body.cells)
+				expect.equal(boxes(bounds), boxes(g:boneBounds()), "bounds")
+				local kept = names(Connectivity.thin(g))
+				g.thin = nil
+				expect.equal(kept, names(Connectivity.thin(g)), "thin")
+				spots += #kept
+			end
+		end
+		expect.truthy(spots > 100)
+	end)
+	t.test("bridge: the quick search finds the same voxel and load as the full one, on random structures and cut characters", function()
+		local rng = Random.new(17)
+		local compared, bridges = 0, 0
+		local function compare(g, apart)
+			local found = Connectivity.label(g, apart)
+			local labels = if apart then found.labels else nil
+			for _, comp in found.components do
+				for _, limit in { 0, 4, 18 } do
+					local a, load = Connectivity.worstBridge(g, comp, limit, labels)
+					local b, full = Connectivity.worstBridgeInFull(g, comp, limit, labels)
+					expect.equal(load, full, "load"); expect.equal(a, b, "voxel")
+					compared += 1
+					bridges += if full > 0 then 1 else 0
+				end
+			end
+		end
+		for n = 1, 45 do
+			local g = block(9, 11, 7)
+			local keep = rng:NextNumber(0.35, 0.95)
+			for idx = 0, g.cells - 1 do
+				if g:isOccupied(idx) then
+					if rng:NextNumber() > keep then g:damage(idx, 255) elseif n % 3 == 0 then buffer.writeu8(g.region, idx, rng:NextInteger(1, 3)) end
+				end
+			end
+			compare(g, if n % 3 == 0 then { [2] = true } else nil)
+		end
+		for _, name in { "Raider", "Brute" } do
+			local kit = require(game:GetService("ReplicatedStorage").VoxelCore.Kit).get(name)
+			for _ = 1, 2 do
+				local g = kit.build(1, 0.3, 100)
+				for _ = 1, 3 do -- slanted kerfs that end somewhere inside
+					local at, slope, to = rng:NextNumber(0.2, 0.9) * g.sy, rng:NextNumber(-0.7, 0.7), rng:NextNumber(0.3, 0.8) * g.sx
+					for _, idx in g:occupied() do
+						local x, y = g:coords(idx)
+						if math.abs(y - at - x * slope) < 0.7 and x < to then g:damage(idx, 255) end
+					end
+					compare(g)
+				end
+			end
+		end
+		expect.truthy(bridges > 100, `{bridges}`)
+		return `{compared} searches, {bridges} with bridges`
+	end)
 end
