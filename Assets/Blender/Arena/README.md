@@ -60,4 +60,4 @@ WITHOUT=HallCeiling ...                          # leaves a piece out, to look i
 ```
 
 Under a roof no sky may show: `find_sky.py` searches for it with rays. And there the engine lights the shade with `Ambient`, not with `OutdoorAmbient`;
-`measure_wounds.py` reckons with that. What stands between two lamps of the Underground is painted lighter than the rest.
+`measure_wounds.py` reckons with that.
