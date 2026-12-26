@@ -51,6 +51,7 @@ return function(t)
 		{ name = "Champion", budget = 2000, low = 6, high = 6.5 },
 		{ name = "Ravager", budget = 2600, low = 10, high = 12, anatomy = "Ravager" },
 		{ name = "Stalker", budget = 2600, low = 4, high = 5, anatomy = "Stalker" },
+		{ name = "Colossus", budget = 3200, low = 14, high = 17, anatomy = "Colossus" },
 	}
 	local JOINT_REACH = 2.25 -- cells below a shoulder or hip pivot where the limb may still touch the trunk
 	local TRUNK = { Pelvis = true, Torso = true, Core = true, Spine = true, Chest = true }
@@ -240,6 +241,8 @@ return function(t)
 			for i, bone in cells do
 				local plate = data.palette[paints[i]][6]
 				if plate then
+					-- the shin plate reaches down over the instep, whose cells go with the foot
+					bone = if bone == string.gsub(plate, "Shin$", "Foot") then plate else bone
 					expect.equal(bones[plate] or bone, bone, `{plate} on two bones`)
 					bones[plate] = bone
 				end
