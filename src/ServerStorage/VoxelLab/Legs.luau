@@ -127,8 +127,8 @@ function Legs.new(character: Character.Character, options: Options?): Legs
 	return self
 end
 
--- wish: world, planar, length 0..1 (share of full speed). face: yaw to turn to, nil to keep the current one. Both hold
--- until the next call.
+-- wish: world, planar, length 0..1 as a share of the walking speed, up to run / walk for a body that runs. face: yaw to turn
+-- to, nil to keep the current one. Both hold until the next call.
 function Legs.steer(self: Legs, wish: Vector3, face: number?)
 	self.wish = if wish == wish then wish else Vector3.zero
 	self.face = face
