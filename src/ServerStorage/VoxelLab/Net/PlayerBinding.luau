@@ -42,6 +42,7 @@ type Bound = {
 	voxels: number, -- of the whole body
 	bornAt: number, awakeAt: number?, -- when it was put in, and from when on opponents may go for it
 	known: boolean, -- this player's client has shown a body before
+	follow: Follow.Follow?,
 }
 type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
 export type PlayerBinding = typeof(setmetatable({} :: Fields, PlayerBinding))
@@ -153,11 +154,12 @@ local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: Move
 			end
 			last, air = follow:step(dt, {
 				root = root, now = now, speedCap = PlayerBinding.speedFor(status, state.action, state.actionT),
-				groundAt = options.groundAt, hop = status ~= nil and status.locomotion == "Hop",
+				groundAt = options.groundAt, hop = status ~= nil and status.locomotion == "Hop", advance = fighter.machine.advance,
 			})
 		end
 		return last, air
 	end
+	b.follow = follow
 	b.fighter, b.fellAt, b.voxels = fighter, nil, fighter.character.structure.grid.count
 	self.byId[fighter.id] = b
 	options.replicator:assign(b.player, fighter.id)
@@ -181,7 +183,7 @@ local function disembody(self: PlayerBinding, b: Bound)
 	if b.fighter then
 		self.byId[b.fighter.id] = nil
 		self.options.arena:remove(b.fighter)
-		b.fighter = nil
+		b.fighter, b.follow = nil, nil
 	end
 end
 
@@ -224,6 +226,14 @@ function PlayerBinding.mend(self: PlayerBinding)
 	end
 end
 
+-- The way a player looked who asks for a roll: its capsule tells that too late.
+function PlayerBinding.turned(self: PlayerBinding, player: Player, facing: number, now: number)
+	local b = self.bound[player]
+	if b and b.follow then
+		b.follow.facing = { yaw = facing, at = now }
+	end
+end
+
 -- The player's client shows this body.
 function PlayerBinding.seen(self: PlayerBinding, player: Player, id: number, now: number)
 	local b = self.bound[player]
@@ -263,7 +273,7 @@ function PlayerBinding.add(self: PlayerBinding, player: Player)
 	if self.bound[player] then
 		return
 	end
-	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false }
+	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false, follow = nil }
 	self.bound[player] = b
 	local function connected()
 		if self.bound[player] == b and not b.fighter then

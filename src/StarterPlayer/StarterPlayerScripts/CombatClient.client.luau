@@ -300,7 +300,7 @@ local function roll()
 		return
 	end
 	local seq, yaw = nextSequence(), mover:rollYaw()
-	intentRemote:FireServer(Protocol.encodeIntent({ seq = seq, kind = "Roll", move = 0, pitch = 0, yaw = yaw }))
+	intentRemote:FireServer(Protocol.encodeIntent({ seq = seq, kind = "Roll", move = 0, pitch = 0, yaw = yaw, facing = mover:facing() }))
 	if world:roll(yaw, now, seq) then
 		vitals:spend(seq, Vitals.ROLL, now)
 	end
