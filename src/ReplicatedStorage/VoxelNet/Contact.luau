@@ -58,7 +58,7 @@ function Contact.overrun(f: any, fighters: { [number]: any }, grip: CFrame, boxe
 end
 
 -- Whether this fighter's weapon can stop a blow of `f` now, by the rules of the arena.
-local function holds(f: any, other: any, move: Weapons.Move): What?
+local function holds(f: any, other: any, own: Weapons.Weapon, move: Weapons.Move): What?
 	local a = other.state.action
 	if not a or not other.grips or not other.grips[a.limb] then
 		return nil
@@ -71,7 +71,8 @@ local function holds(f: any, other: any, move: Weapons.Move): What?
 	if a.kind == "Guard" then
 		local from = a.from
 		local up = if from and from.kind == "Guard" and not from.releasedAt then 0 else (weapon.guard :: Weapons.Guard).raise
-		return if t >= up and not a.releasedAt and not move.profile.unblockable and way:Dot(other.state.frame.LookVector) > 0 then "Guard" else nil
+		local held = t >= up and not a.releasedAt and CombatState.holds(weapon, own, move) and way:Dot(other.state.frame.LookVector) > 0
+		return if not held then nil elseif weapon.strapped then "Shield" else "Guard"
 	end
 	local theirs = if a.kind == "Attack" then weapon.moves[a.move] else nil
 	local live = theirs and not theirs.ultimate and not weapon.flesh and not a.stopAt and t >= a.startup and t <= a.startup + theirs.active
@@ -87,13 +88,13 @@ local function apart(x: Box, a: Path, y: Box, b: Path, room: number): boolean
 end
 
 -- The first weapon in its way, and how far along the path.
-local function steel(f: any, fighters: { [number]: any }, own: Path, path: (any, string) -> Path, boxes: { Box }, move: Weapons.Move, skip: Skip): (number, Meeting?)
+local function steel(f: any, fighters: { [number]: any }, own: Path, path: (any, string) -> Path, boxes: { Box }, weapon: Weapons.Weapon, move: Weapons.Move, skip: Skip): (number, Meeting?)
 	local first, found = math.huge, nil :: Meeting?
 	for _, other in fighters do
 		if passed(f, other, skip) or ((other.state.frame.Position - f.state.frame.Position) * FLAT).Magnitude > FAR then
 			continue
 		end
-		local what = holds(f, other, move)
+		local what = holds(f, other, weapon, move)
 		if not what then
 			continue
 		end
@@ -119,7 +120,7 @@ end
 -- Whether a body that a blade touches on screen has its guard up by the time the blow is judged, so many seconds later: the
 -- guard is only rising here, or the word of it waits for its time, and what looks like flesh is steel. ahead: see
 -- ClientWorld.contact.
-local function rising(f: any, other: any, move: Weapons.Move, ahead: number): boolean
+local function rising(f: any, other: any, own: Weapons.Weapon, move: Weapons.Move, ahead: number): What?
 	local s = other.state
 	local a, t = s.action, s.actionT + ahead
 	for _, m in other.actions do
@@ -127,12 +128,17 @@ local function rising(f: any, other: any, move: Weapons.Move, ahead: number): bo
 			a, t = m.action, s.time + ahead - m.startTime
 		end
 	end
-	local guard = a and a.kind == "Guard" and Weapons.all[a.weapon] and Weapons.all[a.weapon].guard
-	if not guard or a.releasedAt or move.profile.unblockable or move.ultimate then
-		return false
+	local with = if a and a.kind == "Guard" then Weapons.all[a.weapon] else nil
+	local guard = with and with.guard
+	if not with or not guard or a.releasedAt or move.ultimate or not CombatState.holds(with, own, move) then
+		return nil
 	end
+	local limb = f.kit.limbs[f.state.action.limb]
 	local way = (f.state.frame.Position - s.frame.Position) * FLAT
-	return t >= guard.raise and way:Dot(s.frame.LookVector) > 0
+	if t < guard.raise or way:Dot(s.frame.LookVector) <= 0 or Weapons.open(with, move.id, if limb then limb.side else 1) then
+		return nil
+	end
+	return if with.strapped then "Shield" else "Guard"
 end
 
 -- Of a cell that a weapon is in.
@@ -240,7 +246,7 @@ function Contact.find(f: any, fighters: { [number]: any }, path: (any, string) -
 	local own, boxes = path(f, a.limb), Weapons.boxes(weapon, a.move)
 	local at, met = math.huge, nil :: Meeting?
 	if not move.ultimate then -- those go past every weapon
-		at, met = steel(f, fighters, own, path, boxes, move, skip)
+		at, met = steel(f, fighters, own, path, boxes, weapon, move, skip)
 	end
 	-- whoever is out of its reach in this frame is not looked at more closely
 	local from = own.from or own.to
@@ -284,8 +290,9 @@ function Contact.find(f: any, fighters: { [number]: any }, path: (any, string) -
 		if cell and struck then
 			local line = lines[first // 1000 + 1]
 			local found = made(struck, cell, line.from:Lerp(line.to, first % 1000 / line.count), move.profile)
-			if rising(f, struck, move, ahead or 0) then
-				found.what, found.stops = "Guard", true
+			local raised = if found.what == "Shield" then nil else rising(f, struck, weapon, move, ahead or 0)
+			if raised then
+				found.what, found.stops = raised, true
 			end
 			return found
 		end

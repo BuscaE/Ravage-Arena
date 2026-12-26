@@ -20,6 +20,9 @@ local EXACT = 0.2 -- the same for a blow that is meant for one limb; one that ha
 local UNAWARE = 0.3 -- cosine of the angle between somebody's look and it from which they do not see it coming
 local HOLDS = 1.2 -- weight up to which somebody can be taken hold of (Grabs)
 local PRISES = 14 -- times rather against a guard
+local WEIGHED = { 0.7, 1.4 } -- seconds between two thoughts of running somebody down
+local PROVED = 3 -- seconds after its first other blow from which it may run somebody down
+local BEHIND = 6 -- studs behind them in which a wall makes it a bad idea
 local THROWN = { 1.4, 2 } -- seconds it stands and looks after whom it has thrown
 local LAPSES = 0.1 -- seconds after a combo could have gone on from which it does not any more, and the turn is given back
 local SHOVED = { 0.9, 1.6 } -- seconds between two thoughts of shoving away whoever is too near for its weapon
@@ -100,6 +103,9 @@ local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: numb
 		feintAt = if not quick and not natural and self.rng:NextNumber() < feints then now + feintable(action) * self.rng:NextNumber(0.6, 0.9) else nil,
 	}
 	self.heldBack, self.intent = nil, nil
+	if not self.proven then
+		self.proven, self.rushAt = true, now + PROVED -- it has shown what else it can do
+	end
 	local grabs = self.archetype.grabs
 	if move.grab and grabs then
 		self.grabAt = now + Mind.draw(self.rng, grabs)
@@ -290,6 +296,26 @@ local function grabs(self: Mind.Mind, view: Mind.View, now: number): boolean | n
 	return 1 + guards * PRISES
 end
 
+-- Runs down, or leaps on, somebody who keeps away from it. Whoever has a wall behind them is a trap: it takes wits to see that.
+function Offence.rush(self: Mind.Mind, view: Mind.View, now: number): boolean
+	local r = self.archetype.rush
+	if not r or not view.weapon or now < self.rushAt or view.distance < r.near or view.distance > r.far
+		or not self.tracks[view.target].visible or self.heading:Dot(view.direction) < math.cos(AIMED) then
+		return false
+	end
+	self.rushAt = now + self.rng:NextNumber(WEIGHED[1], WEIGHED[2])
+	local eye = Perception.eye(self.fighter)
+	if not self.io.visible(eye, eye + view.direction * (view.distance + BEHIND)) and self.rng:NextNumber() < r.wits then
+		return false
+	end
+	if self.rng:NextNumber() < self.temper.aggression and begin(self, view.target, { r.move }, 0, now, true) then
+		self.rushAt = now + Mind.draw(self.rng, r.every)
+		self.state = "Attack"
+		return true
+	end
+	return false
+end
+
 -- Will the next blow be a misjudged one? With a weapon that can be swung beside somebody it goes there, whatever they do
 -- meanwhile; with any other it falls short, unless they step into it.
 local function blunder(self: Mind.Mind, strikes: { Archetypes.Strike })
@@ -324,6 +350,16 @@ local function kick(self: Mind.Mind, view: Mind.View, now: number): boolean
 		return begin(self, view.target, { "Bash" }, -0.1, now, true)
 	end
 	return begin(self, view.target, { "Kick" }, Tactics.pitch(view.hip, view.distance, view.seen.height, 0.5), now, true)
+end
+
+-- Out from behind its guard: shoves away whoever has got past the point of its weapon.
+function Offence.push(self: Mind.Mind, view: Mind.View, now: number): boolean
+	local keep = self.archetype.keep
+	if not keep or not view.weapon or view.distance >= math.min(keep, view.kickReach) or now < math.max(self.shoveAt, self.threatAt) or not self.io.claim(view.target) then
+		return false
+	end
+	self.shoveAt = now + Mind.draw(self.rng, SHOVED)
+	return self.rng:NextNumber() < self.temper.kick and kick(self, view, now)
 end
 
 -- Seconds from the first motion of one of its blows until it is live.

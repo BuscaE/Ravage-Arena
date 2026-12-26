@@ -35,6 +35,9 @@ export type Archetype = {
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	recover: Range, -- and this long after one that landed
 	grabs: Range?, -- seconds between two times it takes hold of somebody, if its weapon has a blow for that; nil: never
+	-- how it runs down, or leaps on, whoever keeps away from it: from how far off, seconds between two times, and the chance to
+	-- see that there is a wall behind them and it would only strike that
+	rush: { move: string, near: number, far: number, every: Range, wits: number }?,
 	stiff: number?, -- share of its turnRate that is left meanwhile and once a blow has been struck: whoever is beside it then stays there
 	blows: number, -- most blows in one attack
 	strikes: { [string]: { Strike } }, -- by weapon; one that is not listed is swung by its openers and follow-ups
@@ -141,6 +144,7 @@ local Archetypes: { [string]: Archetype } = {
 			feint = 0, heavy = 0, mistake = 0, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.8, circle = 0, probe = 0,
 		},
+		rush = { move = "Ram", near = 12, far = 20, every = { 10, 16 }, wits = 0.35 }, grabs = { 11, 17 },
 		strikes = Strikes, respite = { 1.2, 2 },
 	},
 	-- Everything the others can do, and he learns. He turns away what he has seen too often and earns his ultimates.
