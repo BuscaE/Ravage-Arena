@@ -153,7 +153,7 @@ return function(t)
 		for _, move in { "Slash", "Chop" } do
 			local r = strike("Ravager", 4.4, 0, move)
 			expect.equal(r.kinds.Stuck, 1, `{move} is told as stuck`); expect.equal(r.kinds.Flesh or r.kinds.Heavy, 1, `{move} is told as a cut as well`)
-			expect.truthy(r.stopped and r.stopped > 0 and r.stopped < 0.25, `{move} is stopped on its way`)
+			expect.truthy(r.stopped and r.stopped >= 0 and r.stopped < 0.25, `{move} is stopped on its way ({r.stopped})`) -- 0: he bends over it, and it is in his back at once
 			expect.equal(r.alive, true); expect.truthy(r.lost >= 8 and r.lost < 80, `{r.lost} voxels`) -- 25 of the trunk, 10 of an arm
 		end
 		local man = strike("Player", 3.2, 0, "Slash")
