@@ -1,0 +1,308 @@
+-- The session on paper: who plays what, who comes and goes in every stage, and what it comes to. The course is the real
+-- Endless one; bodies, arena and opponents are marks on paper.
+return function(t)
+	local expect = t.expect
+	local Modes = game:GetService("ServerStorage").VoxelLab.Modes
+	local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
+	local Encounters = require(Modes.Parent.Encounters.Encounters)
+	local Endless, Session, Tally = require(Modes.Endless), require(Modes.Session), require(Modes.Tally)
+	local DT = 1 / 20
+
+	-- auto: as Session.new takes it. W.last: the wave after which the arena changes.
+	local function world(auto)
+		local W = { clock = 1000, people = {}, there = {}, built = true, builds = 0, cleans = 0, saved = {}, warnings = {}, choices = {}, bodies = 0, moves = 0, ground = {} }
+		local S
+		local ground = {
+			next = function(wave, players)
+				local comers = {}
+				for i = 1, players do comers[i] = { kind = if wave % 5 == 0 and i == 1 then "Ravager" else "Raider" } end
+				return { wave = wave, title = `Wave {wave}`, comers = comers, boss = wave % 5 == 0, last = wave == W.last, entrances = 1, together = 5 }
+			end,
+			enter = function(comer) local o = { kind = comer.kind, stands = true }; table.insert(W.there, o); return o end,
+			stands = function(o) return o.stands end,
+			leave = function(o) o.stands = false; local i = table.find(W.there, o); if i then table.remove(W.there, i) end end,
+			mend = function() end, clean = function() end,
+			move = function() W.moves += 1 end, moved = function() return W.built end,
+		}
+		S = Session.new({
+			now = function() return W.clock end, people = function() return W.people end,
+			tell = function(state) W.state = SessionModel.read(SessionModel.write(state)) end,
+			choices = function() return table.clone(W.choices) end,
+			build = function(match, arena) W.builds += 1; W.arena = arena; W.match = match end, built = function() return W.built end,
+			arena = function() return "Colosseum", "The Old Ring" end,
+			course = function(_, io) return Endless.new(io, ground, 10) end,
+			clean = function() W.cleans += 1; table.clear(W.there) end,
+			record = function(_, entry, wave) table.insert(W.saved, `{entry.id}:{wave}`); return wave, true end,
+			warn = function(text) table.insert(W.warnings, text) end,
+		}, auto)
+		W.session = S
+		function W.join(id, loading)
+			local p = { id = id, name = `P{id}`, loaded = not loading, fighter = 0, alive = false, fellAt = nil }
+			table.insert(W.people, p)
+			return p
+		end
+		function W.leave(p) table.remove(W.people, table.find(W.people, p)) end
+		function W.fall(p, by) p.alive, p.fellAt = false, W.clock; S:fell(p, { player = p.id, by = by }) end
+		function W.step()
+			W.clock += DT
+			S:step(DT)
+			for _, p in W.people do -- as PlayerBinding does it
+				if not p.loaded or not S:body(p.id) then
+					p.fighter, p.alive, p.fellAt = 0, false, nil
+				elseif p.fighter == 0 or (not p.alive and S:returns(p.id, W.clock - p.fellAt)) then
+					W.bodies += 1
+					p.fighter, p.alive, p.fellAt = W.bodies, true, nil
+				end
+			end
+		end
+		function W.run(seconds) for _ = 1, math.round(seconds / DT) do W.step() end end
+		function W.till(what) for _ = 1, 4000 do if what() then return true end; W.step() end; return false end
+		function W.stage(stage) return W.till(function() return W.state ~= nil and W.state.stage == stage end) end
+		function W.phase(phase) return W.till(function() return W.state ~= nil and W.state.course ~= nil and W.state.course.phase == phase end) end
+		-- the wave falls: every one of them by whoever is named
+		function W.win(by)
+			W.phase("Fight"); W.run(1)
+			while W.state.course.phase == "Fight" do
+				for _, o in W.there do
+					if o.stands then o.stands = false; S:fell(o, { kind = o.kind, by = by }) end
+				end
+				W.step()
+			end
+		end
+		function W.ask(p, ask) return S:ask(p.id, ask) end
+		function W.role(p) return SessionModel.person(W.state, p.id).role end
+		return W
+	end
+
+	t.test("session: the hall: everybody walks about, nobody can be hurt, and nobody loads for ever for the others", function()
+		local W = world()
+		W.run(1); expect.equal(W.state.stage, "Hall"); expect.equal(#W.state.people, 0)
+		local a, b = W.join(1), W.join(2, true)
+		W.run(1); expect.equal(a.alive, true); expect.equal(b.alive, false); expect.equal(select(2, W.session:stance(1)), true, "safe")
+		expect.equal(select(2, W.ask(b, { kind = "open", mode = "Endless" })), "loading")
+		expect.equal(select(2, W.session:ask(77, { kind = "open", mode = "Endless" })), "loading", "nobody of that number")
+		W.fall(a); W.run(3); expect.equal(a.alive, true, "stands up again")
+		expect.equal(W.ask(a, { kind = "open", mode = "Endless", open = true }), true)
+		W.run(120); expect.equal(W.state.stage, "Gather", "one alone may wait as long as they like"); expect.equal(W.state.ends, 0)
+		b.loaded = true; W.run(1); expect.equal(W.role(b), "Hall"); expect.equal(b.alive, true)
+	end)
+
+	t.test("session: alone: begins at once, runs, ends, and there is a result", function()
+		local W = world()
+		local a = W.join(1); W.run(0.2)
+		expect.equal(W.ask(a, { kind = "open", mode = "Endless", difficulty = "Hard", open = false }), true); W.run(0.1)
+		expect.equal(W.state.stage, "Loading"); expect.equal(a.fighter, 0, "nobody is in the arena while it is changed"); expect.equal(W.match.difficulty, "Hard")
+		expect.truthy(W.stage("Match")); W.run(0.1); expect.equal(a.alive, true); expect.equal(W.state.course.phase, "Breath")
+		local side, safe = W.session:stance(1); expect.equal(side, "Players"); expect.equal(safe, false)
+		for _ = 1, 5 do W.win(1) end
+		W.phase("Fight"); W.fall(a); expect.truthy(W.stage("Results"))
+		local r = W.state.results
+		expect.equal(r.why, "Fallen"); expect.equal(r.wave, 6); expect.equal(#r.lines, 1); expect.truthy(r.seconds > 50)
+		local line = r.lines[1]
+		expect.equal(line.kills, 5); expect.equal(line.monsters, 1); expect.equal(line.falls, 1); expect.equal(line.best, 6); expect.equal(line.record, true)
+		expect.equal(table.concat(W.saved, " "), "1:6", "written down once")
+		W.run(5); expect.equal(a.alive, false, "it lies there")
+		-- once more: from the first wave, with nothing left of the last one
+		expect.equal(W.ask(a, { kind = "again" }), true); expect.truthy(W.stage("Match")); W.run(0.1)
+		expect.equal(W.state.course.wave, 1); expect.equal(a.alive, true); expect.equal(W.state.people[1].kills, 0); expect.equal(W.builds, 2)
+		W.phase("Fight"); W.fall(a); W.stage("Results"); W.run(SessionModel.RESULTS + 1)
+		expect.equal(W.state.stage, "Hall"); expect.equal(a.alive, true); expect.equal(W.state.results, nil); expect.equal(W.state.match, nil)
+	end)
+
+	t.test("session: friends gather: the match begins when all are ready, when the host says so, or by itself", function()
+		for _, how in { "ready", "start", "wait" } do
+			local W = world()
+			local a, b = W.join(1), W.join(2); W.run(0.2)
+			W.ask(a, { kind = "open", mode = "Endless", open = true }); W.run(5)
+			expect.equal(W.ask(b, { kind = "join" }), true); W.run(0.2)
+			expect.equal(W.role(b), "In"); expect.near(W.state.ends - W.clock, SessionModel.GATHER, 0.3)
+			expect.equal(select(2, W.ask(b, { kind = "start" })), "host"); expect.equal(select(2, W.ask(b, { kind = "change", difficulty = "Hard" })), "host")
+			if how == "ready" then
+				W.ask(b, { kind = "ready", yes = true }); W.run(1); expect.equal(W.state.stage, "Gather")
+				W.ask(a, { kind = "change", difficulty = "Hard" }); W.run(0.1); expect.equal(W.state.people[2].ready, false, "that was for another match")
+				W.ask(b, { kind = "ready", yes = true }); W.ask(a, { kind = "ready", yes = true })
+			elseif how == "start" then W.ask(a, { kind = "start" })
+			else W.run(SessionModel.GATHER) end
+			W.run(0.1); expect.equal(W.state.stage, "Loading", how)
+		end
+	end)
+
+	t.test("session: a full one: the fifth is queued, and nobody of them can keep the arena for good", function()
+		local W = world()
+		local all = {}; for i = 1, 5 do all[i] = W.join(i) end
+		W.run(0.2); W.ask(all[1], { kind = "open", mode = "Endless", open = true })
+		for i = 2, 5 do W.ask(all[i], { kind = "join" }) end
+		W.run(0.1); expect.equal(W.role(all[4]), "In"); expect.equal(W.role(all[5]), "Queue")
+		W.ask(all[1], { kind = "start" }); W.phase("Fight"); expect.equal(all[5].fighter, 0, "watches")
+		for i = 1, 4 do W.fall(all[i]) end
+		W.stage("Results"); expect.near(W.state.ends - W.clock, Session.HURRIED, 0.3)
+		expect.equal(select(2, W.ask(all[1], { kind = "again" })), "turn")
+		W.stage("Hall"); W.run(0.1); expect.equal(all[5].alive, true); expect.near(W.state.ends - W.clock, SessionModel.TURN, 0.3)
+		expect.equal(select(2, W.ask(all[1], { kind = "open", mode = "Endless" })), "turn")
+		expect.equal(W.ask(all[5], { kind = "open", mode = "Endless", open = false }), true); W.run(0.1); expect.equal(W.state.match.host, 5)
+	end)
+
+	t.test("session: whoever is queued and does nothing loses the turn", function()
+		local W = world()
+		local a, b = W.join(1), W.join(2); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Endless", open = false }); W.phase("Fight"); W.ask(b, { kind = "join" }); W.run(0.1); expect.equal(W.role(b), "Queue")
+		W.fall(a); W.stage("Hall"); W.run(SessionModel.TURN + 0.5)
+		expect.equal(W.state.ends, 0); expect.equal(W.role(b), "Hall"); expect.equal(W.ask(a, { kind = "open", mode = "Endless" }), true)
+	end)
+
+	t.test("session: somebody joins a run: never into a fight, and in the last second they are queued", function()
+		local W = world()
+		local a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.ask(a, { kind = "start" }); W.phase("Fight"); W.run(1)
+		expect.equal(W.ask(b, { kind = "join" }), true); W.run(5); expect.equal(W.role(b), "Next"); expect.equal(b.fighter, 0)
+		W.win(1); expect.equal(b.fighter, 0, "not while the end is shown"); W.phase("Breath"); W.run(0.2); expect.equal(W.role(b), "In"); expect.equal(b.alive, true)
+		expect.equal(#W.there, 0); W.phase("Fight"); W.run(2); expect.equal(#W.there, 2, "for two now")
+		-- the last one falls, and somebody joins in that very moment
+		W.fall(a); W.fall(b); W.ask(c, { kind = "join" }); W.run(0.1); expect.equal(W.role(c), "Next")
+		W.stage("Results"); expect.equal(#W.state.results.lines, 2); expect.equal(W.role(c), "Queue")
+		expect.truthy(W.stage("Hall")); W.run(0.1); expect.equal(c.alive, true); expect.truthy(W.state.ends > W.clock, "their turn")
+	end)
+
+	t.test("session: one falls, is back with the next wave, and the run goes on as long as somebody stands", function()
+		local W = world()
+		local a, b = W.join(1), W.join(2); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.ask(b, { kind = "join" }); W.ask(a, { kind = "start" })
+		W.phase("Fight"); W.run(1); W.fall(b); W.run(20); expect.equal(b.alive, false); expect.equal(W.state.course.phase, "Fight")
+		W.win(1); W.phase("Breath"); W.run(0.1); expect.equal(b.alive, true)
+		-- both fall in the same moment as the last opponent: won
+		W.phase("Fight"); W.run(1); for _, o in W.there do o.stands = false end; W.fall(a); W.fall(b)
+		W.run(0.1); expect.equal(W.state.course.phase, "Won"); W.phase("Breath"); W.run(2); expect.equal(a.alive and b.alive, true); expect.equal(W.state.course.wave, 3)
+	end)
+
+	t.test("session: the connection is lost, in every stage: the others go on, and alone nothing is left running", function()
+		for _, stage in { "Gather", "Loading", "Match", "Results" } do
+			for _, others in { true, false } do
+				local W = world()
+				local a, b = W.join(1), if others then W.join(2) else nil
+				W.run(0.2); W.ask(a, { kind = "open", mode = "Endless", open = true })
+				if b then W.ask(b, { kind = "join" }) end
+				if stage ~= "Gather" then W.ask(a, { kind = "start" }) end
+				if stage == "Match" then W.phase("Fight"); W.run(1) end
+				if stage == "Results" then W.phase("Fight"); W.fall(a); if b then W.fall(b) end end
+				expect.truthy(W.stage(stage)); W.leave(a); W.run(0.2)
+				if b then
+					expect.equal(W.state.stage, stage); expect.equal(W.state.match.host, 2, "the host is whoever is left"); expect.equal(#W.state.people, 1)
+				else
+					expect.truthy(W.stage("Hall"), stage); expect.equal(#W.there, 0, "nobody stands there any more"); expect.equal(W.state.course, nil)
+				end
+			end
+		end
+	end)
+
+	t.test("session: whoever goes back to the hall leaves the others alone, and their run is written down", function()
+		local W = world()
+		local a, b = W.join(1), W.join(2); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.ask(b, { kind = "join" }); W.ask(a, { kind = "start" })
+		W.phase("Fight"); W.win(1); W.phase("Fight")
+		expect.equal(W.ask(a, { kind = "leave" }), true); W.run(0.2)
+		expect.equal(W.state.stage, "Match"); expect.equal(W.role(a), "Hall"); expect.equal(a.fighter, 0); expect.equal(W.state.match.host, 2)
+		expect.equal(table.concat(W.saved, " "), "1:2")
+		-- comes back: with the next wave, and with what they had
+		W.ask(a, { kind = "join" }); W.win(2); W.phase("Breath"); W.run(0.2); expect.equal(W.role(a), "In")
+		local own = SessionModel.person(W.state, 1); expect.truthy(own.kills >= 1, "what was done before")
+		-- the last one goes
+		W.phase("Fight"); W.ask(a, { kind = "leave" }); W.ask(b, { kind = "leave" }); W.run(0.2)
+		expect.truthy(W.stage("Hall")); expect.equal(#W.there, 0); expect.equal(a.alive and b.alive, true)
+	end)
+
+	t.test("session: somebody loses the connection and is back a moment later: a place in the run, and the same line in the result", function()
+		local W = world()
+		local a, b = W.join(1), W.join(2); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.ask(b, { kind = "join" }); W.ask(a, { kind = "start" })
+		W.win(2); W.leave(b); W.run(1); b = W.join(2); W.run(0.2); W.ask(b, { kind = "join" }); W.phase("Fight"); W.run(0.5)
+		expect.equal(W.role(b), "In"); W.fall(a); W.fall(b); W.stage("Results")
+		expect.equal(#W.state.results.lines, 2); expect.equal(W.state.results.lines[1].id, 2, "who has felled more stands first"); expect.equal(W.state.results.lines[1].kills, 2)
+	end)
+
+	t.test("session: again: those who want to go on do, the others are in the hall; one who says nothing holds nobody up for good", function()
+		local W = world()
+		local a, b = W.join(1), W.join(2); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.ask(b, { kind = "join" }); W.ask(a, { kind = "start" })
+		W.phase("Fight"); W.fall(a); W.fall(b); W.stage("Results"); W.ask(b, { kind = "again" }); W.run(2); expect.equal(W.state.stage, "Results")
+		W.run(SessionModel.RESULTS); expect.equal(W.state.stage, "Match"); expect.equal(W.role(a), "Hall"); expect.equal(W.role(b), "In"); expect.equal(W.state.match.host, 2)
+		expect.equal(a.fighter, 0, "watches")
+	end)
+
+	t.test("session: an arena that takes its time, or never stands", function()
+		local W = world()
+		W.last = 1; local a = W.join(1); W.run(0.2); W.built = false
+		W.ask(a, { kind = "open", mode = "Endless", open = false }); W.run(10); expect.equal(W.state.stage, "Loading"); expect.equal(#W.warnings, 0)
+		W.run(Session.LIMIT); expect.equal(W.state.stage, "Match"); expect.equal(#W.warnings, 1)
+		-- in the middle of a run: everybody keeps the body, whoever has fallen comes with the breath after it
+		W.built = true
+		W.win(1); expect.truthy(W.phase("Move")); expect.equal(a.alive, true); expect.equal(W.moves, 1); expect.truthy(W.phase("Breath")); expect.equal(W.state.course.wave, 2)
+	end)
+
+	t.test("session: a vote: the arena most want, and one of the best when they are even", function()
+		local seen = {}
+		for try = 1, 12 do
+			local W = world(); W.clock += try
+			W.choices = { { arena = "A", title = "A", votes = 0 }, { arena = "B", title = "B", votes = 0 }, { arena = "C", title = "C", votes = 0 } }
+			local all = {}; for i = 1, 3 do all[i] = W.join(i) end
+			W.run(0.2); W.ask(all[1], { kind = "open", mode = "Endless", open = true }); W.ask(all[2], { kind = "join" }); W.ask(all[3], { kind = "join" }); W.run(0.1)
+			expect.equal(select(2, W.ask(all[1], { kind = "vote", arena = "Nowhere" })), "unknown")
+			W.ask(all[1], { kind = "vote", arena = "B" }); W.ask(all[2], { kind = "vote", arena = "C" }); W.run(0.1); expect.equal(W.state.choices[2].votes, 1)
+			if try == 1 then W.ask(all[3], { kind = "vote", arena = "C" }) end
+			W.ask(all[1], { kind = "start" }); seen[W.arena] = true
+			if try == 1 then expect.equal(W.arena, "C") else expect.truthy(W.arena == "B" or W.arena == "C") end
+		end
+		expect.truthy(seen.B and seen.C, "not always the same")
+	end)
+
+	t.test("session: without a menu it runs by itself: begins, takes in who comes, begins again, and stops when nobody is there", function()
+		local W = world({ kind = "open", mode = "Endless", difficulty = "Easy" })
+		W.run(3); expect.equal(W.state.stage, "Hall")
+		local a, late = W.join(1), W.join(9, true)
+		expect.truthy(W.stage("Match")); expect.equal(W.state.match.difficulty, "Easy")
+		W.phase("Fight"); local b = W.join(2); W.run(0.2); expect.equal(W.role(b), "Next"); expect.equal(W.role(late), "Hall", "its game still loads")
+		W.fall(a); W.stage("Results"); W.run(Session.AUTO + 0.2); expect.equal(W.state.stage, "Loading"); W.stage("Match"); W.run(1); expect.equal(a.alive and b.alive, true)
+		W.leave(a); W.leave(b); W.leave(late); W.run(1); expect.equal(W.state.stage, "Hall")
+		W.join(3); expect.truthy(W.stage("Match"), "and for the next one again")
+	end)
+
+	t.test("session: whatever is asked and whoever comes and goes, it never stands still with somebody in it", function()
+		local random = Random.new(11)
+		local stages = {}
+		for _ = 1, 5 do
+			local W = world()
+			local kinds = { "open", "change", "start", "ready", "vote", "join", "leave", "again" }
+			for _ = 1, 300 do
+				local n = random:NextInteger(1, 12)
+				if n == 1 and #W.people < 7 then W.join(random:NextInteger(1, 1e6), random:NextInteger(1, 4) == 1)
+				elseif n == 2 and #W.people > 0 then W.leave(W.people[random:NextInteger(1, #W.people)])
+				elseif n == 3 then for _, p in W.people do if p.alive and random:NextInteger(1, 2) == 1 then W.fall(p, 1) end end
+				elseif n == 4 then for _, o in W.there do o.stands = false end
+				elseif #W.people > 0 then
+					W.ask(W.people[random:NextInteger(1, #W.people)], { kind = kinds[random:NextInteger(1, #kinds)], mode = "Endless", open = random:NextInteger(1, 2) == 1, yes = true })
+				end
+				W.run(random:NextNumber(0.05, 4))
+				stages[W.state.stage] = (stages[W.state.stage] or 0) + 1
+				local inside = SessionModel.count(W.state, "In")
+				if W.state.stage == "Hall" then expect.equal(inside, 0); expect.equal(#W.there, 0)
+				elseif inside == 0 then W.run(1.6); expect.truthy(SessionModel.count(W.state, "In") > 0 or W.state.stage == "Hall", `{W.state.stage} of nobody`) end
+				expect.truthy(inside <= 4)
+			end
+			-- everybody goes: the hall, and nothing left over
+			table.clear(W.people); W.run(2); expect.equal(W.state.stage, "Hall"); expect.equal(#W.there, 0)
+		end
+		for _, stage in { "Hall", "Gather", "Loading", "Match", "Results" } do expect.truthy((stages[stage] or 0) > 5, stage) end
+	end)
+
+	t.test("tally: who fells, who helps, who falls; a monster is one, and nobody gains by their own fall", function()
+		local tally = Tally.new()
+		for i = 1, 3 do tally:enter(i, `P{i}`) end
+		local foe, beast = {}, {}
+		tally:wounded(foe, 1); tally:wounded(foe, 2); tally:wounded(foe, 2); tally:fell(foe, nil, "Raider", 1)
+		tally:wounded(beast, 1); tally:fell(beast, nil, "Colossus", 3)
+		tally:fell({}, 1, nil, 1); tally:fell({}, 2, nil, nil); tally:fell({}, nil, "Raider", 99)
+		local e = tally.entries
+		expect.equal(e[1].kills, 1); expect.equal(e[1].monsters, 0); expect.equal(e[1].helped, 1); expect.equal(e[1].falls, 1)
+		expect.equal(e[2].kills, 0); expect.equal(e[2].helped, 1); expect.equal(e[2].falls, 1); expect.equal(e[3].monsters, 1)
+		expect.equal(tally:enter(1, "P1").kills, 1, "the same as before")
+	end)
+end
