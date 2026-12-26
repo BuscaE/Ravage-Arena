@@ -82,7 +82,8 @@ export type Guard = {
 	-- A blade can only be on one side of a body at a time, so a guard covers a line: the side the blow comes from, as
 	-- the defender sees it. Each line holds one pose per GUARD_PITCHES entry, right-hand view:
 	-- { hand yaw, hand pitch, blade yaw, blade pitch, elbow bend }; positive yaw = to the right. Of something strapped to the
-	-- arm the second pair is where its outer side faces, as far as the elbow can turn it there, and positive = outward.
+	-- arm the first pair counts from the shoulder as the body behind it has turned it, the second is where its outer side
+	-- faces, and positive = outward.
 	lines: { [string]: { { number } } },
 	blocks: { [string]: string }, -- move name -> the line that meets it, for a right-handed attacker
 	default: string,
@@ -589,18 +590,18 @@ Weapons.all.Shield = {
 			-- Fitted to the body of the clip Shield_Guard and to the ways of all light blows (tools/guardfit/shield.luau): met before
 			-- the body by those from the front and the shield's side, after it by those from the side of the spear.
 			Front = {
-				{ -1.40, -1.17, 0.44, -0.16, 1.48 },
-				{ -1.03, -1.19, 0.49, 0.11, 1.65 },
-				{ -1.01, -1.18, 0.49, 0.15, 1.76 },
-				{ -1.00, -0.93, 0.51, 0.14, 1.38 },
-				{ -0.99, -0.72, 0.52, 0.09, 1.68 },
+				{ -0.48, -1.03, 0.64, -0.11, 1.97 },
+				{ -0.47, -1.03, 0.64, -0.13, 1.96 },
+				{ -0.37, -0.95, 0.58, -0.07, 2.05 },
+				{ -0.55, -0.80, 0.52, -0.12, 2.12 },
+				{ -0.53, -0.40, 0.48, -0.10, 2.03 },
 			},
 			High = {
-				{ -1.00, -0.68, 0.23, 0.32, 2.00 },
-				{ -0.52, -0.38, -0.31, 0.55, 1.76 },
-				{ -0.51, -0.33, -0.32, 0.51, 1.79 },
-				{ -0.54, -0.32, -0.32, 0.53, 1.78 },
-				{ -0.51, -0.32, -0.32, 0.50, 1.77 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
 			},
 		},
 		blocks = SHIELD_BLOCKS, default = "Front", open = "Right",
@@ -608,8 +609,6 @@ Weapons.all.Shield = {
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
 }
 Weapons.all.Shield.moves.Bash.limb = "LeftArm"
--- A stand-in until there is a clip that turns the outer side of the arm to the front.
-Weapons.all.Shield.moves.Bash.boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } }
 -- Slow and very long. It goes through armour at once, and there is time to be inside it: the blade begins 3.3 studs in front of
 -- its wielder. Execute and Reap make room for it, a step back as they come round, and kill whoever stands from 3.5 studs on;
 -- Cleave comes forward and maims. Execute falls slanting, from the shoulder to the other hip: straight down it splits a body
@@ -712,9 +711,8 @@ function Weapons.natural(own: { string }?, plates: { [string]: boolean }): { str
 end
 
 -- How a limb holds what this action is done with, if that is fixed to its lower bone; nil: in its hand, as the pose has it.
--- Only a guard yet, see the Bash of the shield.
 function Weapons.strap(action: any, limb: string): CFrame? -- action: Pose.Action?
-	if action and action.kind == "Guard" and action.limb == limb then
+	if action and (action.kind == "Guard" or action.kind == "Attack") and action.limb == limb then
 		return Weapons.all[action.weapon].strapped
 	end
 	return nil
