@@ -6,10 +6,6 @@ return {
 	},
 	parts = {
 		{ name = "Rod", shape = "Cylinder", size = { 6.4, 0.4, 0.4 }, cf = { 0, 0, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
-		{ name = "KnobLeft", shape = "Cylinder", size = { 0.5, 0.9, 0.9 }, cf = { -3.3, 0, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 124, 142 }, material = "Metal" },
-		{ name = "KnobRight", shape = "Cylinder", size = { 0.5, 0.9, 0.9 }, cf = { 3.3, 0, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 124, 142 }, material = "Metal" },
-		{ name = "HookLeft", shape = "Block", size = { 0.4, 0.5, 1 }, cf = { -2.2, 0.35, -0.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
-		{ name = "HookRight", shape = "Block", size = { 0.4, 0.5, 1 }, cf = { 2.2, 0.35, -0.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
 		{ name = "Cloth", shape = "Block", size = { 5, 9.4, 0.16 }, cf = { 0, -4.8, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 132, 30, 36 }, material = "Fabric" },
 		{ name = "Hem", shape = "Block", size = { 5, 0.8, 0.24 }, cf = { 0, -0.7, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 228, 214, 182 }, material = "Fabric" },
 		{ name = "FoldLeft", shape = "Block", size = { 0.6, 9.4, 0.22 }, cf = { -2.2, -4.8, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 96, 22, 30 }, material = "Fabric" },
