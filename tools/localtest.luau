@@ -205,7 +205,7 @@ roblox.implementMethod("Model", "ScaleTo", function() end)
 roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
 roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 
-local game_ = setmetatable({ GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
+local game_ = setmetatable({ IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
 
 local Random_ = {}
@@ -253,6 +253,21 @@ function load(n, change: ((string) -> string)?)
 	return chunk()
 end
 
+-- The runner takes each of these once; a second game replaces what the first one put behind them.
+local behind: { [string]: any } = {}
+local function method(class, name, fn)
+	local key = `{class}.{name}`
+	if not behind[key] then roblox.implementMethod(class, name, function(...) return behind[key](...) end) end
+	behind[key] = fn
+end
+local function property(class, name, get, set: any?)
+	local key = `{class}.{name}`
+	if not behind[key] then
+		roblox.implementProperty(class, name, function(...) return behind[key](...) end, function(...) behind[`{key}=`](...) end)
+	end
+	behind[key], behind[`{key}=`] = get, set or function() end
+end
+
 -- The server script itself, for a test that plays the whole game. Its remotes lead to `sent` and `game.fire` in place of
 -- the engine. Returns { players, fire(remote, player, payload), join(player), leave(player), step(dt), probe(...), net, stop() }.
 local function serve(sent: (remote: string, player: any, payload: any) -> ())
@@ -264,28 +279,33 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		}
 	end
 	local remotes, run, players = {}, services.RunService, {}
+	-- the services are no instances here, so nothing can be put into them or waited for in them
+	local function without(source, lines, instead: string?)
+		for _, line in lines do
+			local count
+			source, count = source:gsub(line:gsub("%p", "%%%0"), instead or "")
+			assert(count == 1, line)
+		end
+		return source
+	end
 	local function heard(remote) remotes[remote.Name] = remotes[remote.Name] or wire(); return remotes[remote.Name] end
 	for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
-		roblox.implementMethod(class, "FireClient", function(remote, player, payload) sent(remote.Name, player, payload) end)
-		roblox.implementProperty(class, "OnServerEvent", heard, function() end)
+		method(class, "FireClient", function(remote, player, payload) sent(remote.Name, player, payload) end)
+		property(class, "OnServerEvent", heard)
 	end
 	local G: any = { players = players }
-	roblox.implementProperty("BindableFunction", "OnInvoke", function() return G.probe end, function(_, fn) G.probe = fn end)
-	roblox.implementMethod("Humanoid", "SetStateEnabled", function() end)
-	local before = { Players = services.Players, Heartbeat = run.Heartbeat, CollectionService = services.CollectionService }
+	property("BindableFunction", "OnInvoke", function() return G.probe end, function(_, fn) G.probe = fn end)
+	method("Humanoid", "SetStateEnabled", function() end)
+	local before = { GetPlayers = services.Players.GetPlayers, Heartbeat = run.Heartbeat }
 	local added, removing, beat = wire(), wire(), wire()
-	services.Players = { PlayerAdded = added, PlayerRemoving = removing, GetPlayers = function() return players end }
-	services.CollectionService = { GetTagged = function() return {} end }
+	services.Players.PlayerAdded, services.Players.PlayerRemoving = added, removing
+	services.Players.GetPlayers = function() return players end
+	services.CollectionService.GetTagged = function() return {} end
 	run.Heartbeat, virtual = beat, true
 	local n = node("CombatServer", nil)
 	rawset(n, "source", fs.readFile(`{ROOT}/ServerScriptService/CombatServer.server.luau`)); rawset(n, "path", "CombatServer")
-	-- the services are no instances here, so nothing can be put into them
 	load(n, function(source)
-		for _, line in { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" } do
-			local count
-			source, count = source:gsub(line:gsub("%p", "%%%0"), "")
-			assert(count == 1, line)
-		end
+		source = without(source, { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" })
 		return source:gsub("net%.Name = Protocol%.FOLDER", "%0; game:GetService('StudioTestService').net = net")
 	end)
 	G.net = services.StudioTestService.net
@@ -294,9 +314,61 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
 	function G.step(dt) clock += dt; beat.fire(dt) end
 	function G.now() return clock end
+	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once. Returns
+	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), changed(), gui, camera }.
+	function G.client(player)
+		local gui, presses, releases, received = roblox.Instance.new("Folder"), {}, {}, {}
+		services.Players.LocalPlayer = player
+		player.WaitForChild = function() return gui end
+		for _, name in { "ChildAdded", "DescendantAdded" } do property("Instance", name, signal) end
+		local changed = wire()
+		property("Instance", "AttributeChanged", function() return changed end)
+		method("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
+		for name, list in { Pressed = presses, Released = releases } do
+			property("InputAction", name, function(a) list[a.Name] = list[a.Name] or wire(); return list[a.Name] end)
+		end
+		for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
+			method(class, "FireServer", function(remote, payload) G.fire(remote.Name, player, payload) end)
+			property(class, "OnClientEvent", function(remote) received[remote.Name] = received[remote.Name] or wire(); return received[remote.Name] end)
+		end
+		local walk, pace = roblox.Vector3.zero, 0
+		method("Humanoid", "Move", function(_, way) walk = way end)
+		run.UnbindFromRenderStep = function(_, name) steps[name] = nil end
+		local scripts = services.StarterPlayer.StarterPlayerScripts
+		local input = scripts.CombatInput
+		if not rawget(input, "loaded") then rawset(input, "source", without(rawget(input, "source"), { "context.Parent = player" })) end
+		local n = node("CombatClient", nil)
+		rawset(n, "Parent", scripts); rawset(n, "source", fs.readFile(`{ROOT}/StarterPlayer/StarterPlayerScripts/CombatClient.client.luau`)); rawset(n, "path", "CombatClient")
+		local hidden = workspaceInstance:FindFirstChild("ServerBodies")
+		hidden.Parent = nil -- the engine sends a client nothing of it
+		load(n, function(source)
+			return without(source, { "ReplicatedStorage:WaitForChild(Protocol.FOLDER)" }, "game:GetService('StudioTestService').net")
+		end)
+		hidden.Parent = workspaceInstance
+		local C = { gui = gui, camera = workspaceInstance.CurrentCamera, changed = changed.fire }
+		function C.receive(remote, payload) received[remote].fire(payload) end
+		function C.press(name) presses[name].fire() end
+		function C.release(name) releases[name].fire() end
+		-- one frame as the engine runs it: input, camera, the own view, physics
+		function C.frame(dt, wish)
+			local model = player.Character
+			local root, humanoid = model and model:FindFirstChild("HumanoidRootPart"), model and model:FindFirstChildOfClass("Humanoid")
+			if root then root.Position, humanoid.MoveDirection = root.CFrame.Position, wish or roblox.Vector3.zero end
+			for _, name in { "Mover", "CombatViewLevel", "CombatView" } do steps[name](dt) end
+			steps.PreSimulation(dt)
+			if not root then return end
+			if humanoid.EvaluateStateMachine then
+				root.CFrame += walk * humanoid.WalkSpeed * dt
+			else
+				root.CFrame += (root.AssemblyLinearVelocity - roblox.Vector3.yAxis * workspaceInstance.Gravity * dt) * dt
+			end
+			root.Position = root.CFrame.Position
+		end
+		return C
+	end
 	function G.stop()
-		services.Players, run.Heartbeat, services.CollectionService, virtual = before.Players, before.Heartbeat, before.CollectionService, false
-		for _, name in { "Combat", "ServerBodies" } do
+		services.Players.GetPlayers, services.Players.LocalPlayer, run.Heartbeat, virtual = before.GetPlayers, nil, before.Heartbeat, false
+		for _, name in { "Combat", "ServerBodies", "CombatView" } do
 			local left = workspaceInstance:FindFirstChild(name)
 			if left then left:Destroy() end
 		end
