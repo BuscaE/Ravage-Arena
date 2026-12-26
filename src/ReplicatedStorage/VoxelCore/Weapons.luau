@@ -520,13 +520,15 @@ Weapons.all.TwinBlades = {
 }
 Weapons.all.TwinBlades.moves.RightCut.limb = "RightArm"
 Weapons.all.TwinBlades.moves.LeftCut.limb = "LeftArm"
--- Long, and only its head cuts: whoever is inside its reach is safe from it. The shaft still blocks.
+-- Long, and only its head cuts: whoever is inside its reach is safe from it. The shaft still blocks. The head is one stud long,
+-- so the feet decide where it cuts: the Sweep gives ground and kills whoever stands 4.8 to 5.4 studs away, where its
+-- wielder wants them; the Thrust comes a little forward and pierces up to 6.5.
 Weapons.all.Spear = {
 	id = "Spear", version = 1, hands = 1, limbs = ARMS, bend = 0.15,
 	boxes = { SPEAR_HEAD[1], SPEAR_HEAD[2], SPEAR_SHAFT },
 	moves = {
-		Thrust = styled(stab("Thrust", 0.32, 0.13, 0.42, 0.14, 0.24, { "Thrust", "Sweep" }, 0.3, 2.1, THRUST), 1, 1.3, 0, 0),
-		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), 0.6, 1.4, 30, 25),
+		Thrust = styled(stab("Thrust", 0.32, 0.13, 0.42, 0.14, 0.24, { "Thrust", "Sweep" }, 0.3, 2.1, THRUST), 0.4, 1.3, 0, 0),
+		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), -1.2, 1.4, 30, 25),
 	},
 	openers = { "Thrust", "Sweep" },
 	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.16, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
