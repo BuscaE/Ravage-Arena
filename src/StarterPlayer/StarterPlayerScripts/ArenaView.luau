@@ -8,7 +8,7 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GateMotion = require(ReplicatedStorage.VoxelNet.GateMotion)
 
-local LOOK = 1 -- seconds between two looks for gates and fires; they come with the arena and stay
+local LOOK = 1 -- seconds between two looks for gates and fires; they come and go with their arena
 local FRESH = 0.5 -- seconds after which something is over: whoever joins later neither sees nor hears it
 local FLICKER, QUICK = 0.18, 5 -- share of a fire's light that comes and goes, and how fast
 
@@ -117,13 +117,20 @@ function ArenaView.frame(self: ArenaView, now: number)
 		self.gates, self.glows, self.sites = self.find(GateMotion.TAG), self.find(GateMotion.GLOW), self.find(GateMotion.BARRICADE)
 	end
 	for _, gate in self.gates do
-		slide(self, gate, now)
+		if gate.Parent then -- else its arena has been taken down since the last look
+			slide(self, gate, now)
+		end
 	end
 	for _, site in self.sites do
-		watch(self, site, now)
+		if site.Parent then
+			watch(self, site, now)
+		end
 	end
 	local still = GuiService.ReducedMotionEnabled
 	for i, light in self.glows do
+		if not light.Parent then
+			continue
+		end
 		local bright = self.bright[light] or light.Brightness
 		self.bright[light] = bright
 		light.Brightness = if still then bright else bright * (1 + FLICKER * math.noise(now * QUICK, i * 7.3))
