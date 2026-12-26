@@ -16,6 +16,7 @@ local Defence = {}
 
 local GUARD_HOLD = 0.3 -- keeps a guard up this long after the last threat
 local GUARD_MOST = 1.8
+local PRESSED = 0.8 -- more seconds of it, with the next blow about to come
 local STEP = 0.8 -- share of its speed at which it steps back
 local LUNGE = 0.6 -- studs by which a blow carries whoever strikes it
 local GUARDED = 4.8 -- studs at which a guard covers best
@@ -265,7 +266,10 @@ function Defence.hold(self: Mind.Mind, view: Mind.View, now: number)
 	else
 		self.move = if math.abs(off) > 0.4 then view.direction * (math.clamp(off, -1, 1) * temper.walk) else Vector3.zero
 	end
-	if not action.releasedAt and ((now >= self.wardUntil and now - self.threatAt > GUARD_HOLD) or now - self.guardSince > GUARD_MOST) then
+	-- against somebody who strikes and strikes it stays up for the next one, if it has seen through that
+	local theirs = view.seen.weapon and select(2, Weapons.reach(Weapons.get(view.seen.weapon), 2.5)) or 0
+	local hold = GUARD_HOLD + (if view.distance < theirs then self.archetype.insight * PRESSED * math.min(Mind.pressure(self, now), 1) else 0)
+	if not action.releasedAt and ((now >= self.wardUntil and now - self.threatAt > hold) or now - self.guardSince > GUARD_MOST) then
 		if self.io.request({ kind = "GuardDown" }) and self.rng:NextNumber() < temper.punish then
 			self.punishUntil = now + 0.8
 			self.nextAttack = now

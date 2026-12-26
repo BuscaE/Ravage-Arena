@@ -26,7 +26,7 @@ return function(t)
 		{ kit = "Colossus", move = "Crush", limb = "Arm", pitch = 0, from = 4.2, to = 8.4, windup = 0.65 },
 		{ kit = "Colossus", move = "Stomp", limb = "Leg", pitch = 0, from = 4.2, to = 6.6, windup = 0.65 },
 		{ kit = "Stalker", move = "Claw", limb = "Leg", pitch = 0, from = 4.8, to = 6.6, windup = 0.45 },
-		{ kit = "Stalker", move = "Bite", limb = "Jaw", pitch = 0, from = 3, to = 6.6, windup = 0.45 },
+		{ kit = "Stalker", move = "Bite", limb = "Jaw", pitch = 0, from = 3.7, to = 6.6, windup = 0.45 },
 	}
 	local function limbOf(blow, side)
 		return if blow.limb == "Jaw" then "Jaw" elseif blow.kit == "Stalker" then `Front{side}Leg` else side .. blow.limb
@@ -75,6 +75,7 @@ return function(t)
 		for _, name in { "Ravager", "Stalker", "Colossus" } do
 			local kit = kits[name]
 			for _, id in kit.natural do
+				if id == "Kick" then continue end -- as everybody's
 				local w = Weapons.get(id)
 				for _, m in w.moves do
 					expect.truthy(m.startup >= (if name == "Stalker" then 0.45 else 0.65), `{id} {m.id}: {m.startup}`)
@@ -112,6 +113,48 @@ return function(t)
 			return string.format("voxels from %.1f to %.1f studs: %s", blow.from, blow.to, table.concat(row, "/"))
 		end)
 	end
+
+	t.test("monsters: claw and bite cost a whole man an arm, a leg or a piece, but rarely his life", function()
+		local rng, rows = Random.new(77), {}
+		for _, blow in { BLOWS[7], BLOWS[8] } do
+			local move = moveOf(blow)
+			local hits, dead, limbs = 0, 0, 0
+			for _ = 1, 24 do
+				local s = stage(blow.kit, { CFrame.Angles(0, rng:NextNumber(-0.35, 0.35), 0) * Vector3.new(0, 0, -rng:NextNumber(3.7, 6.6)) })
+				local man = s.men[1]
+				assert(s.arena:request(s.monster, { kind = "Attack", move = blow.move, pitch = rng:NextNumber(-0.3, 0.35) }))
+				s.run(move.startup + move.active + move.recovery)
+				if s.lost[man] > 0 then
+					hits += 1
+					if not man.status.alive then dead += 1 else
+						for _, works in man.status.limbs do if not works then limbs += 1; break end end
+					end
+				end
+				s.done()
+			end
+			expect.truthy(hits >= 18, `{blow.move} hits {hits} of 24`)
+			expect.truthy(dead <= 3, `{blow.move} kills with {dead} of {hits}`)
+			expect.truthy(limbs >= hits / 4, `{blow.move} takes a limb with {limbs} of {hits}`)
+			table.insert(rows, `{blow.move}: {hits} hits, {limbs} limbs, {dead} dead`)
+		end
+		return table.concat(rows, "; ")
+	end)
+
+	t.test("monsters: a Ravager that has lost both arms still kicks", function()
+		local s = stage("Ravager", { Vector3.new(0, 0, -4.4) })
+		local body = s.monster.character
+		for _, limb in { "RightArm", "LeftArm" } do
+			Support.cutCells(s.arena.world, body.structure, Support.boneCells(body, body.rig.bones[body.kit.limbs[limb].lower].name))
+		end
+		s.run(2)
+		expect.equal(s.monster.status.alive, true)
+		expect.equal((s.arena:request(s.monster, { kind = "Attack", move = "Maul", pitch = 0 })), false, "no fists")
+		local ok, why = s.arena:request(s.monster, { kind = "Attack", move = "Kick", weapon = "Kick", pitch = 0 })
+		expect.truthy(ok, why)
+		s.run(1)
+		expect.truthy(s.lost[s.men[1]] > 0, "and it lands")
+		s.done()
+	end)
 
 	t.test("monsters: whoever rolls as a blow arrives is not hit, nor thrown by the ground", function()
 		local rows = {}

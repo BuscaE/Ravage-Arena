@@ -39,10 +39,12 @@ local SLAM = {
 	id = "Slam", kind = "Blunt", damage = 100, minSpeed = 9, mass = 22, impulse = 1, stagger = 0.8, shove = 10, stops = true, unblockable = true,
 	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2 },
 }
-local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4 }
+-- What announces itself only briefly, claw and bite, tears off an arm, a leg or a piece, and rarely kills a whole man at once.
+-- maxCells: enough for the claws to come through an arm or a leg; in a trunk they leave furrows.
+local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
 	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
-	impact = { window = 0.05, core = 0.45, reach = 0.8, cost = 4000, most = 0.9 },
+	impact = { window = 0.025, core = 0.45, reach = 0.8, cost = 4000, most = 0.9 }, -- what is between the teeth first
 }
 local SWEEP = {
 	id = "GiantSweep", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 34, stops = true, unblockable = true,
@@ -73,7 +75,7 @@ local all = {
 		boxes = { FIST },
 		moves = {
 			-- The long arm once around the front: whoever backs off in time or rolls towards the other side is not there.
-			Maul = move("Maul", 0.7, 0.22, 0.75, 0, arc(0, 95, -80, -45, 15), MAUL, { next = { "Slam" } }),
+			Maul = move("Maul", 0.7, 0.22, 0.75, 0, arc(0, 95, -80, -35, 15), MAUL, { next = { "Slam" } }),
 			-- Both fists down on the ground in front of it, and the ground throws everybody near off their feet.
 			Slam = move("Slam", 0.95, 0.18, 0.95, 0, arc(90, 80, -60, 0, 0), SLAM, { ease = 1.8, boxes = { FIST, WRIST }, quake = { radius = 6, stagger = 0.5, shove = 14, knockdown = true } }),
 		},
@@ -99,8 +101,9 @@ local all = {
 		id = "ColossusFists", version = 1, hands = 0, limbs = ARMS, bend = 0.2, flesh = true,
 		boxes = { STONE },
 		moves = {
-			-- Low and all the way around, fist and forearm: under it there is no room, behind it there is.
-			Sweep = move("Sweep", 1, 0.34, 1.05, 0, arc(0, 95, -80, -45, 0), SWEEP, { boxes = { STONE, FOREARM } }),
+			-- Low and all the way around, fist and forearm: under it there is no room, behind it there is. No lower than 28 degrees:
+			-- its left hand is the larger one and would go through the ground.
+			Sweep = move("Sweep", 1, 0.34, 1.05, 0, arc(0, 95, -80, -28, 0), SWEEP, { boxes = { STONE, FOREARM } }),
 			-- One fist straight down on whoever stands still.
 			Strike = move("Strike", 0.85, 0.2, 0.85, 0, arc(90, 80, -60, 0, 0), STRIKE, { ease = 1.6, boxes = { STONE, FOREARM } }),
 			Crush = move("Crush", 1.3, 0.22, 1.4, 0, arc(90, 80, -60, 0, 0), CRUSH, { ease = 1.9, boxes = { STONE, FOREARM }, quake = { radius = 9, stagger = 0.7, shove = 18, knockdown = true } }),

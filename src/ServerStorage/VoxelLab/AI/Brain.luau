@@ -17,6 +17,7 @@ local Perception = require(script.Parent.Perception)
 local Senses = require(script.Parent.Senses)
 local Targeting = require(script.Parent.Targeting)
 local Watch = require(script.Parent.Watch)
+local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
 
 export type Io = Mind.Io
 
@@ -57,6 +58,14 @@ local function greet(self: Mind.Mind, view: Mind.View, now: number)
 	end
 end
 
+-- Whoever is within their own reach already is not looked at any longer.
+local function closed(self: Mind.Mind, view: Mind.View, now: number)
+	local met, weapon = self.met[view.target], view.seen.weapon
+	if met and met > now and weapon and view.distance < select(2, Weapons.reach(Weapons.get(weapon), 2.5)) then
+		self.met[view.target] = now
+	end
+end
+
 -- Is it ready to attack?
 local function rested(self: Mind.Mind, target: any, now: number): boolean
 	return now >= self.respiteUntil and now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
@@ -67,6 +76,7 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	local view = Targeting.view(self, target, seen, Body.weapon(self))
 	self.face = view.direction
 	respite(self, view, now)
+	closed(self, view, now)
 
 	if not self.fighter.machine.action then
 		greet(self, view, now)
@@ -82,6 +92,7 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 					return
 				end
 			end
+			Approach.read(self, view, now)
 			Defence.hold(self, view, now)
 		elseif action.kind == "Attack" then
 			Offence.carryOn(self, view, now)

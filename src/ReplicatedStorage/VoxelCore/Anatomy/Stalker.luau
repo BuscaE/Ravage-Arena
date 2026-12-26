@@ -43,5 +43,5 @@ return {
 	animator = "Quadruped",
 	natural = { "StalkerClaws" },
 	eyes = "Head",
-	radius = 1.8, weight = 1.5,
+	radius = 2.6, weight = 1.5, clings = 1,
 } :: BodyPlan.Anatomy

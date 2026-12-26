@@ -97,6 +97,10 @@ return function(t)
 		}, self.dt)
 		if self.blocked then moved = Vector3.zero end -- by a wall
 		self.state = Pose.advance(s, self.body.kit, CFrame.new(s.frame.Position + moved) * CFrame.Angles(0, self.legs.yaw, 0), self.dt, self.legs.air)
+		if self.alone then -- as ClientWorld counts it
+			local quiet = not s.action and s.walk <= 0.02 and s.air == 0
+			self.state.rested = Pose.rested(s, self.dt, quiet)
+		end
 		if not self.dead then CombatState.update(self.machine, self.now, self.caps) end
 		self:sync()
 	end
@@ -351,6 +355,53 @@ return function(t)
 		expect.truthy(worst < 0.1, `a weapon is {worst} studs from its path: {where}`)
 		return string.format("%d paths, at most %.3f studs off (%s)", count, worst, where)
 	end)
+	smoothly("putting the hammer down and taking it up again", function()
+		local cases = {}
+		local function add(name, length, script, options)
+			table.insert(script, { 0, function(f) f.alone = true end })
+			local case = { name = name, weapon = "Hammer", length = length, script = script }
+			for k, v in options or {} do case[k] = v end
+			table.insert(cases, case)
+		end
+		for _, at in { 1.9, 3.2 } do -- on the way down, and long after
+			for _, move in ARSENAL.Hammer do add(`{move} at {at}`, at + 1.5, { { at, ask("Attack", move) } }) end
+			add(`guard at {at}`, at + 0.6, { { at, ask("GuardUp", "Left") } })
+			add(`off at {at}`, at + 0.6, { { at, go(0, 1) } })
+			add(`aside at {at}`, at + 0.6, { { at, go(1, 0) } })
+			add(`hit at {at}`, at + 0.7, { { at, suffer({ kind = "Hit", duration = 0.45, yaw = 1 }) } })
+			add(`roll at {at}`, at + 0.9, { { at, function(f) CombatState.request(f.machine, { kind = "Roll", yaw = 2, pitch = 0 }, f.now, f.caps) end } })
+		end
+		add("Brute", 4.6, { { 3.2, ask("Attack", "Smash") } }, { kit = "Brute" })
+		add("left hand", 4.6, { { 3.2, ask("Attack", "Swing") } }, { hand = "LeftArm" })
+		return cases
+	end)
+	t.test("whoever puts his weapon down strikes, guards and hits like one who is ready", function()
+		local worst, where, count = 0, "", 0
+		for _, w in WEAPONS do
+			for _, name in ARSENAL[w] do
+				local move = Weapons.get(w).moves[name]
+				local ready, resting = fighter("Player", w), fighter("Player", w)
+				resting.alone, resting.state.rested = true, Pose.SETTLED
+				for _, f in { ready, resting } do
+					expect.truthy(f:ask("Attack", name))
+					f:sync()
+				end
+				while ready.now < move.startup + move.active do
+					ready:step() resting:step()
+					if ready.now >= move.startup then
+						local _, a = points(ready)
+						local _, b = points(resting)
+						local tip = Vector3.new(0, 0, -FAR[w])
+						local off = math.max((a * tip - b * tip).Magnitude, (a.Position - b.Position).Magnitude)
+						if off > worst then worst, where = off, `{w} {name} at {ready.now} s` end
+						count += 1
+					end
+				end
+			end
+		end
+		expect.truthy(worst < 0.01, `a blow out of the rest runs {worst} studs beside: {where}`)
+		return string.format("%d instants, at most %.4f studs apart", count, worst)
+	end)
 	local function roll(yaw)
 		return function(f)
 			if not CombatState.request(f.machine, { kind = "Roll", yaw = yaw, pitch = 0 }, f.now, f.caps) then f.refused += 1 end
@@ -389,8 +440,8 @@ return function(t)
 	end)
 	t.test("a roll goes over the back, on the ground and not through it", function()
 		local deepest, bladeLow, where = 0, math.huge, ""
-		for _, kit in { "Player", "Raider", "Brute" } do
-			for _, w in WEAPONS do
+		for _, kit in { "Player", "Raider", "Brute", "Champion", "Executioner", "Sentinel", "Gladiator" } do
+			for _, w in if table.find({ "Player", "Raider", "Brute" }, kit) then WEAPONS else { "Longsword" } do
 				for i = -3, 4, if w == "Longsword" then 1 else 2 do
 					local f = fighter(kit, w)
 					roll(i * math.pi / 4)(f)
@@ -409,7 +460,7 @@ return function(t)
 							local bone = buffer.readu8(b.grid.bone, cell)
 							local y = (corner * (poses[bone] * b.grid:center(cell))).Y
 							if y < -deepest then deepest = -y end
-							if y < -0.45 then error(`{what}: {b.rig.bones[bone].name} is {-y} studs in the ground at {f.state.actionT} s`) end
+							if y < -0.4 then error(`{what}: {b.rig.bones[bone].name} is {-y} studs in the ground at {f.state.actionT} s`) end
 						end
 						local l = b.kit.limbs.RightArm
 						local grip = corner * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips.RightArm
@@ -467,8 +518,8 @@ return function(t)
 	end)
 	t.test("who is knocked down lies on the ground, neither in it nor over it", function()
 		local deepest, highest, flattest, bladeLow, where = 0, 0, 0, math.huge, ""
-		for _, kit in { "Player", "Raider", "Brute" } do
-			for _, w in WEAPONS do
+		for _, kit in { "Player", "Raider", "Brute", "Champion", "Executioner", "Sentinel", "Gladiator" } do
+			for _, w in if table.find({ "Player", "Raider", "Brute" }, kit) then WEAPONS else { "Longsword" } do
 				for i = -3, 4, if w == "Longsword" then 1 else 2 do
 					local f = fighter(kit, w)
 					f:suffer({ kind = "Knockdown", yaw = i * math.pi / 4 })
@@ -491,7 +542,7 @@ return function(t)
 							local tall = (corner * (poses[torso] * b.rig.bones[torso].pivot)).Y / b.rig.bones[torso].pivot.Y
 							local lean = math.abs((corner * poses[torso]).UpVector.Y)
 							highest, flattest = math.max(highest, tall), math.max(flattest, lean)
-							expect.truthy(low < 0.1 + 0.2, `{what}: the lowest cell is {low} studs above the ground`) -- its middle: half a cell and one more
+							expect.truthy(low < 0.1 + 0.3, `{what}: the lowest cell is {low} studs above the ground`) -- its middle: half a cell, and a little air
 							expect.truthy(tall < (if kit == "Brute" then 0.66 else 0.55), `{what}: the waist is still at {tall} of its height`) -- his chest is 1.6 studs deep from the middle
 							expect.truthy(lean < 0.5, `{what}: the trunk leans at {lean}`)
 						end

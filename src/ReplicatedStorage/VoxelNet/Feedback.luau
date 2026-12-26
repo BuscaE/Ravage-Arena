@@ -53,6 +53,8 @@ Feedback.KINDS = table.freeze({
 	Evaded = recipe({ voice("swing", 0.8, 0.7) }, { dust = 4, hold = 0.06 }),
 	Quake = recipe({ voice("quake", 1, 1), voice("crush", 0.8, 0.6) }, { dust = 30, ring = 9, flat = true, push = 0.8, shake = 1 }),
 	Grab = recipe({ voice("crush", 0.7, 0.65) }, { dust = 6, hold = 0.08, push = 1.2, shake = 0.3 }),
+	-- A blade that does not come through: no ring of iron, a dull end of the cut, and it hangs there almost as long as when a limb comes off.
+	Stuck = recipe({ voice("crush", 0.8, 0.75), voice("cut", 0.6, 0.6) }, { chips = 4, dust = 4, hold = 0.13, push = 0.9, back = true }),
 	Ultimate = recipe({ voice("draw", 1, 0.6), voice("swing", 1, 0.5) }, { sparks = 12, ring = 3, flash = 0.8, push = 0.6, shake = 0.2 }),
 } :: { [string]: Recipe })
 

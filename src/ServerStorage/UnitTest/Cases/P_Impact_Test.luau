@@ -10,7 +10,7 @@ return function(t)
 	local expect = t.expect
 
 	local DT = 1 / 60
-	local KINDS = { "Flesh", "Heavy", "Crush", "Armor", "ArmorBreak", "Shield", "Blocked", "Parried", "Clash", "Wall", "Sever", "Evaded", "Quake", "Grab", "Ultimate" }
+	local KINDS = { "Flesh", "Heavy", "Crush", "Armor", "ArmorBreak", "Shield", "Blocked", "Parried", "Clash", "Wall", "Sever", "Evaded", "Quake", "Grab", "Ultimate", "Stuck" }
 
 	-- A Brute whose metal is iron, whatever its own data says at the moment.
 	local iron = table.clone(require(Core.Kits.Brute))

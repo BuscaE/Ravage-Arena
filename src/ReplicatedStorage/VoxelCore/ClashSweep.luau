@@ -14,6 +14,7 @@ export type Participant = {
 	id: number,
 	kind: "Swing" | "Guard",
 	owner: any, -- the fighter; nothing collides with its own weapon
+	spares: ((other: number) -> boolean)?, -- Swing: goes past the guard of that one, and past a swing that goes past it as well
 	boxes: { Box },
 	pose: (alpha: number) -> CFrame, -- grip in the world
 	from: number, to: number, -- alpha span in which it can collide
@@ -179,6 +180,9 @@ function ClashSweep.resolve(participants: { Participant }, walls: { Wall }?): ({
 			end
 			if a.kind == "Guard" then
 				a, b = b, a
+			end
+			if a.spares and a.spares(b.id) and (b.kind == "Guard" or (b.spares and b.spares(a.id))) then
+				continue
 			end
 			if b.against and not b.against(a.id) then
 				continue

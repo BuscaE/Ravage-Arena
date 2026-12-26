@@ -45,13 +45,20 @@ bodies; at 1 it stays until used. Server only; the owner's client gets a `vitals
 **Impact events.** `Listener.impact(e)` with
 `{ kind, point: Vector3, direction: Vector3, power: 0..1, by: number?, on: number?, weapon: string?, swing: number? }`, sent to clients as `impact`.
 `swing` is the attacker's action id, by which a client recognises its own blow.
-Kinds: `Flesh, Heavy, Crush, Armor, ArmorBreak, Shield, Blocked, Parried, Clash, Wall, Sever, Evaded, Quake, Grab, Ultimate`. At most one per
+Kinds: `Flesh, Heavy, Crush, Armor, ArmorBreak, Shield, Blocked, Parried, Clash, Wall, Sever, Evaded, Quake, Grab, Ultimate, Stuck` (a blade held by the flesh of a monster). At most one per
 attack, body and kind. The client may show its own swing's contact before the server says so and must then not show it twice.
 
 **Toughness and plates.** Palette entry: `{ r, g, b, material, toughness?, plate? }`, toughness 1..255 (100 = flesh). Blades do 130 per contact: flesh
 goes at once, armour of 200 cracks and stops the blade, a second blow at the same place goes through. `plate` names an armour plate: all cells of that
 paint name form one part of the plan of kind `Plate`; when less than its share remains, the whole rest falls off as one piece. Plates and shields
 do not count as flesh for limbs and charge nothing.
+
+**Depth and density: why a monster is not cut in two.** Two numbers of an anatomy, nil for everybody of a man's size, whom every blade goes through as
+before. `clings`: a cut sticks after `DamageProfile.depth / clings` square studs of flesh in that body (voxels touched x one face), its swing ends there
+like at armour, and the impact is told as `Stuck`. `dense`: a blunt blow crushes and cracks that much less of it. `depth` belongs to the weapon
+(longsword 4, katana and gladius 3.6, twin blades 2.4, spear 3 to 4, cleaver 7); ultimates have none, nothing holds them. One number per weapon alone
+would not do: among men a Chop touches up to 14 square studs and a cleaver 24, and the waist of a Ravager has 11.
+Measured, blows in a row until dead: longsword Slash at a Ravager 4 to 9 (7 on average, it was 1 to 2), hammer Swing 1 to 6 (3).
 
 **Anatomy.** `VoxelCore/Anatomy/<Name>.luau` describes a body: bone -> region, plan, limbs, feet, natural weapons, animator, body constants (radius,
 eye height). Kit data names it with `anatomy = "..."`; without it the body is a `Biped`. Outside `Anatomy` and the animators nobody uses bone names.
@@ -72,7 +79,7 @@ Limb names of monsters: Ravager as bipeds; Stalker `FrontLeftLeg, FrontRightLeg,
 
 Clip names stay `<Weapon>_<Move>`; new sets start as `Library.LIKE` of the nearest existing one so that the game always loads.
 
-**Protocol** is version 4 (impacts, vitals, pieces drawn by the client until the engine has them). `MOVES` is append only.
+**Protocol** is version 5 (impacts, vitals, pieces drawn by the client until the engine has them, rides along a server path with the look of the fighter). It goes up again with `held`. `MOVES` is append only.
 
 ## The roster, and what each one asks of the player
 | fighter | the question it asks | the answer |

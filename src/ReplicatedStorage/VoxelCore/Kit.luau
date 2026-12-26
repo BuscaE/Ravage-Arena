@@ -9,6 +9,7 @@ local Pose = require(script.Parent.Pose)
 local Integrity = require(script.Parent.Integrity)
 local BodyPlan = require(script.Parent.BodyPlan)
 local Biped = require(script.Parent.Anim.Biped)
+local Outline = require(script.Parent.Anim.Outline)
 local Humanoid = require(script.Parent.Humanoid)
 
 export type Data = {
@@ -118,7 +119,8 @@ function Kit.load(data: Data): Pose.Kit
 	end
 	-- Of the flesh: a shield says nothing about where its arm is.
 	local bounds: { [number]: VoxelGrid.BoneBounds } = {}
-	for _, b in fill(data, runs, look, regions, 1):boneBounds(true) do
+	local whole = fill(data, runs, look, regions, 1)
+	for _, b in whole:boneBounds(true) do
 		bounds[b.bone] = b
 	end
 	local function boundsOf(bone: string): VoxelGrid.BoneBounds
@@ -201,6 +203,7 @@ function Kit.load(data: Data): Pose.Kit
 		-- The clips of the bipeds were made for one set of movement values, whoever plays them.
 		name = if anatomy.name == "Biped" then nil else data.name, rig = rig, limbs = limbs, unit = data.voxel, extents = extents,
 		gaits = if anatomy.name == "Biped" then nil else anatomy.gaits,
+		outline = Outline.of(whole, rig),
 	}) else still(limbs)
 	local head = boundsOf(anatomy.eyes)
 	return {
@@ -212,6 +215,7 @@ function Kit.load(data: Data): Pose.Kit
 		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift, fall = animator.fall,
 		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
 		radius = anatomy.radius, weight = anatomy.weight, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
+		clings = anatomy.clings, dense = anatomy.dense,
 	}
 end
 

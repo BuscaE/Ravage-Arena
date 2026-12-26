@@ -29,7 +29,7 @@ Protocol.MOVES = table.freeze({
 -- What a blow did, in the order of the wire; append only. See the plan, "Impact events".
 Protocol.IMPACTS = table.freeze({
 	"Flesh", "Heavy", "Crush", "Armor", "ArmorBreak", "Shield", "Blocked", "Parried", "Clash", "Wall", "Sever", "Evaded",
-	"Quake", "Grab", "Ultimate",
+	"Quake", "Grab", "Ultimate", "Stuck",
 })
 -- Names that travel as one byte. Any other name still travels, as itself, so a new weapon or limb works before it is
 -- listed here. Append only.
