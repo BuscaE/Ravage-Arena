@@ -7,6 +7,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 
 local Replicator = {}
 Replicator.__index = Replicator
@@ -373,17 +374,19 @@ function Replicator.flush(self: Replicator)
 			sent.weapon, sent.hand = s.weapon, s.hand
 			broadcast(self, { type = "equipped", id = f.id, stamp = stamp, by = by, weapon = s.weapon, hand = s.hand })
 		end
-		-- the character knows it at once; its state (now.held) only from its next step on, and by then it may fly
-		local held: Protocol.Held? = f.character.held
-		if held ~= sent.held then
-			local whose = ((held or sent.held) :: Protocol.Held).by
-			sent.held = held
-			broadcast(self, { type = "held", id = f.id, stamp = Protocol.stamp(now), by = whose, held = held })
-		end
 		-- Actions are never mutated (a change is a clone), so identity is enough.
 		if s.action ~= sent.action then
 			sent.action = s.action
 			broadcast(self, { type = "action", id = f.id, time = now, startTime = now - (s.actionT or 0), action = s.action })
+		end
+		-- The character knows it at once; its state only from its next step on, and with that comes the fall. The two belong
+		-- together, the fall first: a client that heard "free" alone would have the body on its own legs in the air.
+		local held: Protocol.Held? = f.character.held or (if isAlive then s.held else nil)
+		if held ~= sent.held then
+			local whose = ((held or sent.held) :: Protocol.Held).by
+			sent.held = held
+			broadcast(self, { type = "held", id = f.id, stamp = Protocol.stamp(now), by = whose, held = held,
+				from = if held then nil else { pos = s.frame.Position, yaw = Locomotion.yawOf(s.frame.LookVector, 0), air = s.air, t = s.actionT } })
 		end
 		-- How large a grown weapon is at any moment follows from when it began to grow.
 		if f.growth ~= sent.growth then

@@ -312,6 +312,14 @@ function Mover.hang(self: Mover, frame: CFrame?, air: number)
 	root.CFrame = CFrame.new(frame.Position + Vector3.yAxis * (ROOT_HEIGHT + air)) * CFrame.Angles(0, self.state.yaw, 0)
 end
 
+-- It has been let go of there. What of the fall is over by now the next step makes good (Locomotion.step), as far as walls let it.
+function Mover.loose(self: Mover, frame: CFrame, air: number)
+	self:hang(frame, air)
+	if self.hung then
+		self.hung, self.due, self.late = false, frame.Position * MovementFrame, 0
+	end
+end
+
 -- Where a roll would go now: the direction the player asks to walk in, as Pose.Action.yaw; without one, backwards.
 function Mover.rollYaw(self: Mover): number
 	return if self.wish.Magnitude > 0.15 then Locomotion.bearing(self.state.yaw, self.wish) else 0

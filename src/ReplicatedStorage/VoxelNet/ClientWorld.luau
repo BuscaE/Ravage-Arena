@@ -50,6 +50,7 @@ type Sample = {
 	time: number, pos: Vector3, yaw: number, phase: number, walk: number, clock: number,
 	vel: Vector3, turn: number, air: number,
 }
+export type Loose = { frame: CFrame, air: number } -- see ClientWorld.loose
 type Prediction = {
 	action: any, startTime: number, expires: number, seq: number?,
 	before: { action: any, startTime: number, ownClock: boolean }, -- what was shown until then
@@ -67,6 +68,7 @@ type Fighter = {
 	held: { start: number, at: number, length: number, since: number, pace: number }?, -- see hold: of the action that began at `start`
 	beyond: { id: number, at: number, since: number }?, -- how far your swing `id` was drawn when it turned out to have been stopped
 	trace: { start: number, limb: string, render: number, from: CFrame?, to: CFrame }?, -- of its grip, see path
+	freed: Protocol.Freed?, loose: Loose?, -- it has been let go of: as the server said it, and as this screen has it, until somebody asked
 	hang: { off: Vector3, turn: number, since: number }?, -- your own body went into a hand: how far it was from there on this screen
 	weaponId: string?, weapon: Model?,
 	off: Model?, -- the second of a pair of blades
@@ -335,7 +337,7 @@ local function change(self: ClientWorld, f: Fighter, m: any)
 	elseif m.type == "held" then
 		local held = m.held
 		f.state.held = held
-		f.hang = nil
+		f.hang, f.freed = nil, if f.id == self.yourId then m.from else nil
 		if held and f.id == self.yourId and self.now then
 			f.state.held = { by = held.by, limb = held.limb, at = f.state.time } -- its clock is not that of the others
 			local here, there = f.state.frame, seenAt(f, (self.now :: number) + (self.offset or 0) - ClientWorld.DELAY)
@@ -514,6 +516,31 @@ local function hanging(f: Fighter, shown: number, now: number, passed: number)
 	if hang and left > 0 then
 		s.frame = (s.frame + hang.off * left) * CFrame.Angles(0, ((hang.turn + math.pi) % (2 * math.pi) - math.pi) * left, 0)
 	end
+end
+
+-- Your own body has been let go of. It leaves from where the server had it then, looking the way it looked there: the way of a
+-- throw is told from that (Action.yaw), and what this client showed last may be a tenth of a second old, half a turn before.
+local function loosen(f: Fighter, from: Protocol.Freed)
+	local s = f.state
+	local ground, gone = CFrame.new(from.pos) * CFrame.Angles(0, from.yaw, 0), Vector3.zero
+	if Locomotion.airborne(s.action) then
+		local a: any = s.action
+		local way = Locomotion.direction(from.yaw, a.yaw or 0)
+		ground -= way * (Locomotion.carried(a, from.t))
+		gone = way * (Locomotion.carried(a, s.actionT))
+	end
+	s.frame, s.air = ground + gone, Locomotion.lifted(s.action, s.actionT)
+	f.loose = { frame = ground, air = s.air }
+end
+
+-- Where your own body has just been let go of, at the start of the fall; once.
+function ClientWorld.loose(self: ClientWorld): Loose?
+	local f = self.fighters[self.yourId]
+	local loose = f and f.loose
+	if f then
+		f.loose = nil
+	end
+	return loose
 end
 
 -- Where your own body hangs, on the ground under it, and how high; nil: on its own feet.
@@ -880,7 +907,8 @@ function ClientWorld.render(self: ClientWorld, now: number)
 		end
 		local s = f.state
 		if id == self.yourId then
-			while f.actions[1] and f.actions[1].time <= shown do
+			local freed = f.freed -- the fall came with it; the time of the one is rounded, that of the other is not
+			while f.actions[1] and f.actions[1].time <= shown + (if freed then 0.002 else 0) do
 				local m = table.remove(f.actions, 1) :: any
 				f.predicted, f.ownClock = nil, false
 				applyAction(f, m.action, m.startTime + now - shown) -- it lasts as long here as it does there
@@ -905,6 +933,9 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			s.actionT = shownTime(f, s.actionT)
 			if s.held then
 				hanging(f, shown, now, passed)
+			elseif freed then
+				f.freed = nil
+				loosen(f, freed)
 			end
 			-- A server that hangs drops time (Config.MaxStep), this client does not: without this the body would breathe apart
 			-- from the one that blows are judged with, by more after every hitch.
