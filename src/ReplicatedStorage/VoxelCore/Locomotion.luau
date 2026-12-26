@@ -10,7 +10,7 @@
 local Weapons = require(script.Parent.Weapons)
 local Pose = require(script.Parent.Pose)
 
-export type Mode = "Normal" | "Hop" | "Dead" -- as Integrity.Status.locomotion
+export type Mode = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel" | "Dead" -- as Integrity.Status.locomotion
 export type Stage = "Stand" | "Load" | "Flight" | "Land"
 export type Params = {
 	walk: number, accel: number, brake: number, turn: number, -- two legs: studs/s, studs/s^2, rad/s
@@ -57,6 +57,9 @@ local STUMBLE = { load = 0.05, flight = 0.26, height = 0.35, land = 0.4 }
 local STUMBLE_SPEED = 8 -- studs/s of shove from which a flying hopper also lands badly
 local KICK_HEIGHT = 0.45
 local STRAIGHTEN = 1.75 -- studs/s at which the leg straightens out of a load that was given up
+
+-- Share of its speed that is left to a body that moves without all of its legs and does not hop.
+local PACE: { [string]: number } = { Limp = 0.6, Crawl = 0.25, Kneel = 0 }
 
 local HUMAN: Params = {
 	walk = 12, accel = 60, brake = 75, turn = 14, back = 0.7, side = 0.85,
@@ -223,7 +226,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 	turnTo(s, input.face, p.turn, h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
-		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor)
+		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1))
 	end
 	target += Locomotion.facing(s.yaw) * lunge
 	local braking = target.Magnitude < s.velocity.Magnitude or target:Dot(s.velocity) < 0
@@ -375,7 +378,7 @@ function Locomotion.step(s: State, p: Params, input: Input, dt: number): Vector3
 		local h = math.min(Locomotion.STEP, dt - done)
 		local t = (input.actionT or 0) - dt + done -- actionT is the action's time at the end of this step
 		t = math.max(t, 0)
-		if s.mode == "Normal" then
+		if s.mode ~= "Hop" then
 			moved += walk(s, p, input, wish, t, h)
 		else
 			local travel, used = hopping(s, p, input, wish, t, h)
