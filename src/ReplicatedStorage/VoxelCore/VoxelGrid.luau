@@ -45,6 +45,9 @@ type Fields = {
 	offsets: { number },
 	count: number,
 	revision: number,
+	-- For Connectivity: cells that may be the only hold between two sides, each with a way around it if one is known (else
+	-- empty), and the cells that went since that was looked at.
+	thin: { [number]: { number } }?, changed: { number },
 }
 -- Colours of a body: shared by a body and everything cut from it. flesh = the entry that cut surfaces show.
 export type Look = { palette: { { color: Color3, material: Enum.Material, plate: string? } }, flesh: number }
@@ -71,6 +74,8 @@ function VoxelGrid.new(sx: number, sy: number, sz: number, voxelSize: number, ox
 		offsets = { 1, -1, px, -px, px * py, -px * py },
 		count = 0,
 		revision = 0,
+		thin = nil,
+		changed = {},
 	} :: Fields, VoxelGrid)
 end
 
@@ -106,6 +111,7 @@ function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region
 	buffer.writeu8(self.paint, idx, paint or 0)
 	buffer.writeu8(self.tough, idx, durability)
 	self.hardest = math.max(self.hardest, durability)
+	self.thin = nil
 end
 
 function VoxelGrid.isOccupied(self: VoxelGrid, idx: number): boolean
@@ -142,6 +148,9 @@ function VoxelGrid.damage(self: VoxelGrid, idx: number, amount: number): boolean
 	buffer.writeu8(self.durability, idx, 0)
 	buffer.writeu8(self.state, idx, 2)
 	self.count -= 1
+	if self.thin then
+		table.insert(self.changed, idx)
+	end
 	return true
 end
 
@@ -183,11 +192,17 @@ function VoxelGrid.center(self: VoxelGrid, idx: number): Vector3
 end
 
 function VoxelGrid.occupied(self: VoxelGrid): { number }
-	local list: { number } = {}
-	local state = self.state
-	for idx = 0, self.cells - 1 do
-		if buffer.readu8(state, idx) == 1 then
-			table.insert(list, idx)
+	local list: { number } = table.create(self.count, 0)
+	local state, cells, n = self.state, self.cells, 0
+	for first = 0, cells - 1, 4 do
+		if first + 4 <= cells and buffer.readu32(state, first) == 0 then
+			continue -- most of a grid is air
+		end
+		for idx = first, math.min(first + 3, cells - 1) do
+			if buffer.readu8(state, idx) == 1 then
+				n += 1
+				list[n] = idx
+			end
 		end
 	end
 	return list
@@ -216,6 +231,36 @@ function VoxelGrid.boneBounds(self: VoxelGrid, fleshOnly: boolean?): { BoneBound
 	return list
 end
 
+-- The bounds after cells have gone: only the bones that lost some are measured again. cells: all that are left.
+function VoxelGrid.shrunk(self: VoxelGrid, bounds: { BoneBounds }, lost: { [number]: boolean }, cells: { number }): { BoneBounds }
+	local list: { BoneBounds } = {}
+	local bones, px, py = self.bone, self.px, self.py
+	for _, b in bounds do
+		if not lost[b.bone] then
+			table.insert(list, b)
+			continue
+		end
+		local x0, y0, z0, x1, y1, z1 = self.px, self.py, self.sz + 2, 0, 0, 0
+		local bone = b.bone
+		for _, idx in cells do
+			if buffer.readu8(bones, idx) == bone then
+				local row = idx // px
+				local x, y, z = idx - row * px, row % py, row // py
+				if x < x0 then x0 = x end
+				if x > x1 then x1 = x end
+				if y < y0 then y0 = y end
+				if y > y1 then y1 = y end
+				if z < z0 then z0 = z end
+				if z > z1 then z1 = z end
+			end
+		end
+		if x1 > 0 then
+			table.insert(list, { bone = bone, x0 = x0 - 1, y0 = y0 - 1, z0 = z0 - 1, x1 = x1 - 1, y1 = y1 - 1, z1 = z1 - 1 })
+		end
+	end
+	return list
+end
+
 -- Moves the given occupied cells into a new tightly cropped grid. Returns it with the crop offset in cells.
 function VoxelGrid.extract(self: VoxelGrid, list: { number }): (VoxelGrid, number, number, number)
 	local x0, y0, z0 = math.huge, math.huge, math.huge
@@ -226,16 +271,32 @@ function VoxelGrid.extract(self: VoxelGrid, list: { number }): (VoxelGrid, numbe
 		x1 = math.max(x1, x); y1 = math.max(y1, y); z1 = math.max(z1, z)
 	end
 	local out = VoxelGrid.new(x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1, self.voxelSize, self.ox + x0, self.oy + y0, self.oz + z0)
+	local own = { self.region, self.durability, self.bone, self.paint, self.mark, self.tough }
+	local copies = { out.region, out.durability, out.bone, out.paint, out.mark, out.tough }
 	for _, idx in list do
 		assert(buffer.readu8(self.state, idx) == 1, "extract: cell is not occupied")
 		local x, y, z = self:coords(idx)
-		out:fill(x - x0, y - y0, z - z0, buffer.readu8(self.region, idx), buffer.readu8(self.durability, idx), buffer.readu8(self.bone, idx), buffer.readu8(self.paint, idx))
-		local to = out:index(x - x0, y - y0, z - z0)
-		buffer.writeu8(out.mark, to, buffer.readu8(self.mark, idx))
-		buffer.writeu8(out.tough, to, buffer.readu8(self.tough, idx))
+		local to = (x - x0 + 1) + out.px * ((y - y0 + 1) + out.py * (z - z0 + 1))
+		buffer.writeu8(out.state, to, 1)
+		for i, from in own do
+			buffer.writeu8(copies[i], to, buffer.readu8(from, idx))
+		end
 		buffer.writeu8(self.state, idx, 3)
 	end
+	out.count = #list
 	self.count -= #list
+	local thin = self.thin
+	if thin then
+		for _, idx in list do
+			thin[idx] = nil
+			for _, off in self.offsets do
+				if buffer.readu8(self.state, idx + off) == 1 then -- a fallen plate: what it lay on has lost a neighbour
+					table.insert(self.changed, idx)
+					break
+				end
+			end
+		end
+	end
 	out.look, out.hardest = self.look, self.hardest
 	return out, x0, y0, z0
 end

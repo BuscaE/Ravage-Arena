@@ -447,4 +447,96 @@ function Bench.arena(fighters, seconds, layout, resolution, cast)
 	return table.concat(lines, "\n")
 end
 
+-- 8. What destruction costs the server, body by body, as in the arena: hidden standing bodies, no loose cubes. n bodies per
+-- row, each struck in this order: a scratch of six voxels, a cut through a leg, and then either death (the body is left to
+-- physics) or World:shatter. ms as median/worst; parts = what the engine gets. Monsters are the box stand-ins of UnitTest.
+-- Last row: one box as VoxelView makes it, against a clone of a finished one.
+function Bench.destruction(n)
+	n = n or 10
+	local Kit = require(Core.Kit)
+	local Monsters = require(game:GetService("ServerStorage").UnitTest.Monsters)
+	local out = {}
+	local function layer(s, bone, at)
+		local g, low, high, list = s.grid, math.huge, -math.huge, {}
+		for _, idx in g:occupied() do
+			if buffer.readu8(g.bone, idx) == bone then
+				local _, y = g:coords(idx)
+				low, high = math.min(low, y), math.max(high, y)
+				table.insert(list, idx)
+			end
+		end
+		local y = math.floor(low + at * (high + 1 - low))
+		local hits = { map = {}, at = {}, order = {}, duplicates = 0 }
+		for _, idx in list do
+			if select(2, g:coords(idx)) == y then
+				hits.map[idx] = Vector3.new(0, 0, 40)
+				table.insert(hits.order, idx)
+			end
+		end
+		return hits
+	end
+	for _, name in { "Player", "Raider", "Brute", "Ravager", "Stalker", "Colossus" } do
+		local kit = if Monsters[name] then Kit.load(Monsters[name]()) else Kit.get(name)
+		local trunk, leg = if name == "Stalker" then "Chest" else "Torso", if name == "Stalker" then "FrontLeftUpper" else "LeftThigh"
+		local m = { spawn = {}, scratch = {}, leg = {}, split = {}, death = {}, shatter = {} }
+		local parts = {}
+		for i = 1, 2 * n do
+			local f, store = newFolder(), newFolder()
+			store.Parent = nil
+			local w = World.new(f, "Greedy", { looseCubes = false, hidden = store, collisionGroup = "Default" })
+			local t0 = os.clock()
+			local c = Character.new(w, kit, ORIGIN, 1)
+			table.insert(m.spawn, (os.clock() - t0) * 1000)
+			local s = c.structure
+			local scratch = layer(s, c.rig.index[trunk], 0.5)
+			for k = #scratch.order, 7, -1 do
+				scratch.map[scratch.order[k]] = nil
+				scratch.order[k] = nil
+			end
+			table.insert(m.scratch, w:cut(s, scratch, 255).ms.total)
+			local r = w:cut(s, layer(s, c.rig.index[leg], 0.5), 255)
+			table.insert(m.leg, r.ms.total); table.insert(m.split, r.ms.split)
+			local kind = if i % 2 == 0 then "death" else "shatter"
+			t0 = os.clock()
+			if kind == "death" then w:release(s) else w:shatter(s, ORIGIN.Position + Vector3.yAxis * 3, Vector3.new(0, 0, 60)) end
+			table.insert(m[kind], (os.clock() - t0) * 1000)
+			parts[kind] = 0
+			for _, other in w.structures do parts[kind] += other.view.boxCount end
+			RunService.Heartbeat:Wait()
+			w:clear(); f:Destroy(); store:Destroy()
+			RunService.Heartbeat:Wait()
+		end
+		local line = { name }
+		for _, key in { "spawn", "scratch", "leg", "split", "death", "shatter" } do
+			table.insert(line, string.format("%s %.2f/%.2f", key, pct(m[key], 0.5), pct(m[key], 1)))
+		end
+		table.insert(out, table.concat(line, " | ") .. ` | parts {parts.death} dead, {parts.shatter} shattered`)
+	end
+	local f = newFolder()
+	local model = Instance.new("Model"); model.Parent = f
+	local root = Instance.new("Part"); root.Anchored = true; root.Parent = model
+	local function finish(part, weld, i)
+		part.Name, part.Size, part.Color, part.Material = `V_{i}_0_0`, Vector3.new(1, 1, 1), Color3.new(1, 0, 0), Enum.Material.SmoothPlastic
+		part.CFrame = CFrame.new(i, 50, 0); weld.Part0 = root; weld.C0 = CFrame.new(i, 0, 0)
+	end
+	local template = Instance.new("Part"); template.TopSurface, template.BottomSurface, template.CanTouch = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth, false
+	local held = Instance.new("Weld"); held.Part1 = template; held.Parent = template
+	local t0 = os.clock()
+	for i = 1, 500 do
+		local part, weld = Instance.new("Part"), Instance.new("Weld")
+		part.TopSurface, part.BottomSurface, part.CanTouch = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth, false
+		finish(part, weld, i); weld.Part1 = part; weld.Parent = part; part.Parent = model
+	end
+	local made = os.clock() - t0
+	model:ClearAllChildren(); root = Instance.new("Part"); root.Anchored = true; root.Parent = model
+	t0 = os.clock()
+	for i = 1, 500 do
+		local part = template:Clone()
+		finish(part, part:FindFirstChildOfClass("Weld"), i); part.Parent = model
+	end
+	table.insert(out, string.format("one box: made %.1f us, cloned %.1f us", made * 2000, (os.clock() - t0) * 2000))
+	f:Destroy()
+	return table.concat(out, "\n")
+end
+
 return Bench
