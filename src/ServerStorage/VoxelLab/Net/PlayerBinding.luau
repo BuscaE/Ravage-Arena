@@ -6,6 +6,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config: any = require(ReplicatedStorage.VoxelCore.Config)
+local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
+local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local MovementGuard = require(script.Parent.MovementGuard)
 local Replicator = require(script.Parent.Replicator)
 
@@ -15,6 +17,8 @@ PlayerBinding.__index = PlayerBinding
 PlayerBinding.WALK_SPEED = Config.WalkSpeed or 12
 PlayerBinding.HOP_SPEED = Config.HopSpeed or 6
 PlayerBinding.RESPAWN = 5
+PlayerBinding.PINNED = 1.5 -- studs/s for somebody who lies on the ground or is held
+PlayerBinding.HEARD = 0.25 -- seconds after which a client has surely heard that it was knocked down
 PlayerBinding.ROOT_SIZE = Vector3.new(2, 2, 1)
 PlayerBinding.CAPSULE_GROUP = "Capsule"
 PlayerBinding.VOXEL_GROUP = "Voxel" -- World puts every voxel part, fragment and dropped weapon in it
@@ -35,13 +39,30 @@ type Bound = {
 type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
 export type PlayerBinding = typeof(setmetatable({} :: Fields, PlayerBinding))
 
-function PlayerBinding.speedFor(status: any): number
+function PlayerBinding.speedFor(status: any, action: any?, actionT: number?): number
 	if status == nil then
 		return PlayerBinding.WALK_SPEED
 	elseif not status.alive then
 		return 0
+	elseif action and (action.kind == "Held" or action.move == "Knockdown") and (actionT or 0) > PlayerBinding.HEARD then
+		return PlayerBinding.PINNED
 	end
 	return if status.locomotion == "Hop" then PlayerBinding.HOP_SPEED else PlayerBinding.WALK_SPEED
+end
+
+-- Studs and seconds of an action that carries its body (Locomotion.carried); 0 for any other.
+function PlayerBinding.ride(action: any?): (number, number)
+	if action and action.kind == "Roll" then
+		return Locomotion.ROLL.distance, Locomotion.ROLL.time
+	elseif action and action.kind == "Attack" then
+		local weapon = Weapons.all[action.weapon]
+		local move = weapon and weapon.moves[action.move]
+		local dash = move and move.ultimate
+		if move and dash and dash.kind == "Dash" then
+			return dash.distance, action.startup + move.active
+		end
+	end
+	return 0, 0
 end
 
 -- Median of recent samples: one stalled packet must not stretch the rewind.
@@ -105,8 +126,13 @@ local function spawnFighter(self: PlayerBinding, b: Bound)
 	fighter.character.drive = function(_dt: number): (CFrame, number)
 		-- A client can delete or move anything in its own character; only the root position is read.
 		if root.Parent then
-			local status = fighter.status
-			last, air = guard:step(root, os.clock(), PlayerBinding.speedFor(status), options.groundAt, status ~= nil and status.locomotion == "Hop")
+			local status, state = fighter.status, fighter.character.now
+			local now = os.clock()
+			local studs, seconds = PlayerBinding.ride(state.action)
+			if studs > 0 then
+				guard:grant(state.action.id, studs, seconds, now)
+			end
+			last, air = guard:step(root, now, PlayerBinding.speedFor(status, state.action, state.actionT), options.groundAt, status ~= nil and status.locomotion == "Hop")
 		end
 		return last, air
 	end
