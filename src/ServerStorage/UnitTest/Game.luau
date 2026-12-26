@@ -95,10 +95,12 @@ function Game.new(here, link)
 	end
 
 	-- One frame everywhere. P.wish: where the player wants to walk (world); P.yaw: where the camera looks, 0 = -Z.
-	function P.step()
+	-- seconds: of a machine that hangs, 1/60 otherwise.
+	function P.step(seconds)
+		seconds = seconds or FRAME
 		frames += 1
 		out.arrive(); follow()
-		G.step(FRAME); clock += FRAME
+		G.step(seconds); clock += seconds
 		hand()
 		C.changed(); back.arrive()
 		if not C.character then return end
@@ -109,7 +111,7 @@ function Game.new(here, link)
 		local focus = if own then own.CFrame.Position + Vector3.new(0, 1.5, 0) + own.CFrame:VectorToWorldSpace(humanoid.CameraOffset) else Game.CENTRE
 		C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
 		C.camera.CFrame = look + (focus - look.LookVector * P.zoom)
-		C.frame(FRAME, P.wish)
+		C.frame(seconds, P.wish)
 		if frames % REPORT == 0 and part(C.character) then
 			local model, frame, at, then_ = known, part(C.character).CFrame, clock, era
 			out.send(function()
