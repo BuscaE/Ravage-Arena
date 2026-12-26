@@ -15,6 +15,7 @@ local VoxelView = require(Core.VoxelView)
 local BladeSweep = require(Core.BladeSweep)
 local Connectivity = require(Core.Connectivity)
 local Shatter = require(Core.Shatter)
+local Rubble = require(Core.Rubble)
 local Attack = require(Core.Attack)
 local Integrity = require(Core.Integrity)
 local Weapons = require(Core.Weapons)
@@ -80,6 +81,7 @@ export type Drop = { model: Model, weapon: string, at: number }
 
 local FLAT = Vector3.new(1, 0, 1)
 local SPIN = 8 -- rad/s, the most that a burst turns a chunk
+local FULL_BURST, FEWEST = 240, 5 -- parts from which on a burst makes all its chunks; fewer parts, fewer chunks, down to five
 local MARGIN = 0.25 -- studs, for the bend of a path between two samples
 local AHEAD, AHEAD_STEPS = 0.05, 5 -- seconds a weapon is followed beyond its last contact, and in how many pieces
 local AHEAD_ROOM = 0.12 -- studs by which it is taken for thicker then: what it does next is a guess
@@ -95,6 +97,7 @@ type Fields = {
 	left: { [Attack.Attack]: { [Structure]: boolean } },
 	sweepStats: BladeSweep.Stats, looseCubes: Folder, destroyedTotal: number, looseOmitted: number,
 	culled: number, culledVoxels: number, drops: { Drop },
+	bursts: { { at: number, parts: number } }, -- of the last Config.ShatterWindow seconds
 }
 export type World = typeof(setmetatable({} :: Fields, World))
 
@@ -105,7 +108,7 @@ function World.new(folder: Folder, mode: VoxelView.Mode?, options: Options?): Wo
 	return setmetatable({
 		folder = folder, hidden = if options then options.hidden else nil, mode = mode or "Greedy", options = options or {}, nextId = 1, structures = {}, contacts = {}, left = {},
 		sweepStats = BladeSweep.newStats(), looseCubes = loose, destroyedTotal = 0, looseOmitted = 0,
-		culled = 0, culledVoxels = 0, drops = {},
+		culled = 0, culledVoxels = 0, drops = {}, bursts = {},
 	} :: Fields, World)
 end
 
@@ -201,6 +204,7 @@ function World.clear(self: World)
 		d.model:Destroy()
 	end
 	table.clear(self.drops)
+	table.clear(self.bursts)
 	self.looseCubes:ClearAllChildren()
 	table.clear(self.contacts)
 	table.clear(self.left)
@@ -1047,9 +1051,24 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	return report
 end
 
+-- How many parts the next burst may have.
+local function allowance(self: World): number
+	local now, spent = os.clock(), 0
+	for i = #self.bursts, 1, -1 do
+		if now - self.bursts[i].at > Config.ShatterWindow then
+			table.remove(self.bursts, i)
+		else
+			spent += self.bursts[i].parts
+		end
+	end
+	return math.min(Config.ShatterParts, math.floor((Config.ShatterPartsTogether - spent) * Config.ShatterShare))
+end
+
 -- Bursts a body, whatever is left of it, into at most `pieces` rigid chunks (Config.ShatterPieces), small ones near `point`
--- and larger ones further away; nothing is destroyed. A living body dies of it. velocity: of the blow, world, studs/s. The
--- chunks fly along it and away from the point, the faster the nearer, never faster than Config.ShatterSpeed.
+-- and larger ones further away. A living body dies of it. velocity: of the blow, world, studs/s. The chunks fly along it and
+-- away from the point, the faster the nearer, never faster than Config.ShatterSpeed.
+-- The chunks keep within Config.ShatterParts. Bodies that burst soon after one another share a budget: the later ones break
+-- into fewer chunks and lose more to loose cubes. Nothing else is destroyed.
 -- For the clients this is one change of the body like any cut, and the chunks are ordinary fragments.
 function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vector3, pieces: number?): Report
 	local grid, view = s.grid, s.view
@@ -1078,7 +1097,9 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 			struck, nearest = idx, away
 		end
 	end
-	local result = Shatter.chunks(grid, struck, math.clamp(math.floor(pieces or Config.ShatterPieces), 1, Config.MaxFragments))
+	local budget = allowance(self)
+	local most = math.clamp(math.floor(pieces or Config.ShatterPieces), 1, Config.MaxFragments)
+	local result = Shatter.chunks(grid, struck, if pieces then most else math.max(FEWEST, math.round(most * math.min(1, budget / FULL_BURST))))
 	local components, labels = result.components, result.labels
 	local body = Connectivity.body(components, s.coreRegion) :: Connectivity.Component
 	grid.revision += 1
@@ -1087,7 +1108,6 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 		components = #components, detached = #components - 1, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = velocity, marks = {},
 		ms = { mutate = 0, connect = (os.clock() - t0) * 1000, bridge = 0, view = 0, split = 0, total = 0 },
 	}
-	local redraw: { number } = {} -- of a body that has parts
 	if grid.look then
 		for _, idx in all do -- the faces along which it broke are cut surfaces
 			local own, mark = buffer.readu16(labels, idx * 2), buffer.readu8(grid.mark, idx)
@@ -1096,11 +1116,44 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 					local other = buffer.readu16(labels, (idx + off) * 2)
 					if other > 0 and other ~= own then
 						buffer.writeu8(grid.mark, idx, mark + VoxelGrid.WOUND)
-						table.insert(redraw, idx)
 						break
 					end
 				end
 			end
+		end
+	end
+
+	-- Within the budget: specks are painted over, and what is still too much falls off as loose cubes.
+	if self.mode ~= "Voxel" then
+		local settled = Rubble.settle(grid, labels, all, budget)
+		table.insert(self.bursts, { at = t0, parts = settled.parts })
+		local shed = settled.shed
+		if #shed > 0 then
+			local velocities: { [number]: Vector3 } = {}
+			for _, idx in shed do
+				velocities[idx] = (frames[buffer.readu8(grid.bone, idx)] :: CFrame):VectorToObjectSpace(velocity)
+			end
+			self:spawnLoose(s, shed, velocities)
+			for _, idx in shed do
+				local c, region = components[buffer.readu16(labels, idx * 2)], buffer.readu8(grid.region, idx)
+				c.count -= 1
+				if region > 0 then
+					c.regions[region] -= 1
+				end
+				buffer.writeu16(labels, idx * 2, 0)
+				grid:damage(idx, 255)
+			end
+			for _, c in components do
+				local kept: { number } = {}
+				for _, idx in c.cells do
+					if grid:isOccupied(idx) then
+						table.insert(kept, idx)
+					end
+				end
+				c.cells = kept
+			end
+			report.destroyed, report.cells = #shed, shed
+			self.destroyedTotal += #shed
 		end
 	end
 
@@ -1137,12 +1190,9 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 			piece.s.view.root:SetNetworkOwner(nil)
 			burst(i, piece.s.view.root)
 			taken[c.label], fresh[piece.s] = piece, true
-			if view.mode ~= "Bare" then
-				table.move(c.cells, 1, #c.cells, #redraw + 1, redraw)
-			end
 		end
 	end
-	view:refresh(grid, redraw)
+	view:refresh(grid, all) -- everything may look different, and must be made of as few boxes as were counted
 	followContacts(self, s, labels, taken)
 	if s.body then
 		local status = Integrity.evaluate(s.body, grid, s.proofs, body.regions)
