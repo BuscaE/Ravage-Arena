@@ -20,6 +20,9 @@ export type Participant = {
 	knots: { number }?, -- where the path bends (ends of sweep segments)
 	seen: ((attacker: number, alpha: number) -> CFrame)?, -- Guard: the pose the attacker saw (lag compensation)
 	parry: ((alpha: number) -> boolean)?, -- Guard: is a block at this moment a parry
+	-- Swing: how near the other's blade must pass to count as met, studs between their flanks. Two blades that fly at each
+	-- other at 100 studs/s are 3 studs further with every frame: nobody sees whether they touched or missed by a hand.
+	room: ((other: number) -> number)?,
 	against: ((attacker: number) -> boolean)?, -- Guard: can it be braced against this attacker at all
 }
 export type Wall = { id: number, alpha: number, point: Vector3? }
@@ -36,9 +39,10 @@ local TIE = 1e-6
 -- motion, and nothing is swept along it.
 local APPEARS = 50
 
--- First moment in [0, 1] at which box b touches box a while their grips move a0 -> a1 and b0 -> b1.
-function ClashSweep.time(a: Box, a0: CFrame, a1: CFrame, b: Box, b0: CFrame, b1: CFrame): number?
-	local ha, hb = a.size * 0.5 + Vector3.one * TOLERANCE, b.size * 0.5
+-- First moment in [0, 1] at which box b touches box a while their grips move a0 -> a1 and b0 -> b1, or comes within `room`
+-- of its flanks; it never makes a weapon longer.
+function ClashSweep.time(a: Box, a0: CFrame, a1: CFrame, b: Box, b0: CFrame, b1: CFrame, room: number?): number?
+	local ha, hb = a.size * 0.5 + Vector3.one * TOLERANCE + Vector3.new(room or 0, room or 0, 0), b.size * 0.5
 	local function relative(s: number): CFrame
 		local at = (a0:Lerp(a1, s) * a.offset):ToObjectSpace(b0:Lerp(b1, s) * b.offset)
 		return at
@@ -131,6 +135,7 @@ local function meet(a: Participant, b: Participant, lo: number, hi: number, bPos
 		end
 	end
 	table.sort(knots)
+	local room = if a.room and b.kind == "Swing" then a.room(b.id) else 0
 	local x = knots[1]
 	local a0, b0 = a.pose(x), bPose(x)
 	for i = 2, #knots do
@@ -141,7 +146,7 @@ local function meet(a: Participant, b: Participant, lo: number, hi: number, bPos
 			local appears = (b1.Position - b0.Position).Magnitude > APPEARS
 			for _, boxA in if appears then {} else a.boxes do
 				for _, boxB in b.boxes do
-					local f = ClashSweep.time(boxA, a0, a1, boxB, b0, b1)
+					local f = ClashSweep.time(boxA, a0, a1, boxB, b0, b1, room)
 					if f and (not best or f < best) then
 						best = f
 					end
