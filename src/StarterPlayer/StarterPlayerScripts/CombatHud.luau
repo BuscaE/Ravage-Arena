@@ -82,7 +82,7 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 		s.Scale = press
 	end
 	self.readyScale.Scale = press
-	self.ready.frame.Position, self.readyNote.Position = UDim2.new(0.5, 0, 0, words + 88 * scale), UDim2.new(0.5, 0, 0, words + 88 * scale + 44 * press)
+	self.ready.frame.Position = UDim2.new(0.5, 0, 0, words + 88 * scale)
 	self.strip.frame.Position = if self.small then UDim2.new(1, -12, 0, 8 + 46 * press) else UDim2.new(1, -12 - 46 * press, 0, 8)
 	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 30) else UDim2.fromOffset(230, 40)
 end
@@ -193,7 +193,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 
 	local ready = Look.button(gui, "Ready", UDim2.new(), UDim2.fromOffset(150, 38), 20, controls.ready)
 	ready.frame.AnchorPoint, ready.frame.Visible = Vector2.new(0.5, 0), false
-	local readyNote = text(gui, "ReadyNote", UDim2.new(), UDim2.fromOffset(300, 22), 17, MIDDLE)
+	local readyNote = text(gui, "ReadyNote", UDim2.new(), UDim2.fromOffset(300, 24), 20, MIDDLE)
 	readyNote.AnchorPoint = Vector2.new(0.5, 0)
 
 	local watch = box(gui, "Watch", UDim2.new(0.5, 0, 1, -18), UDim2.fromOffset(440, 60), NIGHT, 0.3)
@@ -492,6 +492,7 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 		local key = self.controls.key("Ready")
 		Look.show(self.ready, if key and key ~= "" and not self.touch then `READY  {key}` else "READY", true, false, false)
 		self.readyNote.Text = ready.note
+		self.readyNote.Position = self.ready.frame.Position + UDim2.fromOffset(0, if ready.offer then 44 * self.readyScale.Scale else 0)
 	end
 	self.menu.frame.Visible = known
 	if known then

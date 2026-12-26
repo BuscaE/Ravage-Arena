@@ -58,7 +58,8 @@ function Pages.each(here, screens, touched, each, pad)
 	end
 	local HURT = { [4] = { alive = false }, [5] = { role = "Hall", fighter = 0 } }
 	hud("breath", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 6 }, each = HURT }))
-	hud("breath-ready", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 6 }, me = { role = "In", ready = true }, each = { [2] = { ready = true }, [4] = { alive = false } } }))
+	hud("breath-ready", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 6 }, me = { role = "In", ready = true }, each = { [2] = { role = "In", ready = true }, [4] = { alive = false } } }))
+	hud("breath-others", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 12 }, each = { [2] = { role = "In", ready = true }, [4] = { alive = false } } }))
 	hud("breath-new", S.endless(1, { course = { phase = "Breath", ends = S.NOW + 12, title = "The Brute", kinds = { "Brute" }, wave = 1 } }))
 	hud("breath-foe", S.endless(1, { course = { phase = "Breath", ends = S.NOW + 6, boss = true, kinds = { "Colossus", "Gladiator", "Gladiator" } } }), { foe = "Colossus" })
 	hud("fight", S.endless(4, { each = HURT }), nil, 4)
