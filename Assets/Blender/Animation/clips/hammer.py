@@ -71,7 +71,7 @@ GUARD = merged(IDLE, dict(hips=(0.02, -0.21, -0.04), hips_r=(-22, 8, 0), chest=(
                           RF=(0.19, -0.32, 46), LF=(0.16, 0.29, 12)))
 
 CLIPS = [
-    Clip("Hammer_Idle", (4.0,), breathing(IDLE, 4.0, 5.0, 0.022, shift=0.018, sway=0.02), loop=True),
+    Clip("Hammer_Idle", (4.0,), breathing(IDLE, 4.0, 5.0, 0.022, shift=0.018, sway=0.02), loop=True, Trails=1),
     Clip("Hammer_Rest", (4.0,), breathing(AT_REST, 4.0, 4.0, 0.012), loop=True),
     # every step takes the weight of two: the body drops onto the foot, the head of the hammer nods after it
     carried("Hammer_Walk", WALK, WALK_KEYS, IDLE, [
