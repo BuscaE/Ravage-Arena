@@ -50,19 +50,23 @@ end
 local clock = 0
 local heartbeat = { Wait = function() clock += 1 / 60; taskLib.wait(); return 1 / 60 end, Connect = function() return { Disconnect = function() end } end }
 local function signal() return { Connect = function() return { Disconnect = function() end } end } end
+local steps: { [string]: (number) -> () } = {} -- what client modules bound to a frame, by name (t.here)
 local services: { [string]: any } = {
 	UserInputService = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
 	GuiService = { ReducedMotionEnabled = false },
-	RunService = { Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
+	RunService = {
+		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
+		Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
 	Debris = { AddItem = function() end },
 	Stats = {
 		InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end,
 		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
 	},
 	Players = { GetPlayers = function() return {} end },
+	StudioTestService = { GetTestArgs = function() return nil end },
 	HttpService = {}, AssetService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = function() end }, CollectionService = {},
 }
 for _, name in SERVICES do
@@ -160,7 +164,33 @@ roblox.implementMethod("Workspace", "GetPartBoundsInBox", function(_, cf, size)
 	end
 	return found
 end)
-roblox.implementMethod("Workspace", "Raycast", function() return nil end) -- no walls here; "studio:" tests cover them
+-- There is nothing solid here but the boxes a test puts up in t.here.walls: { CFrame, Size }. As in the engine, a ray that
+-- starts inside a box does not meet it. Groups and filters are not looked at; "studio:" tests cover those.
+local walls: { { CFrame: any, Size: any } } = {}
+roblox.implementMethod("Workspace", "Raycast", function(_, from, way)
+	local best, normal, whose = math.huge, nil, nil
+	for _, wall in walls do
+		local p, d, half = wall.CFrame:PointToObjectSpace(from), wall.CFrame:VectorToObjectSpace(way), wall.Size / 2
+		local enter, leave, side = -math.huge, math.huge, nil
+		for _, axis in { "X", "Y", "Z" } do
+			if math.abs(d[axis]) < 1e-9 then
+				if math.abs(p[axis]) > half[axis] then enter = math.huge end
+			else
+				local a, b = (-half[axis] - p[axis]) / d[axis], (half[axis] - p[axis]) / d[axis]
+				if math.min(a, b) > enter then
+					enter = math.min(a, b)
+					local sign = if d[axis] > 0 then -1 else 1
+					side = roblox.Vector3.new(if axis == "X" then sign else 0, if axis == "Y" then sign else 0, if axis == "Z" then sign else 0)
+				end
+				leave = math.min(leave, math.max(a, b))
+			end
+		end
+		if enter >= 0 and enter <= 1 and enter <= leave and enter < best then
+			best, normal, whose = enter, wall.CFrame:VectorToWorldSpace(side), wall
+		end
+	end
+	return if whose then { Position = from + way * best, Normal = normal, Distance = way.Magnitude * best, Instance = whose } else nil
+end)
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
 roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
 
@@ -170,10 +200,12 @@ if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.Viewport
 local emitted: { [string]: number } = {}
 roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
 local played: { any } = {}
+roblox.implementMethod("Trail", "Clear", function() end)
+roblox.implementMethod("Model", "ScaleTo", function() end)
 roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
 roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 
-local game_ = setmetatable({ GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
+local game_ = setmetatable({ IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
 
 local Random_ = {}
@@ -184,7 +216,12 @@ function Random_:NextNumber(a, b) local u = self:next(); return if a then a + (b
 function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next() * (b - a + 1))) end
 
 local debug_ = setmetatable({ profilebegin = function() end, profileend = function() end }, { __index = debug })
+local virtual = false -- while the server script runs (t.here.serve): os.clock is the simulation's too
+local os_ = setmetatable({ clock = function() return if virtual then clock else os.clock() end }, { __index = os })
 local task_ = { wait = function(t) clock += t or 1 / 60; return taskLib.wait() end, spawn = taskLib.spawn, defer = taskLib.defer, delay = taskLib.delay, cancel = taskLib.cancel }
+
+-- Newer than this Lune.
+local Enum_ = setmetatable({ PlayerPresence = { Connected = "Connected", Disconnected = "Disconnected" } }, { __index = function(_, name) return roblox.Enum[name] end })
 
 local load
 local function requireNode(n)
@@ -196,12 +233,13 @@ local function requireNode(n)
 	end
 	return rawget(n, "value")
 end
-function load(n)
+function load(n, change: ((string) -> string)?)
 	local env = {
-		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, Random = Random_,
+		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, os = os_, Random = Random_,
 		warn = function(...) print("[warn]", ...) end, time = function() return clock end,
 	}
 	for _, t in { "Vector3", "Vector2", "CFrame", "Color3", "Enum", "UDim", "UDim2", "Ray", "Region3", "NumberRange", "NumberSequence", "NumberSequenceKeypoint", "ColorSequence", "ColorSequenceKeypoint", "Font", "BrickColor", "PhysicalProperties" } do env[t] = roblox[t] end
+	env.Enum = Enum_
 	env.Instance = instanceLib
 	env.RaycastParams = { new = function() return {} end }
 	env.OverlapParams = { new = function() return {} end }
@@ -210,8 +248,132 @@ function load(n)
 		local name = a .. b
 		return if name == "AssemblyRootPart" or name == "AssemblyMass" or name == "AssemblyCenterOfMass" then `:Read{name}()` else nil
 	end)
+	if change then source = change(source) end
 	local chunk = luau.load(source, { debugName = rawget(n, "path"), environment = env, injectGlobals = true, codegenEnabled = true })
 	return chunk()
+end
+
+-- The runner takes each of these once; a second game replaces what the first one put behind them.
+local behind: { [string]: any } = {}
+local function method(class, name, fn)
+	local key = `{class}.{name}`
+	if not behind[key] then roblox.implementMethod(class, name, function(...) return behind[key](...) end) end
+	behind[key] = fn
+end
+local function property(class, name, get, set: any?)
+	local key = `{class}.{name}`
+	if not behind[key] then
+		roblox.implementProperty(class, name, function(...) return behind[key](...) end, function(...) behind[`{key}=`](...) end)
+	end
+	behind[key], behind[`{key}=`] = get, set or function() end
+end
+
+-- The server script itself, for a test that plays the whole game. Its remotes lead to `sent` and `game.fire` in place of
+-- the engine. Returns { players, fire(remote, player, payload), join(player), leave(player), step(dt), probe(...), net, stop() }.
+local function serve(sent: (remote: string, player: any, payload: any) -> ())
+	local function wire()
+		local list = {}
+		return {
+			Connect = function(_, fn) list[fn] = true; return { Disconnect = function() list[fn] = nil end } end,
+			Wait = heartbeat.Wait, fire = function(...) for fn in table.clone(list) do fn(...) end end,
+		}
+	end
+	local remotes, run, players = {}, services.RunService, {}
+	-- the services are no instances here, so nothing can be put into them or waited for in them
+	local function without(source, lines, instead: string?)
+		for _, line in lines do
+			local count
+			source, count = source:gsub(line:gsub("%p", "%%%0"), instead or "")
+			assert(count == 1, line)
+		end
+		return source
+	end
+	local function heard(remote) remotes[remote.Name] = remotes[remote.Name] or wire(); return remotes[remote.Name] end
+	for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
+		method(class, "FireClient", function(remote, player, payload) sent(remote.Name, player, payload) end)
+		property(class, "OnServerEvent", heard)
+	end
+	local G: any = { players = players }
+	property("BindableFunction", "OnInvoke", function() return G.probe end, function(_, fn) G.probe = fn end)
+	method("Humanoid", "SetStateEnabled", function() end)
+	local before = { GetPlayers = services.Players.GetPlayers, Heartbeat = run.Heartbeat }
+	local added, removing, beat = wire(), wire(), wire()
+	services.Players.PlayerAdded, services.Players.PlayerRemoving = added, removing
+	services.Players.GetPlayers = function() return players end
+	services.CollectionService.GetTagged = function() return {} end
+	run.Heartbeat, virtual = beat, true
+	local n = node("CombatServer", nil)
+	rawset(n, "source", fs.readFile(`{ROOT}/ServerScriptService/CombatServer.server.luau`)); rawset(n, "path", "CombatServer")
+	load(n, function(source)
+		source = without(source, { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" })
+		return source:gsub("net%.Name = Protocol%.FOLDER", "%0; game:GetService('StudioTestService').net = net")
+	end)
+	G.net = services.StudioTestService.net
+	function G.join(player) table.insert(players, player); added.fire(player) end
+	function G.leave(player) table.remove(players, table.find(players, player)); removing.fire(player) end
+	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
+	function G.step(dt) clock += dt; beat.fire(dt) end
+	function G.now() return clock end
+	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once. Returns
+	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), changed(), gui, camera }.
+	function G.client(player)
+		local gui, presses, releases, received = roblox.Instance.new("Folder"), {}, {}, {}
+		services.Players.LocalPlayer = player
+		player.WaitForChild = function() return gui end
+		for _, name in { "ChildAdded", "DescendantAdded" } do property("Instance", name, signal) end
+		local changed = wire()
+		property("Instance", "AttributeChanged", function() return changed end)
+		method("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
+		for name, list in { Pressed = presses, Released = releases } do
+			property("InputAction", name, function(a) list[a.Name] = list[a.Name] or wire(); return list[a.Name] end)
+		end
+		for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
+			method(class, "FireServer", function(remote, payload) G.fire(remote.Name, player, payload) end)
+			property(class, "OnClientEvent", function(remote) received[remote.Name] = received[remote.Name] or wire(); return received[remote.Name] end)
+		end
+		local walk, pace = roblox.Vector3.zero, 0
+		method("Humanoid", "Move", function(_, way) walk = way end)
+		run.UnbindFromRenderStep = function(_, name) steps[name] = nil end
+		local scripts = services.StarterPlayer.StarterPlayerScripts
+		local input = scripts.CombatInput
+		if not rawget(input, "loaded") then rawset(input, "source", without(rawget(input, "source"), { "context.Parent = player" })) end
+		local n = node("CombatClient", nil)
+		rawset(n, "Parent", scripts); rawset(n, "source", fs.readFile(`{ROOT}/StarterPlayer/StarterPlayerScripts/CombatClient.client.luau`)); rawset(n, "path", "CombatClient")
+		local hidden = workspaceInstance:FindFirstChild("ServerBodies")
+		hidden.Parent = nil -- the engine sends a client nothing of it
+		load(n, function(source)
+			return without(source, { "ReplicatedStorage:WaitForChild(Protocol.FOLDER)" }, "game:GetService('StudioTestService').net")
+		end)
+		hidden.Parent = workspaceInstance
+		local C = { gui = gui, camera = workspaceInstance.CurrentCamera, changed = changed.fire }
+		function C.receive(remote, payload) received[remote].fire(payload) end
+		function C.press(name) presses[name].fire() end
+		function C.release(name) releases[name].fire() end
+		-- one frame as the engine runs it: input, camera, the own view, physics
+		function C.frame(dt, wish)
+			local model = player.Character
+			local root, humanoid = model and model:FindFirstChild("HumanoidRootPart"), model and model:FindFirstChildOfClass("Humanoid")
+			if root then root.Position, humanoid.MoveDirection = root.CFrame.Position, wish or roblox.Vector3.zero end
+			for _, name in { "Mover", "CombatViewLevel", "CombatView" } do steps[name](dt) end
+			steps.PreSimulation(dt)
+			if not root then return end
+			if humanoid.EvaluateStateMachine then
+				root.CFrame += walk * humanoid.WalkSpeed * dt
+			else
+				root.CFrame += (root.AssemblyLinearVelocity - roblox.Vector3.yAxis * workspaceInstance.Gravity * dt) * dt
+			end
+			root.Position = root.CFrame.Position
+		end
+		return C
+	end
+	function G.stop()
+		services.Players.GetPlayers, services.Players.LocalPlayer, run.Heartbeat, virtual = before.GetPlayers, nil, before.Heartbeat, false
+		for _, name in { "Combat", "ServerBodies", "CombatView" } do
+			local left = workspaceInstance:FindFirstChild(name)
+			if left then left:Destroy() end
+		end
+	end
+	return G
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
@@ -231,7 +393,7 @@ local cases = services.ServerStorage.UnitTest.Cases:GetChildren()
 table.sort(cases, function(a, b) return a.Name < b.Name end)
 for _, case in cases do
 	if case.Name:find(moduleFilter, 1, true) then
-		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService } }
+		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve } }
 		function t.test(name, fn)
 			if not name:find(nameFilter, 1, true) then return end
 			seen += 1
@@ -241,6 +403,7 @@ for _, case in cases do
 			end
 			local t0 = os.clock()
 			local ok, result = pcall(fn)
+			table.clear(walls)
 			run += 1
 			if ok then passed += 1 else failed += 1 end
 			print(string.format("[%s] %s > %s%s (%.0f ms)", if ok then "PASS" else "FAIL", case.Name, name, if result ~= nil then " | " .. tostring(result):gsub("\nstack traceback.*", "") else "", (os.clock() - t0) * 1000))

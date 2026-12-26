@@ -16,6 +16,7 @@ local Weapons = require(Core.Weapons)
 local Integrity = require(Core.Integrity)
 local WeaponModel = require(Core.WeaponModel)
 local World = require(script.Parent.World)
+local Lead = require(script.Parent.Lead)
 
 type State = Pose.State
 type Solved = { corner: CFrame, poses: Rig.Poses, grips: { [string]: CFrame }? }
@@ -30,6 +31,7 @@ local Character = {}
 Character.__index = Character
 
 local PUSH_DECAY = 6 -- 1/s
+local CHEST, AIMED_AT = 0.65, 2.5 -- share of the height of a body, and studs ahead: where a dash cuts
 local KEEP = Config.MaxRewind + 2 * Config.MaxStep -- seconds of past states kept for rewinding
 
 type Fields = {
@@ -40,8 +42,10 @@ type Fields = {
 	-- Frame on the ground for the next step, and how high the feet are above it; replaces speed and turn.
 	drive: ((dt: number) -> (CFrame, number?))?,
 	attack: Attack.Attack?, nextAction: number,
+	lead: { from: Lead.Lead, to: Lead.Lead }?, -- a player's: how far its body is ahead of `now`, at the start and end of the step
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
 	model: Model?, -- the held weapon, unless the world hides its standing bodies: clients draw it themselves
+	grown: number?, -- how far its weapon has grown (Pose.State), for the next step
 	solved: { [number]: Solved }, solvedPrev: State?, solvedNow: State?, -- poses of the current step, by instant
 	onDrop: ((model: Model, weapon: string) -> ())?,
 }
@@ -82,12 +86,16 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		end
 		return self:stateAt(alpha, rewind).frame.Position
 	end
+	-- As with a guard, it counts in either view: now, or in the past that the attacker saw.
 	structure.evades = function(alpha: number, rewind: number?): boolean
-		if not self.now.action and not self.prev.action and (rewind or 0) == 0 then
+		local now = self:stateAt(alpha)
+		if CombatState.evading(now.action, now.actionT) then
+			return true
+		elseif (rewind or 0) == 0 then
 			return false
 		end
-		local state = self:stateAt(alpha, rewind)
-		return CombatState.evading(state.action, state.actionT)
+		local seen = self:stateAt(alpha, rewind)
+		return CombatState.evading(seen.action, seen.actionT)
 	end
 	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
 	-- Without its head a body on its feet still folds up; one cut in two or without legs simply falls.
@@ -163,6 +171,13 @@ function Character.gripAt(self: Character, alpha: number, limb: string?, rewind:
 	local held = (self.kit.limbs :: { [string]: Pose.Limb })[name :: string]
 	local grip = (at.grips :: { [string]: CFrame })[name :: string]
 	return at.corner * at.poses[held.tail or held.lower] * (CFrame.new(held.tip * (self.kit.unit or Config.BaseVoxelSize)) * grip)
+end
+
+-- What belongs to the body, `thing` in the world, where the body's own player has it at that instant of the step. For what it
+-- strikes with.
+function Character.led(self: Character, alpha: number, thing: CFrame): CFrame
+	local lead = self.lead
+	return if lead then Lead.shift(self:stateAt(alpha).frame, Lead.mix(lead.from, lead.to, math.clamp(alpha, 0, 1))) * thing else thing
 end
 
 local function works(self: Character, limb: string): boolean
@@ -293,11 +308,20 @@ function Character.act(self: Character, action: Pose.Action?, options: SwingOpti
 	if action and action.kind == "Attack" then
 		local weapon = Weapons.get(action.weapon)
 		local limb = action.limb
+		local move = weapon.moves[action.move :: string]
+		local gripAt = function(alpha: number): CFrame
+			return self:led(alpha, self:gripAt(alpha, limb))
+		end
+		if move.ultimate and move.ultimate.kind == "Dash" then
+			-- The blade of a dash goes with the body, level, where the aim would meet somebody just ahead.
+			local height = self.structure.grid.sy * self.structure.grid.voxelSize
+			local at = CFrame.new(0, math.clamp(height * CHEST + math.tan(action.pitch) * AIMED_AT, 0.15 * height, 0.95 * height), 0)
+			gripAt = function(alpha: number): CFrame
+				return self:stateAt(alpha).frame * at
+			end
+		end
 		self.attack = Attack.held({
-			id = action.id, move = weapon.moves[action.move :: string], boxes = Weapons.boxes(weapon, action.move),
-			gripAt = function(alpha: number)
-				return self:gripAt(alpha, limb)
-			end,
+			id = action.id, move = move, boxes = Weapons.boxes(weapon, action.move), gripAt = gripAt,
 			owner = self.structure, startup = action.startup, elapsed = o.elapsed, rewind = o.rewind, visible = o.visible,
 			weapon = action.weapon,
 		})
@@ -406,6 +430,7 @@ function Character.step(self: Character, dt: number)
 	end
 	self.prev, self.dt = a, dt
 	self.now = Pose.advance(a, self.kit, frame, dt, air)
+	self.now.grown = self.grown -- nobody has seen this state yet
 	local s = self.structure
 	s.stepDt = dt
 	local at = self:poseAt(1)

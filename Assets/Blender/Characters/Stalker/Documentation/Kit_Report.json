@@ -1,0 +1,64 @@
+{
+ "name": "Stalker",
+ "budget": 2600,
+ "result": {
+  "voxel": 0.25,
+  "occupied": 1724,
+  "exposed": 1150,
+  "carved_for_gaps": {
+   "trunk-FrontRightleg": 3,
+   "trunk-FrontLeftleg": 3
+  },
+  "specks_removed": 0,
+  "components": 1,
+  "cross_sections": {
+   "Neck": 21,
+   "tail": 9,
+   "FrontLeftleg": 20,
+   "FrontRightleg": 20,
+   "BackLeftleg": 29,
+   "BackRightleg": 29,
+   "HeadOnNeck": 16
+  },
+  "cells_per_bone": {
+   "Pelvis": 145,
+   "Spine": 97,
+   "Chest": 206,
+   "Neck": 86,
+   "Head": 128,
+   "Jaw": 50,
+   "Tail1": 28,
+   "Tail2": 19,
+   "Tail3": 15,
+   "FrontLeftUpper": 95,
+   "FrontLeftLower": 34,
+   "FrontLeftPaw": 34,
+   "FrontRightUpper": 95,
+   "FrontRightLower": 34,
+   "FrontRightPaw": 34,
+   "BackLeftUpper": 235,
+   "BackLeftLower": 43,
+   "BackLeftPaw": 34,
+   "BackRightUpper": 235,
+   "BackRightLower": 43,
+   "BackRightPaw": 34
+  },
+  "broken": [],
+  "joint_cores": {
+   "FrontLeftLower": 2,
+   "FrontRightLower": 2,
+   "BackLeftLower": 2,
+   "BackRightLower": 2
+  },
+  "plates": {},
+  "grid": [
+   17,
+   20,
+   40
+  ],
+  "palette": 8,
+  "parts": 149,
+  "height_studs": 5.0
+ },
+ "other_sizes": []
+}

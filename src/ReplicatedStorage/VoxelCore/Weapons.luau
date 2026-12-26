@@ -22,6 +22,7 @@ export type Impact = {
 	reach: number, -- cracked, less and less, out to this distance
 	cost: number, -- energy (0.5 * mass * speed^2) per cubic stud crushed; it bounds the whole blow
 	most: number, -- cubic studs crushed at most: a head cannot displace more than its own volume
+	limit: number?, -- cubic studs the whole blow is worth at most, cracks included; nil: whatever its energy pays for
 }
 export type Arc = {
 	roll: number, -- swing plane: 0 = level (constant elevation), pi/2 = vertical
@@ -40,7 +41,10 @@ export type Grab = { hold: number, throw: number, lift: number } -- seconds, stu
 -- A move that needs a full meter. Every number is tuned here and nowhere else.
 export type Wave = { kind: "Wave", speed: number, range: number, size: Vector3, targets: number }
 export type Dash = { kind: "Dash", distance: number } -- covered in the active window; untouchable exactly that long
-export type Grow = { kind: "Grow", scale: number, rise: number, time: number, sink: number } -- seconds to grow, at full size, to shrink
+-- rise, time, sink: seconds to grow, at full size, to shrink. aim: added to the pitch of its blows, because an arc that rises
+-- a little passes over everybody's head at ten times the length. scale is the size of the head (the first box) and the length
+-- of the rest; `shaft` how many times as thick the rest becomes: in full it would hide its own wielder.
+export type Grow = { kind: "Grow", scale: number, shaft: number, rise: number, time: number, sink: number, aim: number }
 export type Ultimate = Wave | Dash | Grow
 export type Move = {
 	id: string,
@@ -84,6 +88,7 @@ export type Weapon = {
 	slots: { Primary: string, Secondary: string, Heavy: string }?, -- the move each attack input starts
 	offhand: number?, -- studs behind the main grip where a free second hand holds the handle
 	dual: boolean?, -- one in each hand: a lost arm takes its own blade with it and the other fights on
+	strapped: CFrame?, -- fixed to the limb: its grip in the rest space of the limb's lower bone, whatever the wrist does
 	needs: string?, -- a plate of the body (Integrity.Status.plates) it is made of: a shield that has fallen off strikes nobody
 	ultimate: string?, -- the move a full meter allows
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
@@ -307,9 +312,11 @@ local HAMMER_SWING: DamageProfile = {
 	id = "HammerSwing", kind = "Blunt", damage = 100, minSpeed = 10, mass = 9, impulse = 1, stagger = 0.6, shove = 18,
 	impact = { window = 0.03, core = 0.45, reach = 1.15, cost = 9500, most = HAMMER_HEAD }, stops = true,
 }
+-- It comes down on the head early in its arc and, on anybody near, with the haft: at 27 studs/s, where the Swing has 40. So it
+-- has to crush more for the same energy, or the slower blow would be the weaker one; what it does at full speed was enough.
 local HAMMER_SMASH: DamageProfile = {
 	id = "HammerSmash", kind = "Blunt", damage = 100, minSpeed = 10, mass = 10, impulse = 1, stagger = 0.8, shove = 8,
-	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 6400, most = HAMMER_HEAD }, stops = true,
+	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 2700, most = HAMMER_HEAD, limit = 2 }, stops = true,
 }
 
 local GLADIUS_CUT: DamageProfile = { id = "GladiusCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.75, stagger = 0, shove = 0 }
@@ -323,7 +330,14 @@ local THRUST: DamageProfile = { id = "Thrust", kind = "Cut", damage = BLADE, min
 local CLEAVER_CUT: DamageProfile = { id = "CleaverCut", kind = "Cut", damage = 200, minSpeed = 12, mass = 7, impulse = 1, stagger = 0.3, shove = 9 }
 local BASH: DamageProfile = { id = "Bash", kind = "Blunt", damage = 60, minSpeed = 5, mass = 7, impulse = 1, stagger = 0.5, maxCells = 10, shove = 16 }
 
+-- The ultimates. No guard, no other blade and no plate stops them; rolling through them or something solid does.
+local AIR_CUT: DamageProfile = { id = "AirCut", kind = "Cut", damage = 255, minSpeed = 10, mass = 4, impulse = 1, stagger = 0.3, shove = 6, unblockable = true }
+local DASH_CUT: DamageProfile = { id = "DashCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2.5, impulse = 0.8, stagger = 0.3, shove = 0, unblockable = true }
+local TITAN_BLOW: DamageProfile = { id = "TitanBlow", kind = "Blunt", damage = 255, minSpeed = 0, mass = 60, impulse = 1, stagger = 1, shove = 30, unblockable = true }
+
 local Weapons = {}
+
+Weapons.TITAN = TITAN_BLOW -- what every blow of a grown weapon does
 
 -- For scripted paths (lab and tests): every contact counts, however slow.
 Weapons.SCRIPTED = { id = "Scripted", kind = "Cut", damage = 255, minSpeed = 0, mass = 2, impulse = 0.8, stagger = 0, shove = 0 } :: DamageProfile
@@ -526,7 +540,10 @@ end
 -- The arm behind a shield pushes with it. The box is a stand-in until the shield is modelled.
 Weapons.all.Shield = {
 	id = "Shield", version = 1, hands = 0, limbs = { "LeftArm" }, bend = 0.6, needs = "Shield",
+	-- A stand-in until there is a clip that turns the outer side of the arm to the front. The Sentinel's shield is then
+	-- { size = Vector3.new(1.8, 2.4, 0.6), offset = CFrame.new(0, 0.7, -0.6) }.
 	boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } },
+	strapped = CFrame.fromMatrix(Vector3.zero, -Vector3.zAxis, Vector3.yAxis, Vector3.xAxis), -- -Z: the outer side of the arm, +Y: the elbow
 	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
 	openers = { "Bash" },
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
@@ -551,6 +568,49 @@ Weapons.all.Cleaver = {
 	slots = { Primary = "Reap", Secondary = "Cleave", Heavy = "Execute" },
 	offhand = 1.15, heft = 1,
 }
+
+-- Ultimates. They cannot be feinted or rolled out of: the meter is spent as the windup begins, and whoever is struck in it
+-- has lost it.
+local function ultimate(w: Weapon, m: Move, charge: number, what: Ultimate)
+	m.ultimate = what
+	w.moves[m.id] = m
+	w.ultimate, w.charge = m.id, charge
+end
+-- A wave leaves the blade as the swing begins and flies along the aim. The blade itself cuts nobody.
+ultimate(Weapons.all.Longsword, styled(move("AirSlash", 0.46, 0.14, 0.5, 0.25, 0.3, {}, arc(0, -80, 80, 1.1), AIR_CUT), 0, 1.3, 40, 30, 0), 0.2,
+	{ kind = "Wave", speed = 52, range = 28, size = Vector3.new(5.5, 0.22, 0.7), targets = 3 })
+-- Through everybody in the way. Its blade goes with the body, not with the hand, as high as the aim says.
+ultimate(Weapons.all.Katana, styled(move("FlashDash", 0.34, 0.18, 0.46, 0.25, 0.3, {}, arc(0, 75, -80, 1), DASH_CUT), 0, 1, 25, 35, 0), 0.22,
+	{ kind = "Dash", distance = 9 })
+Weapons.all.Katana.moves.FlashDash.boxes = { { size = Vector3.new(3.6, 0.14, 1), offset = CFrame.new(0, 0, -0.6) } }
+-- The hammer grows as it is raised, and the ground throws everybody near back. What it then does is up to its other moves.
+ultimate(Weapons.all.Hammer, styled(move("Titan", 0.55, 0.1, 0.35, 0.2, 0.4, {}, arc(math.pi / 2, 60, 85, 0, nil, nil, 15), TITAN_BLOW), 0, 1, 20, 0, 0), 0.16,
+	{ kind = "Grow", scale = 10, shaft = 3, rise = 0.35, time = 4, sink = 0.4, aim = -0.3 })
+Weapons.all.Hammer.moves.Titan.quake = { radius = 8, stagger = 0.35, shove = 14 }
+
+-- How far a weapon has grown, 0..1, t seconds after it began to.
+function Weapons.grown(what: Ultimate?, t: number): number
+	if not what or what.kind ~= "Grow" or t <= 0 then
+		return 0
+	end
+	return math.clamp(math.min(t / what.rise, (what.rise + what.time + what.sink - t) / what.sink), 0, 1)
+end
+
+-- How many times as thick everything but the head is when it has grown so far. For whoever draws it and whoever it strikes.
+function Weapons.shaft(what: Ultimate?, grown: number?): number
+	return if what and what.kind == "Grow" then 1 + (what.shaft - 1) * (grown or 0) else 1
+end
+
+-- Its size then, as a multiple of its own; it grows away from the grip.
+function Weapons.scale(what: Ultimate?, grown: number?): number
+	return if what and what.kind == "Grow" then 1 + (what.scale - 1) * (grown or 0) else 1
+end
+
+-- Where an ultimate leaves a body of this height that stands in `frame` and aims `pitch` high, and where it goes: from the
+-- chest, a stud ahead. For the server that lets it begin and the client that draws its own at once.
+function Weapons.muzzle(frame: CFrame, height: number, pitch: number): CFrame
+	return frame * CFrame.new(0, height * 0.65, 0) * CFrame.Angles(pitch, 0, 0) * CFrame.new(0, 0, -1)
+end
 
 -- What a move strikes with.
 function Weapons.boxes(w: Weapon, move: string?): { Box }
@@ -682,13 +742,25 @@ function Weapons.validate(w: Weapon)
 		assert(not m.limb or table.find(w.limbs, m.limb), `{name}: limb`)
 		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
 		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
+		local what = m.ultimate
+		if what then
+			assert(w.ultimate == key, `{name}: an ultimate that its weapon does not name`)
+			assert(not table.find(w.openers, key) and m.cancelUntil == 0, `{name}: only a full meter starts it, and nothing takes it back`)
+			if what.kind == "Wave" then
+				positive(what.speed, name); positive(what.range, name); positive(what.targets, name)
+			elseif what.kind == "Dash" then
+				positive(what.distance, name)
+			else
+				positive(what.scale, name); positive(what.rise, name); positive(what.time, name); positive(what.sink, name)
+			end
+		end
 		positive(m.profile.damage, name)
 		positive(m.ease or 1, name)
 		assert((m.lunge or 0) >= 0, `{name}: lunge`)
 		assert((m.windup or 0) >= 0 and (m.follow or 0) >= 0, `{name}: windup or follow`)
 		local impact = m.profile.impact
 		if impact then
-			positive(impact.window, name); positive(impact.core, name); positive(impact.cost, name)
+			positive(impact.window, name); positive(impact.core, name); positive(impact.cost, name); positive(impact.limit or 1, name)
 			assert(impact.reach >= impact.core, `{name}: the cracked zone must reach beyond the crushed one`)
 		end
 		for _, follow in m.next do
@@ -697,6 +769,10 @@ function Weapons.validate(w: Weapon)
 	end
 	for _, id in (w.slots or {}) :: { [string]: string } do
 		assert(table.find(w.openers, id), `{w.id}: slot move {id} is not an opener`)
+	end
+	if w.ultimate then
+		assert(w.moves[w.ultimate] and w.moves[w.ultimate].ultimate, `{w.id}: ultimate {w.ultimate} is not one`)
+		positive(w.charge or 0, `{w.id}.charge`)
 	end
 	positive(w.clashWeight or 1, w.id); positive(w.offhand or 1, w.id)
 	local g = w.guard

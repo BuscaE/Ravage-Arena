@@ -45,7 +45,8 @@ export type State = {
 local Locomotion = {}
 
 Locomotion.STEP = 1 / 240
-Locomotion.APART = 2.2 -- studs between the middles of two living bodies
+Locomotion.RADIUS = 1.1 -- studs around the middle of a man that are his; larger bodies say so (Kit.radius)
+Locomotion.APART = 2 * Locomotion.RADIUS -- studs between the middles of two living men
 local PART_RATE, PART_SPEED = 4, 2 -- 1/s and studs/s at which two that overlap ease apart
 local KNOCK_DECAY = 6 -- 1/s, as for bodies that are not driven
 local AIR_CONTROL = 1.5 -- studs/s^2
@@ -67,6 +68,7 @@ Locomotion.ROLL = table.freeze({ time = 0.55, distance = 7, evadeFrom = 0.06, ev
 -- the pace at which the feet take over, so that a roll runs on into a walk instead of stopping dead.
 local PUSH_OFF, OVER, RISING = 0.05, 0.26, 3
 local CATCH_UP = 0.1 -- seconds of a ride that somebody who hears of it late makes good at once
+local AIMED = 0.18 -- seconds before a dash from which its direction stands: by then everybody else knows it as well
 local NEW_RIDE = 0.1 -- seconds its action time must fall back to be another ride, not a clock put right
 local ROLL_REST = Locomotion.ROLL.time - OVER
 local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER - PUSH_OFF / 2 + ROLL_REST / 2)
@@ -311,7 +313,11 @@ end
 -- t: action time at the start of this slice; negative while the action has not begun.
 local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number, h: number): Vector3
 	local action = input.action
+	local face = input.face
 	if action and rides(action) then
+		if action.kind == "Attack" and t + h > action.startup - AIMED and t < action.startup then
+			face = nil
+		end
 		-- What has been travelled is remembered, so the distance is exact whatever the caller's clock does between steps.
 		if not s.rideT or t + h < s.rideT - NEW_RIDE then
 			s.ride = Locomotion.carried(action, t - CATCH_UP)
@@ -329,7 +335,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 		s.rideT = nil
 	end
 	local factor, lunge = Locomotion.combat(action, math.max(t, 0))
-	turnTo(s, input.face, p.turn, h)
+	turnTo(s, face, p.turn, h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
 		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1))
@@ -429,15 +435,16 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 	return moved, h
 end
 
--- What is left of a travel next to other bodies (all positions on the ground). The way into a body ends APART from it,
--- the way along it stays, so one slides past. Bodies that already overlap ease apart, the faster the deeper, and never
--- further than APART, so two that see each other late do not jitter. part = false keeps a planted foot where it is.
+-- What is left of a travel next to other bodies (all positions on the ground). The way into a body ends at its gap (the
+-- sum of the two radii, APART where none is given), the way along it stays, so one slides past. Bodies that already overlap ease apart, the faster the deeper, and never
+-- further than the gap, so two that see each other late do not jitter. part = false keeps a planted foot where it is.
 -- back: a unit direction for the case of two bodies in one spot.
-function Locomotion.separate(from: Vector3, move: Vector3, others: { Vector3 }, dt: number, part: boolean, back: Vector3): Vector3
+function Locomotion.separate(from: Vector3, move: Vector3, others: { Vector3 }, dt: number, part: boolean, back: Vector3, gaps: { number }?): Vector3
 	local result = move
 	local out = Vector3.zero
 	for pass = 1, 2 do -- twice: keeping out of one body may lead into another
-		for _, other in others do
+		for i, other in others do
+			local gap = if gaps then gaps[i] else Locomotion.APART
 			local towards = other - from
 			if math.abs(towards.Y) > 4 then
 				continue -- on another floor
@@ -445,11 +452,11 @@ function Locomotion.separate(from: Vector3, move: Vector3, others: { Vector3 }, 
 			towards *= Vector3.new(1, 0, 1)
 			local distance = towards.Magnitude
 			local direction = if distance > 1e-3 then towards / distance else -back
-			local excess = result:Dot(direction) - math.max(0, distance - Locomotion.APART)
-			if excess > 0 and (towards - result).Magnitude < Locomotion.APART then
+			local excess = result:Dot(direction) - math.max(0, distance - gap)
+			if excess > 0 and (towards - result).Magnitude < gap then
 				result -= direction * excess
 			end
-			local overlap = Locomotion.APART - distance
+			local overlap = gap - distance
 			if pass == 1 and part and overlap > 0 then
 				out -= direction * math.min(overlap, math.min(overlap * PART_RATE, PART_SPEED) * dt)
 			end

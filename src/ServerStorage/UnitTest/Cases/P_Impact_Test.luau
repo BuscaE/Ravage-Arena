@@ -160,4 +160,25 @@ return function(t)
 		p = ClashSweep.point(blade, CFrame.new(0, 3, 0), blade, CFrame.new(1, 3, 0))
 		expect.near(p.X, 0.5, 1e-3); expect.near(p.Y, 3, 1e-3)
 	end)
+
+	t.test("impact: the slower blow of the hammer is the stronger one, close up and at arm's length", function()
+		local rows = {}
+		for _, kit in { "Player", "Brute" } do
+			for _, distance in { 2.8, 3.4, 4.2 } do
+				local crushed = {}
+				for _, move in { "Swing", "Smash" } do
+					local s = stage({ { "Player", "Hammer" }, { kit, nil, distance } })
+					local n = 0
+					s.arena.listener.damaged = function(f, cells) n += if f == s.fighters[2] then #cells else 0 end
+					assert(s.arena:request(s.fighters[1], { kind = "Attack", move = move, pitch = 0 }))
+					s.run(1.1)
+					crushed[move] = n
+					s.done()
+				end
+				table.insert(rows, `{kit} at {distance}: {crushed.Swing} and {crushed.Smash}`)
+				expect.truthy(crushed.Swing > 0 and crushed.Smash >= crushed.Swing, rows[#rows])
+			end
+		end
+		return table.concat(rows, "; ")
+	end)
 end

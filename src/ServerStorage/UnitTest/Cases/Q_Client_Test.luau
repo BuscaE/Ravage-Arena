@@ -83,6 +83,187 @@ return function(t)
 		expect.truthy(first, "the blade touched")
 	end)
 
+	t.test("client: a wave flies where the server has it, a dash leaves images, and both are gone afterwards", function()
+		local world, _, folder = scene()
+		local waves = require(Client.CombatWaves).new(world, folder)
+		local AIR = Weapons.all.Longsword.moves.AirSlash
+		local function lit(name)
+			local list = {}
+			for _, d in folder:GetDescendants() do if d.Name == name and d.ClassName == "Part" and d.Transparency < 1 and d.CFrame.Position.Y > -1000 then table.insert(list, d) end end
+			return list
+		end
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:render(10); waves:frame(10)
+		expect.equal(#lit("Wave"), 0); expect.equal(#lit("Image"), 0)
+		-- your own: with your swing, before any word from the server
+		expect.truthy(world:predict("AirSlash", 0, 10))
+		local start = 10 + AIR.startup
+		world:render(start - 0.01); waves:frame(start - 0.01); expect.equal(#lit("Wave"), 0, "not in the windup")
+		world:render(start + 0.1); waves:frame(start + 0.1)
+		local parts = lit("Wave")
+		expect.truthy(#parts > 3)
+		local middle = Vector3.zero
+		for _, p in parts do middle += p.CFrame.Position / #parts end
+		local own = world.fighters[1]
+		local from = Weapons.muzzle(own.state.frame, own.grid.sy * own.grid.voxelSize, 0)
+		expect.near((middle - from.Position):Dot(from.LookVector), 0.1 * AIR.ultimate.speed, 1.2, "a tenth of a second on its way")
+		-- the server's word about it does not make a second one, and its victims end it
+		local told = { type = "impact", kind = "Ultimate", stamp = 0, point = from.Position, direction = from.LookVector, power = 1, by = 1, swing = 5, weapon = "Longsword" }
+		waves:told(told, start + 0.12); waves:frame(start + 0.13); expect.equal(#waves.waves.list, 1); expect.equal(#lit("Wave"), #parts)
+		waves:frame(start + AIR.ultimate.range / AIR.ultimate.speed + 0.01); expect.equal(#lit("Wave"), 0, "its way is over")
+		-- somebody else's, stopped by a wall
+		told.by, told.swing = 2, 6
+		waves:told(told, 20); waves:frame(20.05); expect.equal(#lit("Wave"), #parts)
+		waves:told({ kind = "Wall", by = 2, swing = 6, weapon = "Longsword", point = from * Vector3.new(0, 0, -5), direction = from.LookVector }, 20.06)
+		waves:frame(20.09); expect.equal(#lit("Wave"), #parts, "not there yet"); waves:frame(20.11); expect.equal(#lit("Wave"), 0, "the wall")
+
+		-- a dash
+		world:receive({ type = "equipped", id = 1, stamp = 0, weapon = "Katana", hand = "RightArm", by = nil })
+		world:render(30); own.state.action = nil
+		expect.truthy(world:predict("FlashDash", 0, 30))
+		local dash, seen = Weapons.all.Katana.moves.FlashDash, 0
+		for i = 1, 60 do
+			local since = i / 60
+			local u = math.clamp((since - dash.startup) / dash.active, 0, 1)
+			world:moveOwn(CFrame.new(0, 0, -dash.ultimate.distance * u), 1 / 60, 0)
+			world:render(30 + since); waves:frame(30 + since)
+			local images = #lit("Image")
+			if since < dash.startup then expect.equal(images, 0) end
+			seen = math.max(seen, images)
+		end
+		expect.truthy(seen >= 20, `{seen} parts of images at once`)
+		waves:frame(32); expect.equal(#lit("Image"), 0)
+		return `{#parts} parts a wave, at most {seen} of images`
+	end)
+
+	t.test("client: a giant hammer is large at its head only, leaves its wielder in sight and strikes where it is drawn", function()
+		local Giant = require(ReplicatedStorage.VoxelNet.Giant)
+		local WeaponModel = require(ReplicatedStorage.VoxelCore.WeaponModel)
+		local Ultimates = require(game:GetService("ServerStorage").VoxelLab.Ultimates)
+		local hammer = Weapons.all.Hammer
+		local what = hammer.moves.Titan.ultimate
+		local model = WeaponModel.build("Hammer")
+		-- length along the weapon, and thickness across it, of every part, in grip space
+		local function measure()
+			local out = {}
+			for _, d in model:GetDescendants() do
+				if d:IsA("Weld") then
+					local size, at = d.Part1.Size, d.C0
+					local function across(axis) local v = at.Rotation:Inverse() * axis; return (math.abs(v.X) * size.X + math.abs(v.Y) * size.Y + math.abs(v.Z) * size.Z) / 2 end
+					local z, half = -at.Position.Z, across(Vector3.zAxis)
+					local side = math.max(math.abs(at.Position.X) + across(Vector3.xAxis), math.abs(at.Position.Y) + across(Vector3.yAxis))
+					table.insert(out, { from = z - half, to = z + half, side = side })
+				end
+			end
+			return out
+		end
+		local before = measure()
+		local giant = Giant.new(model, "Hammer")
+		local haft = 0.15
+		for _, grown in { 0.3, 1 } do
+			local scale, shaft = Weapons.scale(what, grown), Weapons.shaft(what, grown)
+			giant:set(scale, shaft)
+			local boxes, theirs = Giant.boxes(hammer.boxes, scale, shaft), Ultimates.scaled(hammer.boxes, scale, shaft)
+			for i, box in theirs do
+				expect.truthy((boxes[i].size - box.size).Magnitude < 1e-6 and (boxes[i].offset.Position - box.offset.Position).Magnitude < 1e-6, "the server strikes with the same boxes")
+			end
+			local neck = -boxes[1].offset.Position.Z - boxes[1].size.Z / 2
+			local covered, last, behind, tip = 0, 0, 0, 0
+			local parts = measure()
+			table.sort(parts, function(a, b) return a.from < b.from end)
+			for _, p in parts do
+				behind, tip = math.min(behind, p.from), math.max(tip, p.to)
+				if p.from < 3 and p.to < neck then expect.truthy(p.side <= 0.6, `{p.side} studs thick beside the wielder`) end
+				if p.to < neck - 0.1 then expect.truthy(p.side <= haft * shaft * 1.6, `the haft is {p.side} thick`) end
+				if p.from <= last + 0.02 then last = math.max(last, p.to) end
+			end
+			expect.truthy(last >= tip - 0.1, `in one piece as far as {last} of {tip}`)
+			expect.near(behind, -2.11, 0.05, "behind the hands it is as long as ever")
+			if grown == 1 then expect.near(tip, 41.6, 1) end
+		end
+		giant:set(1, 1)
+		local after = measure()
+		expect.equal(#after, #before)
+		for i, p in before do expect.near(after[i].from, p.from, 1e-4); expect.near(after[i].to, p.to, 1e-4); expect.near(after[i].side, p.side, 1e-4) end
+		model:Destroy()
+	end)
+
+	t.test("client: the camera stands back from your giant hammer, never into a wall", function()
+		local world, feel = scene()
+		world:render(10)
+		local own = world.fighters[1]
+		local at = CFrame.lookAt(Vector3.new(3, 8, 12), Vector3.new(3, 5, 0))
+		local function view(free) return at * feel:view(at, function() return free end) end
+		feel:frame(0.1); expect.truthy((view(1).Position - at.Position).Magnitude < 1e-6)
+		own.state.grown = 1
+		local last = 0
+		for _ = 1, 90 do
+			feel:frame(1 / 60)
+			local away = (view(1).Position - at.Position).Magnitude
+			expect.truthy(away >= last and away - last < 1.5, "smoothly"); last = away
+		end
+		expect.truthy(last > 13 and view(1).Position.Y > at.Position.Y + 6, `{last} studs back`)
+		expect.truthy(view(1).LookVector:Dot(at.LookVector) > 0.999, "it looks where it did, so the aim is the same")
+		expect.near((view(0.25).Position - at.Position).Magnitude, last / 4, 1e-3)
+		own.state.grown = nil
+		for _ = 1, 120 do feel:frame(1 / 60) end
+		expect.truthy((view(1).Position - at.Position).Magnitude < 0.02)
+		return string.format("%.1f studs back", last)
+	end)
+
+	t.test("client: your hammer grows with your blow, shrinks when the server says so, and its blows are aimed as the server aims them", function()
+		local world = scene()
+		local TITAN = Weapons.all.Hammer.moves.Titan
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:receive({ type = "equipped", id = 1, stamp = 0, weapon = "Hammer", hand = "RightArm", by = nil })
+		world:render(10)
+		local own = world.fighters[1]
+		-- the server agrees with a blow before a prediction runs out
+		local function strike(w, move, at)
+			local f = w.fighters[1]
+			expect.truthy(w:predict(move, 0, at)); w:render(at + 0.02)
+			local a = table.clone(f.state.action); a.id = 3
+			w:receive({ type = "action", id = 1, time = at, startTime = at, action = a })
+			w:render(at + 0.2)
+			expect.equal(f.predicted, nil)
+		end
+		strike(world, "Titan", 10)
+		local ground = 10 + TITAN.startup
+		world:render(ground - 0.01); expect.equal(own.state.grown, nil)
+		world:render(ground + 0.2); local size = own.state.grown
+		expect.near(size, 0.2 / TITAN.ultimate.rise, 0.01, "no wait for the server")
+		-- its word changes nothing
+		world:receive({ type = "grown", stamp = Protocol.stamp(ground + 0.05), id = 1, growth = { startTime = ground, weapon = "Hammer", move = "Titan" } })
+		world:render(ground + 0.2); expect.near(own.state.grown, size, 1e-3)
+		world:render(ground + 0.8); expect.equal(own.state.grown, 1); expect.near(own.scale, 10, 0.01)
+		own.state.action = nil
+		expect.truthy(world:predict("Swing", 0.1, ground + 0.8)); expect.near(own.state.action.pitch, 0.1 + TITAN.ultimate.aim, 1e-6)
+		-- a giant blow meets a body that is far from its middle line
+		world:render(ground + 0.8 + own.state.action.startup + 0.1)
+		-- struck: the size it has now, shrinking, and it does not grow again
+		local struck = ground + 1.2
+		local whole = TITAN.ultimate.rise + TITAN.ultimate.time
+		world:receive({ type = "grown", stamp = Protocol.stamp(struck), id = 1, growth = { startTime = struck - whole, weapon = "Hammer", move = "Titan" } })
+		world:render(struck); expect.near(own.state.grown, 1, 0.01)
+		world:render(struck + TITAN.ultimate.sink / 2); expect.near(own.state.grown, 0.5, 0.02)
+		world:render(struck + TITAN.ultimate.sink + 0.05); expect.equal(own.state.grown, 0); expect.near(own.scale, 1, 0.01)
+		world:receive({ type = "grown", stamp = Protocol.stamp(struck + 0.5), id = 1, growth = nil })
+		world:render(struck + 0.6); expect.equal(own.state.grown, nil)
+		-- what the server never confirms is given up
+		world, own = scene(), nil
+		world:receive({ type = "equipped", id = 1, stamp = 0, weapon = "Hammer", hand = "RightArm", by = nil })
+		world:render(10); own = world.fighters[1]
+		world:motion({ seq = 1, time = 10, records = {} }, 10); strike(world, "Titan", 10); world:render(ground + 0.1); expect.truthy(own.state.grown > 0)
+		world:render(ground + 0.8); expect.equal(own.state.grown, nil); world:render(ground + 0.85); expect.equal(own.state.grown, nil, "and not begun again")
+		-- somebody else's changes size when it is seen to, not when it is heard of
+		local other = world.fighters[2]
+		world:motion({ seq = 2, time = 40, records = {} }, 40)
+		world:receive({ type = "equipped", id = 2, stamp = Protocol.stamp(39), weapon = "Hammer", hand = "RightArm", by = nil })
+		world:receive({ type = "grown", stamp = Protocol.stamp(40), id = 2, growth = { startTime = 40, weapon = "Hammer", move = "Titan" } })
+		world:render(40.03); expect.equal(other.state.grown, nil)
+		world:render(40 + 0.07 + 0.175); expect.near(other.state.grown, 0.5, 0.02)
+	end)
+
 	-- Where a frame lies on a screen: enough of the engine's layout for the HUD's own anchored frames.
 	local function rect(frame, screen, scale)
 		local size = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset) * scale
@@ -121,8 +302,14 @@ return function(t)
 		expect.truthy(hud.lower.Position.X.Offset ~= hud.middle, "shakes")
 		for _ = 1, 60 do hud:frame(input, 1 / 60) end
 		expect.equal(hud.lower.Position.X.Offset, hud.middle)
+		expect.equal(hud.word.Visible, false, "no encounters, no words"); expect.equal(hud.counter.Visible, false)
+		input.course = HudModel.course({ Phase = "Fight", Title = "The Pit", Wave = 2, Waves = 6, Left = 3, Kinds = "Raider,Raider,Gladiator", Until = 0, Return = 20 })
+		hud:frame(input, 1 / 60); input.now += 0.5; hud:frame(input, 1 / 60)
+		expect.equal(hud.word.Visible, true); expect.equal(hud.loud.Text, "FIGHT"); expect.equal(hud.count.Text, "WAVE 2 / 6   3 LEFT")
+		expect.truthy(hud.counter.Position.Y.Offset > hud.foe.Position.Y.Offset, "below the great opponent's line")
 		own.alive = false; hud:frame(input, 1 / 60); expect.equal(hud.lower.Visible, false)
-		input.own = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
+		input.own = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, true, "words are there without a body")
+		input.course = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
 
 		for _, case in {
 			{ 667, 375, true }, { 844, 390, true }, { 1024, 768, true }, { 1180, 820, true }, { 1280, 720 }, { 1920, 1080 }, { 3840, 2160 },
@@ -130,7 +317,8 @@ return function(t)
 			local screen, touch = Vector2.new(case[1], case[2]), case[3]
 			hud:layout(screen, touch == true)
 			local s = HudModel.scale(screen)
-			local rects = { rect(hud.lower, screen, s), rect(hud.figure, screen, s), rect(hud.foe, screen, s) }
+			hud.counter.Position = UDim2.new(0.5, 0, 0, 72 * s) -- where it is while a great opponent has the line above
+			local rects = { rect(hud.lower, screen, s), rect(hud.figure, screen, s), rect(hud.foe, screen, s), rect(hud.word, screen, s), rect(hud.counter, screen, s) }
 			if touch then
 				local k = HudModel.touchScale(screen)
 				for name, b in HudModel.TOUCH do
@@ -141,7 +329,7 @@ return function(t)
 				expect.truthy(a.x0 >= 0 and a.y0 >= 0 and a.x1 <= screen.X and a.y1 <= screen.Y, `{screen}: {a.name} is on the screen`)
 				for j = i + 1, #rects do
 					-- the buttons are round and checked against each other in Q_Hud
-					if i <= 3 then expect.truthy(apart(a, rects[j]), `{screen}: {a.name} and {rects[j].name} overlap`) end
+					if i <= 5 then expect.truthy(apart(a, rects[j]), `{screen}: {a.name} and {rects[j].name} overlap`) end
 				end
 			end
 		end

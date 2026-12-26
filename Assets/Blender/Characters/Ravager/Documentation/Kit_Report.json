@@ -1,0 +1,68 @@
+{
+ "name": "Ravager",
+ "budget": 2600,
+ "result": {
+  "voxel": 0.4,
+  "occupied": 2598,
+  "exposed": 1511,
+  "carved_for_gaps": {
+   "rarm-rleg": 2,
+   "larm-lleg": 1
+  },
+  "specks_removed": 0,
+  "components": 1,
+  "cross_sections": {
+   "LeftShoulder": 20,
+   "LeftHip": 22,
+   "RightShoulder": 20,
+   "RightHip": 21,
+   "Neck": 15,
+   "HeadOnNeck": 15
+  },
+  "cells_per_bone": {
+   "Pelvis": 84,
+   "Torso": 995,
+   "Neck": 15,
+   "Head": 166,
+   "LeftUpperArm": 243,
+   "LeftForearm": 126,
+   "LeftHand": 64,
+   "RightUpperArm": 243,
+   "RightForearm": 130,
+   "RightHand": 64,
+   "LeftThigh": 93,
+   "LeftShin": 24,
+   "LeftFoot": 50,
+   "RightThigh": 92,
+   "RightShin": 24,
+   "RightFoot": 50,
+   "Jaw": 87,
+   "LeftFingers": 24,
+   "RightFingers": 24
+  },
+  "broken": [],
+  "joint_cores": {
+   "LeftForearm": 18,
+   "RightForearm": 18,
+   "LeftShin": 8,
+   "RightShin": 8,
+   "LeftThigh": 6,
+   "RightThigh": 6
+  },
+  "plates": {
+   "Dagger": 7,
+   "Pike": 5,
+   "Spear": 5,
+   "Sword": 7
+  },
+  "grid": [
+   27,
+   28,
+   24
+  ],
+  "palette": 19,
+  "parts": 205,
+  "height_studs": 11.2
+ },
+ "other_sizes": []
+}

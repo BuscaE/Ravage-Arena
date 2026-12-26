@@ -96,8 +96,8 @@ Iron: 200. Stone plates of the Colossus: 255.
 **Plate**, optional 6th field: the name of the armour plate that the cells of this paint belong to. Several paints may carry the same name; left and right
 are two names, so the same colour needs two entries. When less than its share is left, all that remains of a plate falls off as one piece.
 Cells of a plate are not flesh: they hold no limb on and do not count for its health, so there must be a whole body underneath. Names in use:
-`Helmet, Chest, Back, LeftShoulder, RightShoulder, LeftForearm, RightForearm, LeftThigh, RightThigh, LeftShin, RightShin, Shield`. A shield is
-a plate named `Shield` on the bone `LeftForearm`. Armour that shall only be hard, and never fall off, has a toughness and no plate.
+`Helmet, Collar, Chest, Back, LeftShoulder, RightShoulder, LeftForearm, RightForearm, LeftThigh, RightThigh, LeftShin, RightShin, Shield`. A shield is
+a plate named `Shield` on the bone `LeftForearm`. Weapons that stick in the back of the Ravager: `Sword, Spear, Pike, Dagger`. Armour that shall only be hard, and never fall off, has a toughness and no plate.
 
 **Where plates have to be.** A blade goes for whatever lies bare. Leg plates go around the front and both sides and leave the back of the leg open: that is
 the weak spot a player is meant to find. No layer of cells may be bare on front and sides, knee and ankle included, so the shin plate reaches down over the

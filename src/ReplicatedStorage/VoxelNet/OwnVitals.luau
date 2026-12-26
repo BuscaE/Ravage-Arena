@@ -27,7 +27,7 @@ local function regenerated(self: OwnVitals, now: number): number
 	return math.min(self.rules.MAX, self.stamina + since * self.rules.REGEN)
 end
 
--- A vitals message.
+-- A vitals message, and the moment at which it was true.
 function OwnVitals.receive(self: OwnVitals, message: { stamina: number, rest: number, meters: { [string]: number } }, now: number)
 	local first = self.pending[1]
 	if first and message.stamina < regenerated(self, now) - first.amount / 2 then

@@ -129,7 +129,8 @@ return function(t)
 			return core
 		end
 		for _, id in ARSENAL do
-			for move in Weapons.get(id).moves do
+			for move, what in Weapons.get(id).moves do
+				if what.ultimate then continue end -- needs a full meter, see P_Ultimate_Test
 				for _, distance in { 3, 4 } do -- the hammer: haft at 3, head at 4
 					local core = cut(id, move, distance)
 					expect.truthy(core > 0, `{id} {move} at {distance}: nothing`)
@@ -294,9 +295,10 @@ return function(t)
 		local fast = Impact.strike(g, swipe(g, HAMMER, 60), profile)
 		for speed, blows in { [25] = slow, [60] = fast } do
 			local energy = 0.5 * profile.mass * speed * speed
-			expect.truthy(spent(blows) <= energy / profile.impact.cost + 1e-6, `{speed}: {spent(blows)}`)
+			local worth = math.min(energy / profile.impact.cost, profile.impact.limit or math.huge)
+			expect.truthy(spent(blows) <= worth + 1e-6, `{speed}: {spent(blows)}`)
 		end
-		expect.truthy(spent(fast) > 2 * spent(slow), `{spent(slow)} -> {spent(fast)} cubic studs`)
+		expect.truthy(spent(fast) > 1.5 * spent(slow), `{spent(slow)} -> {spent(fast)} cubic studs`)
 		-- The order in which contacts were recorded does not matter.
 		local hits = swipe(g, HAMMER, 60)
 		local reversed = { map = hits.map, at = hits.at, order = {}, duplicates = 0 }

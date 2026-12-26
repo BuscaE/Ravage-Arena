@@ -16,13 +16,13 @@ export type Options = {
 type Fields = {
 	character: Character.Character, options: Options, params: Locomotion.Params, state: Locomotion.State,
 	wish: Vector3, face: number?,
+	radius: number, -- studs it keeps between its middle and a wall
 }
 
 local Legs = {}
 Legs.__index = Legs
 export type Legs = typeof(setmetatable({} :: Fields, Legs))
 
-local RADIUS = 1.1 -- studs a body keeps between its middle and a wall
 local WAIST = 2 -- studs above the ground at which walls are looked for
 local STEP_UP, STEP_DOWN = 1.5, 2.5
 
@@ -40,7 +40,7 @@ end
 
 local function open(self: Legs, from: Vector3, move: Vector3): boolean
 	local waist = from + Vector3.yAxis * WAIST
-	return Obstacles.visible(waist, waist + move + move.Unit * RADIUS, self.options.exclude or {}, self.options.group)
+	return Obstacles.visible(waist, waist + move + move.Unit * self.radius, self.options.exclude or {}, self.options.group)
 end
 
 -- What is left of a move next to the other living bodies.
@@ -49,15 +49,16 @@ local function apart(self: Legs, from: Vector3, move: Vector3, dt: number): Vect
 	if not others then
 		return move
 	end
-	local at: { Vector3 } = {}
+	local at: { Vector3 }, gaps: { number } = {}, {}
 	for _, other in others() do
 		local status = other.structure.status
 		if other ~= self.character and other.active and not (status and not status.alive) then
 			table.insert(at, other.now.frame.Position)
+			table.insert(gaps, self.radius + (other.kit.radius or Locomotion.RADIUS))
 		end
 	end
 	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
-	return Locomotion.separate(from, move, at, dt, not planted, -Locomotion.facing(self.state.yaw))
+	return Locomotion.separate(from, move, at, dt, not planted, -Locomotion.facing(self.state.yaw), gaps)
 end
 
 -- What is left of a wanted move: walls stop it or turn it along them, drops stop it.
@@ -80,6 +81,16 @@ local function allowed(self: Legs, from: Vector3, move: Vector3): Vector3
 	return result
 end
 
+-- Where a wanted move really ends, on the ground if there is any. through: other bodies do not matter. Second result:
+-- whether something was in the way.
+function Legs.travel(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean): (Vector3, boolean)
+	local wanted = if through then move else apart(self, from, move, dt)
+	local result = allowed(self, from, wanted)
+	local to = from + result
+	local floor = floorAt(self, to)
+	return if floor then Vector3.new(to.X, floor, to.Z) else to, (result - wanted).Magnitude > 1e-4
+end
+
 local function drive(self: Legs, dt: number): (CFrame, number?)
 	local c, s = self.character, self.state
 	local status = c.structure.status
@@ -94,17 +105,10 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		wish = self.wish, face = self.face, mode = if status then status.locomotion else "Normal",
 		action = action, actionT = c.now.actionT + dt,
 	}, dt)
-	local from = frame.Position
 	local dashing = action ~= nil and action.kind == "Attack" and select(3, Locomotion.carried(action, c.now.actionT + dt)) == true
-	local wanted = if dashing then moved else apart(self, from, moved, dt) -- a dash goes through the others
-	local result = allowed(self, from, wanted)
-	if (result - wanted).Magnitude > 1e-4 then
+	local to, held = self:travel(frame.Position, moved, dt, dashing) -- a dash goes through the others
+	if held then
 		s.velocity, s.knock = Vector3.zero, Vector3.zero -- it ran into something
-	end
-	local to = from + result
-	local floor = floorAt(self, to)
-	if floor then
-		to = Vector3.new(to.X, floor, to.Z)
 	end
 	return CFrame.new(to) * CFrame.Angles(0, s.yaw, 0), s.air
 end
@@ -115,7 +119,7 @@ function Legs.new(character: Character.Character, options: Options?): Legs
 	local self: Legs = setmetatable({
 		character = character, options = o, params = o.params or Locomotion.params(character.kit.name),
 		state = Locomotion.new(Locomotion.yawOf(character.now.frame.LookVector, 0)),
-		wish = Vector3.zero, face = nil,
+		wish = Vector3.zero, face = nil, radius = character.kit.radius or Locomotion.RADIUS,
 	} :: Fields, Legs)
 	character.drive = function(dt: number)
 		return drive(self, dt)

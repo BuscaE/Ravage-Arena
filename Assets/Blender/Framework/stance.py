@@ -3,7 +3,7 @@
   blender --background --factory-startup --python-exit-code 1 --python stance.py -- --out <sheet.jpg> <Kit[:Weapon[*2]]> ...
 
 Renders the given fighters side by side: from the front, from behind, as black shapes, and as seen from 40 studs with
-the game's 70 degree camera. `Raider:Katana`, `Assassin:TwinBlades*2` (one in each hand), `Player`.
+the game's 70 degree camera. `Raider:Katana`, `Assassin:TwinBlades*2` (one in each hand), `Colossus`.
 """
 import argparse
 import math
@@ -19,14 +19,20 @@ sys.path.insert(0, HERE)
 import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 import render_kit  # noqa: E402
-from charkit import render, voxparts  # noqa: E402
+from charkit import render  # noqa: E402
 
 CORE = os.path.normpath(os.path.join(HERE, "..", "..", "..", "src", "ReplicatedStorage", "VoxelCore"))
 SWAP = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))  # Blender <-> Roblox, its own inverse
 # bone -> degrees about Blender's X (negative = forwards) and Z, joint by joint
 READY = {"RightUpperArm": (-25, 10), "RightForearm": (-65, 0), "LeftUpperArm": (-15, -8), "LeftForearm": (-55, 0),
          "LeftThigh": (-18, 0), "LeftShin": (14, 0), "RightThigh": (14, 0), "RightShin": (8, 0)}
-SHIELD = {"LeftUpperArm": (-38, 70), "LeftForearm": (-105, 0)}
+SHIELD = {"LeftUpperArm": (-40, -70), "LeftForearm": (-125, 0)}  # the forearm upright, its outer side to the enemy
+# A monster on two legs: heavy arms hang, bent a little, palms to the front; nothing is held up
+LOOM = {**{k: v for k, v in READY.items() if "Arm" not in k and "Forearm" not in k},
+        "RightUpperArm": (-14, 7), "RightForearm": (-24, 0), "LeftUpperArm": (6, -7), "LeftForearm": (-20, 0)}
+PROWL = {"Neck": (18, 0), "Head": (-10, 0), "Jaw": (22, 0), "Tail1": (14, 0), "Tail2": (12, 10), "Tail3": (10, 14),
+         "FrontLeftUpper": (-34, 0), "FrontLeftLower": (22, 0), "FrontRightUpper": (24, 0), "FrontRightLower": (-40, 0),
+         "BackLeftUpper": (26, 0), "BackLeftLower": (-34, 0), "BackRightUpper": (-22, 0), "BackRightLower": (12, 0)}
 
 
 def pivots(path, kit):
@@ -44,9 +50,9 @@ def pivots(path, kit):
     return parents, out, grips
 
 
-def weapon_objects(name, matrix):
-    """The generated weapon model as Blender objects; `matrix` places the grip."""
-    text = open(os.path.join(CORE, "WeaponModels", name + ".luau"), encoding="utf-8").read()
+def weapon_objects(name, matrix, path=None):
+    """The generated weapon model as Blender objects; `matrix` places the grip. path: another module of such parts."""
+    text = open(path or os.path.join(CORE, "WeaponModels", name + ".luau"), encoding="utf-8").read()
     pattern = (r'shape = "(\w+)", size = \{ ([^}]*) \}, cf = \{ ([^}]*) \}, color = \{ (\d+), (\d+), (\d+) \}, material = "(\w+)"')
     made = []
     for shape, size, cf, r, g, b, material in re.findall(pattern, text):
@@ -64,7 +70,7 @@ def weapon_objects(name, matrix):
             faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata([SWAP @ Vector(p) for p in verts], [], faces)
-        mesh.materials.append(voxparts.material(f"W_{r}_{g}_{b}_{material}", (int(r), int(g), int(b)), material))
+        render_kit.dress(mesh, [(int(r), int(g), int(b), material)] * len(faces))
         ob = bpy.data.objects.new(name, mesh)
         bpy.context.scene.collection.objects.link(ob)
         rot = Matrix((c[3:6], c[6:9], c[9:12]))
@@ -79,7 +85,8 @@ def stand(path, weapon=None, both=False, offset=0.0, pose=None):
     """Objects of a kit in the ready stance with its weapon, standing at x = offset."""
     kit = render_kit.read_kit(path)
     parents, joint, grips = pivots(path, kit)
-    pose = dict(READY if pose is None else pose)
+    bones = kit["bones"]
+    pose = dict(pose or (PROWL if "Tail1" in bones else LOOM if "LeftFingers" in bones or "Core" in bones else READY))
     if '"Shield"' in open(path, encoding="utf-8").read():
         pose.update(SHIELD)
     world, objects = {}, []
@@ -135,19 +142,11 @@ def main():
     cam.type, cam.sensor_fit, cam.angle = "PERSP", "VERTICAL", math.radians(70)
     far = os.path.join(tmp, "far.png")
     render.shot(far, 15, (middle, 0, tall * 0.5), frame, 8, (1920, 1080))
-    crop(far, 1600, 260)
+    crop(far, 1600, max(260, round(tall * 26)))
     rows.append(far)
     cam.type, cam.sensor_fit = "ORTHO", "AUTO"
 
-    black = bpy.data.materials.new("Black")
-    if not black.node_tree:
-        black.use_nodes = True
-    bsdf = next(n for n in black.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (0, 0, 0, 1)
-    bpy.context.view_layer.material_override = black
-    for light in (o for o in col.objects if o.type == "LIGHT"):
-        light.hide_render = True
-    next(o for o in col.objects if o.name.startswith("Review_Floor")).hide_render = True
+    render.silhouettes(col)
     rows.append(os.path.join(tmp, "shape.png"))
     render.shot(rows[-1], 25, (middle, 0, tall * 0.5), frame, 8, (wide, high))
     render_kit.stack(rows, os.path.abspath(args.out))

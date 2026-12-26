@@ -3,10 +3,10 @@
  "budget": 3200,
  "result": {
   "voxel": 0.2,
-  "occupied": 3185,
-  "exposed": 1888,
+  "occupied": 3169,
+  "exposed": 1876,
   "carved_for_gaps": {
-   "trunk-rarm": 14,
+   "trunk-rarm": 11,
    "trunk-larm": 11
   },
   "specks_removed": 0,
@@ -14,14 +14,14 @@
   "cross_sections": {
    "LeftShoulder": 12,
    "LeftHip": 26,
-   "RightShoulder": 14,
+   "RightShoulder": 12,
    "RightHip": 26,
    "Neck": 18,
    "HeadOnNeck": 9
   },
   "cells_per_bone": {
    "Pelvis": 197,
-   "Torso": 1240,
+   "Torso": 1224,
    "Neck": 18,
    "Head": 258,
    "LeftUpperArm": 316,
@@ -38,7 +38,6 @@
    "RightFoot": 60
   },
   "broken": [],
-  "plates": {},
   "joint_cores": {
    "LeftForearm": 18,
    "RightForearm": 18,
@@ -47,39 +46,45 @@
    "LeftThigh": 6,
    "RightThigh": 6
   },
+  "plates": {
+   "Chest": 340,
+   "Helmet": 124,
+   "LeftShoulder": 150,
+   "RightShoulder": 37
+  },
   "grid": [
    25,
    36,
    12
   ],
-  "palette": 9,
-  "parts": 159,
+  "palette": 22,
+  "parts": 228,
   "height_studs": 7.2
  },
  "other_sizes": [
   {
    "voxel": 0.25,
-   "occupied": 1705,
-   "exposed": 1116,
+   "occupied": 1680,
+   "exposed": 1110,
    "carved_for_gaps": {
     "larm-lleg": 8,
-    "trunk-rarm": 6,
-    "trunk-larm": 6,
+    "trunk-rarm": 5,
+    "trunk-larm": 5,
     "trunk-head": 3
    },
    "specks_removed": 0,
    "components": 1,
    "cross_sections": {
-    "LeftShoulder": 11,
+    "LeftShoulder": 9,
     "LeftHip": 20,
-    "RightShoulder": 11,
+    "RightShoulder": 9,
     "RightHip": 22,
     "Neck": 11,
     "HeadOnNeck": 6
    },
    "cells_per_bone": {
     "Pelvis": 96,
-    "Torso": 679,
+    "Torso": 654,
     "Neck": 6,
     "Head": 124,
     "LeftUpperArm": 158,
@@ -95,8 +100,13 @@
     "RightShin": 32,
     "RightFoot": 40
    },
-   "broken": [],
-   "plates": {},
+   "broken": [
+    "plate Chest is [210, 5, 1, 1] separate patches, at (-2, -3, 10), (2, -3, 10), (-2, 0, 10)",
+    "plate Helmet is [44, 8] separate patches, at (-4, -3, 25)",
+    "plate LeftShoulder is [48, 3, 3] separate patches, at (7, -2, 18), (8, 1, 18)",
+    "LeftShoulder has 5 faces of flesh under the plates (need 6)",
+    "RightShoulder has 5 faces of flesh under the plates (need 6)"
+   ],
    "joint_cores": {
     "LeftForearm": 8,
     "RightForearm": 8,
@@ -104,33 +114,39 @@
     "RightShin": 4,
     "LeftThigh": 3,
     "RightThigh": 6
+   },
+   "plates": {
+    "Chest": 217,
+    "Helmet": 52,
+    "LeftShoulder": 54,
+    "RightShoulder": 18
    }
   },
   {
    "voxel": 0.15,
-   "occupied": 7789,
-   "exposed": 3712,
+   "occupied": 7682,
+   "exposed": 3732,
    "carved_for_gaps": {
-    "trunk-rarm": 17,
-    "trunk-larm": 17
+    "trunk-rarm": 14,
+    "trunk-larm": 14
    },
    "specks_removed": 0,
    "components": 1,
    "cross_sections": {
-    "LeftShoulder": 28,
+    "LeftShoulder": 25,
     "LeftHip": 54,
-    "RightShoulder": 28,
+    "RightShoulder": 25,
     "RightHip": 46,
     "Neck": 28,
     "HeadOnNeck": 16
    },
    "cells_per_bone": {
     "Pelvis": 503,
-    "Torso": 3102,
+    "Torso": 2995,
     "Neck": 32,
     "Head": 606,
-    "LeftUpperArm": 750,
-    "LeftForearm": 342,
+    "LeftUpperArm": 740,
+    "LeftForearm": 352,
     "LeftHand": 308,
     "RightUpperArm": 527,
     "RightForearm": 296,
@@ -143,14 +159,19 @@
     "RightFoot": 144
    },
    "broken": [],
-   "plates": {},
    "joint_cores": {
-    "LeftForearm": 50,
+    "LeftForearm": 40,
     "RightForearm": 40,
     "LeftShin": 30,
     "RightShin": 30,
     "LeftThigh": 20,
     "RightThigh": 16
+   },
+   "plates": {
+    "Chest": 793,
+    "Helmet": 259,
+    "LeftShoulder": 350,
+    "RightShoulder": 85
    }
   }
  ]

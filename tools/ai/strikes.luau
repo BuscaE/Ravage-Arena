@@ -1,0 +1,36 @@
+-- What one blow does to a standing Player, by move, pitch, yaw off the middle and gap: the source of the strike tables in
+-- Archetypes. tools/ai/run.sh strikes out.txt 6 kit=Gladiator weapon=Gladius tempo=1.4; python tools/ai/strikes.py out.txt
+local SHARD, SHARDS = __K__, __N__
+local Lab = game:GetService("ServerStorage").VoxelLab
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Arena = require(Lab.Arena)
+local Legs = require(Lab.Legs)
+local Weapons = require(Core.Weapons)
+local function folder() local f = Instance.new("Folder"); f.Parent = workspace; return f end
+local DT = 1 / 60
+local kit, weapon, tempo = "__kit__", "__weapon__", tonumber("__tempo__")
+local moves = {}
+for _, id in Weapons.get(weapon).openers do table.insert(moves, id) end
+table.sort(moves)
+local i = 0
+for _, move in moves do for _, pitch in { -0.6, -0.4, -0.2, 0 } do for _, yaw in { -35, -20, 0, 20 } do for gap = 2.6, 8.6, 0.6 do
+	i += 1
+	if i % SHARDS ~= SHARD - 1 then continue end
+	local arena = Arena.new(folder(), { hidden = folder() })
+	local hand = if Weapons.get(weapon).hands == 0 then nil else weapon
+	local e = arena:spawn({ kitName = kit, frame = CFrame.Angles(0, -math.rad(yaw), 0), weapon = hand, tempo = tempo })
+	local f = arena:spawn({ kitName = "Player", frame = CFrame.lookAt(Vector3.new(0, 0, -gap), Vector3.zero), weapon = "Longsword" })
+	local legs = Legs.new(e.character, { others = function() return { e.character, f.character } end })
+	legs:steer(Vector3.zero, -math.rad(yaw))
+	arena:step(DT)
+	local before = f.character.structure.grid.count
+	local ok, why = arena:request(e, { kind = "Attack", move = move, pitch = pitch })
+	if not ok then print("refused " .. move .. " " .. tostring(why)) end
+	for _ = 1, math.floor((Weapons.duration(Weapons.get(weapon).moves[move]) * tempo + 0.2) / DT) do arena:step(DT) end
+	local s = f.status
+	local lost = {}
+	for name, works in s.limbs do if not works then table.insert(lost, (name:gsub("%l", ""))) end end
+	table.sort(lost)
+	print(string.format("S %s %.1f %d %.1f %s %d", move, pitch, yaw, gap, if not s.alive then "DEAD" elseif #lost > 0 then table.concat(lost, "+") else "-", before - f.character.structure.grid.count))
+	arena:clear()
+end end end end

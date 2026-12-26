@@ -1,0 +1,161 @@
+--!native
+-- How opponents choose: personalities, adaptation. Measured in bouts against stand-ins with a player's legs (StandIns).
+return function(t)
+	local Lab = game:GetService("ServerStorage").VoxelLab
+	local Adaptation = require(Lab.AI.Adaptation)
+	local Archetypes = require(Lab.AI.Archetypes)
+	local Defence = require(Lab.AI.Defence)
+	local Perception = require(Lab.AI.Perception)
+	local Personalities = require(Lab.AI.Personalities)
+	local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
+	local Bouts = require(script.Parent.Parent.Bouts)
+	local expect = t.expect
+
+	t.test("personalities: every one shifts any temper to something sane, hurt or not", function()
+		local n = 0
+		for kind, archetype in Archetypes do
+			expect.truthy(Personalities.all[archetype.personality], `{kind}: no personality {archetype.personality}`)
+			for name, personality in Personalities.all do
+				for _, part in { personality.calm, personality.hurt or {} } do
+					for _, list in { part.times or {}, part.plus or {} } do
+						for key in list do
+							expect.truthy(archetype.temper[key] ~= nil, `{name} shifts {key}, which {kind} does not have`)
+						end
+					end
+				end
+				for _, hurt in { 0, 0.5, 1 } do
+					local temper = Personalities.temper(archetype.temper, name, hurt)
+					for key, value in temper :: any do
+						if type(value) == "table" then
+							expect.truthy(value[1] >= 0 and value[1] <= value[2] and value[2] < 60, `{kind} {name} {key}: {value[1]} .. {value[2]}`)
+						elseif key ~= "preferred" and key ~= "patience" then
+							expect.truthy(value >= 0 and value <= 1, `{kind} {name} {key}: {value}`)
+						end
+					end
+					n += 1
+				end
+			end
+			local same = Personalities.temper(archetype.temper, "Balanced", 1)
+			for key, value in archetype.temper :: any do
+				expect.truthy(type(value) == "table" or same[key] == value, `Balanced changes {key}`)
+			end
+		end
+		return `{n} tempers`
+	end)
+
+	t.test("personalities: a Berserker cares less the more it is hurt, and only by what it chooses", function()
+		local base = Archetypes.Raider.temper
+		local fresh, torn = Personalities.temper(base, "Berserker", 0), Personalities.temper(base, "Berserker", 1)
+		expect.truthy(torn.cooldown[2] < fresh.cooldown[2] * 0.4 and torn.guard == 0 and torn.flinch == 0 and torn.preferred < fresh.preferred)
+		expect.truthy(Personalities.hurt(0.02, 0) < 0.1 and Personalities.hurt(0.1, 1) > 0.6 and Personalities.hurt(1, 4) == 1)
+	end)
+
+	local function many(options, seeds: number)
+		local total = Bouts.total()
+		for seed = 1, seeds do
+			local o = table.clone(options)
+			o.seed = seed
+			Bouts.add(total, Bouts.fight(o))
+		end
+		return Bouts.numbers(total)
+	end
+
+	t.test("personalities: the same Raider fights differently with each", function()
+		local n, out = {}, {}
+		for _, name in { "Aggressive", "Balanced", "Defensive", "Cowardly" } do
+			n[name] = many({ kind = "Raider", personality = name, style = "Still", seconds = 16, distance = 10 }, 4)
+			table.insert(out, string.format("%s: first %.1f s, %.0f attacks and %.0f guards a minute, gap %.1f", name, n[name].first, n[name].attacks, n[name].guards, n[name].distance))
+		end
+		local report = table.concat(out, "; ")
+		expect.truthy(n.Aggressive.first < n.Balanced.first and n.Balanced.first + 1 < n.Defensive.first, report)
+		expect.truthy(n.Aggressive.attacks > 1.5 * n.Defensive.attacks and n.Defensive.attacks > n.Cowardly.attacks, report)
+		expect.truthy(n.Defensive.guards > 2 * n.Aggressive.guards, report)
+		expect.truthy(n.Cowardly.distance > n.Balanced.distance + 1, report)
+		return report
+	end)
+
+	t.test("adaptation: a habit is learned, variety is not, one blow says next to nothing, and all of it fades", function()
+		local of = {}
+		local memory = Adaptation.new({})
+		Adaptation.learn(memory, of, "Blow", "Left/Middle", 0)
+		local once = Adaptation.expects(memory, of, "Blow", "Left/Middle", 0)
+		expect.truthy(once > 0 and once < 0.2, `after one: {once}`)
+		for i = 1, 40 do
+			Adaptation.learn(memory, of, "Blow", "Left/Middle", i)
+		end
+		local habit = Adaptation.expects(memory, of, "Blow", "Left/Middle", 40)
+		expect.truthy(habit > 0.5 and habit <= memory.cap, `a habit: {habit}`)
+		expect.equal(Adaptation.likely(memory, of, "Blow", 40), "Left/Middle")
+		expect.equal(Adaptation.expects(memory, of, "Blow", "Right/Low", 40), 0)
+		local later = Adaptation.expects(memory, of, "Blow", "Left/Middle", 40 + 5 * memory.halfLife)
+		expect.truthy(later < habit / 2, `long after: {later}`)
+		local varied = Adaptation.new({})
+		for i = 1, 40 do
+			Adaptation.learn(varied, of, "Blow", ({ "Left/Low", "Right/Middle", "High/High", "Left/High", "Right/Low" })[i % 5 + 1], i)
+		end
+		local _, most = Adaptation.likely(varied, of, "Blow", 40)
+		expect.truthy(most < 0.05, `variety: {most}`)
+		expect.equal(Adaptation.expects(nil, of, "Blow", "Left/Middle", 0), 0)
+		Adaptation.forget(memory, {})
+		expect.equal(next(memory.of), nil)
+		return string.format("once %.2f, habit %.2f, much later %.2f, varied %.2f", once, habit, later, most)
+	end)
+
+	t.test("adaptation: watching a fight teaches a habit, and nothing about somebody who has none", function()
+		local sure, out = {}, {}
+		for _, style in { "Repeater", "Varied" } do
+			Bouts.fight({ kind = "Raider", style = style, seed = 1, seconds = 18, distance = 7, sparring = true, spawn = { adapts = {} }, each = function(clock, opponent, person)
+				local _, most = Adaptation.likely(opponent.brain.memory, person.fighter, "Blow", clock)
+				sure[style] = math.max(sure[style] or 0, if clock > 9 then most else 0)
+			end })
+			table.insert(out, string.format("%s: %.2f", style, sure[style]))
+		end
+		local report = "expects at most " .. table.concat(out, ", ")
+		expect.truthy(sure.Repeater > 0.3 and sure.Varied < sure.Repeater - 0.12, report)
+		return report
+	end)
+
+	-- The same blow, answered a few hundred times: by somebody who has seen it often, never, or expects another one.
+	t.test("adaptation: the blow it expects meets the right guard more often, another one less often", function()
+		local share: { [string]: number } = {}
+		Bouts.fight({ kind = "Raider", style = "Still", seed = 1, seconds = 4, distance = 5, sparring = true, spawn = { adapts = {} }, each = function(clock, opponent, person)
+			if share.expected or clock < 0.5 or opponent.fighter.machine.action then
+				return -- (whoever has a guard up already is asked for the line only)
+			end
+			local brain, of = opponent.brain, person.fighter
+			local seen = Perception.look(of, clock)
+			seen.action, seen.move, seen.actionWeapon, seen.actionId = "Attack", "Slash", "Longsword", 99
+			seen.t, seen.startup, seen.pitch, seen.stopped = 0.02, 0.26, -0.15, false
+			local blow = Adaptation.blow(seen) :: string
+			local right = Weapons.guardAgainst(Weapons.get("Longsword"), "Slash", seen.side, 1)
+			for name, learned in { expected = blow, surprised = "High/High", none = "" } do
+				brain.memory = Adaptation.new({})
+				for i = 1, if learned ~= "" then 8 else 0 do
+					Adaptation.learn(brain.memory, of, "Blow", learned, clock)
+				end
+				local met = 0
+				for _ = 1, 600 do
+					brain.guardAt, brain.guardLine, brain.rollAt = nil, nil, nil
+					Defence.answer(brain, of, seen, "Longsword", clock)
+					met += if brain.guardAt and brain.guardLine == right then 1 else 0
+				end
+				share[name] = met / 600
+			end
+		end })
+		local report = string.format("right guard: %.0f%% unknown, %.0f%% expected, %.0f%% surprised", share.none * 100, share.expected * 100, share.surprised * 100)
+		expect.truthy(share.expected > share.none + 0.1 and share.expected < 0.99, report)
+		expect.truthy(share.surprised < share.none - 0.1, report)
+		return report
+	end)
+
+	t.test("stand-ins: they run as fast as a player and see late", function()
+		local fastest = 0
+		local last
+		Bouts.fight({ kind = "Raider", style = "Masher", seed = 1, seconds = 1.2, distance = 22, each = function(_, _, person)
+			local at = person.fighter.character.now.frame.Position
+			if last then fastest = math.max(fastest, (at - last).Magnitude * 60) end
+			last = at
+		end })
+		expect.near(fastest, 12, 0.6)
+	end)
+end

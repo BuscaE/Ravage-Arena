@@ -35,12 +35,12 @@ return function(t)
 			{ type = "spawn", id = 7, rev = 3, kit = "Humanoid", resolution = 1, occupancy = occupancy, cracks = cracks, supports = supports,
 				missing = { "LeftArm" }, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(7),
 				time = 1000.25, startTime = 999.5, action = action(2, action(1)), grown = { startTime = 998.125, weapon = "Hammer", move = "Titan" } },
-			{ type = "body", id = 7, stamp = 100, by = 3, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3) },
+			{ type = "body", id = 7, stamp = 100, by = 3, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3), pieces = 3, fates = cracks },
 			{ type = "body", id = 7, stamp = 65535, rev = 5, occupancy = occupancy, cracks = cracks, supports = supports, destroyed = {}, velocity = Vector3.zero, flinch = { at = 12.25, yaw = -1.5, power = 0.5 } },
 			{ type = "action", id = 7, time = 7, startTime = 7, action = { id = 4, kind = "Death", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0, duration = 0.75, yaw = 0.5 } },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 3, kind = "Guard", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0.1, duration = math.huge, releasedAt = 0.5 } },
 			{ type = "action", id = 7, time = 6, startTime = 6 },
-			{ type = "status", id = 7, stamp = 100, by = 3, alive = false, missing = { "Head" } },
+			{ type = "status", id = 7, stamp = 100, by = 3, alive = false, missing = { "Head" }, pieces = 2 },
 			{ type = "equipped", id = 7, stamp = 100 },
 			{ type = "removed", id = 7 },
 			{ type = "shove", stamp = 9, velocity = Vector3.new(0, 0, -20) },
@@ -48,12 +48,12 @@ return function(t)
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 6, kind = "Held", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1, by = 9 } },
 			impact(),
 			impact({ by = false, on = false, weapon = false, kind = "Quake", power = 0, point = Vector3.new(-9000.5, 1200, 0.25) }),
-			{ type = "vitals", stamina = 40, rest = 0.7, meters = { Katana = 1, Hammer = 0.5, Longsword = 0 } },
-			{ type = "vitals", stamina = 0, rest = 0, meters = {} },
+			{ type = "vitals", stamp = 77, stamina = 40, rest = 0.7, meters = { Katana = 1, Hammer = 0.5, Longsword = 0 } },
+			{ type = "vitals", stamp = 77, stamina = 0, rest = 0, meters = {} },
 			{ type = "refused", seq = 65535, reason = "stamina" },
 			{ type = "refused", seq = 3, reason = "some reason nobody listed" },
-			{ type = "grown", id = 7, growth = { startTime = 100.5, weapon = "Hammer", move = "Titan" } },
-			{ type = "grown", id = 7 },
+			{ type = "grown", stamp = 901, id = 7, growth = { startTime = 100.5, weapon = "Hammer", move = "Titan" } },
+			{ type = "grown", stamp = 902, id = 7 },
 			{ type = "loadout", places = { "Katana", "Longsword", "Hammer" } }, { type = "loadout", places = {} },
 		}
 	end
@@ -114,15 +114,15 @@ return function(t)
 	end)
 
 	t.test("protocol: vitals say `ready` only when a meter is full, and stay within their ranges", function()
-		local function trip(stamina, rest, meters) return Protocol.decode(Protocol.encode({ type = "vitals", stamina = stamina, rest = rest, meters = meters })) end
+		local function trip(stamina, rest, meters) return Protocol.decode(Protocol.encode({ type = "vitals", stamp = 77, stamina = stamina, rest = rest, meters = meters })) end
 		local v = trip(33.4, 0.7, { Longsword = 0.999, Katana = 1, Hammer = 0 })
 		expect.near(v.stamina, 33.4, 0.002); expect.near(v.rest, 0.7, 1e-6)
 		expect.truthy(v.meters.Longsword < 1 and v.meters.Longsword > 0.98, "nearly full is not full"); expect.equal(v.meters.Katana, 1); expect.equal(v.meters.Hammer, 0)
 		v = trip(180, 9, { Longsword = 7, Katana = -1 })
 		expect.equal(v.stamina, 100); expect.near(v.rest, 2.55, 1e-6); expect.equal(v.meters.Longsword, 1); expect.equal(v.meters.Katana, 0)
-		local payload = Protocol.encode({ type = "vitals", stamina = 50, rest = 0, meters = { Katana = 1, Hammer = 1, Longsword = 1 } })
-		expect.equal(buffer.len(payload), 11)
-		buffer.writeu8(payload, 7, buffer.readu8(payload, 5))
+		local payload = Protocol.encode({ type = "vitals", stamp = 77, stamina = 50, rest = 0, meters = { Katana = 1, Hammer = 1, Longsword = 1 } })
+		expect.equal(buffer.len(payload), 13); expect.equal(v.stamp, 77)
+		buffer.writeu8(payload, 9, buffer.readu8(payload, 7))
 		expect.equal(Protocol.decode(payload), nil, "the same meter twice")
 		expect.equal(buffer.len(Protocol.encode({ type = "refused", seq = 9, reason = "stamina" })), 4)
 	end)
@@ -197,7 +197,7 @@ return function(t)
 	end)
 
 	t.test("protocol: malformed input decodes to nil and never errors", function()
-		local decoders = { Protocol.decode, Protocol.decodeIntent, Protocol.decodeMotion, Protocol.decodeHello }
+		local decoders = { Protocol.decode, Protocol.decodeIntent, Protocol.decodeMotion, Protocol.decodeHello, Protocol.decodeSeen }
 		for _, decode in decoders do
 			for _, value in { nil, 0, "text", {}, true, buffer.create(0), buffer.create(3), buffer.create(2000) } :: { any } do
 				expect.equal(decode(value), nil, "junk")
@@ -427,7 +427,7 @@ return function(t)
 		r:impact({ kind = "Flesh", swing = 516, point = Vector3.zero, direction = Vector3.xAxis, power = 0.5, by = 1, weapon = "Sword" })
 		expect.equal(log[3].message.swing, 516 % 256, "or the one the arena names")
 		r:flush(); table.clear(log)
-		b.growth = { weapon = "Hammer", move = "Titan", since = 5 }
+		b.growth = { weapon = "Hammer", move = "Titan", since = 5, t = 0 }
 		r:flush(); r:flush()
 		expect.equal(types("p"), "grown")
 		r:ready("late")
@@ -577,20 +577,38 @@ return function(t)
 		world:render(13.7); expect.truthy(own.state.action == nil or own.state.action.kind ~= "Roll", "given up")
 	end)
 
-	t.test("client world: a roll asked for at the end of a swing follows it, one asked for too early or on one leg does not", function()
+	t.test("client world: a roll waits for the body to be free by the server's rule; a committed blow or one leg refuse it", function()
+		local CombatState = require(ReplicatedStorage.VoxelCore.CombatState)
 		local world, own = watcher()
 		world:render(10)
 		world:predict("Slash", 0, 10, 1)
-		local length = own.state.action.duration
-		world:render(10.1)
-		expect.truthy(not world:roll(0, 10.1, 2), "the server will not keep it that long either")
-		local late = 10 + length - 0.1
+		local swing = own.state.action
+		local length = swing.duration
+		world:render(10.2)
+		expect.truthy(not world:roll(0, 10.2, 2), "the blow comes first")
+		expect.equal(world.wanted, nil)
+		-- when does the recovery let go?
+		local free = swing.startup
+		while not CombatState.rollable(swing, free) do free += 0.005 end
+		expect.truthy(free < length - 0.05, "before the swing is over")
+		local late = 10 + free - 0.1
 		world:receive({ type = "action", id = 1, time = 10.1, startTime = 10.05, action = { id = 3, kind = "Attack", weapon = "Sword", move = "Slash", limb = "RightArm", pitch = 0, startup = 0.25, duration = length } })
 		world:render(late)
 		expect.truthy(world:roll(0.3, late, 3))
 		expect.equal(own.state.action.kind, "Attack", "the swing goes on")
-		world:render(10 + length + 0.005)
+		world:render(10 + free - 0.01); expect.equal(own.state.action.kind, "Attack")
+		world:render(10 + free + 0.005)
 		expect.equal(own.state.action.kind, "Roll"); expect.equal(own.state.action.yaw, 0.3)
+		-- early in the recovery: kept for a quarter of a second, not for ever
+		world, own = watcher()
+		world:receive({ type = "action", id = 1, time = 10, startTime = 10, action = { id = 3, kind = "Attack", weapon = "Sword", move = "Slash", limb = "RightArm", pitch = 0, startup = 0.25, duration = 0.75 } })
+		world:render(10 + free - 0.3)
+		expect.truthy(world:roll(0, 10 + free - 0.3, 4)); world:render(10 + free + 0.005)
+		expect.equal(own.state.action.kind, "Attack"); expect.equal(world.wanted, nil)
+		-- out of a windup that could still be feinted
+		world, own = watcher()
+		world:render(10); world:predict("Slash", 0, 10, 1); world:render(10.05)
+		expect.truthy(world:roll(0, 10.05, 2)); expect.equal(own.state.action.kind, "Roll"); expect.equal(own.state.action.from.kind, "Attack")
 		world, own = watcher()
 		own.state.missing = { LeftLeg = true }
 		expect.truthy(not world:canRoll() and not world:roll(0, 10, 1), "a roll takes two legs")
@@ -682,100 +700,8 @@ return function(t)
 		expect.equal(#v.pending, 0)
 	end)
 
-	-- What of a fighter is told by messages and must be the same on every screen.
-	local function lookOf(f)
-		local now = f.character.now
-		return {
-			alive = f.status.alive and f.character.active, occupancy = buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)),
-			weapon = now.weapon, hand = now.hand, missing = now.missing, supports = now.supports,
-		}
-	end
-
-	-- The whole server path without sockets: a real Arena, the real Replicator, its bytes decoded by real ClientWorlds.
-	local function session(count, options)
-		local Core = ReplicatedStorage.VoxelCore
-		local Pose = require(Core.Pose)
-		local Humanoid = require(Core.Humanoid)
-		local Weapons = require(Core.Weapons)
-		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
-		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
-		local folder = Instance.new("Folder")
-		folder.Parent = workspace
-		local arena = Arena.new(folder, { looseCubes = false })
-		local S = { arena = arena, clock = 100, clients = {}, fighters = {}, history = {}, steps = 0 }
-		local function deliver(client, payload, motionPacket)
-			local c = S.clients[client]
-			c.bytes += buffer.len(payload)
-			table.insert(c.queue, { at = S.clock + c.latency, payload = payload, motion = motionPacket })
-		end
-		local replicator = Replicator.new({
-			send = function(client, payload) deliver(client, payload, false) end,
-			sendMotion = function(client, payload) deliver(client, payload, true) end,
-		}, function() return S.clock end)
-		S.replicator = replicator
-		arena.listener = {
-			spawned = function(f) replicator:spawned(f) end,
-			removed = function(f) replicator:removed(f) end,
-			damaged = function(f, cells, velocity, by) replicator:damaged(f, cells, velocity, by) end,
-			impact = function(e) replicator:impact(e) end,
-		}
-		local function receive(c)
-			while c.queue[1] and c.queue[1].at <= S.clock + 1e-9 do
-				local m = table.remove(c.queue, 1)
-				if m.motion then
-					local packet = Protocol.decodeMotion(m.payload)
-					expect.truthy(packet, "motion decodes")
-					c.world:motion(packet, S.clock)
-				else
-					local message = Protocol.decode(m.payload)
-					expect.truthy(message, "message decodes")
-					c.world:receive(message)
-				end
-			end
-		end
-		function S.join(name, latency)
-			local view = Instance.new("Folder")
-			local told = {} -- blows as they came due on this screen
-			S.clients[name] = {
-				told = told, latency = latency or 0, queue = {}, bytes = 0, view = view,
-				world = ClientWorld.new({
-					parent = view, pose = Pose, weapons = Weapons, kit = function() return Humanoid end,
-					baseVoxelSize = 0.3, durability = 1, impact = function(e) table.insert(told, { at = S.clock, e = e }) end,
-				}),
-			}
-			replicator:ready(name)
-			S.clients[name].joined = S.clock
-			receive(S.clients[name]) -- with no latency the snapshots are there at once
-		end
-		function S.step(dt)
-			dt = dt or 1 / 60
-			for i, f in S.fighters do
-				if options.think then options.think(S, i, f) end
-			end
-			S.clock += dt
-			arena:step(dt)
-			replicator:step(dt)
-			local states, looks = {}, {}
-			for _, f in S.fighters do states[f.id], looks[f.id] = f.character.now, lookOf(f) end
-			table.insert(S.history, { time = S.clock, states = states, looks = looks })
-			S.steps += 1
-			for _, c in S.clients do
-				receive(c)
-				c.world:render(S.clock)
-			end
-		end
-		for i = 1, count do
-			local frame, drive = options.place(i)
-			local f = arena:spawn({ kit = Humanoid, frame = frame, weapon = options.weapon or "Sword" })
-			if drive then f.character.drive = drive end
-			S.fighters[i] = f
-		end
-		function S.destroy()
-			arena:clear()
-			folder:Destroy()
-		end
-		return S
-	end
+	local Wire = require(game:GetService("ServerStorage").UnitTest.Wire)
+	local lookOf, session, played = Wire.lookOf, Wire.session, Wire.player
 
 	local function walking(i)
 		local x, z, walked = (i % 4) * 12, (i // 4) * 12, i * 0.7
@@ -943,6 +869,182 @@ return function(t)
 			S.destroy()
 		end
 		return table.concat(notes, "; ")
+	end)
+
+	t.test("end to end: a roll starts in the frame it is asked for, goes its distance, and the server agrees at any latency", function()
+		local notes = {}
+		for _, latency in { 0, 0.05, 0.1, 0.15 } do
+			local P = played(latency, { place = function() return CFrame.new(0, 0, 0) end })
+			local label = `{latency * 1000} ms each way`
+			P.run(0.5)
+			local start, before = P.position, #P.frames
+			expect.truthy(P.roll(0), label)
+			P.run(0.05 + latency)
+			expect.equal(P.frames[before + 1].kind, "Roll", `{label}: on screen in the next frame`)
+			expect.truthy((P.frames[before + 3].position - start).Magnitude > 0.3, `{label}: and moving`)
+			expect.near(P.vitals:current(P.S.clock), 70, 0.5, `{label}: paid at once`)
+			P.run(1.2)
+			-- no jump when the answer comes: the roll's own time runs on evenly until it is over
+			local rolled = 0
+			for i = before + 2, #P.frames do
+				local a, b = P.frames[i - 1], P.frames[i]
+				if a.kind == "Roll" and b.kind == "Roll" then
+					expect.near(b.t - a.t, 1 / 60, 1e-6, `{label}: its time runs evenly`)
+					rolled += 1
+				elseif b.kind == "Roll" then
+					expect.truthy(false, `{label}: it started twice`)
+				end
+				local step = (b.position - a.position).Magnitude
+				expect.truthy(step < 0.45, `{label}: no leap, {step}`)
+			end
+			expect.near(rolled / 60, 0.55, 0.04, `{label}: as long as it should be`)
+			local went = P.position - start
+			expect.near(went.Magnitude, 7, 0.15, `{label}: distance`); expect.truthy(went.Z > 6.8, `{label}: backwards`)
+			expect.equal(P.guard.rejected, 0, `{label}: the server accepted every step ({P.guard.why})`)
+			expect.near((P.fighter.character.now.frame.Position - P.position).Magnitude, 0, 0.02, `{label}: both have it in the same place`)
+			expect.near(P.vitals:current(P.S.clock), P.fighter.vitals.stamina, 0.5, `{label}: and the same stamina`)
+			expect.equal(#P.refusals, 0)
+			table.insert(notes, string.format("%.0f ms: %.2f studs", latency * 1000, went.Magnitude))
+			P.S.destroy()
+		end
+		return table.concat(notes, ", ")
+	end)
+
+	t.test("end to end: rolls follow a walk without a stop, run out of stamina together with the server, and a refused one is taken back", function()
+		local P = played(0.06, { place = function() return CFrame.new(0, 0, 0) end })
+		P.wish = Vector3.new(0, 0, -1)
+		P.run(0.6)
+		for i = 1, 3 do
+			expect.truthy(P.vitals:affords(30, P.S.clock), `roll {i}`)
+			expect.truthy(P.roll(math.pi), `roll {i} is shown`)
+			P.run(0.62)
+		end
+		expect.truthy(not P.vitals:affords(30, P.S.clock), "the client knows it is out of breath")
+		expect.truthy(P.fighter.vitals.stamina < 30, "and so does the server")
+		expect.equal(#P.refusals, 0); expect.equal(P.guard.rejected, 0, tostring(P.guard.why))
+		-- a client that asks all the same
+		local start = P.position
+		P.wish = Vector3.zero
+		P.run(0.3)
+		start = P.position
+		expect.truthy(P.fighter.vitals.stamina < 28, `too little for a roll: {P.fighter.vitals.stamina}`)
+		expect.truthy(P.roll(0)); P.run(0.4)
+		expect.equal(P.refusals[1], "stamina"); expect.equal(P.frames[#P.frames].kind, nil, "taken back")
+		local gone = (P.position - start).Magnitude
+		expect.truthy(gone < 3, `it had gone {gone} studs`)
+		P.run(0.5)
+		expect.near((P.fighter.character.now.frame.Position - P.position).Magnitude, 0, 0.05, "both have it in the same place again")
+		P.S.destroy()
+		return string.format("a refused roll had gone %.2f studs at 60 ms each way", gone)
+	end)
+
+	t.test("end to end: when a roll dodges a blow that is seen coming, and everybody is told", function()
+		-- lead: how long before the blade is seen to be live the player presses.
+		local function dodge(latency, lead)
+			local P = played(latency, { fighters = 2, weapon = "Longsword", place = function(i)
+				return if i == 1 then CFrame.new(0, 0, 0) else CFrame.new(0, 0, -3) * CFrame.Angles(0, math.pi, 0)
+			end })
+			P.S.join("watcher", 0.05)
+			P.run(0.4)
+			local me, foe = P.fighter, P.S.fighters[2]
+			local whole = me.character.structure.grid.count
+			expect.truthy(P.S.arena:request(foe, { kind = "Attack", move = "Slash", pitch = -0.1 }))
+			for _ = 1, 60 do
+				local s = P.world.fighters[foe.id].state
+				if s.action and s.action.kind == "Attack" and s.actionT >= s.action.startup - lead then break end
+				P.step()
+			end
+			P.roll(math.pi / 2); P.run(0.8)
+			local evaded = { me = 0, watcher = 0 }
+			for name in evaded do
+				for _, told in P.S.clients[name].told do
+					if told.e.kind == "Evaded" and told.e.on == me.id then evaded[name] += 1 end
+				end
+			end
+			local unhurt = me.character.structure.grid.count == whole
+			P.S.destroy()
+			return unhurt, evaded
+		end
+		local notes = {}
+		for _, latency in { 0.02, 0.08 } do
+			local from, to, told = nil, nil, 0
+			local row = {} -- E: evaded, o: out of its reach, +: it cut before the roll began and the rest was evaded, x: hit
+			for lead = 0.4, -0.01, -0.04 do -- the windup is 0.26 s: the first few are all pressed as it is first seen
+				local unhurt, evaded = dodge(latency, lead)
+				if unhurt then from, to = from or lead, lead end
+				table.insert(row, if unhurt then (if evaded.me > 0 then "E" else "o") elseif evaded.me > 0 then "+" else "x")
+				expect.equal(evaded.me, evaded.watcher, `{latency}, {lead}: everybody is told the same`)
+				expect.truthy(evaded.me <= 1, `{latency}, {lead}: once at most`)
+				told += evaded.me
+			end
+			expect.truthy(from, `{latency}: it can be dodged`)
+			-- The latest press that still saves the body, as it stands, so that it does not get worse unseen. It is NOT good:
+			-- of a windup of 0.26 s it leaves 0.1 s to react in, 0.06 s on the slow connection. Nobody dodges this on sight.
+			expect.truthy(to <= (if latency < 0.05 then 0.16 else 0.2) + 1e-6, `{latency}: the latest press that works is {to} s before the blade is live`)
+			expect.truthy(told > 0, `{latency}: a dodge is told`)
+			table.insert(notes, string.format("%.0f ms each way: %.0f to %.0f ms before the blade is live on screen (400 down to 0 in steps of 40: %s)", latency * 1000, from * 1000, to * 1000, table.concat(row)))
+		end
+		return table.concat(notes, "; ")
+	end)
+
+	t.test("end to end: a wave is seen to pass a body as that body is cut, by who sent it and by who watches", function()
+		local Waves = require(ReplicatedStorage.VoxelNet.Waves)
+		local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
+		local AIR = Weapons.all.Longsword.moves.AirSlash
+		local notes = {}
+		for _, latency in { 0.03, 0.08 } do
+			local P = played(latency, { fighters = 3, weapon = "Longsword", place = function(i)
+				return if i == 1 then CFrame.new(0, 0, 0) else CFrame.new(0, 0, if i == 2 then -10 else -20) * CFrame.Angles(0, math.pi, 0)
+			end })
+			P.S.join("watcher", 0.05)
+			P.run(0.4)
+			local screens = {}
+			for _, name in { "me", "watcher" } do screens[name] = { waves = Waves.new(), done = 0, passed = {}, cut = {}, most = 0 } end
+			P.fighter.vitals.meters.Longsword = 1
+			local seq = P.press({ kind = "Attack", move = table.find(Protocol.MOVES, "AirSlash"), pitch = 0 })
+			expect.truthy(P.world:predict("AirSlash", 0, P.S.clock, seq))
+			local sent = false
+			for _ = 1, 100 do
+				P.step()
+				local own = P.world.fighters[P.fighter.id]
+				local a = own.state.action
+				if a and a.kind == "Attack" and not sent and P.S.clock >= own.startTime + a.startup then
+					sent = true
+					local from = Weapons.muzzle(own.state.frame, own.grid.sy * own.grid.voxelSize, a.pitch)
+					screens.me.waves:launch(P.fighter.id, nil, from.Position, from.LookVector, own.startTime + a.startup, AIR.ultimate)
+				end
+				for name, screen in screens do
+					local told = P.S.clients[name].told
+					while screen.done < #told do
+						screen.done += 1
+						local e = told[screen.done].e
+						screen.waves:told(e, AIR.ultimate, name == "me", P.S.clock)
+						if e.kind == "Flesh" or e.kind == "Heavy" then screen.cut[e.on] = screen.cut[e.on] or P.S.clock end
+					end
+					screen.most = math.max(screen.most, #screen.waves.list)
+					screen.waves:frame(P.S.clock, function(frame)
+						for i = 2, 3 do
+							local f = P.S.fighters[i]
+							if frame.Position.Z <= f.character.now.frame.Position.Z then screen.passed[f.id] = screen.passed[f.id] or P.S.clock end
+						end
+					end)
+				end
+			end
+			for name, screen in screens do
+				expect.equal(screen.most, 1, `{name}: one wave`)
+				for i = 2, 3 do
+					local id = P.S.fighters[i].id
+					local label = `{name}, body {i} at {latency * 1000} ms`
+					expect.truthy(screen.passed[id] and screen.cut[id], label)
+					local after = screen.cut[id] - screen.passed[id]
+					-- others see both together; who sent it hears of the cut one way later
+					expect.truthy(after > -0.05 and after < (if name == "me" then latency + 0.05 else 0.04), `{label}: cut {after} s after the wave has passed`)
+					table.insert(notes, string.format("%s %+.0f", label, after * 1000))
+				end
+			end
+			P.S.destroy()
+		end
+		return "ms from passing to the cut: " .. table.concat(notes, "; ")
 	end)
 
 	t.test("replicator: a severed piece is marked once with its owner, the striker and the time", function()
@@ -1161,18 +1263,32 @@ return function(t)
 		local Checks = require(game:GetService("ServerStorage").UnitTest.MultiplayerChecks)
 		local run, header, unknown = Checks.phases(nil)
 		expect.equal(header, "all phases")
-		expect.truthy(run.fight and run.join and run.leave and run.cheat and run.traffic and #unknown == 0)
+		expect.truthy(run.fight and run.join and run.leave and run.cheat and run.traffic and run.rides and #unknown == 0)
 		run, header, unknown = Checks.phases({ "cheat" })
-		expect.equal(header, "PARTIAL: ran cheat, NOT run fight+join+leave+traffic")
+		expect.equal(header, "PARTIAL: ran cheat, NOT run rides+fight+join+leave+traffic")
 		expect.truthy(run.cheat and not run.fight)
 		run, header = Checks.phases(nil, 6)
 		expect.equal(header, "all phases + crowd")
 		run, header = Checks.phases({ "crowd" }, 6)
-		expect.equal(header, "PARTIAL: ran crowd, NOT run fight+join+leave+cheat+traffic")
+		expect.equal(header, "PARTIAL: ran crowd, NOT run rides+fight+join+leave+cheat+traffic")
 		expect.truthy(run.crowd and not run.fight)
 		run, header, unknown = Checks.phases({ "chaet" })
 		expect.equal(unknown[1], "chaet")
-		expect.equal(header, "PARTIAL: ran no phase, NOT run fight+join+leave+cheat+traffic")
+		expect.equal(header, "PARTIAL: ran no phase, NOT run rides+fight+join+leave+cheat+traffic")
+	end)
+
+	t.test("multiplayer rides: a ride is measured by its way, its time and what it comes back", function()
+		local Checks = require(game:GetService("ServerStorage").UnitTest.MultiplayerChecks)
+		local samples = {}
+		for i = 0, 20 do
+			table.insert(samples, { t = 5 + i / 20, p = Vector3.new(math.min(i, 9), i % 3, 0) })
+		end
+		local far, time, back = Checks.ride(samples)
+		expect.equal(far, 9); expect.near(time, 0.45, 1e-6); expect.equal(back, 0)
+		table.insert(samples, { t = 7, p = Vector3.new(6, 0, 0) })
+		far, time, back = Checks.ride(samples)
+		expect.equal(far, 9); expect.equal(back, 3)
+		expect.equal((Checks.ride({})), 0)
 	end)
 
 	t.test("end to end: a held guard moved from Left to High is drawn like the server's", function()

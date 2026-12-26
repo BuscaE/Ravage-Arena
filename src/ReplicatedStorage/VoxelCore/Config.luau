@@ -36,6 +36,7 @@ return {
 	MaxBladeSpeed = 90, -- studs/s used for impulses
 	MaxFragments = 24, -- beyond this pieces are removed, crumbs first, then the oldest, never one made by the cut just resolved
 	FragmentLifetime = 60, -- seconds
+	ShatterPieces = 12, ShatterSpeed = 40, -- chunks of a body that bursts, and the most a chunk gets from it, studs/s
 	CrumbVoxels = 4, CrumbLifetime = 2.5, -- pieces this small are gone soon
 	MaxDrops = 8, DropLifetime = 60, -- weapons lying around
 	MaxLooseCubesPerCut = 12, -- destroyed voxels shown as loose cubes; the remainder is counted, not shown

@@ -105,11 +105,17 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 4. Every active swing yields its segments. Clash, guard and wall events for the whole step are sorted by time and accepted
    only if both swings are still running at that moment. A stopped swing's path is truncated there.
 5. Truncated paths are swept against every structure. Nothing has been damaged yet, so list order cannot matter.
-6. Swings that finished or were stopped are committed together: one mutation batch, one connectivity pass, one status
-   evaluation per struck structure.
+6. Swings that finished or were stopped, and of running ones what they have left behind, are committed together: one
+   mutation batch, one connectivity pass, one status evaluation per struck structure. Before that it is decided which blows
+   are broken by a wound (see Decisions).
 7. A fighter who lost the weapon limb or died has its running swing ended and committed the same way (step 6 again,
    each swing at most once).
 8. Shoves, staggers, drops, deaths; then events are reported to the network layer.
+
+Ultimates (`Ultimates.luau`) take part in the same step. A wave is an attack without a hand: it is swept like a blade, meets no
+weapon, and ends at its third body, at its range or at anything solid. A dash is a swing whose blade goes with the body. A
+grown weapon is tested against each body as a capsule and destroys a bounded ball of its voxels; whoever dies of that bursts
+into chunks (`World:shatter`) in the next step, one body in a step. All three go past guards.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
@@ -143,6 +149,24 @@ A clip's time is the phase of its action (windup, active, recovery), never secon
 Two legs: the Roblox Humanoid walks. One leg: the Humanoid's states are off and `Mover` moves the capsule in hops made by
 `Locomotion`: load, take-off, ballistic flight, landing. There is no travel while the foot is down. The server moves its
 own fighters with the same module, and `MovementGuard` refuses anything a hop cannot do.
+
+**Rolls and dashes of players** (`Net/Follow`): a capsule reaches the server late and drawn out (a dash of 0.18 s was seen to
+take a second), so a ride is the server's own path. It leaves from where the body stands, is held up by the same walls and
+bodies as an opponent's (`Legs:travel`), and blade and body are on it in the active window. At its end the body waits for the
+capsule (at most 1.2 s); what is left between the two is walked off at 8 studs/s, and more than 4 studs puts the capsule
+right. A dash's direction stands 0.18 s before it starts (`Locomotion`), so that client and server have the same one. The
+client steers its capsule to where the ride should be by now, not by speed alone (`Mover`).
+
+**What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
+says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
+draws those, a corpse or a dropped weapon itself until the real ones are complete (attribute `Parts`), at most 0.8 s.
+
+**Encounters** (`VoxelLab/Encounters`): `Acts` names who fights in which order and skips kinds without an archetype, so waves
+grow as opponents are finished. `Encounters` is the course (Breath, Fight, Won or Lost) and knows no engine; `CombatServer`
+hands it the arena. The state goes to clients as attributes of the net folder (see `Protocol`). The arena tells where people
+enter with tagged parts: `PlayerSpawn` and `OpponentSpawn` (the foot of the part, looking along its front; attribute `Large`
+where a monster fits). Player and opponent places should be 25 studs or more apart. Without such parts two circles are used.
+Opponents go for a player 3 s after its client has said that it shows the body (`Protocol.encodeSeen`), or once it strikes.
 
 ### Opponents
 An opponent sends the same intents as a player to the same state machine and gets no information a player would not have: it
@@ -185,7 +209,8 @@ Taken by the lead where the specification left room; none was confirmed by the u
 |---|---|
 | Who aims the guard? | The server, in line and height; the player only times it |
 | What beats a guard? | A kick, a second attacker, coming from the side or behind |
-| Does a flesh hit interrupt the victim? | Only by consequence: losing the hand, dying, or a profile with stagger (kick) |
+| Does a flesh hit interrupt the victim? | Its blow, yes: a wound of `kit.steady` cubic studs (0.25 for most) or the loss of a limb breaks a windup or a swing for 0.25 s, unless that blow touched the other within 20 ms. Not twice in a row: no blow is broken for 1 s after that stagger, and the first one begun within 3 s is struck however slow it is. The stagger is divided by weight, so a giant strikes on; `steady` is a value of its own because weight would shorten the stagger of a parry as well, and the parry is the answer to the heavy ones. It ends no guard and no walk. Else only by consequence: losing the hand, dying, or a profile with stagger (kick) |
+| When have two blades met? | When their flanks pass within 0.4 studs, for two who face each other and have not touched each other yet; else only when they touch |
 | Kick with one leg? | Yes, a hop kick. The survival contract says kick is available while alive |
 | One-handed sword after losing the right arm? | It drops; it can be picked up with the other hand |
 | Do windup or recovery blades clash? | No, only active swings and guards |

@@ -5,7 +5,9 @@
 -- On two legs the Humanoid still does the walking (slopes, steps and falls are its business) at the speed and in the
 -- direction Locomotion says. On one leg, and while a roll or a dash carries the body, its state machine is switched off
 -- and the capsule's velocity is set directly: a planted foot does not slide at all, a hop has its own height and weight,
--- and a roll goes exactly as far as Locomotion.roll says and stops at a wall.
+-- and a roll goes exactly as far as Locomotion.roll says and stops at a wall. What a velocity makes of a capsule depends on
+-- how long the engine's physics runs in that frame, so a ride steers to where it should be by now, and the Humanoid gets the
+-- capsule back only once it is there, at the speed of a walk.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,13 +25,14 @@ export type Self = {
 	action: Pose.Action?, actionT: number,
 }
 type Fields = {
-	provide: () -> Self?, ignore: { Instance }, others: () -> { Vector3 },
+	provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }),
 	root: BasePart?, humanoid: Humanoid?,
 	state: Locomotion.State, pushed: Vector3,
 	wish: Vector3, face: number?,
 	footing: number, fall: number, falling: boolean, -- one leg: height of the ground stood on, speed of a fall
 	drift: Vector3, -- horizontal velocity kept while falling
 	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
+	due: Vector3?, late: number, -- a ride: where it should have the capsule by now, and seconds since it ended
 }
 
 local Mover = {}
@@ -38,8 +41,10 @@ export type Mover = typeof(setmetatable({} :: Fields, Mover))
 
 local ROOT_HEIGHT = 3 -- root centre above the ground, as the server spawns the capsule
 local STEP = "Mover"
-local RADIUS = 1.1 -- studs between the middle of the capsule and a wall that stops a roll or a dash
+local RADIUS = Locomotion.RADIUS -- studs between the middle of the capsule and a wall that stops a roll or a dash
 local STEP_UP, DROP = 1.5, 0.6 -- studs of ground rising or falling away that a hopper takes in its stride
+local THERE, LATEST = 0.12, 0.25 -- studs from its end at which a ride hands over, and seconds after which it does so anyway
+local FASTEST = 110 -- studs/s
 local FEET = { Vector3.zero, Vector3.new(0.8, 0, 0), Vector3.new(-0.8, 0, 0), Vector3.new(0, 0, 0.4), Vector3.new(0, 0, -0.4) }
 
 local function bind(self: Mover): (BasePart?, Humanoid?)
@@ -55,7 +60,7 @@ local function bind(self: Mover): (BasePart?, Humanoid?)
 		self.state = Locomotion.new(Locomotion.yawOf(root.CFrame.LookVector, 0))
 		self.pushed, self.wish, self.drift = Vector3.zero, Vector3.zero, Vector3.zero
 		self.footing, self.fall, self.falling = root.Position.Y - ROOT_HEIGHT, 0, false
-		self.direct = false
+		self.direct, self.due, self.late = false, nil, 0
 		humanoid.EvaluateStateMachine = true
 	end
 	return root, humanoid
@@ -95,13 +100,14 @@ local function apart(self: Mover, root: BasePart, move: Vector3, dt: number): Ve
 	end
 	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
 	local feet = root.Position - Vector3.yAxis * (ROOT_HEIGHT + self.state.air)
-	return Locomotion.separate(feet, move, self.others(), dt, not planted, -Locomotion.facing(self.state.yaw))
+	local at, gaps = self.others()
+	return Locomotion.separate(feet, move, at, dt, not planted, -Locomotion.facing(self.state.yaw), gaps)
 end
 
 -- Whether the capsule's velocity is this module's business now, not the Humanoid's.
 local function driven(self: Mover): boolean
 	local info = self.provide()
-	return mode(self, info) == "Hop" or carried(info)
+	return mode(self, info) == "Hop" or carried(info) or self.due ~= nil
 end
 
 local function rayParams(self: Mover, root: BasePart): RaycastParams
@@ -201,6 +207,8 @@ local function drive(self: Mover, dt: number)
 	end
 	dt = math.min(dt, 0.1)
 	local feet = root.Position.Y - ROOT_HEIGHT - self.state.air
+	local info = self.provide()
+	local riding = carried(info)
 	-- the next frame shows the body where this step takes it, so it must be there by then
 	local velocity = advance(self, dt, dt) / math.max(dt, 1e-4)
 	local ground = groundUnder(self, root, feet)
@@ -219,7 +227,22 @@ local function drive(self: Mover, dt: number)
 	else
 		self.drift = velocity
 	end
-	velocity = beforeWall(self, root, apart(self, root, velocity * dt, dt)) / math.max(dt, 1e-4)
+	local move = apart(self, root, velocity * dt, dt)
+	local at = root.Position * MovementFrame
+	self.late = if riding then 0 else self.late + dt
+	local due = if riding then self.due or at else self.due
+	if due and (self.falling or mode(self, info) == "Hop" or (not riding and ((due - at).Magnitude < THERE or self.late > LATEST))) then
+		due = nil -- over; what is set now is the speed of the feet
+	end
+	if due then
+		move += due - at
+	end
+	move = beforeWall(self, root, move)
+	self.due = if due then at + move else nil
+	velocity = move / math.max(dt, 1e-4)
+	if velocity.Magnitude > FASTEST then
+		velocity = velocity.Unit * FASTEST
+	end
 	local height = self.footing + ROOT_HEIGHT + self.state.air
 	local vertical = math.clamp((height - root.Position.Y) / dt, -80, 30)
 	-- gravity takes its share during this step before the capsule moves
@@ -229,12 +252,12 @@ local function drive(self: Mover, dt: number)
 end
 
 -- provide: what the client knows about its own fighter (nil before it has one). ignore: never ground. others: where the
--- other living fighters are shown to stand (on the ground).
-function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> { Vector3 }): Mover
+-- other living fighters are shown to stand (on the ground), and how near to each this one may come.
+function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number })): Mover
 	local self: Mover = setmetatable({
 		provide = provide, ignore = ignore, others = others, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false,
+		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false, due = nil, late = 0,
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)

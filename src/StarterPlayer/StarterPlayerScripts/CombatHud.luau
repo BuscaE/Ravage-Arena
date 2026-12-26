@@ -1,6 +1,6 @@
 --!strict
 -- Draws what HudModel says: stamina and weapons at the lower edge, the own body as a silhouette, a great opponent with its
--- parts at the top. Bone white for what is there, ember for what is spent, ready or hurt, iron for what is gone.
+-- parts at the top, and how the game stands in the middle and above. Bone white for what is there, ember for what is spent, ready or hurt, iron for what is gone.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -27,6 +27,7 @@ export type Input = {
 	own: any, -- the own fighter as ClientWorld keeps it, nil without one
 	fighters: { [number]: any }, vitals: OwnVitals.OwnVitals, cost: number, -- of a roll
 	loadout: { [number]: string }, weapons: { [string]: any }, now: number,
+	course: HudModel.Course?,
 }
 type SlotView = { frame: Frame, name: TextLabel, key: TextLabel, edge: UIStroke, track: Frame, fill: Frame }
 type PartView = { frame: Frame, bar: Frame, edge: UIStroke, label: TextLabel }
@@ -35,6 +36,7 @@ type Fields = {
 	lower: Frame, stamina: Frame, spent: Frame, slots: { SlotView },
 	figure: Frame, limbs: { [string]: { frame: Frame, edge: UIStroke } },
 	foe: Frame, title: TextLabel, parts: { PartView },
+	word: Frame, loud: TextLabel, below: TextLabel, counter: Frame, count: TextLabel, top: number, -- scale of what is at the top
 	shown: number, ghost: number, shaking: { [string]: number }, small: boolean, middle: number, -- of the lower edge's bar
 }
 local CombatHud = {}
@@ -73,6 +75,8 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 	self.small = math.min(viewport.X, viewport.Y) < 500
 	self.middle = HudModel.middle(viewport, BAR.X * scale, touch)
 	self.lower.Position = UDim2.new(0, self.middle, 1, -18)
+	self.top = scale
+	self.word.Position = UDim2.new(0.5, 0, 0, math.max(viewport.Y * 0.2, 98 * scale))
 	-- the left thumb steers where the silhouette would stand
 	self.figure.AnchorPoint = if touch then Vector2.zero else Vector2.new(0, 1)
 	self.figure.Position = if touch then UDim2.fromOffset(12, 8) else UDim2.new(0, 22, 1, -22)
@@ -126,8 +130,16 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 		parts[i] = { frame = frame, bar = bar, edge = edge(bar, NIGHT, 1.5), label = text(frame, "Name", UDim2.fromOffset(-10, 9), UDim2.new(1, 20, 0, 14), 11, Enum.TextXAlignment.Center) }
 	end
 
+	local word = box(gui, "Word", UDim2.new(0.5, 0, 0.2, 0), UDim2.fromOffset(560, 78))
+	word.AnchorPoint, word.Visible = Vector2.new(0.5, 0), false
+	local loud = text(word, "Title", UDim2.new(), UDim2.new(1, 0, 0, 48), 44, Enum.TextXAlignment.Center)
+	local below = text(word, "Below", UDim2.fromOffset(0, 50), UDim2.new(1, 0, 0, 26), 20, Enum.TextXAlignment.Center)
+	local counter = box(gui, "Counter", UDim2.new(0.5, 0, 0, 10), UDim2.fromOffset(300, 20))
+	counter.AnchorPoint, counter.Visible = Vector2.new(0.5, 0), false
+	local count = text(counter, "Count", UDim2.new(), UDim2.fromScale(1, 1), 16, Enum.TextXAlignment.Center)
+
 	local scales: { UIScale } = {}
-	for _, frame in { lower, figure, foe } do
+	for _, frame in { lower, figure, foe, word, counter } do
 		local s = Instance.new("UIScale")
 		s.Parent = frame
 		table.insert(scales, s)
@@ -135,7 +147,8 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	gui.Parent = parent
 	local self: CombatHud = setmetatable({
 		model = HudModel.new(), controls = controls, gui = gui, scales = scales, lower = lower, stamina = stamina, spent = spent, slots = slots,
-		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts, shown = 1, ghost = 1, shaking = {}, small = false, middle = 640,
+		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts,
+		word = word, loud = loud, below = below, counter = counter, count = count, top = 1, shown = 1, ghost = 1, shaking = {}, small = false, middle = 640,
 	} :: Fields, CombatHud)
 	local function follow()
 		local camera = workspace.CurrentCamera
@@ -175,11 +188,28 @@ local function paint(part: HudModel.Part, frame: Frame, outline: UIStroke)
 	outline.Color = if part.lost then IRON else NIGHT
 end
 
+function CombatHud.tell(self: CombatHud, word: HudModel.Word?, count: string?)
+	self.word.Visible, self.counter.Visible = word ~= nil, count ~= nil
+	if word then
+		self.loud.Text, self.below.Text = word.title, word.below
+		self.loud.TextColor3 = if word.grave then EMBER else BONE
+		for _, label in { self.loud, self.below } do
+			label.TextTransparency = 1 - word.strength
+			label.TextStrokeTransparency = 1 - 0.45 * word.strength
+		end
+	end
+	if count then
+		self.count.Text = count
+	end
+end
+
 -- Once per frame.
 function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	local own = input.own
-	self.gui.Enabled = own ~= nil
+	self.gui.Enabled = own ~= nil or input.course ~= nil
+	self:tell(self.model:word(input.course, if own then own.alive else nil, input.now))
 	if not own then
+		self.lower.Visible, self.figure.Visible, self.foe.Visible = false, false, false
 		return
 	end
 	local alive = own.alive
@@ -230,6 +260,7 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 
 	local foe = self.model:foeOf(input.fighters, own.state.frame.Position)
 	self.foe.Visible = foe ~= nil
+	self.counter.Position = UDim2.new(0.5, 0, 0, if foe then 72 * self.top else 10)
 	if foe then
 		self.title.Text = string.upper(foe.title)
 		for i, view in self.parts do

@@ -1,18 +1,38 @@
 --!strict
--- Severed parts, corpses and dropped weapons come from the engine, not in messages, and are here before the blade that made
--- them has arrived on this screen. They stay out of sight until then, so that a limb is never seen twice.
+-- Severed parts, corpses and dropped weapons come from the engine, not in messages. Those that are here before the blade
+-- that made them has arrived on this screen stay out of sight until then, so that a limb is never seen twice; and none is
+-- shown before all of its parts are here. Until then ClientWorld draws what they were a part of (Remains).
 
 local Protocol = require(game:GetService("ReplicatedStorage"):WaitForChild("VoxelNet").Protocol)
 
--- wait: seconds until something that happened then, to that fighter, through that one's blow, is shown (ClientWorld.wait).
-return function(folder: Instance, wait: (stamp: number, of: number?, by: number?) -> number)
-	local function arrived(piece: Instance)
-		local stamp: any = piece:GetAttribute(Protocol.PIECE.stamp)
+local PATIENCE = 0.5 -- seconds a piece may stay incomplete: another blow may have taken some of its parts meanwhile
+
+export type World = {
+	-- seconds until something that happened then, to that fighter, through that one's blow, is shown
+	wait: (stamp: number, of: number?, by: number?) -> number,
+	arrived: (stamp: number, of: number?, weapon: boolean) -> (), -- it is complete, and in sight from now on
+}
+
+return function(folder: Instance, world: World)
+	local function added(piece: Instance)
+		local function told(name: string): any
+			return piece:GetAttribute(name)
+		end
+		local stamp, of = told(Protocol.PIECE.stamp), told(Protocol.PIECE.of)
 		if type(stamp) ~= "number" then
 			return
 		end
-		local seconds = wait(stamp, piece:GetAttribute(Protocol.PIECE.of) :: any, piece:GetAttribute(Protocol.PIECE.by) :: any)
-		if seconds <= 0 then
+		local parts = told(Protocol.PIECE.parts)
+		local function complete(): boolean
+			local here = 0
+			for _, child in piece:GetChildren() do
+				here += if child:IsA("BasePart") then 1 else 0
+			end
+			return here >= (parts or 1)
+		end
+		local seconds = world.wait(stamp, of, told(Protocol.PIECE.by))
+		if seconds <= 0 and complete() then
+			world.arrived(stamp, of, parts == nil)
 			return
 		end
 		local hidden: { BasePart } = {}
@@ -25,13 +45,32 @@ return function(folder: Instance, wait: (stamp: number, of: number?, by: number?
 		for _, d in piece:GetDescendants() do
 			hide(d)
 		end
-		local more = piece.DescendantAdded:Connect(hide) -- its parts may still be on their way
-		task.delay(seconds, function()
-			more:Disconnect()
-			for _, part in hidden do
-				part.LocalTransparencyModifier = 0
+		local due, shown = seconds <= 0, false
+		local more: RBXScriptConnection
+		local function show()
+			if not shown then
+				shown = true
+				more:Disconnect()
+				for _, part in hidden do
+					part.LocalTransparencyModifier = 0
+				end
+				world.arrived(stamp, of, parts == nil)
+			end
+		end
+		more = piece.DescendantAdded:Connect(function(d: Instance)
+			hide(d)
+			if due and complete() then
+				show()
+			end
+		end)
+		task.delay(math.max(0, seconds), function()
+			due = true
+			if complete() then
+				show()
+			else
+				task.delay(PATIENCE, show)
 			end
 		end)
 	end
-	folder.ChildAdded:Connect(arrived) -- what lies there already fell long ago
+	folder.ChildAdded:Connect(added) -- what lies there already fell long ago
 end
