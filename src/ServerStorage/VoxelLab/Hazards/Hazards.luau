@@ -202,6 +202,9 @@ function Hazards.danger(self: Hazards, position: Vector3, radius: number, second
 	local now = clock(self)
 	local worst: Danger? = nil
 	for _, trap: Trap.Trap in self.traps do
+		if trap:far(position, radius) then
+			continue
+		end
 		local due = trap:due(now)
 		if not due and (trap.began or trap.gone or trap.when == "Struck") then
 			continue -- it is over, or nothing happens unless somebody breaks it

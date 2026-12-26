@@ -22,7 +22,7 @@ HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fr
 -- Studs between two spikes, how thick they are at the foot and at the tip, how high, and how much wider than the iron the hole is that
 -- it tears.
 export type Spike = { gap: number, thick: number, tip: number, height: number, tears: number }
-HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.5 } :: Spike -- they come out of the ground
+HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.7 } :: Spike -- they come out of the ground
 HazardMotion.STAKE = { gap = 3, thick = 0.8, tip = 0.2, height = 3.4, tears = 1.1 } :: Spike -- at the bottom of a pit
 HazardMotion.EVER = 1e6 -- seconds; what is over once and for all
 
@@ -196,6 +196,18 @@ function HazardMotion.spiked(size: Vector3, share: number, p: Vector3, form: Spi
 	local half = (spike.thick + (spike.tip - spike.thick) * up + spike.tears) / 2
 	return i >= 0 and k >= 0 and i < nx and k < nz
 		and math.abs(p.X - x0 - i * spike.gap) <= half and math.abs(p.Z - z0 - k * spike.gap) <= half
+end
+
+-- The foot of the spike that is nearest to a point, both seen from the middle of the field.
+function HazardMotion.nearest(size: Vector3, p: Vector3, form: Spike?): Vector3
+	local best, least = Vector3.zero, math.huge
+	for _, foot in HazardMotion.spikes(size, form) do
+		local d = ((foot - p) * Vector3.new(1, 0, 1)).Magnitude
+		if d < least then
+			best, least = foot, d
+		end
+	end
+	return best
 end
 
 -- Where a danger of this kind and size harms, seen from its place. heading: degrees, once that is known; what can go several
