@@ -779,8 +779,21 @@ do
 	end
 end
 
+-- A blow that carries the body with it all through its active window, as `vel` shows it.
+local function dash(action: Action, t: number, ended: number): number
+	local move = Weapons.get(action.weapon).moves[action.move :: string]
+	local _, speed = Locomotion.carried(action, action.startup + 0.5 * move.active)
+	if speed == 0 or t <= action.startup then
+		return 0
+	end
+	local over = math.min(action.startup + move.active, action.stopAt or math.huge, ended)
+	return speed * (1 - math.exp(-SMOOTHING * math.max(0, math.min(t, over) - action.startup))) * math.exp(-SMOOTHING * math.max(0, t - over))
+end
+
 local function carried(action: Action, t: number, ended: number): Vector3
-	if action.kind ~= "Roll" then
+	if action.kind == "Attack" then
+		return Vector3.new(0, 0, -dash(action, t, ended))
+	elseif action.kind ~= "Roll" then
 		return Vector3.zero
 	end
 	local total = Locomotion.ROLL.time

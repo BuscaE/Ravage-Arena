@@ -47,6 +47,12 @@ HAMMER_AT_REST = dict(
     R=(0.40, -0.86, 0.10), RE=16, RB=(-72, -44, "D"), L=(0.34, -0.66, -0.02), LE=96, LT=0,
     RF=(0.12, 0.05, 26), LF=(0.05, -0.05, 14), arc=0, both=0)
 
+# Under a hammer ten times its size: straight up beside the head, leaning on the shoulder, deep in the knees.
+HAMMER_GROWN = dict(
+    hips=(0.03, -0.24, 0.05), hips_r=(-22, 10, 0), chest=(-10, 6, 2), head=(0, 2, 0),
+    R=(-0.06, -0.14, 0.44), RE=58, RB=(-168, 76, "R"), L=(-0.30, -0.50, 0.40), LE=40, LT=0,
+    RF=(0.18, -0.30, 42), LF=(0.17, 0.30, 12), arc=0, both=1)
+
 # On the shoulder like an axe, its flat side to the front so that everybody sees how large it is; tall, the other hand idle.
 CLEAVER = dict(
     hips=(0.0, -0.09, 0.01), hips_r=(-20, 3, 2), chest=(-10, 4, 2), head=(0, 5, 0),

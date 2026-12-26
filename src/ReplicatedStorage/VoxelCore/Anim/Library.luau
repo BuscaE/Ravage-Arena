@@ -60,6 +60,10 @@ end
 -- fights were tuned with. nil: the clip itself.
 function Library.tuned(name: string, mirror: boolean?): Clip.Clip?
 	local set, move = string.match(name, "^(%a+)_(.+)$")
+	local w = Weapons.all[set or ""]
+	if w and w.moves[move or ""] and w.moves[move :: string].ultimate and sources[name] then
+		return nil -- what an ultimate strikes with is not the hand's way
+	end
 	-- its own, or that of the move it was modelled on, even if it has a clip of its own by now
 	for _, of in { name, `{set and LIKE[set]}_{move}`, MOVE_LIKE[name] or name } do
 		if sources[`{of}_Strike`] then
