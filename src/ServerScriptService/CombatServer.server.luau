@@ -1,7 +1,12 @@
 --!strict
--- The game server: makes the arena, binds players to fighters, runs the encounters and steps everything.
+-- The game server: brings together the arena, the players, the network and the session, and steps them in order. What a match
+-- is, when it begins and who comes is not decided here but in VoxelLab/Modes.
+--
+-- Attributes of the workspace, set before the game starts:
+--   Auto       "Endless", "Endless:Hard" ...: this match begins by itself for whoever is there, without a menu; "Free": no
+--              session at all, everybody has a body and can be hurt; "Menu": nothing begins until somebody asks for it.
+--   PlainFloor true: a bare floor in place of the arena.
 
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -9,44 +14,35 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Lab = ServerStorage.VoxelLab
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
-local Config = require(ReplicatedStorage.VoxelCore.Config)
-local Kit = require(ReplicatedStorage.VoxelCore.Kit)
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Arena = require(Lab.Arena)
-local ArenaPlace = require(Lab.ArenaPlace)
+local Archetypes = require(Lab.AI.Archetypes)
+local Colosseum = require(Lab.Arenas.Colosseum)
+local Configure = require(Lab.Arenas.Configure)
+local Host = require(Lab.Modes.Host)
+local Scene = require(Lab.Modes.Scene)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
-local Archetypes = require(Lab.AI.Archetypes)
-local Director = require(Lab.AI.Director)
-local Acts = require(Lab.Encounters.Acts)
-local Encounters = require(Lab.Encounters.Encounters)
-local Gates = require(Lab.Encounters.Gates)
-local Places = require(Lab.Encounters.Places)
 
 local CENTER = CFrame.new(0, 20, 120) -- of the arena, on the ground; clear of the labs
-local RESPAWN = 8 -- of the dummies in automated tests
-local ABYSS = 40 -- studs under the middle of the arena at which somebody is out of the game
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
-
-local INSIDE, STEP_IN = 4, 9 -- studs beyond its threshold at which somebody is through a gate, and to which they walk
-local BARS = 3.5 -- studs behind it at which they wait for the bars to rise
-local GIANT = 2 -- Kit.weight of a body that goes through barricades instead of round them, as ArenaPlace has it
+local AUTO = "Endless" -- as long as there is no menu; then "Menu"
 
 Players.CharacterAutoLoads = false
 
 -- Automated multiplayer tests bring dummies whose behaviour is the same every time, and want a floor with nothing on it.
--- For everything else the attribute PlainFloor of the workspace, set before the game starts, gives the same floor.
-local testing, calm = false, false
-if RunService:IsStudio() then
-	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
-	testing = type(args) == "table" and args.combat ~= nil and not args.opponents
-end
+local args: any = if RunService:IsStudio() then (game:GetService("StudioTestService") :: any):GetTestArgs() else nil
+args = if type(args) == "table" then args else {}
+local testing = args.combat ~= nil and not args.opponents
 local plain = testing or workspace:GetAttribute("PlainFloor") == true
+local asked: any = workspace:GetAttribute("Auto")
+local auto: string = if testing then "Free" elseif args.combat then "Endless" elseif type(asked) == "string" then asked else AUTO
 
+-- What everybody gets to see ---------------------------------------------------------------------------------------
 local folder = Instance.new("Folder")
 folder.Name = Protocol.PIECES[1]
 folder.Parent = workspace
-local place: ArenaPlace.Place? = nil
 if plain then
 	local floor = Instance.new("Part")
 	floor.Name = "Floor"
@@ -77,31 +73,18 @@ local intentRemote: RemoteEvent = remote("RemoteEvent", "Intent")
 local helloRemote: RemoteEvent = remote("RemoteEvent", "Hello")
 local worldRemote: RemoteEvent = remote("RemoteEvent", "World")
 local motionRemote: UnreliableRemoteEvent = remote("UnreliableRemoteEvent", "Motion")
+local sessionRemote: RemoteEvent = remote("RemoteEvent", SessionModel.REMOTE)
 net.Parent = ReplicatedStorage
 
 -- Studio traffic control: args.combat = false runs no game at all, only the measurement of what Studio itself sends.
-if RunService:IsStudio() then
-	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
-	if type(args) == "table" and args.combat == false then
-		(require :: any)(ServerStorage.UnitTest.Multiplayer)(nil, nil, args)
-		return
-	end
+if args.combat == false then
+	(require :: any)(ServerStorage.UnitTest.Multiplayer)(nil, nil, args)
+	return
 end
 
+-- The parts of the game --------------------------------------------------------------------------------------------
 PlayerBinding.setupCollisions()
-if not plain then
-	place = ArenaPlace.build(CENTER, folder, { group = PlayerBinding.VOXEL_GROUP })
-end
--- The first use of a kit takes a good part of a second; not in the middle of a fight.
-local function prepare(kit: string)
-	Kit.get(kit).build(1, Config.BaseVoxelSize, Config.VoxelDurability)
-end
-prepare("Player")
-
 local arena: any = Arena.new(structures, { hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })
-if place then
-	table.insert(arena.walls, place.loose) -- splinters stop neither blades nor eyes
-end
 local replicator = Replicator.new({
 	send = function(client: any, payload: buffer)
 		worldRemote:FireClient(client, payload)
@@ -113,14 +96,46 @@ local replicator = Replicator.new({
 	return workspace:GetServerTimeNow()
 end)
 
+local binding: PlayerBinding.PlayerBinding
+local scene = Scene.new({
+	arena = arena, center = CENTER, folder = folder, net = net, group = PlayerBinding.VOXEL_GROUP,
+	fence = PlayerBinding.FENCE_GROUP,
+	isPlayer = function(f: any): boolean
+		return binding.byId[f.id] ~= nil
+	end,
+	awake = function(f: any): boolean
+		return binding:awake(f, os.clock())
+	end,
+})
+if not plain then
+	scene:build(Configure.of(Colosseum))
+end
+Scene.warm("Player")
+
+local host: Host.Host? = nil
+if auto ~= "Free" then
+	local mode, difficulty = string.match(auto, "^(%a+):?(%a*)$")
+	host = Host.new({
+		arena = arena, scene = scene, net = net, remote = sessionRemote,
+		auto = if SessionModel.mode(mode) then { kind = "open", mode = mode, difficulty = if difficulty ~= "" then difficulty else nil } else nil,
+	})
+	task.spawn(function()
+		for _, archetype in Archetypes do
+			task.wait(0.3)
+			Scene.warm(archetype.kit)
+		end
+	end)
+end
+
 local groundRay = RaycastParams.new()
 groundRay.FilterType = Enum.RaycastFilterType.Exclude
 groundRay.RespectCanCollide = true
 local function groundAt(position: Vector3): number?
 	-- Bodies, fragments, dropped weapons and capsules are not ground.
 	local ignore: { Instance } = { arena.world.folder, arena.world.hidden }
-	if place then
-		table.insert(ignore, place.loose)
+	local loose = scene:loose()
+	if loose then
+		table.insert(ignore, loose)
 	end
 	for _, player in Players:GetPlayers() do
 		if player.Character then
@@ -132,50 +147,27 @@ local function groundAt(position: Vector3): number?
 	return if hit then hit.Position.Y else nil
 end
 
--- Where players and opponents enter: at the parts the arena has for it, else on two circles. gate: only those behind it.
-local function placesOf(tag: string, radius: number, count: number, turn: number, gate: number?): { Places.Place }
-	local out: { Places.Place } = {}
-	for _, part in CollectionService:GetTagged(tag) do
-		if part:IsA("BasePart") and part:IsDescendantOf(workspace) and (gate == nil or part:GetAttribute(Places.GATE) == gate) then
-			local flat = part.CFrame.LookVector * Vector3.new(1, 0, 1)
-			local foot = part.CFrame.Position - Vector3.yAxis * (part.Size.Y / 2)
-			table.insert(out, {
-				frame = CFrame.lookAlong(foot, if flat.Magnitude > 0.1 then flat else Vector3.zAxis), large = part:GetAttribute(Places.LARGE) == true,
-			})
-		end
-	end
-	return if #out > 0 then out else Places.ring(CENTER, radius, count, turn)
-end
-
-local encounters: Encounters.Encounters? = nil
-local binding: PlayerBinding.PlayerBinding
-
--- Where the fighters stand that `of` picks.
-local function standing(of: (f: any) -> boolean): { Vector3 }
-	local out: { Vector3 } = {}
-	for _, f in arena.fighters do
-		if f.status.alive and of(f) then
-			table.insert(out, f.character.now.frame.Position)
-		end
-	end
-	return out
-end
-local function isPlayer(f: any): boolean
-	return binding.byId[f.id] ~= nil
-end
-local function isOpponent(f: any): boolean
-	return not isPlayer(f)
-end
-
 binding = PlayerBinding.new({
 	arena = arena, replicator = replicator, kit = "Player", loadout = LOADOUT, groundAt = groundAt,
-	spawnFrame = function()
-		return Places.choose(placesOf(Places.PLAYER, 30, 12, 0), standing(isOpponent), standing(isPlayer))
+	spawnFrame = function(): CFrame
+		return scene:start()
 	end,
-	returns = function(fallen: number): boolean
-		return if encounters then encounters:returns(fallen) else fallen >= PlayerBinding.RESPAWN
+	holds = function(at: Vector3): boolean
+		return scene:holds(at)
 	end,
+	body = if host then function(player: Player): boolean
+		return (host :: Host.Host):body(player)
+	end else nil,
+	returns = if host then function(fallen: number, player: Player): boolean
+		return (host :: Host.Host):returns(fallen, player)
+	end else nil,
+	stance = if host then function(player: Player): (string?, boolean)
+		return (host :: Host.Host):stance(player)
+	end else nil,
 })
+if host then
+	host.binding = binding
+end
 
 arena.listener = {
 	dropped = function(f: any, model: Model)
@@ -189,230 +181,27 @@ arena.listener = {
 	end,
 	damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?)
 		replicator:damaged(f, cells, velocity, by)
+		scene:damaged(f, by)
+		if host then
+			host:damaged(f, by)
+		end
+	end,
+	died = function(f: any, _: string, by: any?)
+		if host then
+			host:died(f, by)
+		end
 	end,
 	shove = function(f: any, velocity: Vector3)
 		binding:shove(f, velocity)
 	end,
 	impact = function(e: any)
 		replicator:impact(e)
-		if place then
-			place:struck(e)
-		end
+		scene:struck(e)
 	end,
 	vitals = function(f: any)
 		replicator:vitals(f)
 	end,
 }
-
--- Opponents ----------------------------------------------------------------------------------------------------
-local FLAT = Vector3.new(1, 0, 1)
-local director = Director.new(arena, {
-	isTarget = function(f: any): boolean
-		return binding:awake(f, os.clock())
-	end,
-	within = if place then function(at: Vector3): boolean
-		return ((at - CENTER.Position) * FLAT).Magnitude < (place :: ArenaPlace.Place).radius
-	end else nil,
-	through = if place then function(f: any): { Instance }
-		local out: { Instance } = {}
-		if (f.character.kit.weight or 1) >= GIANT then
-			for _, b in (place :: ArenaPlace.Place).barricades do
-				if b.model then
-					table.insert(out, b.model)
-				end
-			end
-		end
-		return out
-	end else nil,
-	rouse = place ~= nil,
-})
-
--- Gates --------------------------------------------------------------------------------------------------------
-local gates: Gates.Gates? = nil
-if place then
-	local at = place
-	local frames: { CFrame } = {}
-	for i, gate in at.gates do
-		frames[i] = gate.frame
-	end
-	gates = Gates.new({
-		frames = frames,
-		open = function(i: number)
-			at:open(i)
-		end,
-		close = function(i: number)
-			at:close(i)
-		end,
-		tell = function(called: { number })
-			for i = 1, #frames do -- where the clients point to
-				local gate = called[i]
-				net:SetAttribute(`Gate{i}`, if gate then frames[gate].Position else nil)
-			end
-		end,
-	})
-end
--- Players as a gate is chosen for them.
-local function eyes(): { CFrame }
-	local out: { CFrame } = {}
-	for _, f in arena.fighters do
-		if f.status.alive and isPlayer(f) then
-			table.insert(out, f.character.now.frame)
-		end
-	end
-	return out
-end
--- How many still have to come out of each gate.
-local function waiting(): { [number]: number }
-	local out: { [number]: number } = {}
-	for _, o in director.opponents do
-		if o.entrance and o.fighter and o.fighter.status.alive then
-			local gate = (o.entrance :: any).gate
-			out[gate] = (out[gate] or 0) + 1
-		end
-	end
-	return out
-end
-
-type Dummy = { fighter: any, make: () -> any, respawnAt: number? }
-local dummies: { Dummy } = {}
-local walked, waited = 0, 0
-
-local sweeping = false -- what lies about is being taken away
-local function sweep()
-	local world, most = arena.world, 4 -- a few at a time: neither a jerk nor an empty floor from one frame to the next
-	for i = #world.structures, 1, -1 do
-		local s = world.structures[i]
-		if s.isFragment and most > 0 then
-			most -= 1
-			world:remove(s)
-		end
-	end
-	while most > 0 and #world.drops > 0 do
-		most -= 1;
-		(table.remove(world.drops) :: any).model:Destroy()
-	end
-	sweeping = most == 0
-end
-
-if not testing then
-	local introduction = false
-	encounters = Encounters.new({
-		exists = function(kind: string): boolean
-			return Archetypes[kind] ~= nil
-		end,
-		enter = function(kind: string): any
-			local large = (Kit.get(Archetypes[kind].kit).radius or 0) > 1.5
-			local gate = if gates then gates:next(eyes()) else nil
-			local frame = Places.choose(placesOf(Places.OPPONENT, 24, 8, 0.4, gate), standing(isPlayer), standing(isOpponent), large)
-			local entrance: any = nil
-			if place and gate then
-				local through = place.gates[gate]
-				entrance = {
-					gate = gate,
-					to = (through.frame * CFrame.new(through.frame:PointToObjectSpace(frame.Position).X, 0, -STEP_IN)).Position,
-					bars = function(): Vector3?
-						return if through.up
-							then (through.frame * CFrame.new(through.frame:PointToObjectSpace(frame.Position).X, 0, if large then BARS + 3 else BARS)).Position
-							else nil
-					end,
-					passes = function(): boolean
-						return through.up and not through.bar.CanCollide
-					end,
-					inside = function(at: Vector3): boolean
-						return through.frame:PointToObjectSpace(at).Z < -INSIDE
-					end,
-					runs = not introduction, -- the very first one walks in, to be looked at
-				}
-			end
-			return director:add({ kind = kind, frame = frame, entrance = entrance })
-		end,
-		call = if gates then function(fight: any, kinds: { string }, round: number)
-			introduction = round == 0 and fight.act == 1 and fight.wave == 1;
-			(gates :: Gates.Gates):call(Gates.many(fight.act, round, #kinds), eyes())
-		end else nil,
-		begin = if gates then function()
-			(gates :: Gates.Gates):begin()
-		end else nil,
-		stands = function(o: any): boolean
-			local f = o.fighter
-			return f ~= nil and f.status.alive and f.character.now.frame.Position.Y > CENTER.Y - ABYSS
-		end,
-		leave = function(o: any)
-			director:remove(o)
-		end,
-		players = function(): (number, number)
-			return binding:count()
-		end,
-		mend = function()
-			binding:mend()
-			if place then
-				place:mend()
-			end
-		end,
-		clean = function()
-			sweeping = true
-			if gates then
-				gates:shut()
-			end
-		end,
-		tell = function(state: Encounters.State)
-			local fight = state.fight
-			for name, value in {
-				Phase = state.phase, Title = fight.title, Wave = fight.wave, Waves = fight.waves, Left = state.left, Kinds = table.concat(state.kinds, ","),
-				Boss = fight.boss, Return = Encounters.RETURN, Until = if state.seconds then workspace:GetServerTimeNow() + state.seconds else 0,
-			} :: { [string]: any } do
-				net:SetAttribute(name, value)
-			end
-		end,
-	})
-	task.spawn(function()
-		for _, kind in Acts.kinds(Acts.LIST) do
-			if Archetypes[kind] then
-				task.wait(0.3)
-				prepare(Archetypes[kind].kit)
-			end
-		end
-	end)
-else
-	local function dummy(offset: CFrame, weapon: string?, drive: ((dt: number) -> CFrame)?)
-		local function make(): any
-			local f = arena:spawn({ kitName = "Player", frame = CENTER * offset, weapon = weapon })
-			if drive then
-				f.character.drive = drive
-			end
-			return f
-		end
-		table.insert(dummies, { fighter = make(), make = make, respawnAt = nil })
-	end
-	dummy(CFrame.new(-8, 0, -6), nil, nil) -- idle
-	dummy(CFrame.new(0, 0, -12), nil, function(dt: number) -- walks a line
-		walked += dt * 6
-		local span = 16
-		local u = walked % (2 * span)
-		local outward = u < span
-		local x = (if outward then u else 2 * span - u) - span / 2
-		return CENTER * CFrame.new(x, 0, -12) * CFrame.Angles(0, if outward then -math.pi / 2 else math.pi / 2, 0)
-	end)
-	dummy(CFrame.new(8, 0, -6) * CFrame.Angles(0, math.pi, 0), "Longsword", nil) -- swings
-end
-
-local function stepDummies(dt: number, now: number)
-	waited += dt
-	if waited >= 1.5 then
-		waited = 0
-		arena:request(dummies[3].fighter, { kind = "Attack", move = "Slash", pitch = 0 }, 0)
-	end
-	for _, d in dummies do
-		if not d.fighter.status.alive then
-			if not d.respawnAt then
-				d.respawnAt = now + RESPAWN
-			elseif now >= d.respawnAt then
-				arena:remove(d.fighter)
-				d.fighter, d.respawnAt = d.make(), nil
-			end
-		end
-	end
-end
 
 -- Remotes ------------------------------------------------------------------------------------------------------
 local guard = RequestGuard.new()
@@ -428,6 +217,9 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
 	if ok and intent.kind == "Attack" then
 		binding:struck(player, os.clock())
+		if host then
+			host:struck(player)
+		end
 	end
 	-- Only what a client shows before it is told needs a no.
 	if not ok and (intent.kind == "Attack" or intent.kind == "Roll") then
@@ -437,16 +229,31 @@ end)
 helloRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if Protocol.decodeHello(payload) == Protocol.VERSION then
 		replicator:ready(player)
+		if host then
+			host:hears(player)
+		end
 	end
 	local id = Protocol.decodeSeen(payload)
 	if id then
 		binding:seen(player, id, os.clock())
 	end
 end)
+sessionRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
+	if host then
+		host:asked(player, payload, os.clock())
+	end
+end)
 Players.PlayerRemoving:Connect(function(player)
 	guard:forget(player)
+	if host then
+		host:forget(player)
+	end
 end)
 binding:start()
+
+-- Tests --------------------------------------------------------------------------------------------------------
+local dummies: ((dt: number, now: number) -> ())? = if testing then (require :: any)(ServerStorage.UnitTest.Dummies)(arena, CENTER) else nil
+local calm = false -- the opponents are held by the probe
 
 -- Studio only: game.ServerStorage.CombatProbe:Invoke(seconds) reports what every client receives and shows.
 if RunService:IsStudio() then
@@ -456,7 +263,7 @@ if RunService:IsStudio() then
 		local Probe = (require :: any)(Lab.Net.Probe)
 		if what == "calm" then
 			calm = not calm
-			for _, o in director.opponents do
+			for _, o in scene.director.opponents do
 				if o.legs then
 					o.legs:steer(Vector3.zero, nil)
 				end
@@ -469,34 +276,20 @@ if RunService:IsStudio() then
 		return if what == "cut" then Probe.cut(arena, id, bone) else Probe.run(arena, what)
 	end
 	probe.Parent = ServerStorage
-
-	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
-	if type(args) == "table" and args.combat then
+	if args.combat then
 		task.spawn((require :: any)(ServerStorage.UnitTest.Multiplayer), arena, binding, args)
 	end
 end
 
 RunService.Heartbeat:Connect(function(dt: number)
 	local now = os.clock()
-	if encounters then
-		encounters:step(dt)
+	if host then
+		host:step(dt)
 	end
-	if calm then
-		-- the opponents are held by the probe
-	elseif testing then
-		stepDummies(dt, now)
-	else
-		director:step(dt)
+	if dummies then
+		dummies(dt, now)
 	end
-	if sweeping then
-		sweep()
-	end
-	if gates then
-		gates:step(waiting())
-	end
-	if place then
-		place:step(dt, arena.fighters) -- before the bodies move: whoever charges is not held up by what they break
-	end
+	scene:step(dt, calm) -- before the bodies move: whoever charges is not held up by what they break
 	arena:step(dt)
 	binding:step(now)
 	replicator:mark(structures, arena.world.structures)

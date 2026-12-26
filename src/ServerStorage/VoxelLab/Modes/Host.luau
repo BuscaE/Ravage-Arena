@@ -1,0 +1,258 @@
+--!strict
+-- The session in the real world: tells it who is here, carries out what it decides, writes for the clients what it says, and
+-- takes their asks. All decisions are in Session and the courses; here is only what joins them to players, arena and remotes.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Lab = script.Parent.Parent
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
+local Colosseum = require(Lab.Arenas.Colosseum)
+local Configure = require(Lab.Arenas.Configure)
+local Acts = require(Lab.Encounters.Acts)
+local Encounters = require(Lab.Encounters.Encounters)
+local PlayerBinding = require(Lab.Net.PlayerBinding)
+local Course = require(script.Parent.Course)
+local Endless = require(script.Parent.Endless)
+local Scene = require(script.Parent.Scene)
+local Session = require(script.Parent.Session)
+
+export type Options = {
+	arena: any, scene: Scene.Scene, net: Instance, remote: RemoteEvent,
+	auto: SessionModel.Ask?, -- see Session.new
+}
+type Asker = { tokens: number, at: number }
+type Fields = {
+	options: Options, binding: PlayerBinding.PlayerBinding, session: Session.Session,
+	heard: { [Player]: boolean }, askers: { [Player]: Asker }, told: { [string]: any },
+	used: boolean, -- the arena that stands has seen a match
+	changing: boolean, -- another one is being built
+}
+
+local Host = {}
+Host.__index = Host
+export type Host = typeof(setmetatable({} :: Fields, Host))
+
+local RATE, BURST = 4, 8 -- asks per second of one client
+
+local function describe(o: any): string
+	local f = o.fighter
+	return if f then `{o.spawn.kind} at {f.character.now.frame.Position}` else o.spawn.kind
+end
+
+-- The arena -------------------------------------------------------------------------------------------------------
+-- The arena for this match, and in a run for this wave.
+local function configuration(_: Host, _: SessionModel.Match, _: number): any
+	return Configure.of(Colosseum)
+end
+
+-- Goes over to the arena that has been prepared, as soon as it stands. Whoever is in the match enters it anew.
+local function changed(self: Host): boolean
+	local scene = self.options.scene
+	if not self.changing then
+		return true
+	elseif not scene:ready() then
+		return false
+	end
+	self.changing = false
+	scene:swap()
+	for player in self.binding.bound do
+		if self.binding:standing(player) then
+			self.binding:respawn(player)
+		end
+	end
+	return true
+end
+
+local function change(self: Host, match: SessionModel.Match, wave: number)
+	if self.options.scene.place then -- else there is only a floor
+		self.changing = true
+		self.options.scene:prepare(configuration(self, match, wave))
+	end
+end
+
+-- Courses ------------------------------------------------------------------------------------------------------------
+local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Course.Course
+	local scene = self.options.scene
+	local ground: Endless.Ground = {
+		next = Acts.source(Scene.exists),
+		enter = function(comer: Encounters.Comer): any
+			return scene:enter(comer)
+		end,
+		stands = function(o: any): boolean
+			return scene:stands(o)
+		end,
+		leave = function(o: any)
+			scene:leave(o)
+		end,
+		mend = function()
+			self.binding:mend()
+			scene:mend()
+		end,
+		clean = function()
+			scene:clean()
+		end,
+		call = if scene.gates then function(fight: Encounters.Fight)
+			scene:call(fight)
+		end else nil,
+		begin = function(fight: Encounters.Fight)
+			scene:begin(fight)
+		end,
+		mood = function(o: any): Encounters.Mood
+			return scene:mood(o)
+		end,
+		bring = function(o: any): any
+			return scene:bring(o)
+		end,
+		move = function(wave: number)
+			change(self, match, wave)
+		end,
+		moved = function(): boolean
+			return changed(self)
+		end,
+		report = function(o: any, what: string)
+			warn(`[Endless] {describe(o)} {what}`)
+		end,
+	}
+	return Endless.new(io, ground) :: any
+end
+
+-- Session ------------------------------------------------------------------------------------------------------------
+local function people(self: Host): { Session.Someone }
+	local out: { Session.Someone } = {}
+	for i, player in Players:GetPlayers() do
+		local fighter = self.binding:fighterOf(player)
+		out[i] = {
+			id = player.UserId, name = player.DisplayName, loaded = self.heard[player] == true and self.binding:loaded(player),
+			fighter = if fighter then fighter.id else 0, alive = fighter ~= nil and fighter.status.alive,
+		}
+	end
+	return out
+end
+
+local function tell(self: Host, state: SessionModel.State)
+	for name, value in SessionModel.write(state) do
+		if self.told[name] ~= value then
+			self.told[name] = value
+			self.options.net:SetAttribute(name, value)
+		end
+	end
+end
+
+function Host.new(options: Options): Host
+	local self: Host = setmetatable({
+		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, used = false, changing = false,
+	} :: Fields, Host)
+	self.session = Session.new({
+		now = function(): number
+			return workspace:GetServerTimeNow()
+		end,
+		people = function(): { Session.Someone }
+			return people(self)
+		end,
+		tell = function(state: SessionModel.State)
+			tell(self, state)
+		end,
+		choices = function(): { SessionModel.Choice }
+			return {}
+		end,
+		build = function(match: SessionModel.Match)
+			if self.used then
+				change(self, match, 1)
+			end
+			self.used = true
+		end,
+		built = function(): boolean
+			return changed(self)
+		end,
+		arena = function(): (string, string)
+			local place = options.scene.place
+			return if place then place.configuration.arena else "", if place then place.configuration.title else ""
+		end,
+		course = function(match: SessionModel.Match, io: Course.Io): Course.Course
+			assert(match.mode == "Endless", "not there yet")
+			return endless(self, match, io)
+		end,
+		clean = function()
+			options.scene.director:clear()
+			options.scene:clean()
+			options.scene:mend()
+		end,
+		warn = function(text: string)
+			warn(`[Session] {text}`)
+		end,
+	}, options.auto)
+	return self
+end
+
+-- For PlayerBinding.Options.
+function Host.body(self: Host, player: Player): boolean
+	return self.session:body(player.UserId)
+end
+function Host.returns(self: Host, fallen: number, player: Player): boolean
+	return self.session:returns(player.UserId, fallen)
+end
+function Host.stance(self: Host, player: Player): (string?, boolean)
+	return self.session:stance(player.UserId)
+end
+
+-- What a client asks for. Whatever it sends costs it the same; who sends too much is not heard.
+function Host.asked(self: Host, player: Player, payload: unknown, now: number)
+	local a = self.askers[player] or { tokens = BURST, at = now }
+	self.askers[player] = a
+	a.tokens, a.at = math.min(BURST, a.tokens + (now - a.at) * RATE), now
+	if a.tokens < 1 then
+		return
+	end
+	a.tokens -= 1
+	local ask = SessionModel.ask(payload)
+	if ask then
+		local ok, why = self.session:ask(player.UserId, ask)
+		if not ok then
+			self.options.remote:FireClient(player, { refused = ask.kind, why = why })
+		end
+	end
+end
+
+-- Its client is running and listens.
+function Host.hears(self: Host, player: Player)
+	self.heard[player] = true
+end
+
+function Host.forget(self: Host, player: Player)
+	self.heard[player], self.askers[player] = nil, nil
+end
+
+-- For the arena's listener -------------------------------------------------------------------------------------------
+local function idOf(self: Host, fighter: any): number?
+	local b = if fighter then self.binding.byId[fighter.id] else nil
+	return if b then b.player.UserId else nil
+end
+
+function Host.damaged(self: Host, f: any, by: number?)
+	local b = if by then self.binding.byId[by] else nil
+	if b then
+		self.session:wounded(f, b.player.UserId)
+	end
+end
+
+function Host.died(self: Host, f: any, by: any?)
+	local kind: string? = nil
+	for _, o in self.options.scene.director.opponents do
+		if o.fighter == f then
+			kind = o.spawn.kind
+		end
+	end
+	self.session:fell(f, { player = idOf(self, f), kind = kind, by = idOf(self, by) })
+end
+
+-- This player has struck.
+function Host.struck(self: Host, player: Player)
+	self.session:struck(player.UserId)
+end
+
+function Host.step(self: Host, dt: number)
+	self.session:step(dt)
+end
+
+return Host

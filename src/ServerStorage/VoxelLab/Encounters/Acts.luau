@@ -7,6 +7,9 @@ export type Act = { title: string, waves: { { string } }, boss: { string } } -- 
 export type Fight = { act: number, title: string, wave: number, waves: number, kinds: { string }, boss: boolean, others: { string } }
 -- others: who comes along when more are wanted than are named
 
+local Encounters = require(script.Parent.Encounters)
+local Gates = require(script.Parent.Gates)
+
 local Acts = {}
 
 -- One question at a time (the roster in docs/ravage-plan.md), then two of them at once, then somebody who asks it louder.
@@ -32,6 +35,7 @@ Acts.LIST = {
 Acts.MORE = 0.75
 -- A great opponent is enough for two; then others come with it.
 Acts.BESIDE_BOSS = 0.34
+Acts.TOGETHER = 5 -- opponents that stand at the same time
 Acts.ROUNDS = 3 -- after so many times through all acts it does not get any harder
 
 -- Every kind that is named anywhere.
@@ -100,6 +104,22 @@ function Acts.muster(fight: Fight, players: number, round: number): { string }
 		table.insert(out, fight.others[(i - 1) % #fight.others + 1])
 	end
 	return out
+end
+
+-- The acts as a source of fights for Encounters, until Modes/Waves is there.
+function Acts.source(exists: (kind: string) -> boolean): Encounters.Source
+	local fights = Acts.fights(Acts.LIST, exists)
+	return function(wave: number, players: number): Encounters.Fight
+		local fight, round = fights[(wave - 1) % #fights + 1], (wave - 1) // #fights
+		local comers: { Encounters.Comer } = {}
+		for i, kind in Acts.muster(fight, players, round) do
+			comers[i] = { kind = kind }
+		end
+		return {
+			wave = wave, title = fight.title, comers = comers, boss = fight.boss, together = Acts.TOGETHER, last = fight.boss,
+			entrances = Gates.many(fight.act, round, #comers),
+		}
+	end
 end
 
 return Acts

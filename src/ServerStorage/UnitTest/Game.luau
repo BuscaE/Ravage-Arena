@@ -47,7 +47,7 @@ function Game.new(here, link)
 	local out, back = wire(up), wire(down)
 
 	local C
-	local player = { Name = "me", Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return up + down end }
+	local player = { Name = "me", DisplayName = "me", UserId = 1, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return up + down end }
 	local early = {} -- what the server says before the client script runs
 	local G = here.serve(function(remote, _, payload)
 		back.send(function()
