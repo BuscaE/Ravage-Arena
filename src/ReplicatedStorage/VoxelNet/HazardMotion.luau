@@ -15,7 +15,7 @@ export type Area = { at: CFrame, size: Vector3 }
 local HazardMotion = {}
 
 -- On the model of a danger. Attributes: Kind, Size, Since (nil: it rests), the Times by name, Heading (degrees, of what can go
--- several ways), Strength (0..1, of what has to be broken first), Gone (nothing is left of it).
+-- several ways), Strength (0..1, of what has to be broken first), Gone (when it was cleared away; nothing is left of it since).
 HazardMotion.TAG = "ArenaHazard"
 HazardMotion.ORDER = { "Warning", "Activation", "Active", "Deactivation", "Cooldown" } :: { State }
 HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fromRGB(30, 27, 30) -- the sign lit and at rest, in every arena
@@ -24,6 +24,7 @@ HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fr
 HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.5 }
 HazardMotion.EVER = 1e6 -- seconds; what is over once and for all
 
+local PLATE = 0.08 -- studs above the ground at which the plates of a sign lie, a little lower than its teeth (ArenaSign)
 local TICKS = 6 -- knocks in a warning, faster and faster
 
 local function lasts(times: Times, state: State): number
@@ -137,14 +138,15 @@ function HazardMotion.ticks(kind: string, times: Times, seconds: number): number
 	return if seconds < 0 or seconds >= from then 0 else 1 + math.floor(TICKS * (seconds / from) ^ 2)
 end
 
--- Four plates along the inner side of the rim of a danger, so and so wide: a frame, or, as they grow, the whole ground of it.
+-- The four plates of a sign, grown from its rim by so many studs; they meet at half its shorter side. `at` is the middle of a plate.
 function HazardMotion.rim(size: Vector3, wide: number): { Area }
-	local x, z = math.min(wide, size.X / 2), math.min(wide, size.Z / 2)
+	local x, z = math.clamp(wide, 0.05, size.X / 2), math.clamp(wide, 0.05, size.Z / 2)
+	local long = math.max(0.05, size.Z - 2 * z)
 	return {
-		{ at = CFrame.new(0, 0.06, -(size.Z - z) / 2), size = Vector3.new(size.X, 0.06, z) },
-		{ at = CFrame.new(0, 0.06, (size.Z - z) / 2), size = Vector3.new(size.X, 0.06, z) },
-		{ at = CFrame.new(-(size.X - x) / 2, 0.06, 0), size = Vector3.new(x, 0.06, math.max(0.05, size.Z - 2 * z)) },
-		{ at = CFrame.new((size.X - x) / 2, 0.06, 0), size = Vector3.new(x, 0.06, math.max(0.05, size.Z - 2 * z)) },
+		{ at = CFrame.new(0, PLATE, (z - size.Z) / 2), size = Vector3.new(size.X, 0.05, z) },
+		{ at = CFrame.new((x - size.X) / 2, PLATE, 0), size = Vector3.new(x, 0.05, long) },
+		{ at = CFrame.new(0, PLATE, (size.Z - z) / 2), size = Vector3.new(size.X, 0.05, z) },
+		{ at = CFrame.new((size.X - x) / 2, PLATE, 0), size = Vector3.new(x, 0.05, long) },
 	}
 end
 

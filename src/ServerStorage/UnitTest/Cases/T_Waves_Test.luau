@@ -1,0 +1,170 @@
+--!strict
+-- What comes in an endless run, over many seeds: it is never nothing, never the same idea twice in a row, never somebody
+-- too early, and nothing in it grows without end.
+
+local Lab = game:GetService("ServerStorage").VoxelLab
+local Archetypes = require(Lab.AI.Archetypes)
+local Personalities = require(Lab.AI.Personalities)
+local Difficulty = require(Lab.Modes.Difficulty)
+local Waves = require(Lab.Modes.Waves)
+
+local SEEDS, LAST = 25, 50
+
+local function names(fight: Waves.Fight): string
+	local out = {}
+	for _, c in fight.comers do
+		table.insert(out, `{c.kind}{if c.elite then "*" else ""}/{c.personality or "-"}/{string.format("%.3f", c.skill)}`)
+	end
+	return `{fight.title}: {table.concat(out, ", ")}`
+end
+
+local function price(fight: Waves.Fight): number
+	local sum = 0
+	for _, c in fight.comers do
+		sum += Waves.KINDS[c.kind].price * (if c.elite then 1.5 else 1)
+	end
+	return sum
+end
+
+local function each(see: (difficulty: string, seed: number, wave: number, source: Waves.Source) -> ())
+	for _, difficulty in Difficulty.ORDER do
+		for seed = 1, SEEDS do
+			local source = Waves.new(difficulty, seed)
+			for wave = 1, LAST do
+				see(difficulty, seed, wave, source)
+			end
+		end
+	end
+end
+
+return function(t: any)
+	local expect = t.expect
+	t.test("waves: never empty, only kinds that exist and may come, nothing beyond its limit", function()
+		local n = 0
+		each(function(difficulty, seed, wave, source)
+			local profile = Difficulty.all[difficulty]
+			for players = 1, 4 do
+				local f = source(wave, players)
+				local where = `{difficulty}, seed {seed}, wave {wave}, {players} players: {names(f)}`
+				n += 1
+				expect.truthy(#f.comers >= 1 and #f.comers <= 7 + 3 * (players - 1), where)
+				expect.truthy(f.together >= 1 and f.together <= 6, where)
+				expect.truthy(f.attackers >= 1 and f.attackers <= 2, where)
+				expect.truthy(f.entrances >= 1 and f.entrances <= 4, where)
+				for i, c in f.comers do
+					expect.truthy(Archetypes[c.kind], where)
+					expect.truthy(wave >= profile.unlock[c.kind], where)
+					expect.truthy(c.skill >= 0 and c.skill <= 1, where)
+					expect.truthy(c.personality == nil or Personalities.all[c.personality], where)
+				end
+				expect.equal(f.boss, Waves.KINDS[f.comers[1].kind].great == true, where)
+				expect.equal(f.last, wave % profile.rotate == 0, where)
+			end
+		end)
+		return `{n} fights`
+	end)
+
+	t.test("waves: no theme twice in a row, except where only one can come", function()
+		local again, n = 0, 0
+		each(function(difficulty, seed, wave, source)
+			if wave == 1 then return end
+			local f, before = source(wave, 1), source(wave - 1, 1)
+			n += 1
+			if f.theme == before.theme then
+				expect.truthy(wave <= 5, `{difficulty}, seed {seed}, wave {wave}: {f.theme} again`)
+				again += 1
+			end
+		end)
+		return `{again} of {n}, all in the first five waves`
+	end)
+
+	t.test("waves: the same run is the same however often it is asked, two runs are not", function()
+		local same, n = 0, 0
+		for _, difficulty in Difficulty.ORDER do
+			local first, other = Waves.new(difficulty, 7), Waves.new(difficulty, 8)
+			local jumped = Waves.new(difficulty, 7)
+			expect.equal(names(jumped(LAST, 1)), names(first(LAST, 1)), "a wave asked for without the ones before it")
+			for wave = 1, LAST do
+				local a = names(first(wave, 1))
+				expect.equal(names(first(wave, 1)), a, "asked twice")
+				expect.equal(names(Waves.new(difficulty, 7)(wave, 1)), a, "a new source of the same run")
+				local kinds = {}
+				for i, source in { first, other } do
+					local list = {}
+					for _, c in source(wave, 1).comers do table.insert(list, c.kind) end
+					kinds[i] = table.concat(list, " ")
+				end
+				n += 1
+				same += if kinds[1] == kinds[2] then 1 else 0
+			end
+		end
+		local report = string.format("%d of %d waves have the same company in two runs", same, n)
+		expect.truthy(same / n < 0.3, report)
+		return report
+	end)
+
+	t.test("waves: more players, the same idea and more of it", function()
+		local sums, n = { 0, 0, 0, 0 }, 0
+		each(function(difficulty, seed, wave, source)
+			local one = source(wave, 1)
+			n += 1
+			for players = 1, 4 do
+				local f = source(wave, players)
+				expect.equal(f.title, one.title, `{difficulty}, seed {seed}, wave {wave}`)
+				expect.truthy(f.together >= one.together, "stand at once")
+				sums[players] += price(f)
+			end
+		end)
+		local report = string.format("worth %.1f, %.1f, %.1f and %.1f on average", sums[1] / n, sums[2] / n, sums[3] / n, sums[4] / n)
+		expect.truthy(sums[2] > sums[1] * 1.3 and sums[3] > sums[2] * 1.1 and sums[4] > sums[3] * 1.05, report)
+		return report
+	end)
+
+	t.test("waves: every kind that may come is introduced in time, great opponents every five waves", function()
+		local worst = 0
+		for _, difficulty in Difficulty.ORDER do
+			local profile = Difficulty.all[difficulty]
+			for seed = 1, SEEDS do
+				local source, met = Waves.new(difficulty, seed), {} :: { [string]: number }
+				local greats = {}
+				for wave = 1, LAST do
+					local f = source(wave, 1)
+					for _, c in f.comers do met[c.kind] = met[c.kind] or wave end
+					if f.boss then table.insert(greats, wave) end
+				end
+				for kind, first in profile.unlock do
+					if Archetypes[kind] then
+						local late = (met[kind] or math.huge) - first
+						worst = math.max(worst, late)
+						expect.truthy(late <= 6, `{difficulty}, seed {seed}: {kind} may come from wave {first} on and came in wave {met[kind]}`)
+					end
+				end
+				for i = 2, #greats do expect.equal(greats[i] - greats[i - 1], 5, `{difficulty}, seed {seed}`) end
+				expect.truthy(#greats >= 7, `{difficulty}: {#greats} great opponents`)
+			end
+		end
+		return `at most {worst} waves late`
+	end)
+
+	t.test("difficulty: each is harder than the one before, everything grows and everything stops", function()
+		local before: Difficulty.Profile? = nil
+		for _, name in Difficulty.ORDER do
+			local p = Difficulty.all[name]
+			for _, key in { "purse", "skill", "elite", "together", "attackers", "danger" } do
+				local rises = (p :: any)[key]
+				for wave = 1, 100 do
+					expect.truthy(rises(wave + 1) >= rises(wave), `{name}: {key} falls after wave {wave}`)
+					if before then
+						expect.truthy(rises(wave) >= (before :: any)[key](wave) - 1e-9, `{name}: {key} is lower than in the easier one in wave {wave}`)
+					end
+				end
+				expect.equal(rises(1000), rises(200), `{name}: {key} never stops`)
+			end
+			expect.truthy(p.skill(1000) <= 1 and p.danger(1000) <= 1 and p.together(1000) <= 6 and p.elite(1000) < 1, name)
+			for kind, first in p.unlock do
+				if before then expect.truthy(first <= before.unlock[kind], `{name}: {kind} comes later than in the easier one`) end
+			end
+			before = p
+		end
+	end)
+end

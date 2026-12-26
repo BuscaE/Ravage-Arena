@@ -366,7 +366,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 				continue
 			end
 
-			local worst, compared = 0, 0
+			local worst, compared, where = 0, 0, ""
 			for _, f in arena.fighters do
 				local shown = reply.fighters[tostring(f.id)]
 				local t = track[f.id]
@@ -383,12 +383,17 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 					local bone, p = buffer.readu8(grid.bone, idx), grid:center(idx)
 					local mine = corner * (poses[bone] or CFrame.identity) * p
 					local theirs = shown.corner * (shown.poses[tostring(bone)] or CFrame.identity) * p
-					worst = math.max(worst, (mine - theirs).Magnitude)
+					local apart = (mine - theirs).Magnitude
+					if apart > worst then
+						worst = apart
+						where = string.format("%s of %s %s, clocks %.2f s apart", f.character.rig.bones[bone].name, if shown.own then "the own body," else "somebody else,",
+							f.character.now.weapon or "unarmed", math.abs(f.character.now.time - (shown.clock or 0)))
+					end
 				end
 				compared += 1
 			end
 			check(`{label}: {player.Name} pose of standing fighters`, compared > 0 and worst <= POSE_LIMIT,
-				string.format("max %.3f studs over %d fighters (limit %.2f)", worst, compared, POSE_LIMIT))
+				string.format("max %.3f studs over %d fighters (limit %.2f): %s", worst, compared, POSE_LIMIT, where))
 			for _, message in reply.errors do
 				check(`{label}: no error on {player.Name}`, false, message)
 			end

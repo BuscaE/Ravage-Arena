@@ -68,4 +68,58 @@ return function(t)
 		director:clear(); arena:clear(); folder:Destroy()
 		return report
 	end)
+
+	t.test("safe: nobody strikes at whom his blows would go past, and everybody does again afterwards", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local arena: any = Arena.new(folder, {})
+		local blows = { 0, 0 }
+		local player = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.identity, weapon = "Longsword", safe = true })
+		local director: any = Director.new(arena, { seed = 1, rouse = true, visible = function() return true end, onRequest = function(_, intent, ok)
+			if ok and intent.kind == "Attack" then blows[if player.safe then 1 else 2] += 1 end
+		end })
+		director:add({ kind = "Raider", frame = CFrame.lookAt(Vector3.new(0, 0, 8), Vector3.zero) })
+		for step = 1, 16 * 60 do
+			if step == 6 * 60 then player.safe = false end
+			director:step(1 / 60)
+			arena:step(1 / 60)
+		end
+		director:clear(); arena:clear(); folder:Destroy()
+		local report = string.format("%d blows in 6 s while safe, %d in the 10 s after", blows[1], blows[2])
+		expect.truthy(blows[1] == 0 and blows[2] >= 2, report)
+		return report
+	end)
+
+	-- Somebody waits right inside the gate: who comes in must not turn the gateway into the arena.
+	for kind, deep in { Ravager = 13, Raider = 8 } do
+		t.test(`gate: a {kind} comes well out of it before it stays anywhere`, function()
+			local folder = Instance.new("Folder")
+			folder.Parent = workspace
+			local arena: any = Arena.new(folder, {})
+			local director: any = Director.new(arena, { seed = 2, visible = function() return true end })
+			local foe = director:add({ kind = kind, frame = CFrame.new(0, 0, 8), entrance = {
+				to = Vector3.new(0, 0, -4), bars = function() return nil end, passes = function() return true end,
+				inside = function(at: Vector3) return at.Z < 0 end,
+			} })
+			-- beside a monster's way, near enough to be struck; a man meets somebody who gives ground
+			local target = arena:spawn({ kitName = "Player", frame = CFrame.new(if kind == "Ravager" then 4.5 else 0, 0, -9), weapon = "Longsword" })
+			target.character.drive = function(dt)
+				local here, them = target.character.now.frame.Position, foe.fighter.character.now.frame.Position
+				local to = (them - here) * Vector3.new(1, 0, 1)
+				local at = if kind == "Raider" and to.Magnitude < 9 then here - to.Unit * 8 * dt else here
+				return CFrame.lookAt(at, at + to.Unit)
+			end
+			local clock, out = 0, nil :: number?
+			while clock < 8 and not out do
+				clock += 1 / 60
+				director:step(1 / 60)
+				arena:step(1 / 60)
+				if -foe.fighter.character.now.frame.Position.Z >= deep then out = clock end
+			end
+			local at = -foe.fighter.character.now.frame.Position.Z
+			director:clear(); arena:clear(); folder:Destroy()
+			expect.truthy(out, string.format("after %.0f s only %.1f studs from the threshold", clock, at))
+			return string.format("%.0f studs out after %.1f s", deep, out :: number)
+		end)
+	end
 end

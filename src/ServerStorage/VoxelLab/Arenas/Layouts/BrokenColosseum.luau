@@ -15,18 +15,18 @@ local obstacles: { Schema.Obstacle } = Draw.turned({
 	{ piece = "FallingPillar", at = CFrame.new(19.2, 0, 19.2), id = "Column" },
 	{ piece = "FallingPillar", at = CFrame.new(19.2, 0, -19.2), id = "Other" },
 	{ piece = "LyingColumn", at = CFrame.new(10.8, 0, 29.5) * LONG }, -- beside the way out of the gate: a chamber behind it
-	{ piece = "LyingColumn", at = CFrame.new(41.2, 0, -15.4) * LONG * CFrame.Angles(0, math.rad(5), 0) }, -- along the wall: a corridor
+	{ piece = "LyingColumn", at = CFrame.new(41.2, 0, -15.8) * LONG * CFrame.Angles(0, math.rad(5), 0) }, -- along the wall: a corridor
 	{ piece = "Stump", at = CFrame.new(27.5, 0, 9) },
 	{ piece = "Stump", at = CFrame.new(10.5, 0, -26.5) * CFrame.Angles(0, 0.4, 0) },
-	{ piece = "Rubble", at = CFrame.new(25.5, 0, 36) * CFrame.Angles(0, 0.5, 0) },
-	{ piece = "Rubble", at = CFrame.new(26, 0, -26) * CFrame.Angles(0, -0.7, 0) }, -- before the side door
+	{ piece = "Rubble", at = CFrame.new(26, 0, 37.5) * CFrame.Angles(0, 0.3, 0) },
+	{ piece = "Rubble", at = CFrame.new(26.6, 0, -26.6) * CFrame.Angles(0, -0.785, 0) }, -- before the side door
 	{ piece = "Brazier", at = CFrame.new(-10.5, 0, 45) },
 } :: { Schema.Obstacle }, 2)
 
 local SPIKES, COLUMN = Vector3.new(8, 2.6, 8), Vector3.new(5.4, 16.2, 5.4)
 -- Eight places in the belt, where whoever leaves the open looks for cover.
 local belt: { Schema.Trap } = Draw.turned({
-	{ id = "Door", kind = "Spikes", at = CFrame.new(26.2, 0, 26.2), size = SPIKES, turn = 0 },
+	{ id = "Door", kind = "Spikes", at = CFrame.new(26.1, 0, 26.1), size = SPIKES, turn = 0 },
 	{ id = "Wall", kind = "Spikes", at = CFrame.new(41, 0, 11.5), size = SPIKES, turn = 0.5 },
 	{ id = "Way", kind = "Spikes", at = CFrame.new(29, 0, -8.5), size = SPIKES, turn = 0.25 },
 	{ id = "Stump", kind = "Spikes", at = CFrame.new(11.2, 0, -35.5), size = SPIKES, turn = 0.75 },

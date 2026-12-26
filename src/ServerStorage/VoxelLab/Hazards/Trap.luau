@@ -52,6 +52,7 @@ type Fields = {
 	gone: boolean, -- it has happened and is no more
 	under: any?, -- a trap that fell on this one; as long as it lies there, nothing comes out of the ground here
 	met: { [any]: boolean }, -- bodies it has harmed in this round
+	asked: { [any]: number }, -- when it was last asked whether it meets a body
 	heading: number?, strength: number, by: any?, -- which way it goes (degrees), what is left to break, who set it off
 	stop: (() -> ())?, -- ends what it does in the arena
 }
@@ -65,6 +66,7 @@ for i, state in HazardMotion.ORDER do
 	RANK[state] = i
 end
 
+local ASK, LIMB = 0.1 - 1e-3, 1 -- seconds; studs that a foot can be out beyond a body's radius
 Trap.LEAST = 1 -- seconds of warning, whatever the data say
 Trap.NOTICE = 0.35 -- seconds until a player who sees it moves
 Trap.CALM = 4 -- seconds after the traps were woken before the first of them warns
@@ -96,7 +98,7 @@ function Trap.new(site: Schema.Trap, kind: Kind, center: CFrame, now: number): T
 	times.Warning = math.max(times.Warning, Trap.LEAST, least - (HazardMotion.harms(kind.name, times) - times.Warning))
 	local self: Trap = setmetatable({
 		id = site.id, of = site.of, kind = kind, at = center * site.at, size = site.size, times = times, idle = idle, when = set.when or kind.when, set = set,
-		state = "Idle" :: State, since = now, began = nil, next = now, round = 0, asleep = false, gone = false, under = nil, met = {},
+		state = "Idle" :: State, since = now, began = nil, next = now, round = 0, asleep = false, gone = false, under = nil, met = {}, asked = {},
 		heading = nil, strength = 1, by = nil, stop = nil,
 	} :: Fields, Trap)
 	self:wake(now, site.turn)
@@ -124,7 +126,7 @@ function Trap.arm(self: Trap, now: number, by: any?): boolean
 	if self.began or self.asleep or self.gone or (self.under and self.under.began) or (now < self.next and self.when ~= "Struck") then
 		return false
 	end
-	self.began, self.by, self.met, self.stop = now, by, {}, nil
+	self.began, self.by, self.met, self.asked, self.stop = now, by, {}, {}, nil
 	self.round += 1
 	return true
 end
@@ -162,7 +164,7 @@ function Trap.mend(self: Trap, now: number): boolean
 	local hurt = self.strength < 1 and not self.began
 	if hurt then
 		self.strength = 1
-	elseif self.kind.once and self.began and self.state == "Deactivation" then
+	elseif self.kind.once and self.began and (self.state == "Active" or self.state == "Deactivation") then
 		self.gone, self.began, self.state, self.since = true, nil, "Idle", now
 		return true
 	end
@@ -210,6 +212,26 @@ function Trap.gap(area: HazardMotion.Area, at: Vector3): (number, Vector3)
 	end
 	local out = area.at:VectorToWorldSpace(way) * Vector3.new(1, 0, 1)
 	return if x > 0 and z > 0 then math.sqrt(x * x + z * z) else math.max(x, z), if out.Magnitude > 1e-6 then out.Unit else Vector3.zero
+end
+
+-- Whom it may meet now and has not met in this round: whoever stands so near to one of its areas that a foot or an arm can be in
+-- it. Asking every voxel of a body is dear, so each is asked only ten times a second. later: seconds since it began to harm.
+function Trap.within(self: Trap, io: Io, later: number): { any }
+	local out, areas = {}, self:areas()
+	for _, body in io.bodies do
+		if self.met[body] or later < io.late(body) or io.now - (self.asked[body] or -math.huge) < ASK then
+			continue
+		end
+		local c = body.character
+		for _, area in areas do
+			if (Trap.gap(area, c.now.frame.Position)) < (c.kit.radius or 1) + LIMB then
+				self.asked[body] = io.now
+				table.insert(out, body)
+				break
+			end
+		end
+	end
+	return out
 end
 
 -- Whether two areas share ground.

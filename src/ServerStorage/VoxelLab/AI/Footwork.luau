@@ -1,11 +1,13 @@
 --!strict
 -- Where to stand and how to get there: the distance it wants, circling, giving ground, room for an ally's swing.
 
+local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
 local Mind = require(script.Parent.Mind)
 
 local Footwork = {}
 
 local FLAT = Mind.FLAT
+local FOLLOWS = 0.35 -- share of its turnRate during a blow
 local CALM_TURN = 1.6 -- rad/s, with nobody about
 local RUSHED = 6 -- studs/s towards it
 local WAITING = 2.5 -- studs beyond its own reach at which it waits for its turn
@@ -118,8 +120,14 @@ function Footwork.steer(self: Mind.Mind, dt: number): (Vector3, Vector3)
 		local difference = (to - from + math.pi) % (2 * math.pi) - math.pi
 		local action = self.fighter.machine.action
 		local rate = if self.idle then math.min(self.archetype.turnRate, CALM_TURN) else self.archetype.turnRate
+		local stiff = self.archetype.stiff or 1
 		if action and action.kind == "Attack" then
-			rate *= 0.35 -- a committed blow barely follows
+			-- a committed blow barely follows, and one that is over even less if it leaves the body stiff
+			local move = Weapons.get(action.weapon).moves[action.move]
+			local struck = self.fighter.character.now.actionT >= action.startup + (if move then move.active else 0)
+			rate *= if struck then math.min(FOLLOWS, stiff) else FOLLOWS
+		elseif not action and self.state == "Recover" then
+			rate *= stiff
 		end
 		local yaw = from + math.clamp(difference, -rate * dt, rate * dt)
 		self.heading = Vector3.new(math.sin(yaw), 0, math.cos(yaw))

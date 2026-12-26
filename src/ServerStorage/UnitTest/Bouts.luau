@@ -62,6 +62,8 @@ local function hardened(name: string): any
 	return kit
 end
 
+Bouts.hardened = hardened
+
 function Bouts.fight(o: Options): Result
 	local arena: any = Arena.new(folder(), { hidden = folder() })
 	local r: Result = {
