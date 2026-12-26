@@ -70,6 +70,8 @@ local function stride(at: number, stance: number): number
 	return (3 - 2 * p) * p * p - 0.5 + slope * p * (1 + p * (2 * p - 3))
 end
 
+Gait.stride = stride
+
 local walk, run = Posture.new(), Posture.new()
 local landed, off = Posture.new(), Posture.new()
 

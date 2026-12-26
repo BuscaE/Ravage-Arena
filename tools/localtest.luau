@@ -308,20 +308,26 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	rawset(n, "source", fs.readFile(`{ROOT}/ServerScriptService/CombatServer.server.luau`)); rawset(n, "path", "CombatServer")
 	load(n, function(source)
 		source = without(source, { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" })
+		source = without(source, { "binding:start()" }, "game:GetService('StudioTestService').binding = binding; binding:start()")
+		source = without(source, { "local groundRay =" }, "game:GetService('StudioTestService').arena = arena; local groundRay =")
 		return source:gsub("net%.Name = Protocol%.FOLDER", "%0; game:GetService('StudioTestService').net = net")
 	end)
-	G.net = services.StudioTestService.net
+	local shown = services.StudioTestService
+	G.net, G.arena, G.binding = shown.net, shown.arena, shown.binding
 	function G.join(player) table.insert(players, player); added.fire(player) end
 	function G.leave(player) table.remove(players, table.find(players, player)); removing.fire(player) end
 	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
 	function G.step(dt) clock += dt; beat.fire(dt) end
 	function G.now() return clock end
-	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once. Returns
-	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), changed(), gui, camera }.
-	function G.client(player)
+	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once, and what it
+	-- sends is heard at once, unless `C.character` and `line` say otherwise (UnitTest/Game). Returns
+	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), changed(), gui, camera, world }.
+	function G.client(player, line: ((remote: string, payload: any) -> ())?)
 		local gui, presses, releases, received = roblox.Instance.new("Folder"), {}, {}, {}
-		services.Players.LocalPlayer = player
-		player.WaitForChild = function() return gui end
+		local C: any = { gui = gui, camera = workspaceInstance.CurrentCamera }
+		services.Players.LocalPlayer = setmetatable({ WaitForChild = function() return gui end }, { __index = function(_, key)
+			return if key == "Character" and line then C.character else player[key]
+		end })
 		for _, name in { "ChildAdded", "DescendantAdded" } do property("Instance", name, signal) end
 		local changed = wire()
 		property("Instance", "AttributeChanged", function() return changed end)
@@ -330,7 +336,9 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 			property("InputAction", name, function(a) list[a.Name] = list[a.Name] or wire(); return list[a.Name] end)
 		end
 		for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
-			method(class, "FireServer", function(remote, payload) G.fire(remote.Name, player, payload) end)
+			method(class, "FireServer", function(remote, payload)
+				if line then line(remote.Name, payload) else G.fire(remote.Name, player, payload) end
+			end)
 			property(class, "OnClientEvent", function(remote) received[remote.Name] = received[remote.Name] or wire(); return received[remote.Name] end)
 		end
 		local walk, pace = roblox.Vector3.zero, 0
@@ -344,16 +352,17 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		local hidden = workspaceInstance:FindFirstChild("ServerBodies")
 		hidden.Parent = nil -- the engine sends a client nothing of it
 		load(n, function(source)
+			source = without(source, { "local function ownHumanoid()" }, "game:GetService('StudioTestService').world = world; local function ownHumanoid()")
 			return without(source, { "ReplicatedStorage:WaitForChild(Protocol.FOLDER)" }, "game:GetService('StudioTestService').net")
 		end)
 		hidden.Parent = workspaceInstance
-		local C = { gui = gui, camera = workspaceInstance.CurrentCamera, changed = changed.fire }
+		C.changed, C.world = changed.fire, services.StudioTestService.world
 		function C.receive(remote, payload) received[remote].fire(payload) end
 		function C.press(name) presses[name].fire() end
 		function C.release(name) releases[name].fire() end
 		-- one frame as the engine runs it: input, camera, the own view, physics
 		function C.frame(dt, wish)
-			local model = player.Character
+			local model = if line then C.character else player.Character
 			local root, humanoid = model and model:FindFirstChild("HumanoidRootPart"), model and model:FindFirstChildOfClass("Humanoid")
 			if root then root.Position, humanoid.MoveDirection = root.CFrame.Position, wish or roblox.Vector3.zero end
 			for _, name in { "Mover", "CombatViewLevel", "CombatView" } do steps[name](dt) end
@@ -379,10 +388,13 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve }
+if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])
-	print(requireNode(n) or "")
+	local result = requireNode(n)
+	if type(result) == "function" then result = result(here) end
+	print(result or "")
 	process.exit(0)
 end
 local moduleFilter, nameFilter = process.args[1] or "", process.args[2] or ""
@@ -395,7 +407,7 @@ local cases = services.ServerStorage.UnitTest.Cases:GetChildren()
 table.sort(cases, function(a, b) return a.Name < b.Name end)
 for _, case in cases do
 	if case.Name:find(moduleFilter, 1, true) then
-		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve } }
+		local t = { expect = expect, here = here }
 		function t.test(name, fn)
 			if not name:find(nameFilter, 1, true) then return end
 			seen += 1

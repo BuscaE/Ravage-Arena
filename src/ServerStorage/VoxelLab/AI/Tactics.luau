@@ -103,14 +103,22 @@ function Tactics.threat(seen: Perception.Seen, mine: Vector3, now: number): numb
 	local distance = towards.Magnitude
 	local arm = if weapon.hands == 0 then 2.7 else 2.5
 	local _, far = Weapons.reach(weapon, arm)
+	far *= seen.grown
+	local late = 0 -- seconds until a thing that flies is here
+	local what = move.ultimate
+	if what and what.kind == "Wave" then
+		far, late = what.range, distance / what.speed
+	elseif what and what.kind == "Dash" then
+		far += what.distance
+	end
 	if distance > far + 1.2 or (distance > 0.5 and towards.Unit:Dot(seen.look) < 0.3) then
 		return nil
 	end
 	local t = seen.t + (now - seen.at) -- it has been going on while the news travelled
-	if t > seen.startup + move.active then
+	if t > seen.startup + move.active + late then
 		return nil
 	end
-	return seen.startup - t
+	return seen.startup - t + late
 end
 
 -- Is it helpless enough that the blow through the middle is the thing to do? Somebody short of one limb still

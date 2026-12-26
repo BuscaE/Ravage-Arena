@@ -18,6 +18,7 @@ local AIMED = 0.45 -- rad off the target within which a blow is started
 local EXACT = 0.2 -- the same for a blow that is meant for one limb; one that has to be quick is turned during its windup
 local UNAWARE = 0.3 -- cosine of the angle between somebody's look and it from which they do not see it coming
 local TOO_NEAR = 4 -- studs within which nothing is feinted
+local FIRST = 0.03 -- seconds by which a blow has to be earlier than another
 local STRIDE = 0.6 -- share of its walk that is left while it draws a weapon back, all in all
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
@@ -260,6 +261,26 @@ function Offence.windup(self: Mind.Mind, weapon: string, move: string): number
 	return CombatState.windup(w, w.moves[move], false, self.archetype.tempo, self.archetype.tells)
 end
 
+-- The longest windup with which its own blow would still be there first, if the other strikes as soon as they can.
+function Offence.lead(view: Mind.View, now: number): number
+	local seen = view.seen
+	if not seen.weapon then
+		return math.huge
+	end
+	local weapon = Weapons.get(seen.weapon)
+	local _, theirs = Weapons.reach(weapon, 2.5)
+	local t = seen.t + now - seen.at
+	if seen.action == "Attack" and seen.move and not seen.stopped then
+		local move = Weapons.get(seen.actionWeapon :: string).moves[seen.move]
+		if move and t < seen.startup + move.active and view.distance < theirs + 1 then
+			return seen.startup - t - FIRST -- that blow is on its way
+		end
+	end
+	local coming = math.max(-seen.velocity:Dot(view.direction), 0.1)
+	local free = if seen.action and seen.over < math.huge then math.max(seen.over - now, 0) else 0
+	return math.max(free, math.max(view.distance - theirs, 0) / coming) + weapon.moves[weapon.openers[1]].startup - FIRST
+end
+
 local function combo(self: Mind.Mind, weapon: string, first: string?): { string }
 	return Tactics.combo(weapon, first, self.archetype.blows, self.temper.chain, self.rng, function(move)
 		return Body.able(self, weapon, move)
@@ -267,13 +288,17 @@ local function combo(self: Mind.Mind, weapon: string, first: string?): { string 
 end
 
 -- The blow it has in mind, or one that fits better, if the distance is right for it.
-local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Strike }, intent: Archetypes.Strike, urgent: boolean, now: number): boolean
+local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Strike }, intent: Archetypes.Strike, urgent: boolean, impatient: boolean, now: number): boolean
 	local rng = self.rng
 	local seen, distance = view.seen, view.distance
 	local closing = math.max(-seen.velocity:Dot(view.direction), 0)
 	local moves = Weapons.get(view.weapon :: string).moves
+	local lead = if self.careful and not impatient then Offence.lead(view, now) else math.huge
 	local function fits(s: Archetypes.Strike): boolean
 		local windup, active = Offence.windup(self, view.weapon :: string, s.move), moves[s.move].active
+		if windup > lead then
+			return false
+		end
 		-- where the other will be when the blow arrives, if it keeps coming; and how much nearer it can get itself
 		local arrival = distance - closing * (windup + ARRIVES * active)
 		local stride = view.pace * STRIDE * windup
@@ -316,12 +341,12 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 	end
 	local impatient = self.heldBack ~= nil and now - self.heldBack > temper.patience
 	local ready = not seen.action and seen.weapon ~= nil
-	local urgent = (punishing and not (self.careful and ready)) or impatient
+	local urgent = punishing or impatient
 	local aimed = self.heading:Dot(line) >= math.cos(if intent and not urgent then EXACT else AIMED)
 	if not aimed or not clear or inTheWay(self, view.direction, range) then
 		return false
 	end
-	if self.careful and not urgent then
+	if self.careful and not impatient then
 		if now < self.threatAt then
 			return false -- something is coming, and would be there first
 		elseif ready and distance < select(2, Weapons.reach(Weapons.get(seen.weapon :: string), 2.5)) - 0.4 then
@@ -338,7 +363,7 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 			return true
 		end
 	elseif strikes and intent and (urgent or rng:NextNumber() < eager) then
-		if place(self, view, strikes, intent, urgent, now) then
+		if place(self, view, strikes, intent, urgent, impatient, now) then
 			self.state = if punishing then "Punish" else "Attack"
 			return true
 		end
