@@ -72,7 +72,7 @@ for _, d in folder:GetDescendants() do
 			local shape = if d.ClassName == "WedgePart" then "Wedge" elseif d.Shape == Enum.PartType.Cylinder then "Cylinder" else "Block"
 			local c, s = { d.CFrame:GetComponents() }, d.Size
 			local color = d.Color
-			table.insert(out, `\{ name = "{d.Name}", shape = "{shape}", size = \{ {s.X}, {s.Y}, {s.Z} \}, cf = \{ {table.concat(c, ", ")} \}, color = \{ {math.round(color.R * 255)}, {math.round(color.G * 255)}, {math.round(color.B * 255)} \}, material = "{d.Material.Name}" \},`)
+			table.insert(out, `\{ name = "{d.Name}", shape = "{shape}", size = \{ {s.X}, {s.Y}, {s.Z} \}, cf = \{ {table.concat(c, ", ")} \}, color = \{ {math.round(color.R * 255)}, {math.round(color.G * 255)}, {math.round(color.B * 255)} \}, material = "{d.Material.Name}"{if d.CastShadow then "" else ", shadow = false"} \},`)
 		end
 	elseif d:IsA("PointLight") then
 		lamps += 1
@@ -85,5 +85,6 @@ for _, e in definition.entrances do -- rooms in the dark: their middle, half the
 	local a, z = e.at * Vector3.new(-b.X / 2, -0.1, 1.5), e.at * Vector3.new(b.X / 2, b.Y, b.Z)
 	table.insert(out, `-- ROOM {math.min(a.X, z.X)} {a.Y} {math.min(a.Z, z.Z)} {math.max(a.X, z.X)} {z.Y} {math.max(a.Z, z.Z)}`)
 end
+print(`-- ARENA {definition.name}`)
 print(table.concat(out, "\n"))
 print(`-- COUNT {layout.name}: {count} parts, {solid} solid, {lamps} lights, {#place.solids} obstacles, {#traps} traps of {layout.traps[WHAT.set].name} ({hazards} instances)`)
