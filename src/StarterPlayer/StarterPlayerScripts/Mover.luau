@@ -25,7 +25,7 @@ export type Self = {
 	action: Pose.Action?, actionT: number,
 }
 type Fields = {
-	provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }),
+	provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }), born: ((BasePart) -> ())?,
 	root: BasePart?, humanoid: Humanoid?,
 	state: Locomotion.State, pushed: Vector3,
 	wish: Vector3, face: number?,
@@ -65,6 +65,9 @@ local function bind(self: Mover): (BasePart?, Humanoid?)
 		self.footing, self.fall, self.falling = root.Position.Y - ROOT_HEIGHT, 0, false
 		self.direct, self.due, self.late, self.hung = false, nil, 0, false
 		humanoid.EvaluateStateMachine = true
+		if self.born then
+			self.born(root)
+		end
 	end
 	return root, humanoid
 end
@@ -273,10 +276,11 @@ local function drive(self: Mover, dt: number)
 end
 
 -- provide: what the client knows about its own fighter (nil before it has one). ignore: never ground. others: where the
--- other living fighters are shown to stand (on the ground), and how near to each this one may come.
-function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number })): Mover
+-- other living fighters are shown to stand (on the ground), and how near to each this one may come. born: called with a new capsule
+-- before anything moves or turns it.
+function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }), born: ((BasePart) -> ())?): Mover
 	local self: Mover = setmetatable({
-		provide = provide, ignore = ignore, others = others, root = nil, humanoid = nil,
+		provide = provide, ignore = ignore, others = others, born = born, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
 		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false, hung = false, due = nil, late = 0,
 	} :: Fields, Mover)
