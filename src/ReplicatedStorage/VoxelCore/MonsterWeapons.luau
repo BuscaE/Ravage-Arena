@@ -39,10 +39,10 @@ local SLAM = {
 	id = "Slam", kind = "Blunt", damage = 100, minSpeed = 9, mass = 22, impulse = 1, stagger = 0.8, shove = 10, stops = true, unblockable = true,
 	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2 },
 }
--- What announces itself only briefly, claw and bite, tears off an arm, a leg or a piece, and rarely kills a whole man at once.
--- maxCells: enough for the claws to come through an arm or a leg; in a trunk they leave furrows.
 -- The open hand: it does not strike, it takes hold, and no guard keeps it off.
 local GRASP = { id = "Grasp", kind = "Blunt", damage = 1, minSpeed = 0, mass = 10, impulse = 0, stagger = 0, shove = 0, unblockable = true }
+-- What announces itself only briefly, claw and bite, tears off an arm, a leg or a piece, and rarely kills a whole man at once.
+-- maxCells: enough for the claws to come through an arm or a leg; in a trunk they leave furrows.
 local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
 	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
@@ -82,7 +82,7 @@ local all = {
 			Slam = move("Slam", 0.95, 0.18, 0.95, 0, arc(90, 80, -60, 0, 0), SLAM, { ease = 1.8, boxes = { FIST, WRIST }, quake = { radius = 6, stagger = 0.5, shove = 14, knockdown = true } }),
 			-- Against whoever hides behind a guard. It reaches out for a man, and as soon as it has one that turns into the throw: it
 			-- lifts him before its face, over its head, and hurls him where it looks. Its arm is open to him all that time.
-			Seize = move("Seize", 0.75, 0.26, 0.8, 1.5, arc(90, -50, 10, -20, 20), GRASP, { grab = { into = "Throw" } }),
+			Seize = move("Seize", 0.95, 0.26, 0.8, 1.5, arc(90, -50, 10, -20, 20), GRASP, { grab = { into = "Throw" } }),
 			Throw = move("Throw", 1.35, 0.24, 0.75, 0, arc(90, 85, 0, 0, 0), GRASP, { cancelUntil = 0, throws = { opens = 0.45, breaks = 0.5 } }),
 		},
 		openers = { "Maul", "Slam", "Seize" },

@@ -79,7 +79,7 @@ return function(t)
 				local w = Weapons.get(id)
 				for _, m in w.moves do
 					expect.truthy(m.startup >= (if name == "Stalker" then 0.45 else 0.65), `{id} {m.id}: {m.startup}`)
-					expect.truthy(m.cancelUntil > 0.1, `{id} {m.id} can be feinted`)
+					expect.truthy(m.throws or m.cancelUntil > 0.1, `{id} {m.id} can be feinted`) -- a throw begins with somebody in the hand
 					for _, limb in m.limbs or w.limbs do
 						expect.truthy(kit.limbs[limb], `{name} has no {limb} for {m.id}`)
 					end
@@ -87,7 +87,7 @@ return function(t)
 				end
 			end
 		end
-		expect.equal(count, 8)
+		expect.equal(count, 10)
 	end)
 
 	for _, blow in BLOWS do
