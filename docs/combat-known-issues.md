@@ -22,6 +22,9 @@ Accepted limits
 - A step is an atom of time (at most 0.1 s). Below 10 server frames per second the simulation runs in slow motion rather
   than sweeping longer steps.
 - Rewinding for latency stops at 150 ms. A player with a slower connection must lead their target.
+- A player's own body reaches the server late (about 60 ms in solo play, 100 to 150 ms on real lines), position and facing, and
+  the arena does not make up for it. In a model of 90 runs a blow of a running player at a standing victim still always hit;
+  at a running victim 3 of 41 clean Slashes and 12 of 33 clean Chops touched nothing on the server at 100 ms, 7 and 27 at 150.
 - Sparks and dust of a hit are drawn by clients only and have no effect on the simulation.
 - Blade clashes count in the active window only; weapons pass through each other in windup and recovery.
 - Two fighters who strike within about 20 ms of each other usually both get hurt: the blades reach the bodies before they
