@@ -64,10 +64,14 @@ return function(t)
 		return table.concat(rows, "; ")
 	end)
 
-	t.test("shatter: a body of five voxels breaks into no more than five", function()
+	t.test("shatter: a tiny body breaks into no more chunks than it has blocks, a body in two parts stays within the number", function()
 		local grid = require(Core.VoxelGrid).new(5, 1, 1, 1)
 		for x = 0, 4 do grid:fill(x, 0, 0, 1, 100) end
-		expect.equal(#Shatter.chunks(grid, grid:index(0, 0, 0), 12).components, 5)
+		local found = Shatter.chunks(grid, grid:index(0, 0, 0), 12)
+		expect.equal(#found.components, 2); expect.equal(found.components[1].count + found.components[2].count, 5)
+		grid:damage(grid:index(2, 0, 0), 255)
+		expect.equal(#Shatter.chunks(grid, grid:index(0, 0, 0), 1).components, 1)
+		expect.equal(Shatter.chunks(grid, grid:index(0, 0, 0), 1).components[1].count, 4)
 	end)
 
 	for _, name in { "Player", "Brute", "Colossus" } do
@@ -85,6 +89,9 @@ return function(t)
 				expect.equal(s.status.alive, false); expect.equal(s.status.locomotion, "Dead"); expect.truthy(s.status.cause)
 				expect.equal(s.standing, false); c:step(1 / 60); expect.equal(c.active, false, "nobody poses it any more")
 				Support.check(w, voxels, 0.03)
+				local parts = 0
+				for _, piece in w.structures do parts += piece.view.boxCount end
+				expect.truthy(parts <= 400, `{parts} parts`)
 				local fastest, forward = 0, 0
 				for _, piece in w.structures do
 					local root = piece.view.root
@@ -96,7 +103,7 @@ return function(t)
 				expect.truthy(forward >= 9, `{forward} of 12 fly along the blow`)
 				expect.truthy(fastest > 10 and fastest <= Config.ShatterSpeed + 12, `{fastest} studs/s`)
 				close()
-				return string.format("fastest %.0f studs/s", fastest)
+				return string.format("%d parts, fastest %.0f studs/s", parts, fastest)
 			end)
 		end
 	end
