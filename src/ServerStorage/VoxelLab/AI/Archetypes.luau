@@ -34,6 +34,7 @@ export type Archetype = {
 	past: number?, -- share of its rolls that go past the other, into their back; the rest go aside or away
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	recover: Range, -- and this long after one that landed
+	stiff: number?, -- share of its turnRate that is left meanwhile and once a blow has been struck: whoever is beside it then stays there
 	blows: number, -- most blows in one attack
 	strikes: { [string]: { Strike } }, -- by weapon; one that is not listed is swung by its openers and follow-ups
 	respite: Range, -- watches this long after somebody loses a limb, so that they can use what is left
@@ -92,7 +93,7 @@ local Archetypes: { [string]: Archetype } = {
 	Brute = {
 		kit = "Brute", tempo = 1.7, tells = TELLS, steady = 1.5, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7, turnRate = 2.6,
-		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 }, blows = 2,
+		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 }, stiff = 0.35, blows = 2,
 		insight = 0.2, rage = 0.35,
 		temper = {
 			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.8, 1.5 }, charge = 0, meet = 0.4, punish = 0.3, chain = 0.35,
@@ -132,7 +133,7 @@ local Archetypes: { [string]: Archetype } = {
 	Ravager = {
 		kit = "Ravager", tempo = 1, tells = { light = 0.7, heavy = 0.9, chain = 0.5 }, steady = 4, weapon = "RavagerFists", loadout = {}, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 110, fov = 1.5, hearing = 12, memory = 9, turnRate = 1.5,
-		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.1, 1.7 }, recover = { 0.8, 1.3 }, blows = 1, relentless = true, anger = 0.9,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.1, 1.7 }, recover = { 0.8, 1.3 }, stiff = 0.15, blows = 1, relentless = true, anger = 0.9,
 		insight = 0, rage = 0.2,
 		temper = {
 			bold = 1, aggression = 0.6, cooldown = { 2, 3.2 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,

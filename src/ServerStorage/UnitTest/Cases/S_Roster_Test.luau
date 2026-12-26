@@ -212,6 +212,54 @@ return function(t)
 		return report
 	end)
 
+	-- Somebody who rolls aside from what comes and stays there: his next blow is for whoever is beside him.
+	t.test("Ravager: whoever rolled aside from the fists and stays beside him gets the arm, and has time to see it", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local rolls, arms, turned, soonest, seen = 0, 0, 0, math.huge, {}
+		for seed = 1, 6 do
+			local arena: any = Arena.new(folder, {})
+			local blows, clock = {}, 0
+			local director: any = Director.new(arena, { seed = seed, visible = function() return true end, onRequest = function(_, intent, ok)
+				if ok and intent.kind == "Attack" then table.insert(blows, { move = intent.move, at = clock }) end
+			end })
+			local foe = director:add({ kind = "Ravager", frame = CFrame.identity })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.new(0, 0, -6), weapon = "Longsword" })
+			local side, left = if seed % 2 == 0 then 1 else -1, 0
+			target.character.drive = function(dt)
+				local here, middle = target.character.now.frame.Position, foe.fighter.character.now.frame.Position
+				local to = ((middle - here) * FLAT).Unit
+				if left > 0 then
+					left -= dt
+					here += to:Cross(Vector3.yAxis) * side * 7 / 0.55 * dt
+				end
+				return CFrame.lookAt(here, here + to)
+			end
+			while #blows < 2 and clock < 12 do
+				clock += 1 / 60
+				director:step(1 / 60)
+				arena:step(1 / 60)
+				local first = blows[1]
+				if first and left == 0 and clock - first.at > 0.45 then left = 0.55 end
+			end
+			if #blows == 2 then
+				local frame = foe.fighter.character.now.frame
+				local to = ((target.character.now.frame.Position - frame.Position) * FLAT)
+				rolls += 1
+				arms += if blows[2].move == "Maul" then 1 else 0
+				turned += math.deg(math.acos(math.clamp(frame.LookVector:Dot(to.Unit), -1, 1)))
+				soonest = math.min(soonest, blows[2].at - blows[1].at)
+				table.insert(seen, string.format("%s %.1f studs", blows[2].move, to.Magnitude))
+			end
+			director:clear(); arena:clear()
+		end
+		folder:Destroy()
+		local report = string.format("%d of %d with the arm (%s), %.0f degrees beside him, soonest %.1f s after the first", arms, rolls, table.concat(seen, ", "), turned / math.max(rolls, 1), soonest)
+		expect.truthy(rolls == 6 and arms >= 4, report)
+		expect.truthy(soonest > 2, report)
+		return report
+	end)
+
 	for _, kind in { "Gladiator", "Raider" } do
 		t.test(`{kind}: takes the measure of a newcomer from a few steps away, and does not strike out of a run`, function()
 			local soonest, fastest, struck, guarded = math.huge, 0, 0, 0
