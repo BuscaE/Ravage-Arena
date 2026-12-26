@@ -258,7 +258,7 @@ return function(t)
 	t.test("readability: every windup of an opponent takes its tempo and never less than its tells", function()
 		local out = {}
 		for kind, tempo in { Raider = 1.6, Brute = 1.25 } do
-			local tells = require(Lab.AI.Archetypes)[kind].tells
+			local tells = require(VoxelLab.AI.Archetypes)[kind].tells
 			local s = setup(kind, 12)
 			local foe = s.add(kind, CFrame.identity)
 			player(s.arena, CFrame.new(0, 0, -6), nil)
