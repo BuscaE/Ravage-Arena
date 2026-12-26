@@ -199,6 +199,50 @@ return function(t)
 		expect.equal(binding:awake({ id = 99 }, now), false, "nobody's body")
 	end)
 
+	t.test("binding: at the breath a wounded player is whole again on the spot, and never without a body on the screen", function()
+		local PlayerBinding, MovementGuard = require(Lab.Net.PlayerBinding), require(Lab.Net.MovementGuard)
+		local Wire = require(game:GetService("ServerStorage").UnitTest.Wire)
+		local Kit = require(game:GetService("ReplicatedStorage").VoxelCore.Kit)
+		local LOADOUT = { "Longsword", "Katana" }
+		local S = Wire.session(2, {
+			kit = Kit.get, pieces = true, place = function(i) return CFrame.new(3 * i, 0, 0) end,
+			spawn = function(_, frame) return { kitName = "Player", frame = frame, weapon = "Katana", loadout = LOADOUT } end,
+		})
+		local f = S.fighters[1]
+		local root = { CFrame = f.character.now.frame + Vector3.new(0, 3, 0), Parent = true, AssemblyLinearVelocity = Vector3.zero }
+		local binding = PlayerBinding.new({ arena = S.arena, replicator = S.replicator, kit = "Player", loadout = LOADOUT })
+		local b = { player = "me", fighter = f, model = { PrimaryPart = root }, guard = MovementGuard.new(root.CFrame.Position, 0), voxels = f.character.structure.grid.count, bornAt = 0, awakeAt = 0, known = true }
+		binding.bound.me, binding.byId[f.id] = b, b
+		S.replicator:assign("me", f.id)
+		S.join("me", 0.05)
+		for _ = 1, 10 do S.step() end
+		binding:mend(); expect.equal(b.fighter, f, "whoever is whole keeps the body")
+		-- the left arm goes
+		local grid, index = f.character.structure.grid, f.character.rig.index
+		for _, idx in grid:occupied() do
+			local bone = buffer.readu8(grid.bone, idx)
+			if bone == index.LeftUpperArm or bone == index.LeftForearm then grid:damage(idx, 255) end
+		end
+		f.vitals.meters.Katana = 0.6
+		for _ = 1, 10 do S.step() end
+		expect.truthy(grid.count < b.voxels)
+		binding:mend()
+		local g = b.fighter
+		expect.truthy(g ~= f and g.id ~= f.id); expect.equal(g.character.structure.grid.count, b.voxels)
+		expect.equal(g.character.now.weapon, "Katana", "what was in hand"); expect.equal(g.vitals.meters.Katana, 0.6)
+		expect.truthy((g.character.now.frame.Position - f.character.now.frame.Position).Magnitude < 1e-4)
+		expect.equal(binding:awake(g, 1), true); expect.equal(binding:awake(f, 1), false); expect.equal(binding.byId[f.id], nil)
+		local world, without = S.clients.me.world, 0
+		for _ = 1, 30 do
+			S.step()
+			without += if world.fighters[world.yourId] and world.fighters[world.yourId].view then 0 else 1
+		end
+		expect.equal(world.yourId, g.id); expect.equal(world.fighters[f.id], nil)
+		expect.equal(without, 0, "frames without a body")
+		expect.equal(#S.arena.fighters, 2)
+		S.destroy()
+	end)
+
 	t.test("encounters: a real wave in a real arena, from the first step to a clean floor", function()
 		local Arena = require(Lab.Arena)
 		local Director = require(Lab.AI.Director)

@@ -302,8 +302,14 @@ return function(t)
 		expect.truthy(hud.lower.Position.X.Offset ~= hud.middle, "shakes")
 		for _ = 1, 60 do hud:frame(input, 1 / 60) end
 		expect.equal(hud.lower.Position.X.Offset, hud.middle)
+		expect.equal(hud.word.Visible, false, "no encounters, no words"); expect.equal(hud.counter.Visible, false)
+		input.course = HudModel.course({ Phase = "Fight", Title = "The Pit", Wave = 2, Waves = 6, Left = 3, Kinds = "Raider,Raider,Gladiator", Until = 0, Return = 20 })
+		hud:frame(input, 1 / 60); input.now += 0.5; hud:frame(input, 1 / 60)
+		expect.equal(hud.word.Visible, true); expect.equal(hud.loud.Text, "FIGHT"); expect.equal(hud.count.Text, "WAVE 2 / 6   3 LEFT")
+		expect.truthy(hud.counter.Position.Y.Offset > hud.foe.Position.Y.Offset, "below the great opponent's line")
 		own.alive = false; hud:frame(input, 1 / 60); expect.equal(hud.lower.Visible, false)
-		input.own = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
+		input.own = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, true, "words are there without a body")
+		input.course = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
 
 		for _, case in {
 			{ 667, 375, true }, { 844, 390, true }, { 1024, 768, true }, { 1180, 820, true }, { 1280, 720 }, { 1920, 1080 }, { 3840, 2160 },
@@ -311,7 +317,8 @@ return function(t)
 			local screen, touch = Vector2.new(case[1], case[2]), case[3]
 			hud:layout(screen, touch == true)
 			local s = HudModel.scale(screen)
-			local rects = { rect(hud.lower, screen, s), rect(hud.figure, screen, s), rect(hud.foe, screen, s) }
+			hud.counter.Position = UDim2.new(0.5, 0, 0, 72 * s) -- where it is while a great opponent has the line above
+			local rects = { rect(hud.lower, screen, s), rect(hud.figure, screen, s), rect(hud.foe, screen, s), rect(hud.word, screen, s), rect(hud.counter, screen, s) }
 			if touch then
 				local k = HudModel.touchScale(screen)
 				for name, b in HudModel.TOUCH do
@@ -322,7 +329,7 @@ return function(t)
 				expect.truthy(a.x0 >= 0 and a.y0 >= 0 and a.x1 <= screen.X and a.y1 <= screen.Y, `{screen}: {a.name} is on the screen`)
 				for j = i + 1, #rects do
 					-- the buttons are round and checked against each other in Q_Hud
-					if i <= 3 then expect.truthy(apart(a, rects[j]), `{screen}: {a.name} and {rects[j].name} overlap`) end
+					if i <= 5 then expect.truthy(apart(a, rects[j]), `{screen}: {a.name} and {rects[j].name} overlap`) end
 				end
 			end
 		end
