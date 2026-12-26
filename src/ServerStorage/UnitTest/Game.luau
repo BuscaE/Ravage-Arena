@@ -60,11 +60,12 @@ function Game.new(here, link)
 	local P = { game = G, arena = G.arena, player = player, wish = Vector3.zero, yaw = 0, zoom = 13, puts = 0, link = link }
 
 	-- The two capsules.
+	local seen = nil -- the last capsule the client has drawn a frame with
 	local known, reports, set, frames, era = nil, {}, nil, 0, 0 -- era: reports from before a test moved the body are void
 	local function part(model) return model and model:FindFirstChild("HumanoidRootPart") end
 	local function follow() -- the server's capsule goes where the client's was
 		local root = part(player.Character)
-		if not root or #reports == 0 then return end
+		if not root or #reports == 0 or player.Character ~= known then return end -- they were about the last one
 		local at = clock - up - BUFFER
 		while reports[2] and reports[2].at <= at do table.remove(reports, 1) end
 		local a, b = reports[1], reports[2]
@@ -115,6 +116,10 @@ function Game.new(here, link)
 		C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
 		C.camera.CFrame = look + (focus - look.LookVector * P.zoom)
 		C.frame(seconds, P.wish)
+		if C.character ~= seen then -- with a new body the client turns the camera, and the camera script goes on from there
+			seen = C.character
+			P.yaw = math.atan2(-C.camera.CFrame.LookVector.X, -C.camera.CFrame.LookVector.Z)
+		end
 		if frames % REPORT == 0 and part(C.character) then
 			local model, frame, at, then_ = known, part(C.character).CFrame, clock, era
 			out.send(function()
