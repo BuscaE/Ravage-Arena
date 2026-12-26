@@ -106,7 +106,9 @@ mover = Mover.new(function(): Mover.Self?
 		return nil
 	end
 	local s = own.state
-	return { kit = own.kit.name, missing = s.missing, action = s.action, actionT = s.actionT }
+	-- not s.actionT: that hangs for a moment in what the weapon struck, the feet do not
+	local since = math.max(0, workspace:GetServerTimeNow() - own.startTime)
+	return { kit = own.kit.name, missing = s.missing, action = s.action, actionT = since }
 end, { root }, function(): { Vector3 }
 	local at: { Vector3 } = {}
 	for id, f in world.fighters do
@@ -208,6 +210,18 @@ local function roll()
 	world:roll(yaw, workspace:GetServerTimeNow(), seq)
 end
 
+-- A guard is held, not pressed: while the key is down it comes up again after a roll, a swing or a stagger.
+local RAISE_AGAIN = 0.25 -- seconds between requests, so that a slow answer does not cost the budget of intents
+local guarding, raisedAt = false, 0
+local function keepGuard()
+	local own = world.fighters[world.yourId]
+	if guarding and own and own.alive and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
+		raisedAt = os.clock()
+		send("GuardUp", 0)
+	end
+end
+RunService.Heartbeat:Connect(keepGuard)
+
 local place = 1 -- of the loadout, last asked for
 local LOADOUT = 3
 
@@ -237,6 +251,7 @@ local actions = {
 		send("Feint", 0)
 	end,
 	guard = function(raised: boolean)
+		guarding, raisedAt = raised, os.clock()
 		send(if raised then "GuardUp" else "GuardDown", 0)
 	end,
 	pickup = function()
