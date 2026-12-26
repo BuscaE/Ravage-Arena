@@ -28,6 +28,7 @@ export type Blade = {
 export type Hits = {
 	map: { [number]: Vector3 }, at: { [number]: number }, order: { number }, duplicates: number, due: number?,
 	pressed: { [number]: number }?,
+	again: boolean?, -- committed now, although what made them has not left the body
 }
 export type Stats = { substeps: number, candidates: number, tests: number, capped: boolean }
 
