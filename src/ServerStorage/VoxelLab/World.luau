@@ -1382,7 +1382,7 @@ local function trim(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, at: number
 	drop(hits, function(idx) return covered[idx] == true end)
 end
 
--- A danger of the arena, unlike a weapon, is not over with the first body, and may be in one for a long time. So each body has
+-- A danger of the arena, or a body that rushes on, is not over with the first body and may be in one for a long time. So each has
 -- its own end of it: at the armour that holds it back there, or when a blunt blow is spent on that body. What cuts goes on, and
 -- what it has touched is committed every now and then. Ask after every sweep, in place of World.spent.
 function World.hold(self: World, attack: Attack.Attack)

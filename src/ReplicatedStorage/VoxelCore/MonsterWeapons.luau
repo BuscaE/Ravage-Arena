@@ -49,8 +49,8 @@ local RAM = {
 	impact = { window = 0.03, core = 0.6, reach = 1.5, cost = 9500, most = 1.2 },
 }
 local POUNCE = {
-	id = "Pounce", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 0.7, stagger = 0.5, shove = 14, stops = true, unblockable = true, fells = true,
-	impact = { window = 0.025, core = 0.5, reach = 1, cost = 5000, most = 0.5 },
+	id = "Pounce", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 0.7, stagger = 0.5, shove = 8, unblockable = true, fells = true,
+	impact = { window = 0.025, core = 0.4, reach = 1.1, cost = 5000, most = 0.25 }, -- bruises; the teeth come after it
 }
 local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
@@ -115,7 +115,7 @@ local all = {
 			Bite = move("Bite", 0.5, 0.12, 0.55, 1, arc(90, 20, -20, -45, 40), BITE, { limbs = { "Jaw" }, boxes = { box(1.1, 1, 1.1, Vector3.new(0, 0.1, 0.35)) } }),
 			-- Out of a distance, with both paws ahead: whoever is under it when it lands lies on their back.
 			Pounce = move("Pounce", 0.7, 0.5, 0.75, 0, arc(0, 10, -10, 0, 0), POUNCE, {
-				ease = 1, boxes = { box(2, 2, 1.6, Vector3.new(0, 1.7, -3.4)) }, rush = { distance = 14, lift = 3, crash = 0.8 },
+				ease = 1, boxes = { box(2, 2, 1.6, Vector3.new(0, 1.7, -3.4)) }, rush = { distance = 14, lift = 2.4, crash = 0.8 },
 			}),
 		},
 		openers = { "Claw", "Bite", "Pounce" },

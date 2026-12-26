@@ -1182,6 +1182,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				tell(self, s.fighter, s.attack, bodies[e.structure], Impacts.missed(e))
 			end
 		end
+		if s.attack.rush then
+			world:hold(s.attack) -- it runs on, and whoever it has struck falls at once
+		end
 		local spent, holds = world:spent(s.attack)
 		noteTouches(self, s.attack)
 		s.holds = holds
