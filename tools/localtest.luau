@@ -221,6 +221,8 @@ local os_ = setmetatable({ clock = function() return if virtual then clock else 
 local task_ = { wait = function(t) clock += t or 1 / 60; return taskLib.wait() end, spawn = taskLib.spawn, defer = taskLib.defer, delay = taskLib.delay, cancel = taskLib.cancel }
 
 -- Newer than this Lune.
+local starts = setmetatable({}, { __mode = "k" }) :: any
+roblox.implementProperty("Atmosphere", "StartDistance", function(a) return starts[a] or 0 end, function(a, value) starts[a] = value end)
 local Enum_ = setmetatable({ PlayerPresence = { Connected = "Connected", Disconnected = "Disconnected" } }, { __index = function(_, name) return roblox.Enum[name] end })
 
 local load
