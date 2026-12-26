@@ -160,10 +160,19 @@ end
 
 -- out = a -> b as k runs from 0 to 1 (limbs: the same for them, if they take longer). A foot that has to go somewhere else
 -- is lifted there, one after the other; a hand that has to go to the other side goes around in front of the body.
-local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: number, out: Posture.Posture, limbs: number?)
+-- around: so does the weapon, level all the way, instead of whirling through straight below the hand. Neither a nor b may have
+-- it upright or right behind the body, where the sides meet.
+local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: number, out: Posture.Posture, limbs: number?, around: boolean?)
 	k = math.min(k, 1)
 	local late = math.min(limbs or k, 1)
 	local w, v = smooth(k), smooth(late)
+	local held = if around then scene.k.arms[if scene.state.hand == "LeftArm" then 2 else 1] else nil
+	local way: CFrame? = nil
+	if held then
+		local ax, ay, az = Skeleton.holding(held, a, Skeleton.trunk(scene.k, a)):ToEulerAnglesYXZ()
+		local bx, by, bz = Skeleton.holding(held, b, Skeleton.trunk(scene.k, b)):ToEulerAnglesYXZ()
+		way = CFrame.fromEulerAnglesYXZ(ax + (bx - ax) * v, ay + (by - ay) * v, az + wrapped(bz - az) * v)
+	end
 	for _, arm in scene.k.arms do
 		local c = arm.first
 		local ax, ay, az, bx, by, bz = a[c], a[c + 1], a[c + 2], b[c], b[c + 1], b[c + 2]
@@ -185,6 +194,11 @@ local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: num
 	Posture.blend(a, b, w, out, 1, 12)
 	Posture.blend(a, b, v, out, 37, 38)
 	Posture.blend(a, b, w, out, 39, 41)
+	if held and way then
+		Skeleton.point(held, out, Skeleton.trunk(scene.k, out), 1, function(): CFrame
+			return way :: CFrame
+		end)
+	end
 end
 
 local posture
@@ -423,13 +437,14 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	Skeleton.point(arm, out, trunk, 1, function(): CFrame
 		return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
 	end)
+	local trailing = (w.heft or 0) > 0.9 -- its stance has it behind the body
 	local released = action.releasedAt
 	local up = math.min(t, released or math.huge) / g.raise
 	if up < 1 then
-		pass(scene, origin(scene, action, t, depth), out, up, out)
+		pass(scene, origin(scene, action, t, depth), out, up, out, nil, trailing and not action.from)
 	end
 	if released and t > released then
-		pass(scene, out, scene.base, (t - released) / g.lower, out)
+		pass(scene, out, scene.base, (t - released) / g.lower, out, nil, trailing)
 	end
 end
 
@@ -571,6 +586,8 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		if (action.fromT or 0) > from.startup + move.active then
 			into *= 1.5
 		end
+	elseif not name and from and from.move == "Knockdown" then
+		into *= 2 -- half on the ground still: no blow brings it upright at once
 	end
 	if t < 3 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (3 * into))
