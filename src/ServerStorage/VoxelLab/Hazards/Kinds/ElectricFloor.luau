@@ -10,7 +10,7 @@ local SOLE = 0.6 -- studs above the plates that count as touching them
 local JOLT = { id = "ElectricFloor", kind = "Cut", damage = 130, minSpeed = 0, mass = 0, impulse = 0.1, stagger = 0.7, shove = 0 } :: Weapons.DamageProfile
 
 local ElectricFloor: Trap.Kind = {
-	name = "ElectricFloor", when = "Round", idle = 4.5, deadly = 0.5, set = { most = 26 }, -- voxels at most, from the ground up: a sole, not a foot
+	name = "ElectricFloor", when = "Round", idle = 4.5, deadly = 0.5, set = { most = 18 }, -- voxels at most, from the ground up: once is half a sole, twice may be the foot
 	times = { Warning = 1.3, Activation = 0.05, Active = 1.3, Deactivation = 0.3, Cooldown = 0.4 },
 	step = function(trap: Trap.Trap, io: Trap.Io)
 		if trap.state ~= "Active" then

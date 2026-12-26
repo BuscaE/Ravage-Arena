@@ -61,6 +61,26 @@ return function(t)
 		return s
 	end
 
+	t.test("dangers: whoever loses every voxel in one commit is dead, told once, and out of the way", function()
+		for _, kitName in { false, "Stalker" } do
+			local s = stage({ Vector3.zero, Vector3.new(6, 0, 0) }, kitName or nil)
+			local died = {}
+			s.arena.listener.died = function(f, cause, by, what) table.insert(died, { f = f, cause = cause, what = what }) end
+			local gone = s.men[1]
+			local ALL = { id = "Abyss", kind = "Cut", damage = 255, minSpeed = 0, mass = 0, impulse = 0, stagger = 0, shove = 0 }
+			expect.truthy(s.arena:harm(gone, { what = "Abyss", profile = ALL, inside = function() return 1 end }) > 1000)
+			s.run(0.1)
+			expect.equal(gone.character.structure.grid.count, 0); expect.equal(gone.status.alive, false); expect.equal(gone.character.active, false)
+			expect.equal(#died, 1); expect.equal(died[1].f, gone); expect.equal(died[1].what, "Abyss"); expect.equal(died[1].cause, "TorsoSplit")
+			s.run(1)
+			expect.equal(#died, 1, "once"); expect.equal(s.men[2].status.alive, true)
+			s.arena:remove(gone)
+			s.run(0.1)
+			expect.equal(#s.arena.fighters, 1)
+			s.done()
+		end
+	end)
+
 	t.test("dangers: spikes take what stands on them, once in an activation, and nobody beside them", function()
 		local s = stage({ Vector3.zero, Vector3.new(4.5, 0, 0) })
 		s.arena:strike(spikes(Vector3.zero, 1.5))

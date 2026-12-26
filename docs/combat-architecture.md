@@ -152,6 +152,17 @@ the arm. For 3 s nobody can seize them again.
   Whoever moves the body reports a wall once; that sets `stopAt`, and they fall straight down from there. Nothing else ends such a fall.
 - `Listener.held(fighter, by?)` tells when it begins and when it ends (`by` nil). The impact `Grab` comes once, with `on`.
 
+### Moves that carry their body along
+`Move.rush = { distance, lift, crash }`: through its active window the body covers `distance` straight ahead, in an arc `lift` high. Its boxes
+are in the frame of the body, from the ground between its feet, not in that of a hand. It aims while it warns and holds its line
+shortly before it starts. It goes through other bodies and strikes each of them once and at once (`World.hold`, as with a danger).
+- `DamageProfile.fells`: whoever is struck lies on their back (`Knockdown`), except from a weight of 2 on.
+- **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
+  `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
+- With a leg lost it is refused ("needs all legs").
+- It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
+  while it is in the air becomes `Dropped`, and then `Knockdown`.
+
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
@@ -195,12 +206,14 @@ the player looks (protocol 5), and the ride starts where the player is by then, 
 long as the clock says, so a ride's time never goes back, and the capsule goes back to the Humanoid only in a step that holds
 nothing of the ride any more: either mistake was worth a stud and more on a busy machine.
 
-**A player in somebody's hand** (`Grabs`, message `held` of protocol 6): the server alone says where the body is. The client
+**A player in somebody's hand** (`Grabs`, message `held`): the server alone says where the body is. The client
 draws its own body from the server's motion, like everybody else's, and puts its capsule there every frame (`Mover.hang`), so
 the camera goes along and a throw begins from the right place. `Follow` takes the capsule for where it is (`MovementGuard.trust`)
 as long as the body is held, thrown or falling: it comes a round trip later. A throw is a ride like a dash and ends the same
 way; whoever is more than 4 studs off then is put where the body is. A body whose capsule is gone falls all the same
-(`Follow.alone`).
+(`Follow.alone`). When it is let go of, the server says where that was and which way it looked (`held` without a hand, `from`,
+protocol 7), together with the fall: the way of a throw is told from the body's own facing, and in the hand that turns half
+round in a tenth of a second. A client that went by its own picture, one long frame old, threw the capsule 32 studs away.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client

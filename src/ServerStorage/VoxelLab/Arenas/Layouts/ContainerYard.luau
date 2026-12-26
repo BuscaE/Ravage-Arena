@@ -47,6 +47,6 @@ local layout: Schema.Layout = {
 	},
 	-- Six in the lane, two in the yard.
 	starts = Draw.round({ CFrame.new(5, 0, 21.5), CFrame.new(11, 0, 21.5), CFrame.new(33, 0, 22), CFrame.new(9, 0, 3) }, 2),
-	duel = Draw.round({ CFrame.new(9, 0, 3) * CFrame.Angles(0, math.pi / 2, 0) }, 2),
+	duel = Draw.round({ CFrame.lookAt(Vector3.new(17, 0, -9), Vector3.new(-17, 0, 9)) }, 2), -- 38 studs apart along an open line
 }
 return layout

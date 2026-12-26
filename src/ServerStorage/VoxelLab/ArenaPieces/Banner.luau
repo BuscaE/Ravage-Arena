@@ -7,15 +7,13 @@ return {
 	parts = {
 		{ name = "Rod", shape = "Cylinder", size = { 6.4, 0.4, 0.4 }, cf = { 0, 0, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
 		{ name = "Cloth", shape = "Block", size = { 5, 9.4, 0.16 }, cf = { 0, -4.8, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 132, 30, 36 }, material = "Fabric" },
+		{ name = "Edge", shape = "Block", size = { 5.5, 8.9, 0.1 }, cf = { 0, -4.75, -0.78, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 96, 22, 30 }, material = "Fabric" },
 		{ name = "Hem", shape = "Block", size = { 5, 0.8, 0.24 }, cf = { 0, -0.7, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 228, 214, 182 }, material = "Fabric" },
-		{ name = "FoldLeft", shape = "Block", size = { 0.6, 9.4, 0.22 }, cf = { -2.2, -4.8, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 96, 22, 30 }, material = "Fabric" },
-		{ name = "FoldRight", shape = "Block", size = { 0.6, 9.4, 0.22 }, cf = { 2.2, -4.8, -0.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 96, 22, 30 }, material = "Fabric" },
 		{ name = "Tail1", shape = "Wedge", size = { 0.16, 1.6, 2.8 }, cf = { -1.7, -10.9, -0.8, 0, -1, 0, 0, 0, -1, 1, 0, 0 }, color = { 132, 30, 36 }, material = "Fabric" },
 		{ name = "Tail2", shape = "Wedge", size = { 0.16, 1.8, 1.4 }, cf = { 0, -10.2, -0.8, 0, 1, 0, 0, 0, 1, 1, 0, 0 }, color = { 132, 30, 36 }, material = "Fabric" },
 		{ name = "Tail3", shape = "Wedge", size = { 0.16, 1.6, 3.6 }, cf = { 1.7, -11.3, -0.8, 0, 1, 0, 0, 0, 1, 1, 0, 0 }, color = { 132, 30, 36 }, material = "Fabric" },
 		{ name = "Disc", shape = "Cylinder", size = { 0.1, 3.6, 3.6 }, cf = { 0, -5, -0.93, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 228, 214, 182 }, material = "Fabric" },
 		{ name = "Hole", shape = "Cylinder", size = { 0.1, 2, 2 }, cf = { 0, -5, -0.99, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 132, 30, 36 }, material = "Fabric" },
-		{ name = "Cut", shape = "Block", size = { 0.6, 5, 0.1 }, cf = { 0, -5, -1.05, 0.84805, 0.52992, 0, -0.52992, 0.84805, 0, 0, 0, 1 }, color = { 132, 30, 36 }, material = "Fabric" },
-		{ name = "Blade", shape = "Block", size = { 0.22, 5.4, 0.1 }, cf = { 0, -5, -1.1, 0.84805, 0.52992, 0, -0.52992, 0.84805, 0, 0, 0, 1 }, color = { 228, 214, 182 }, material = "Fabric" },
+		{ name = "Cut", shape = "Block", size = { 0.7, 5, 0.1 }, cf = { 0, -5, -1.05, 0.84805, 0.52992, 0, -0.52992, 0.84805, 0, 0, 0, 1 }, color = { 132, 30, 36 }, material = "Fabric" },
 	},
 }

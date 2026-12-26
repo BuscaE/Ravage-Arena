@@ -34,6 +34,9 @@ end
 
 local layout: Schema.Layout = {
 	name = "AssemblyLine", title = "Assembly Line",
+	items = Draw.turned({
+		{ piece = "Hoist", at = CFrame.new(-26, 0, -11) }, { piece = "Hoist", at = CFrame.new(13, 0, -11) * ACROSS },
+	} :: { Schema.Item }, 2),
 	obstacles = obstacles,
 	traps = {
 		{ name = "Plain", of = { presses[1], presses[3] }, least = 2, most = 2, danger = 0.25 },

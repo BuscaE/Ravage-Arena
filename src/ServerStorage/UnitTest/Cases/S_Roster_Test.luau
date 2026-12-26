@@ -260,6 +260,61 @@ return function(t)
 		return report
 	end)
 
+	-- Somebody who does nothing but hold up a guard, with a trap to one side behind the Ravager's aim.
+	t.test("Ravager: takes hold of whoever hides behind a guard, throws them, and lets them get up", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local seized, thrown, into, least, seen = 0, 0, 0, math.huge, {}
+		local archetype: any = require(Lab.AI.Archetypes).Ravager
+		local usual = archetype.grabs
+		archetype.grabs = { 11, 17 } -- he does not in the game yet
+		for seed = 1, 4 do
+			local arena: any = Arena.new(folder, {})
+			local clock, opened, flying = 0, nil :: number?, nil :: number?
+			local trap, middle = { kind = {} }, nil :: Vector3?
+			local director: any = Director.new(arena, { seed = seed, visible = function() return true end,
+				danger = function(at: Vector3, radius: number)
+					local off = if middle then ((at - middle) * FLAT) else nil
+					return if off and off.Magnitude < 4 + radius then { level = 0.15, way = if off.Magnitude > 0.1 then off.Unit else Vector3.xAxis, out = 1, due = nil, trap = trap } else nil
+				end,
+				onRequest = function(_, intent, ok)
+					if ok and intent.kind == "Attack" then
+						if intent.move == "Seize" then seized += 1 end
+						if flying then least = math.min(least, clock - flying) flying = nil end
+					end
+				end })
+			local foe = director:add({ kind = "Ravager", frame = CFrame.identity })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.lookAt(Vector3.new(0, 0, -6), Vector3.zero), weapon = "Longsword" })
+			local held = false
+			while clock < 22 and not (opened and clock > opened + 6) do
+				clock += 1 / 60
+				if not target.machine.action and not target.heldBy then arena:request(target, { kind = "GuardUp" }) end
+				director:step(1 / 60)
+				arena:step(1 / 60)
+				if target.heldBy and not held then
+					held = true
+					thrown += 1
+					-- the trap is where he can still turn to, but does not look
+					local frame = foe.fighter.character.now.frame
+					middle = frame.Position + CFrame.Angles(0, math.rad(if seed % 2 == 0 then 28 else -28), 0) * frame.LookVector * 17
+				elseif held and not target.heldBy and not opened then
+					opened, flying = clock, clock
+				elseif opened and clock - opened > 1 and clock - opened < 1.02 then
+					local off = ((target.character.now.frame.Position - (middle :: Vector3)) * FLAT).Magnitude
+					into += if off < 6 then 1 else 0
+					table.insert(seen, string.format("%.0f", off))
+				end
+			end
+			director:clear(); arena:clear()
+		end
+		folder:Destroy()
+		archetype.grabs = usual
+		local report = string.format("%d of 4 thrown (%d attempts), %d of them into the trap (%s studs from its middle), next blow %.1f s after letting go at the soonest", thrown, seized, into, table.concat(seen, ", "), least)
+		-- whether they land where he aims is only reported: it waits for the repair of the flight, as he does
+		expect.truthy(thrown >= 3 and least > 2, report)
+		return report
+	end)
+
 	for _, kind in { "Gladiator", "Raider" } do
 		t.test(`{kind}: takes the measure of a newcomer from a few steps away, and does not strike out of a run`, function()
 			local soonest, fastest, struck, guarded = math.huge, 0, 0, 0

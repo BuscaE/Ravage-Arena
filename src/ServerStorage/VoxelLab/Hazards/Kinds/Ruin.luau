@@ -5,10 +5,12 @@ local Blows = require(script.Parent.Parent.Blows)
 local Trap = require(script.Parent.Parent.Trap)
 
 local HIGH = 30 -- studs from which they fall
-local DEEP, WIDE = 6, 2 -- studs behind the place where they land, and beside it, that belong to the wall
+local DEEP, WIDE = 9.5, 2 -- studs behind the place where they land, and beside it, that belong to the wall
 -- As the set piece shows them, seen from where they lie: side by side, never the whole width.
-local STONES = { CFrame.new(-2.6, 1.6, 1.2), CFrame.new(1.9, 1.5, -0.6), CFrame.new(0.4, 1.4, 2.9) }
-local BLOCK = Vector3.new(3.2, 3, 3.2)
+local STONES = {
+	{ lies = Vector3.new(-2.6, 1.4, 0), wide = 3.4 }, { lies = Vector3.new(1.8, 1.6, -3), wide = 4 },
+	{ lies = Vector3.new(0.4, 1.1, 2.4), wide = 2.8 }, { lies = Vector3.new(3, 1, 1), wide = 2.4 },
+}
 
 local Ruin: Trap.Kind = {
 	name = "Ruin", when = "Struck", idle = 1, deadly = 1, set = { heavy = 0.75, quake = 9, falls = 3 }, -- falls: how often it has stones
@@ -27,8 +29,8 @@ local Ruin: Trap.Kind = {
 	enter = function(trap: Trap.Trap, state: Trap.State, io: Trap.Io)
 		if state == "Activation" then
 			local boxes = {}
-			for i, lies in STONES do
-				boxes[i] = { size = BLOCK, offset = lies + Vector3.new(0, HIGH, 0) }
+			for i, stone in STONES do
+				boxes[i] = { size = Vector3.new(stone.wide, 2 * stone.lies.Y, stone.wide), offset = CFrame.new(stone.lies + Vector3.new(0, HIGH, 0)) }
 			end
 			Blows.send(trap, io, Blows.STONE, boxes, { by = Vector3.new(0, -HIGH, 0) })
 		end

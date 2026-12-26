@@ -31,10 +31,8 @@ return {
 		{ name = "Spike11", shape = "Wedge", size = { 0.8, 3.4, 0.8 }, cf = { 1.5, -5.3, 3, -1, 0, 0, 0, 1, 0, 0, 0, -1 }, color = { 116, 124, 142 }, material = "Metal" },
 		{ name = "Spike12", shape = "Wedge", size = { 0.8, 3.4, 0.8 }, cf = { 4.5, -5.3, 3, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 116, 124, 142 }, material = "Metal" },
 		{ name = "LeafAWood", shape = "Block", size = { 11.9, 0.45, 4.45 }, cf = { 0, -0.225, -2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 70, 46 }, material = "Wood", group = "LeafA" },
-		{ name = "LeafAIron1", shape = "Block", size = { 0.8, 0.2, 4.45 }, cf = { -3.6, -0.05, -2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 82, 86 }, material = "Metal", group = "LeafA" },
-		{ name = "LeafAIron2", shape = "Block", size = { 0.8, 0.2, 4.45 }, cf = { 3.6, -0.05, -2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 82, 86 }, material = "Metal", group = "LeafA" },
+		{ name = "LeafAIron", shape = "Block", size = { 1.2, 0.2, 4.45 }, cf = { 0, -0.035, -2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 82, 86 }, material = "Metal", group = "LeafA" },
 		{ name = "LeafBWood", shape = "Block", size = { 11.9, 0.45, 4.45 }, cf = { 0, -0.225, 2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 70, 46 }, material = "Wood", group = "LeafB" },
-		{ name = "LeafBIron1", shape = "Block", size = { 0.8, 0.2, 4.45 }, cf = { -3.6, -0.05, 2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 82, 86 }, material = "Metal", group = "LeafB" },
-		{ name = "LeafBIron2", shape = "Block", size = { 0.8, 0.2, 4.45 }, cf = { 3.6, -0.05, 2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 82, 86 }, material = "Metal", group = "LeafB" },
+		{ name = "LeafBIron", shape = "Block", size = { 1.2, 0.2, 4.45 }, cf = { 0, -0.035, 2.24, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 86, 82, 86 }, material = "Metal", group = "LeafB" },
 	},
 }

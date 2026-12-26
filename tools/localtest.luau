@@ -58,6 +58,7 @@ local services: { [string]: any } = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
+	StarterGui = { SetCoreGuiEnabled = function() end },
 	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
@@ -242,7 +243,8 @@ local function look(folder)
 	end
 end
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
-roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
+-- As large as the real one (seconds since 1970): what says "long ago" with a 0 must be long ago here too.
+roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 1.7e9 + clock end)
 
 -- What the client's own modules touch (tests with t.here).
 roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)
@@ -491,6 +493,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 			local root, humanoid = model and model:FindFirstChild("HumanoidRootPart"), model and model:FindFirstChildOfClass("Humanoid")
 			if root then root.Position, humanoid.MoveDirection = root.CFrame.Position, wish or roblox.Vector3.zero end
 			for _, name in { "Mover", "CombatViewLevel", "CombatView" } do steps[name](dt) end
+			if root then root.Position = root.CFrame.Position end -- one and the same in the engine
 			steps.PreSimulation(dt)
 			if not root then return end
 			if humanoid.EvaluateStateMachine then

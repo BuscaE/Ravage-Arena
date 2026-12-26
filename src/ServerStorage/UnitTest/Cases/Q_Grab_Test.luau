@@ -83,6 +83,45 @@ return function(t)
 		end)
 	end
 
+	-- In the hand a body turns half round in a tenth of a second, and the way of a throw is told from how it stands: a screen that
+	-- was one long frame behind threw the capsule 32 studs away from the body (seen in Studio on a busy machine).
+	t.test("grab: however slow the machine, however much gets lost and wherever the camera looks, the capsule flies the way of the body", function()
+		local notes = {}
+		for i, case in {
+			{ frame = 1 / 60, loss = 0, way = 0.02, look = 90 }, { frame = 1 / 15, loss = 0, way = 0.02, look = 180 },
+			{ frame = 1 / 8, loss = 0, way = 0.02, look = 90 }, { frame = 1 / 10, loss = 0.3, way = 0.1, look = 180 },
+			{ frame = 1 / 30, loss = 0.5, way = 0.1, look = -90 }, { frame = 1 / 20, loss = 0.1, way = 0.1, look = 0 },
+		} do
+			local P, own = caught({ up = case.way, down = case.way, jitter = 0.02, loss = case.loss, seed = 20 + i })
+			P.yaw = math.rad(case.look)
+			local random, beside, path, from, to = Random.new(i), 0, {}, nil, nil
+			for _ = 1, math.round(6 / case.frame) do
+				P.step(case.frame * random:NextNumber(0.7, 1.3))
+				local a = own.machine.action
+				if a and a.move == "Thrown" and not from then
+					from = own.character.now.frame.Position
+				end
+				to = own.character.now.frame.Position
+				local shown = P.own().state.action
+				if from and shown and shown.move == "Thrown" and not P.own().state.held then table.insert(path, capsule(P)) end -- the two words may come one after the other
+			end
+			local name = `frames of {math.round(case.frame * 1000)} ms, {case.loss * 100} % lost, camera {case.look}`
+			expect.truthy(from ~= nil and #path > 0, `{name}: thrown on both sides`)
+			local line = ((to - from) * FLAT).Unit
+			for _, at in path do
+				local off = (at - from) * FLAT
+				beside = math.max(beside, (off - line * off:Dot(line)).Magnitude)
+			end
+			local last = ((path[#path] - to) * FLAT).Magnitude
+			table.insert(notes, string.format("%d ms, %d %%: %.1f beside, ends %.1f off", case.frame * 1000, case.loss * 100, beside, last))
+			expect.truthy(beside < 1, `{name}: {beside} studs beside its way`)
+			expect.truthy(last < 3, `{name}: lands {last} studs away`)
+			expect.equal(P.puts, 0, `{name}: {P.bound().guard.why}`)
+			P.stop()
+		end
+		return table.concat(notes, "; ")
+	end)
+
 	t.test("grab: a wall ends the flight on both sides in the same place", function()
 		local P, own = caught(LINES[2], Vector3.new(0, 0, 0), 0)
 		-- it looks at them along +Z and throws them that way: a wall 9 studs behind them

@@ -9,6 +9,7 @@ local Clip = require(script.Parent.Clip)
 local Library = require(script.Parent.Library)
 local Skeleton = require(script.Parent.Skeleton)
 local Strain = require(script.Parent.Strain)
+local Daze = require(script.Parent.Daze)
 local Gait = require(script.Parent.Gait)
 local Pose = require(script.Parent.Parent.Pose)
 local Weapons = require(script.Parent.Parent.Weapons)
@@ -376,6 +377,9 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 	else
 		Clip.sample(clip, s, out)
 	end
+	if move.rush then
+		Posture.blend(out, scene.base, 0.75 * scene.legs, out, 1, 9) -- its back works as in any other run
+	end
 	if kicking then
 		Strain.add(scene.strain, out)
 		-- the arms keep what they hold
@@ -441,8 +445,15 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 			out[c] += (scene.base[c] - rest[c]) * share
 		end
 	end
+	local dazed, since = Daze.of(action, move, t)
+	if since > 0 then
+		Daze.biped(out, dazed, since)
+	end
 	if scene.k.kind and not kicking then
 		support(scene, out, if action.limb == "LeftArm" then "RightArm" else "LeftArm", down)
+		if move.rush then -- it runs on both fists, and stands on them when a wall has stopped it
+			support(scene, out, action.limb, down)
+		end
 		out[38] = down
 	end
 end

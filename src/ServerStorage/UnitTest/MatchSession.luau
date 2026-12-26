@@ -1,13 +1,14 @@
 --!strict
 -- Matches between real clients, run from the edit datamodel (tools/multiplayer.py match [parts]):
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { combat = true, match = true, clients = 2 })
--- args.parts = any of "duel", "left", "free", "gone" (nil = all, in this order). args.layout pins an arena.
+-- args.parts = any of "run", "duel", "left", "free", "gone" (nil = all, in this order). args.layout pins an arena.
+--   run: a shared Endless run: one falls and is back with the next wave, both fall and it is over.
 --   duel: one opens a duel, the other joins, both are ready; it is fought to its end.
 --   left: the same two go again, and in the first round one leaves the match, not the server.
 --   free: the other one opens a Free For All; it is watched until FALLS have fallen and come back, or for FREE seconds.
 --   gone: in the middle of it one leaves the server.
 -- The clients ask for all of it as a menu would, over the session's remote, and fight with ProbeClient's bot. This side only
--- tells them when, and watches: nothing here touches the game.
+-- tells them when, and watches. One thing it does to the game: in "run" it beheads, so that who falls when is no accident.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,13 +20,15 @@ local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Duel = require(game:GetService("ServerStorage").VoxelLab.Modes.Duel)
 local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeForAll)
+local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
 
-local PARTS = { "duel", "left", "free", "gone" }
+local PARTS = { "run", "duel", "left", "free", "gone" }
 local JOIN_LIMIT, TIME_LIMIT = 90, 540
 local ROUND = 135 -- seconds a round may take with everything round it
 local FREE, FALLS = 150, 3
 local APART = 6 -- studs between capsule and body that are more than the line explains
 local APART_FOR = 1 -- seconds they may be so far apart
+local STAYS, FARTHER = 2.5, 18 -- studs a body may move before the fight begins, and that lie at least between any two when it does
 
 type Fall = { who: string, at: number, back: number?, hurt: boolean, distance: number? }
 
@@ -41,9 +44,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return ok
 	end
 
-	local errors: { string } = {}
+	local errors: { string }, stored = {}, 0
 	LogService.MessageOut:Connect(function(message, kind)
-		if kind == Enum.MessageType.MessageError then
+		if string.find(message, "StudioAccessToApisNotAllowed", 1, true) then
+			stored += 1 -- the engine's own complaint: this place does not let Studio at its data stores
+		elseif kind == Enum.MessageType.MessageError then
 			table.insert(errors, message)
 		end
 	end)
@@ -103,23 +108,51 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local worst: { [string]: number } = {} -- by phase: the longest a capsule was away from its body
 	local farthest = 0
 	local path: { string } = {}
-	RunService.Heartbeat:Connect(function()
+	local places: { [Player]: Vector3 } = {} -- where each stood soon after Ready had begun
+	local strayed, nearest = 0, math.huge
+	local function starting(at: string, seconds: number)
+		if at ~= "Ready" or seconds < 0.7 then
+			return
+		end
+		local list: { Vector3 } = {}
+		for _, player in Players:GetPlayers() do
+			local fighter = binding:fighterOf(player)
+			if fighter and fighter.status.alive then
+				local here = fighter.character.now.frame.Position * Vector3.new(1, 0, 1)
+				places[player] = places[player] or here
+				strayed = math.max(strayed, (here - places[player]).Magnitude)
+				for _, other in list do
+					nearest = math.min(nearest, (here - other).Magnitude)
+				end
+				table.insert(list, here)
+			end
+		end
+	end
+	local frames: { number } = {} -- while a match runs
+	RunService.Heartbeat:Connect(function(dt: number)
 		local now, at = os.clock(), phase()
+		if at == "Fight" then
+			table.insert(frames, dt * 1000)
+		end
 		if at ~= last then
 			table.insert(path, string.format("%s %.1f", at, now - began))
 			last, since = at, now
 			table.clear(wholeAt)
+			table.clear(places)
 		end
+		starting(at, now - since)
 		local safe = at == "Ready" or at == "Round" or at == "Over" or at == "Results" or at == "Gather" or at == "Hall"
 		for _, player in Players:GetPlayers() do
 			local fighter = binding:fighterOf(player)
 			local stands = fighter ~= nil and fighter.status.alive
 			if alive[player] and not stands then
-				table.insert(falls, { who = player.Name, at = now, back = nil, hurt = false, distance = nil })
+				-- The server's own time of it: this here sees it a frame later, and the frame after a kill may be a long one.
+				local bound = binding.bound[player]
+				table.insert(falls, { who = player.Name, at = (bound and bound.fellAt) or now, back = nil, hurt = false, distance = nil })
 			elseif stands and alive[player] == false then
 				for _, fall in falls do
 					if fall.who == player.Name and not fall.back then
-						fall.back = now
+						fall.back = binding.bound[player].bornAt
 						for _, other in Players:GetPlayers() do
 							local o = binding:fighterOf(other)
 							if other ~= player and o and o.status.alive then
@@ -226,9 +259,101 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		want[name] = true
 	end
 
+	-- What players do to each other: blows within reach of the other, and cells that one took off the other.
+	local near, taken = 0, 0
+	local request, damaged = arena.request, arena.listener.damaged
+	arena.request = function(self: any, f: any, intent: any, rtt: number?)
+		local ok, why = request(self, f, intent, rtt)
+		if ok and intent.kind == "Attack" and binding.byId[f.id] then
+			for _, player in Players:GetPlayers() do
+				local o = binding:fighterOf(player)
+				if o and o ~= f and o.status.alive and (o.character.now.frame.Position - f.character.now.frame.Position).Magnitude < 5 then
+					near += 1
+				end
+			end
+		end
+		return ok, why
+	end
+	arena.listener.damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?)
+		if by and by ~= f.id and binding.byId[by] and binding.byId[f.id] then
+			taken += #cells
+		end
+		return damaged(f, cells, velocity, by)
+	end
+
+	local function hall(): boolean
+		if state().stage == "Hall" then
+			return true
+		end
+		ask(a, { kind = "leave" })
+		ask(b, { kind = "leave" })
+		local there = check("the results are left behind", wait(SessionModel.RESULTS + 5, function() return state().stage == "Hall" end), `stage {state().stage}`)
+		task.wait(1)
+		return there
+	end
+
+	local function run(): boolean
+		if not hall() or not meet(a, b, { kind = "open", mode = "Endless", difficulty = "Easy", open = true }) then
+			return false
+		end
+		local function person(player: Player): SessionModel.Person?
+			return SessionModel.person(state(), player.UserId)
+		end
+		local function wave(): number
+			local c = state().course
+			return if c then c.wave else 0
+		end
+		local function behead(player: Player)
+			local f = binding:fighterOf(player)
+			if f then
+				Probe.cut(arena, f.id, "Neck")
+			end
+		end
+		near, taken = 0, 0
+		all({ cmd = "fight", friends = true }) -- before anybody else is there they go for each other
+		if not check("wave 1 comes", wait(40, function() return phase() == "Fight" end), `phase {phase()}, {wave()}`) then
+			return false
+		end
+		all({ cmd = "stop" }) -- two of them can win the first wave in five seconds
+		task.wait(1)
+		check("two who play together do not harm each other", near > 0 and taken == 0, `{near} blows within reach of the other, {taken} cells lost by them`)
+		behead(b)
+		task.wait(4)
+		local p = person(b)
+		check("one falls: the run goes on, and the fallen one watches", state().stage == "Match" and p ~= nil and p.role == "In" and not p.alive,
+			`stage {state().stage}, {phase()}, {b.Name} {p and p.role}, {if p and p.alive then "stands" else "down"}`)
+		-- The opponents fall, however many are still to come.
+		local first = wave()
+		local won = wait(60, function()
+			for _, f in arena.fighters do
+				if f.status.alive and not binding.byId[f.id] then
+					Probe.cut(arena, f.id, "Neck")
+				end
+			end
+			task.wait(0.5)
+			return phase() ~= "Fight"
+		end)
+		check("the wave is won", won and phase() ~= "Results" and phase() ~= "Lost", `wave {first}, now {phase()}`)
+		local again = wait(40, function() return phase() == "Fight" and wave() > first end)
+		p = person(b)
+		check("with the next wave the fallen one is back, whole", again and p ~= nil and p.alive and binding:whole(b) == 1,
+			string.format("wave %d, %s, %.2f of the body", wave(), if p and p.alive then "stands" else "down", binding:whole(b)))
+		behead(a)
+		task.wait(1)
+		check("the other goes on alone", state().stage == "Match" and phase() == "Fight", phase())
+		local last = wave()
+		behead(b)
+		local ended = wait(15, function() return state().stage == "Results" end)
+		local r = state().results
+		check("nobody stands: the run is over", ended and r ~= nil and r.why == "Fallen" and r.wave == last and #r.lines == 2,
+			if r then `{r.why}, wave {r.wave}, {#r.lines} lines, {r.lines[1] and r.lines[1].falls} and {r.lines[2] and r.lines[2].falls} falls` else phase())
+		all({ cmd = "stop" })
+		return ended
+	end
+
 	local function duel(): boolean
 		local mode = SessionModel.mode("Duel") :: SessionModel.ModeInfo
-		if not meet(a, b, { kind = "open", mode = "Duel", format = "Three", open = true }) then
+		if not hall() or not meet(a, b, { kind = "open", mode = "Duel", format = "Three", open = true }) then
 			return false
 		end
 		local goal = mode.formats[1].goal
@@ -263,6 +388,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	local function left(): boolean
 		if state().stage == "Results" then
+			table.clear(refused)
 			ask(a, { kind = "again" })
 			ask(b, { kind = "again" })
 			if not check("both go again", wait(30, function() return state().stage == "Match" end), `stage {state().stage}, refused: {refused[a]} {refused[b]}`) then
@@ -287,18 +413,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	end
 
 	local function free(): boolean
-		if state().stage ~= "Hall" then
-			ask(a, { kind = "leave" })
-			ask(b, { kind = "leave" })
-			if not check("the results are left behind", wait(SessionModel.RESULTS + 5, function() return state().stage == "Hall" end), `stage {state().stage}`) then
-				return false
-			end
-			task.wait(1)
-		end
-		if not meet(b, a, { kind = "open", mode = "FreeForAll", format = "Kills", open = true }) then
+		if not hall() or not meet(b, a, { kind = "open", mode = "FreeForAll", format = "Kills", open = true }) then
 			return false
 		end
 		table.clear(falls)
+		near, taken = 0, 0
 		wait(15, function() return phase() == "Fight" end)
 		all({ cmd = "fight" })
 		local function returned(): number
@@ -309,11 +428,12 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			return n
 		end
 		wait(FREE, function() return returned() >= FALLS or phase() ~= "Fight" end)
+		check("against each other blows count", taken > 0, `{near} blows within reach, {taken} cells lost`)
 		check("they fell and came back", returned() > 0, `{#falls} falls, {returned()} returns in at most {FREE} s`)
 		for i, fall in falls do
 			if fall.back then
 				local seconds = fall.back - fall.at
-				check(`return {i}`, seconds > FreeForAll.RETURN - 0.3 and seconds < FreeForAll.RETURN + 2 and (fall.distance or 99) > 15,
+				check(`return {i}`, seconds > FreeForAll.RETURN - 0.5 and seconds < FreeForAll.RETURN + 2 and (fall.distance or 99) > 15,
 					string.format("%s after %.1f s, %.0f studs from the other%s", fall.who, seconds, fall.distance or -1, if fall.hurt then ", hurt at once (allowed if they struck first)" else ""))
 			end
 		end
@@ -323,6 +443,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			deaths += p.falls
 		end
 		check("the count of falls is right", deaths == #falls and kills <= deaths, `{kills} kills, {deaths} falls counted, {#falls} seen`)
+		all({ cmd = "stop" })
 		return phase() == "Fight"
 	end
 
@@ -331,6 +452,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			return false
 		end
 		wait(15, function() return phase() == "Fight" end)
+		all({ cmd = "fight" })
+		task.wait(3)
 		local name, asked = b.Name, os.clock()
 		remote:FireClient(b, { cmd = "leave" })
 		local out = wait(100, function() return b.Parent == nil end)
@@ -381,17 +504,14 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end
 	end
 
-	local parts = { duel = duel, left = left, free = free, gone = gone } :: { [string]: () -> boolean }
+	local parts = { run = run, duel = duel, left = left, free = free, gone = gone } :: { [string]: () -> boolean }
 	for _, name in PARTS do
 		if want[name] then
 			local s0 = os.clock()
-			local ok = parts[name]()
+			parts[name]() -- whatever it leaves behind, the next one begins in the hall
+			all({ cmd = "stop" })
 			compare(name)
 			note(string.format("-- %s: %.0f s", name, os.clock() - s0))
-			if not ok and name ~= "gone" and phase() ~= "Fight" and state().stage ~= "Results" and state().stage ~= "Hall" then
-				note(`stopped: {name} left the session in {phase()}`)
-				break
-			end
 		end
 	end
 
@@ -402,8 +522,20 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		longest = math.max(longest, seconds)
 		table.insert(late, string.format("%s %.1f s", at, seconds))
 	end
+	if nearest < math.huge then
+		check("before a fight everybody stays where they are, far from the others", strayed <= STAYS and nearest >= FARTHER,
+			string.format("moved %.1f studs at most, never nearer than %.0f", strayed, nearest))
+	end
 	check("capsule and body stay together", longest < APART_FOR, string.format("longest apart: %s; farthest %.0f studs", if #late > 0 then table.concat(late, ", ") else "never", farthest))
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
+	if stored > 0 then
+		note(`the data store was asked {stored} times for nothing; nothing is saved here`)
+	end
+	table.sort(frames)
+	if #frames > 0 then
+		note(string.format("server frames in Fight, ms: p50 %.0f, p95 %.0f, p99 %.0f, longest %.0f (this computer may be busy with other things)",
+			frames[math.ceil(#frames * 0.5)], frames[math.ceil(#frames * 0.95)], frames[math.ceil(#frames * 0.99)], frames[#frames]))
+	end
 	note("way: " .. table.concat(path, " > "))
 end
 

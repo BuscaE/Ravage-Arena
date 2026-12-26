@@ -5,11 +5,11 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Plate", shape = "Block", size = { 10, 0.2, 10 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 58, 70 }, material = "Metal", shadow = false },
-		{ name = "Rail1", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { -3.75, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 158, 170 }, material = "Metal", shadow = false },
-		{ name = "Rail2", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { -1.25, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 158, 170 }, material = "Metal", shadow = false },
-		{ name = "Rail3", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { 1.25, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 158, 170 }, material = "Metal", shadow = false },
-		{ name = "Rail4", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { 3.75, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 158, 170 }, material = "Metal", shadow = false },
+		{ name = "Plate", shape = "Block", size = { 10, 0.2, 10 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 50, 51, 56 }, material = "Metal", shadow = false },
+		{ name = "Rail1", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { -3.75, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
+		{ name = "Rail2", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { -1.25, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
+		{ name = "Rail3", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { 1.25, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
+		{ name = "Rail4", shape = "Block", size = { 0.5, 0.2, 9 }, cf = { 3.75, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal", shadow = false },
 		{ name = "Arc1", shape = "Block", size = { 2.6, 0.18, 0.18 }, cf = { -2.5, 0.7, -3, 0.91355, -0.40674, 0, 0.40674, 0.91355, 0, 0, 0, 1 }, color = { 236, 244, 255 }, material = "Neon", shadow = false, hidden = true, group = "Arcs" },
 		{ name = "Arc2", shape = "Block", size = { 2.6, 0.18, 0.18 }, cf = { 0.2, 0.7, -0.6, 0.86603, 0.5, 0, -0.5, 0.86603, 0, 0, 0, 1 }, color = { 236, 244, 255 }, material = "Neon", shadow = false, hidden = true, group = "Arcs" },
 		{ name = "Arc3", shape = "Block", size = { 2.6, 0.18, 0.18 }, cf = { 2.6, 0.7, 2.4, 0.93969, -0.34202, 0, 0.34202, 0.93969, 0, 0, 0, 1 }, color = { 236, 244, 255 }, material = "Neon", shadow = false, hidden = true, group = "Arcs" },

@@ -60,7 +60,7 @@ return function(t)
 			P.run(0.5)
 			local foe = others(P)[1]
 			expect.truthy(foe and out(foe) > 55, "somebody waits behind it"); expect.equal(#others(P), 1)
-			local gui = P.client.gui:FindFirstChildOfClass("ScreenGui")
+			local gui = P.client.gui:FindFirstChild("CombatHud")
 			expect.equal(gui.Gate1.Visible, true, "the player is told"); expect.equal(gui.Gate2.Visible, false)
 			local gate
 			for i, g in place.gates do if (g.frame.Position - at).Magnitude < 0.1 then gate = i end end
@@ -97,6 +97,51 @@ return function(t)
 			inIt(P, net)
 			return string.format("out %.1f s after the bars began to rise", came - rose)
 		end)
+	end)
+
+	t.test("before a duel: whoever holds the keys down stays, turns and is never put back; with Fight the same keys walk", function()
+		local P = Game.new(t.here, { up = 0.06, down = 0.06, auto = "Duel" })
+		local ok, why = pcall(function()
+			local G = P.game
+			local other = { Name = "other", DisplayName = "other", UserId = 99, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+			local Protocol = require(game:GetService("ReplicatedStorage").VoxelNet.Protocol)
+			G.join(other); G.fire("Hello", other, Protocol.encodeHello())
+			local net = G.net
+			expect.truthy(P.run(12, function() return net:GetAttribute("Phase") == "Ready" and P.fighter() ~= nil and P.fighter() == P.bound().fighter end), "before the first round"); P.run(0.5)
+			local own, guard = P.fighter(), P.bound().guard
+			local from, rejected = own.character.now.frame.Position, guard.rejected
+			P.wish = Vector3.new(1, 0, 0)
+			local turned = P.yaw + 1; P.yaw = turned
+			expect.equal(P.run(4.5, function() return net:GetAttribute("Phase") == "Fight" end), false, "the other sees nothing yet: no fight")
+			G.fire("Hello", other, Protocol.encodeSeen(G.binding:fighterOf(other).id))
+			local seen = P.now(); expect.truthy(P.run(5, function() return net:GetAttribute("Phase") == "Fight" end), "the fight")
+			expect.truthy(P.now() - seen < 3.2, `{P.now() - seen} s after the other has begun to see`)
+			expect.equal(P.fighter(), own); expect.truthy(((own.character.now.frame.Position - from) * FLAT).Magnitude < 0.2, "stays")
+			expect.truthy(math.abs(select(2, own.character.now.frame:ToOrientation()) - select(2, CFrame.Angles(0, turned, 0):ToOrientation())) < 0.1, "but turns")
+			P.run(1); local walked = ((own.character.now.frame.Position - from) * FLAT).Magnitude
+			expect.truthy(walked > 5, `{walked} studs`); expect.equal(guard.rejected, rejected, "never put back")
+			return string.format("%.1f studs in the first second", walked)
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
+	t.test("arena: nobody is out of reach on a platform: opponents of a run find the ramp", function()
+		return played(function(P, place, net)
+			expect.truthy(P.run(12, function() return net:GetAttribute("Phase") == "Fight" end)); local began = P.now()
+			P.place(place.center:PointToWorldSpace(Vector3.new(27, 5, -6)) - C, 0); P.run(0.5)
+			local own = P.fighter(); local high = own.character.now.frame.Position.Y; expect.truthy(high - place.center.Y > 3, "the player is up there")
+			local whole = own.character.structure.grid.count
+			expect.truthy(P.run(30, function()
+				for _, f in others(P) do
+					local away = f.character.now.frame.Position - own.character.now.frame.Position
+					if math.abs(away.Y) < 1.5 and (away * FLAT).Magnitude < 12 then return true end
+				end
+				return own.character.structure.grid.count < whole
+			end), "somebody comes up")
+			return string.format("%.1f s after the fight began", P.now() - began)
+		end, "FallenArena")
 	end)
 
 	t.test("arena: the first one walks in, the others run, and nobody gets stuck on the way to a player who goes behind pillars and barricades", function()

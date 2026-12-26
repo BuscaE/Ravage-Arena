@@ -29,7 +29,7 @@ local RequestGuard = require(Lab.Net.RequestGuard)
 
 local CENTER = CFrame.new(0, 20, 120) -- of the arena, on the ground; clear of the labs
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
-local AUTO = "Endless" -- as long as there is no menu; then "Menu"
+local AUTO = "Menu" -- the players choose; "Endless", "FreeForAll", "Duel": it begins by itself, for tests
 
 Players.CharacterAutoLoads = false
 
@@ -169,7 +169,7 @@ binding = PlayerBinding.new({
 	returns = if host then function(fallen: number, player: Player): boolean
 		return (host :: Host.Host):returns(fallen, player)
 	end else nil,
-	stance = if host then function(player: Player): (string?, boolean)
+	stance = if host then function(player: Player): (string?, boolean, boolean)
 		return (host :: Host.Host):stance(player)
 	end else nil,
 })
@@ -208,6 +208,9 @@ arena.listener = {
 	impact = function(e: any)
 		replicator:impact(e)
 		scene:struck(e)
+		if host then
+			host:impact(e)
+		end
 	end,
 	vitals = function(f: any)
 		replicator:vitals(f)
@@ -215,6 +218,7 @@ arena.listener = {
 }
 
 -- Remotes ------------------------------------------------------------------------------------------------------
+local MOVES = { Attack = true, Roll = true, Pickup = true } -- what takes a body from its place, or is no use there
 local guard = RequestGuard.new()
 intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	local intent = guard:accept(player, payload, os.clock())
@@ -225,7 +229,10 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if intent.facing then
 		binding:turned(player, intent.facing, os.clock())
 	end
-	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	local ok, why = false, "still" :: string?
+	if not (MOVES[intent.kind] and binding:still(player)) then
+		ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	end
 	if ok and intent.kind == "Attack" then
 		binding:struck(player, os.clock())
 		if host then

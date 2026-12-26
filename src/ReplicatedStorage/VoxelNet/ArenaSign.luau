@@ -10,7 +10,7 @@ local HazardMotion = require(script.Parent.HazardMotion)
 
 local ArenaSign = {}
 
-local TOOTH, DEEP = 2.6, 1.2 -- studs of rim for each tooth, and from the rim to its point
+local TOOTH, DEEP = 3.5, 1.5 -- studs of rim for each tooth, and from the rim to its point
 local THICK, LIFT = 0.08, 0.13 -- and how high its upper face lies: above everything that is painted on the ground
 
 local function flat(part: BasePart, name: string, size: Vector3, at: CFrame, parent: Instance)

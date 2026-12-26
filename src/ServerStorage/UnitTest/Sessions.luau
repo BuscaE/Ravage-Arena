@@ -1,8 +1,13 @@
 --!nocheck
 -- Sessions as a client has them (SessionModel.State), for tests of the interfaces and for pictures of them. Every one went
--- over the wire and back, so nothing is in it that a server cannot say.
+-- over the wire and back, so nothing is in it that a server cannot say. Also what the HUD is given besides.
 
-local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
+local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
+local Kit = require(ReplicatedStorage.VoxelCore.Kit)
+local Vitals = require(ReplicatedStorage.VoxelCore.Vitals)
+local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 
 local Sessions = {}
 
@@ -14,14 +19,17 @@ function Sessions.person(i, change)
 	for k, v in change or {} do p[k] = v end
 	return p
 end
-local function people(n, change, others)
+local function people(n, change, others, each)
 	local out = {}
-	for i = 1, n do out[i] = Sessions.person(i, if i == 1 then change else others) end
+	for i = 1, n do
+		out[i] = Sessions.person(i, if i == 1 then change else others)
+		for k, v in (each or {})[i] or {} do out[i][k] = v end
+	end
 	return out
 end
 
 local function state(change)
-	local s = { stage = "Hall", ends = 0, match = nil, since = 0, arena = "The Colosseum", layout = "The Old Ring", choices = {}, people = people(1), course = nil, results = nil }
+	local s = { stage = "Hall", ends = 0, match = nil, since = 0, arena = "Colosseum", layout = "The Old Ring", choices = {}, people = people(1), course = nil, results = nil }
 	for k, v in change do s[k] = v end
 	return SessionModel.read(SessionModel.write(s))
 end
@@ -36,7 +44,7 @@ local function course(change)
 	return c
 end
 local CHOICES = {
-	{ arena = "Colosseum", title = "The Colosseum", votes = 1 }, { arena = "Underground", title = "The Undercroft", votes = 2 },
+	{ arena = "Colosseum", title = "The Colosseum", votes = 1 }, { arena = "Underground", title = "The Underground", votes = 2 },
 	{ arena = "Nexus", title = "The Nexus", votes = 0 }, { arena = "Wasteland", title = "The Wasteland", votes = 0 },
 }
 
@@ -54,7 +62,7 @@ function Sessions.endless(n, change)
 	change = change or {}
 	return state({
 		stage = "Match", since = NOW - 340, match = match("Endless", { difficulty = "Hard", open = n > 1 }), course = course(change.course),
-		people = people(n, change.me or { role = "In", kills = 12 }, change.others or { role = "In", kills = 9 }), arena = change.arena or "The Colosseum", layout = change.layout or "The Old Ring",
+		people = people(n, change.me or { role = "In", kills = 12 }, change.others or { role = "In", kills = 9 }, change.each), arena = change.arena or "Colosseum", layout = change.layout or "The Old Ring",
 	})
 end
 function Sessions.free(n, change)
@@ -63,29 +71,70 @@ function Sessions.free(n, change)
 		stage = "Match", since = NOW - 340, match = match("FreeForAll", change.match), course = course({ wave = 0, title = "", kinds = {}, left = 0, goal = 10, ends = NOW + 187, returns = 3, phase = change.phase or "Fight" }),
 		people = people(n, change.me or { role = "In", kills = 6, falls = 4 }, { role = "In" }),
 	})
-	for i = 2, n do s.people[i].kills, s.people[i].falls = (i * 5) % 9, i end
+	for i = 2, n do s.people[i].kills, s.people[i].falls, s.people[i].alive = (i * 5) % 9, i, i ~= 4 end
 	return s
 end
 function Sessions.duel(change)
 	change = change or {}
 	return state({
-		stage = "Match", since = NOW - 140, match = match("Duel"), arena = "The Nexus", layout = "The Crossing",
+		stage = "Match", since = NOW - 140, match = match("Duel"), arena = "Nexus", layout = "The Crossing",
 		course = course({ wave = 0, title = "", kinds = {}, left = 0, goal = 2, round = 3, ends = NOW + 71, phase = change.phase or "Fight", won = change.won or 0 }),
 		people = people(3, { role = change.role or "In", rounds = 1 }, { role = "In", rounds = 1 }),
 	})
 end
-function Sessions.loading() return state({ stage = "Loading", match = match("Endless"), people = people(2, { role = "In" }, { role = "In" }), arena = "The Undercroft", layout = "Pump Hall" }) end
+function Sessions.loading() return state({ stage = "Loading", match = match("Endless"), people = people(2, { role = "In" }, { role = "In" }), arena = "Underground", layout = "Pump Hall" }) end
 function Sessions.results(mode, n, change)
 	change = change or {}
 	local lines = {}
 	for i = 1, n do
-		lines[i] = { id = i, name = NAMES[i], kills = 24 - 5 * i, monsters = if i == 1 then 2 else 0, helped = 4 + i, falls = i, rounds = if i == 1 then 2 else 1, best = if i == 1 then 14 else 11, record = i == 1 and change.record ~= false }
+		lines[i] = { id = i, name = NAMES[i], kills = 24 - 5 * i, monsters = if i == 1 then 2 else 0, helped = 4 + i, falls = i, rounds = if i == 1 then 2 else 1, best = if i == 1 then 14 else 11, record = i == 1 and change.record ~= false, limbs = 13 - 2 * i, parries = 3 * i, wave = 14 }
 	end
 	return state({
 		stage = "Results", ends = NOW + 18, match = match(mode, change.match), people = people(n, change.me or { role = "In" }, { role = "In" }),
 		course = course({ phase = if mode == "Endless" then "Lost" else "Over" }),
 		results = { why = change.why or (if mode == "Endless" then "Fallen" else "Goal"), wave = if mode == "Endless" then 14 else 0, seconds = 747, winner = change.winner or (if mode == "Endless" then 0 else 1), lines = lines },
 	})
+end
+
+-- A fighter as ClientWorld keeps it. lost: limbs that are gone; hurt: share of the voxels that are, everywhere.
+local bodies = {}
+function Sessions.fighter(id, kitName, change)
+	change = change or {}
+	local kit = Kit.get(kitName or "Player")
+	local key = `{kitName} {change.hurt and id} {change.hurt}`
+	local grid = bodies[key] or kit.build(1, 0.3, 1)
+	if change.hurt and not bodies[key] then
+		local random = Random.new(id)
+		for idx = 0, grid.cells - 1 do
+			if buffer.readu8(grid.state, idx) == 1 and random:NextNumber() < change.hurt then buffer.writeu8(grid.state, idx, 2) end
+		end
+	end
+	bodies[key] = grid
+	local missing = {}
+	for _, name in change.lost or {} do missing[name] = true end
+	return {
+		id = id, rev = 0, alive = change.alive ~= false, kit = kit, grid = grid, view = {},
+		state = { missing = missing, frame = CFrame.new(change.at or Vector3.new(6 * id, 0, 0)), weapon = change.weapon or "Longsword" },
+	}
+end
+
+-- What CombatHud.frame is given: players 1 to 4 have bodies, the own one is the first.
+function Sessions.input(state, change)
+	change = change or {}
+	local vitals = OwnVitals.new(Vitals)
+	vitals:receive({ stamina = change.stamina or 72, rest = 5, meters = { Longsword = change.meter or 0.6, Katana = 1 } }, Sessions.NOW)
+	local fighters = {
+		Sessions.fighter(1, "Player", { hurt = 0.12 }), Sessions.fighter(2, "Player", { hurt = 0.3, lost = { "LeftArm" } }),
+		Sessions.fighter(3, "Player", { hurt = 0.02 }), Sessions.fighter(4, "Player", { alive = false }),
+	}
+	if change.foe then fighters[9] = Sessions.fighter(9, change.foe, { hurt = 0.2, at = Vector3.new(0, 0, -12) }) end
+	local out = {
+		own = fighters[1], fighters = fighters, vitals = vitals, cost = Vitals.ROLL, loadout = { "Longsword", "Katana", "Hammer" }, weapons = Weapons.all, now = Sessions.NOW,
+		state = state, me = 1, watched = nil, several = false, fell = nil, strip = nil, covered = false, gates = {}, eye = CFrame.new(0, 8, 14), fov = 70,
+	}
+	for k, v in change.input or {} do out[k] = v end
+	if change.without then out.own = nil; fighters[1] = nil end
+	return out
 end
 
 return Sessions
