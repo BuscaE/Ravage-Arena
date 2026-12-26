@@ -50,6 +50,7 @@ return function(t)
 		{ name = "Executioner", budget = 3200, low = 6.5, high = 7 },
 		{ name = "Champion", budget = 2000, low = 6, high = 6.5 },
 		{ name = "Ravager", budget = 2600, low = 10, high = 12, anatomy = "Ravager" },
+		{ name = "Stalker", budget = 2600, low = 4, high = 5, anatomy = "Stalker" },
 	}
 	local JOINT_REACH = 2.25 -- cells below a shoulder or hip pivot where the limb may still touch the trunk
 	local TRUNK = { Pelvis = true, Torso = true, Core = true, Spine = true, Chest = true }

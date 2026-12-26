@@ -27,6 +27,9 @@ SWAP = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))  # Blender <-> Roblox, its own
 READY = {"RightUpperArm": (-25, 10), "RightForearm": (-65, 0), "LeftUpperArm": (-15, -8), "LeftForearm": (-55, 0),
          "LeftThigh": (-18, 0), "LeftShin": (14, 0), "RightThigh": (14, 0), "RightShin": (8, 0)}
 SHIELD = {"LeftUpperArm": (-40, -70), "LeftForearm": (-125, 0)}  # the forearm upright, its outer side to the enemy
+PROWL = {"Neck": (18, 0), "Head": (-10, 0), "Jaw": (22, 0), "Tail1": (14, 0), "Tail2": (12, 10), "Tail3": (10, 14),
+         "FrontLeftUpper": (-34, 0), "FrontLeftLower": (22, 0), "FrontRightUpper": (24, 0), "FrontRightLower": (-40, 0),
+         "BackLeftUpper": (26, 0), "BackLeftLower": (-34, 0), "BackRightUpper": (-22, 0), "BackRightLower": (12, 0)}
 
 
 def pivots(path, kit):
@@ -79,7 +82,7 @@ def stand(path, weapon=None, both=False, offset=0.0, pose=None):
     """Objects of a kit in the ready stance with its weapon, standing at x = offset."""
     kit = render_kit.read_kit(path)
     parents, joint, grips = pivots(path, kit)
-    pose = dict(READY if pose is None else pose)
+    pose = dict(pose or (PROWL if "Tail1" in kit["bones"] else READY))
     if '"Shield"' in open(path, encoding="utf-8").read():
         pose.update(SHIELD)
     world, objects = {}, []

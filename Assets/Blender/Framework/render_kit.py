@@ -195,6 +195,16 @@ def main():
         render.shot(shots[-1], azimuth, centre, frame, elevation, (600, 800))
     cut.hide_render = True
     beside(shots, rows[1])
+
+    # Third row: the outline alone, from the same four sides.
+    main_ob.hide_render = False
+    render.silhouettes(col)
+    shots = []
+    for view, azimuth in (("front", 0), ("three_quarter", 35), ("side", 90), ("back", 180)):
+        shots.append(os.path.join(tmp, "black_" + view + ".png"))
+        render.shot(shots[-1], azimuth, centre, frame, 8, (600, 600))
+    rows.append(os.path.join(tmp, "black.png"))
+    render.sheet(shots, rows[-1], 4)
     stack(rows, os.path.abspath(args.out))
     print("RENDER_OK", args.out)
 

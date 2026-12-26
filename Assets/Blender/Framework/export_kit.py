@@ -370,7 +370,8 @@ def check_plates(cells):
             plates.setdefault(plate_of(paint), {})[key] = NAMES[bone]
     for name, mine in sorted(plates.items()):
         if len(components(mine)) > 1:
-            broken.append(f"plate {name} is {[len(p) for p in components(mine)]} separate patches")
+            broken.append(f"plate {name} is {[len(p) for p in components(mine)]} separate patches, at "
+                          + ", ".join(str(p[0]) for p in components(mine)[1:6]))
         if len(set(mine.values())) > 1:
             broken.append(f"plate {name} spans the bones {sorted(set(mine.values()))}")
         rest = components({k: v for k, v in cells.items() if k not in mine})
@@ -494,8 +495,8 @@ def assemble(cells, pos, ground, size, flesh, centred=False):
     for paw in ANATOMY.paws:  # the claws: the front edge of the sole
         mine = [k for k, v in grid.items() if NAMES[v[0] - 1] == paw]
         grips[paw] = (round(sum(k[0] for k in mine) / len(mine) + 0.5, 2), 0.5, min(k[2] for k in mine))
-    for jaw in ANATOMY.jaws:  # between the front teeth
-        mine = [k for k, v in grid.items() if NAMES[v[0] - 1] == jaw]
+    for jaw in ANATOMY.jaws:  # between the front teeth; fangs at the sides must not lift it
+        mine = [k for k, v in grid.items() if NAMES[v[0] - 1] == jaw and k[0] == half]
         grips[jaw] = (round(sum(k[0] for k in mine) / len(mine) + 0.5, 2), max(k[1] for k in mine) + 1, min(k[2] for k in mine) + 0.5)
     runs = []
     previous, count = None, 0
