@@ -188,10 +188,18 @@ function Kit.load(data: Data): Pose.Kit
 		}
 	end
 
+	local extents: { [string]: { min: Vector3, max: Vector3 } } = {} -- of the flesh of each bone at rest, studs
+	for i, b in data.bones do
+		local at = bounds[i]
+		if at then
+			extents[b[1]] = { min = Vector3.new(at.x0, at.y0, at.z0) * data.voxel, max = Vector3.new(at.x1 + 1, at.y1 + 1, at.z1 + 1) * data.voxel }
+		end
+	end
+
 	local module = script.Parent.Anim:FindFirstChild(anatomy.animator)
 	local animator: Biped.Animator = if module then (require :: any)(module).new({
 		-- The clips of the bipeds were made for one set of movement values, whoever plays them.
-		name = if anatomy.name == "Biped" then nil else data.name, rig = rig, limbs = limbs, unit = data.voxel,
+		name = if anatomy.name == "Biped" then nil else data.name, rig = rig, limbs = limbs, unit = data.voxel, extents = extents,
 	}) else still(limbs)
 	local head = boundsOf(anatomy.eyes)
 	return {

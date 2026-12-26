@@ -1,6 +1,6 @@
 """Film strips of the game's own animation: plays a scene with the runtime modules under Lune, then draws it in Blender.
 
-  python preview.py <scene> [<scene> ...] [--kit Player|Raider|Brute] [--out DIR] [--shots 12] [--from s] [--to s]
+  python preview.py <scene> [<scene> ...] [--kit Player|Raider|Brute] [--out DIR] [--shots 12] [--from s] [--to s] [--views player,side|camera] [--against DIR]
   python preview.py --list
 
 Environment: LUNE = path of lune, BLENDER = path of blender. Scenes are in scenes.py. Nothing is written into the repository.
@@ -33,15 +33,15 @@ def lua(v):
     return "{ " + ", ".join(lua(x) for x in v) + " }"
 
 
-def play(scene, kit, tmp):
+def play(scene, kit, tmp, repo=REPO, tag=""):
     request = {"kit": kit, "weapon": scene.weapon, "events": scene.events, "times": scene.times, "accel": scene.accel}
-    path = os.path.join(tmp, f"{scene.name}_{kit}.luau")
+    path = os.path.join(tmp, f"{scene.name}_{kit}{tag}.luau")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(f"local REQUEST = {lua(request)}\n" + open(os.path.join(HERE, "play.luau"), encoding="utf-8").read())
     lune = os.environ["LUNE"]
     if lune.startswith("/c/"):
         lune = "C:" + lune[2:]
-    done = subprocess.run([lune, "run", "tools/localtest.luau", "--script", path], cwd=REPO, capture_output=True, text=True)
+    done = subprocess.run([lune, "run", "tools/localtest.luau", "--script", path], cwd=repo, capture_output=True, text=True)
     if done.returncode:
         sys.exit(done.stdout[-3000:] + done.stderr[-3000:])
     for line in done.stdout.splitlines():
@@ -61,6 +61,8 @@ def main():
     ap.add_argument("--shots", type=int)
     ap.add_argument("--from", dest="start", type=float)
     ap.add_argument("--to", dest="stop", type=float)
+    ap.add_argument("--views", default="front,side", help="of front, side, left, player; or camera: what the player sees")
+    ap.add_argument("--against", help="another checkout: its row above this one's, both as the player sees them")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
     if args.list:
@@ -70,9 +72,12 @@ def main():
     jobs = []
     for name in args.scenes:
         scene = scenes.ALL[name].cut(args.shots, args.start, args.stop)
-        jobs += [play(scene, args.kit, args.out), args.kit, os.path.join(args.out, f"{name}_{args.kit}.png")]
+        dump = play(scene, args.kit, args.out)
+        if args.against:
+            dump = play(scene, args.kit, args.out, args.against, "_before") + "|" + dump
+        jobs += [dump, args.kit, os.path.join(args.out, f"{name}_{args.kit}.png")]
     done = subprocess.run([BLENDER, "--background", "--factory-startup", "--python-exit-code", "1", "--python",
-                           os.path.join(HERE, "draw_strip.py"), "--", *jobs], capture_output=True, text=True)
+                           os.path.join(HERE, "draw_strip.py"), "--", *jobs], capture_output=True, text=True, env={**os.environ, "VIEWS": args.views})
     lines = [x for x in done.stdout.splitlines() if x.startswith("STRIP")]
     print("\n".join(lines))
     if done.returncode or not lines:

@@ -20,19 +20,26 @@ SLASH = [
     (0.35, dict(chest=(-3, 8, -2), head=(3, 4, 0))),
     (0.39, dict(RF=(0.09, -0.29, 28, 46), L=(0.64, -0.40, -0.42), LE=40)),
     (0.42, dict(hips=(-0.03, -0.225, 0.19), hips_r=(30, 10, -5), R=(-0.62, -0.13, 0.62), RE=30)),
-    # follow through: the shoulder ends under the chin, and there it hangs for a moment
+    # follow through: the shoulder ends under the chin, and there the blade hangs for a moment
     (0.48, dict(chest=(42, 16, -9), R=(-0.74, -0.20, 0.42), RE=38, RB=(124, -10, "B"), head=(8, 6, 0))),
     (0.44, dict(arc=1)),
     (0.55, dict(arc=0)),
-    (0.50, dict(hips=(-0.04, -0.225, 0.22))),
-    (0.53, dict(hips_r=(41, 11, -6), L=(0.62, -0.44, -0.40))),
-    (0.555, dict(chest=(39, 14, -8), R=(-0.72, -0.24, 0.42), RB=(120, -14, "B"))),
-    # recover: the front foot pushes back, the blade comes up last
+    (0.48, dict(hips=(-0.04, -0.225, 0.22), hips_r=(40, 11, -6))),
+    (0.52, dict(L=(0.62, -0.44, -0.40))),
+    # recover, in the order of the blow: the front foot pushes the hips back under a chest that is still turned away...
+    (0.535, dict(chest=(43, 15, -9), R=(-0.74, -0.26, 0.42), RB=(120, -15, "B"))),
+    (0.56, dict(hips=(-0.02, -0.20, 0.15), hips_r=(20, 9, -4))),
+    (0.63, dict(hips=(0.01, -0.165, 0.05), hips_r=(-10, 7, 0))),
+    # ...then the shoulders come round, and the blade last, a little past its place
+    (0.60, dict(chest=(33, 13, -6), R=(-0.60, -0.40, 0.46), RE=36, RB=(100, -12), head=(5, 5, 0))),
+    (0.66, dict(chest=(9, 11, -2), R=(-0.24, -0.50, 0.54), RE=34, RB=(56, 8), L=(0.34, -0.36, 0.14), LE=36)),
+    (0.69, dict(hips=(0.025, -0.145, -0.005), hips_r=(-31, 5, 1))),
+    (0.71, dict(chest=(-9, 10, 2), R=(0.08, -0.46, 0.57), RB=(20, 30), L=(0.10, -0.22, 0.52), LE=30, head=(0, 3, 0))),
+    (0.735, dict(chest=(-13, 10, 3), R=(0.17, -0.41, 0.56), RB=(10, 40))),
     (0.48, dict(RF=(0.09, -0.29, 28, 44))),
     (0.54, dict(RF=(0.10, -0.31, 36, 16, 0.05))),
     (0.60, dict(RF=IDLE["RF"], LF=(0.06, 0.49, 2, 0, 0))),
     (0.66, dict(LF=(0.06, 0.38, 4, 0, 0.04))),
-    (0.65, dict(hips=(0.01, -0.15, 0.06), hips_r=(-6, 7, -1), chest=(12, 11, -2), R=(-0.10, -0.42, 0.56), RE=34, RB=(40, 26), head=(2, 4, 0), L=(0.32, -0.34, 0.16))),
     (0.72, dict(LF=IDLE["LF"])),
     (0.76, IDLE),
 ]
@@ -54,13 +61,16 @@ BACKSLASH = [
     # the arm is thrown open, the free hand answers low behind the back
     (0.48, dict(chest=(-36, 6, 8), R=(0.88, 0.12, 0.26), RE=26, RB=(-124, 14, "B"), arc=1, head=(-7, 4, 0))),
     (0.53, dict(hips=(0.04, -0.20, 0.215), hips_r=(-48, 9, 6), L=(0.42, -0.66, -0.36), arc=0.8)),
-    (0.55, dict(chest=(-34, 5, 7), R=(0.88, 0.06, 0.24))),
+    (0.55, dict(chest=(-37, 5, 8), R=(0.88, 0.03, 0.25), RB=(-122, 10, "B"))),
     (0.48, dict(LF=(0.06, 0.24, 11, 38))),
     (0.54, dict(LF=(0.06, 0.27, 8, 14, 0.05))),
     (0.60, dict(LF=IDLE["LF"], RF=(0.08, 0.43, 4, 0, 0))),
     (0.62, dict(arc=0)),
     (0.66, dict(RF=(0.09, 0.06, 24, 4, 0.06))),
-    (0.65, dict(hips=(0.03, -0.15, 0.06), hips_r=(-38, 6, 2), chest=(-18, 9, 3), R=(0.46, -0.30, 0.50), RE=30, RB=(-26, 30), head=(-2, 3, 0), L=(0.20, -0.42, 0.20))),
+    (0.60, dict(hips=(0.035, -0.17, 0.12), hips_r=(-42, 7, 4))),
+    (0.62, dict(chest=(-29, 7, 6), R=(0.74, -0.16, 0.38), RE=28, RB=(-92, 14), head=(-4, 3, 0), L=(0.32, -0.54, -0.08))),
+    (0.68, dict(hips=(0.02, -0.14, 0.02), hips_r=(-32, 5, 1), chest=(-16, 9, 3), R=(0.42, -0.36, 0.52), RE=32, RB=(-34, 28), L=(0.16, -0.32, 0.32))),
+    (0.735, dict(hips_r=(-28, 5, 0), chest=(-8, 10, 2), R=(0.12, -0.42, 0.57), RE=34, RB=(18, 39), head=(0, 3, 0), L=(0.03, -0.18, 0.57), LE=30)),
     (0.73, dict(RF=IDLE["RF"])),
     (0.76, IDLE),
 ]
@@ -85,7 +95,12 @@ CHOP = [
     (0.65, dict(RF=(0.09, -0.27, 33, 12, 0.05))),
     (0.72, dict(RF=IDLE["RF"], LF=(0.05, 0.42, 2, 0, 0), arc=0)),
     (0.77, dict(LF=(0.05, 0.34, 4, 0, 0.035))),
-    (0.76, dict(hips=(0.0, -0.13, 0.05), hips_r=(-14, 7, 0), chest=(-4, 12, 0), R=(-0.12, -0.58, 0.54), RB=(10, 8), head=(0, 4, 0))),
+    # the legs lift the hips, the back straightens over them, and the point rises last
+    (0.63, dict(hips_r=(2, 19, 0), R=(-0.26, -0.55, 0.66), RB=(14, -47))),
+    (0.70, dict(hips=(-0.005, -0.18, 0.11), hips_r=(-10, 12, 0), chest=(7, 24, 0), R=(-0.21, -0.60, 0.60), RB=(13, -32), head=(0, 6, 0))),
+    (0.77, dict(hips=(0.01, -0.135, 0.03), hips_r=(-25, 6, 0), chest=(-3, 15, 1), R=(-0.06, -0.56, 0.56), RE=32, RB=(12, 2), L=(0.26, -0.36, 0.24))),
+    (0.84, dict(hips=(0.018, -0.128, 0.0), hips_r=(-32, 4, 0), chest=(-11, 9, 2), R=(0.12, -0.42, 0.56), RE=34, RB=(13, 34), head=(0, 3, 0), L=(0.06, -0.18, 0.57), LE=30)),
+    (0.87, dict(R=(0.155, -0.39, 0.55), RB=(14, 40))),
     (0.83, dict(LF=IDLE["LF"])),
     (0.90, IDLE),
 ]
