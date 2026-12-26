@@ -448,7 +448,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	function G.now() return clock end
 	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once, and what it
 	-- sends is heard at once, unless `C.character` and `line` say otherwise (UnitTest/Game). Returns
-	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), changed(), gui, camera, world }.
+	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), device(kind), changed(), gui, camera, world }.
 	function G.client(player, line: ((remote: string, payload: any) -> ())?)
 		local gui, presses, releases, received = roblox.Instance.new("Folder"), {}, {}, {}
 		local C: any = { gui = gui, camera = workspaceInstance.CurrentCamera }
@@ -468,6 +468,8 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 			end)
 			property(class, "OnClientEvent", function(remote) received[remote.Name] = received[remote.Name] or wire(); return received[remote.Name] end)
 		end
+		local device = wire()
+		services.UserInputService.GetPropertyChangedSignal = function() return device end
 		local walk, pace = roblox.Vector3.zero, 0
 		method("Humanoid", "Move", function(_, way) walk = way end)
 		run.UnbindFromRenderStep = function(_, name) steps[name] = nil end
@@ -487,6 +489,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		function C.receive(remote, payload) received[remote].fire(payload) end
 		function C.press(name) presses[name].fire() end
 		function C.release(name) releases[name].fire() end
+		function C.device(kind) services.UserInputService.PreferredInput = kind; device.fire() end
 		-- one frame as the engine runs it: input, camera, the own view, physics
 		function C.frame(dt, wish)
 			local model = if line then C.character else player.Character

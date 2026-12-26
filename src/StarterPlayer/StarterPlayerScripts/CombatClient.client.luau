@@ -235,6 +235,7 @@ end)
 
 local gates: { Vector3 } = {}
 -- Before a fight against others nobody leaves their place, and that goes for what this client shows before it is told.
+local canReady = false -- whether the server would hear now that one is ready for the next wave
 local rooted = false
 local changed = true
 local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at the gate itself it would be lost
@@ -505,7 +506,6 @@ local function keepGuard()
 end
 RunService.Heartbeat:Connect(keepGuard)
 
-local canReady = false -- whether the server would hear now that one is ready for the next wave
 local function sayReady()
 	if canReady then
 		screenSound("Press")
