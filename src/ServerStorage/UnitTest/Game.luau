@@ -107,7 +107,6 @@ function Game.new(here, link)
 		G.step(seconds); clock += seconds
 		hand()
 		C.changed(); back.arrive()
-		if not C.character then return end
 		-- the engine's camera script: behind the point over the shoulder, without what it does at walls
 		local look = CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
 		local own = part(C.character)
@@ -172,6 +171,10 @@ function Game.new(here, link)
 	end)
 	for _, m in early do C.receive(m[1], m[2]) end
 	P.client = C
+	if link.auto == "Menu" then -- nobody has a body before they have chosen a fight
+		P.run(1)
+		return P
+	end
 	if not P.run(4, function() return P.own() ~= nil and P.own().view ~= nil and P.fighter() ~= nil end) then error("no body", 0) end
 	P.run(0.5)
 	return P
