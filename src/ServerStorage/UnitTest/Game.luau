@@ -22,6 +22,7 @@ function Game.new(here, link)
 	local random = Random.new(link.seed or 7)
 	local clock = 0
 	workspace.Gravity = 196.2
+	workspace.CurrentCamera.CameraType = Enum.CameraType.Custom -- all tests have the same one, and the last may have ended while it was held
 	workspace:SetAttribute("PlainFloor", not link.arena)
 	workspace:SetAttribute("Layout", if link.layout == nil then "OldRing" else link.layout or nil)
 	workspace:SetAttribute("Auto", link.auto or (if link.waves then "Endless" else "Free")) -- a test brings its own opponents
