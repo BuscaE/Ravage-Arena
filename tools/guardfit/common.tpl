@@ -73,6 +73,7 @@ end
 
 -- Stops as many of the recorded blows as it can with poses that keep clear of the body, stay near `shape` (what the guard
 -- should look like: one pose per knot) and change little from one knot to the next.
+local ROUNDS = 25
 local FAR, ROUGH = @F@, 0.02 -- share of the blows a squared radian away from the shape, or between two knots, has to be worth
 local function optimize(knots, affected, score, rough, violation, budget, shape)
 	local random = Random.new(7)
@@ -99,9 +100,11 @@ local function optimize(knots, affected, score, rough, violation, budget, shape)
 	end
 	-- Stopping is cheap to judge and clearance is not, so only a pose that would be an improvement is checked for it.
 	local t0, round = os.clock(), 0
-	while os.clock() - t0 < budget do
+	-- counted, not timed: a busy computer must not make a worse table. `budget` seconds are the least it gets.
+	while round < ROUNDS or os.clock() - t0 < budget do
+		if os.clock() - t0 > 8 * budget then break end
 		round += 1
-		local heat = math.max(0.15, 1 - (os.clock() - t0) / (0.7 * budget)) -- wide steps first
+		local heat = math.max(0.15, 1 - round / (0.7 * ROUNDS)) -- wide steps first
 		for _, i in { 3, 2, 4, 1, 5 } do
 			best[i] = if free[i] then worth(i) else -math.huge
 			for _ = 1, 30 do

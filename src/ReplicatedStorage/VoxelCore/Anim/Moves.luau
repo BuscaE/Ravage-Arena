@@ -462,9 +462,6 @@ local function direction(yaw: number, pitch: number): Vector3
 	return Vector3.new(math.cos(pitch) * math.sin(yaw), math.sin(pitch), -math.cos(pitch) * math.cos(yaw))
 end
 
--- Hafts that a guard holds with the hands apart: how far ahead of the main hand the other one may go, in studs.
-Moves.HAFT = { Hammer = { 0.6, 1.7 }, Cleaver = { 0.4, 1.2 } } :: { [string]: { number } }
-
 -- How a body stands behind a guard, read off where its hand is: the trunk turns towards it, the knees give under a high
 -- one and follow a low one down. In radians to the hand's own side and leg lengths.
 local function braced(handYaw: number, handPitch: number): (number, number)
@@ -513,15 +510,7 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 			return SwingPose.frame(dir, -Vector3.zAxis)
 		end)
 		local own = trunk.torsoAt + trunk.torso * other.shoulder
-		local haft = Moves.HAFT[action.weapon]
-		if haft then
-			-- the free hand takes the haft where it is nearest
-			hand = Skeleton.hand(arm, out, trunk)
-			local middle, half = (haft[1] + haft[2]) / 2, (haft[2] - haft[1]) / 2
-			local along = middle + half * math.tanh((dir:Dot(own - hand) - middle) / half)
-			Skeleton.place(other, out, trunk, hand + dir * along)
-			out[38] = 0
-		elseif w.offhand and out[38] > 0 then
+		if w.offhand and out[38] > 0 then
 			-- it lets go of a handle that the turned shoulder would have to strain for
 			local need = (hand - dir * w.offhand - own).Magnitude / other.length
 			out[38] *= 1 - smooth((need - 0.88) / 0.12)

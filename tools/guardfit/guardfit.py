@@ -8,9 +8,10 @@
 #   guardfit.py sheet <weapon>                                   pictures of every guard line (Player, front and side)
 #   guardfit.py wrong <weapon>                                   what a guard on a wrong line still stops
 #   guardfit.py seed                                             the shapes below as if they were fits, to look at them
-# Results go to $GUARDFIT_OUT (default: <temp>/guardfit). A fit takes about 3 minutes and one core, so the jobs can run
+# Results go to $GUARDFIT_OUT (default: <temp>/guardfit). A fit takes 3 to 8 minutes and one core, so the jobs can run
 # side by side; run them all before "apply", and again when a strike path, a Guard clip or Moves.braced changes.
 # $GUARDFIT_SHAPE (default 0.08): the share of the blows that a squared radian away from the shape has to win.
+# $GUARDFIT_FROM: a folder with earlier results to go on from instead of the shapes, for a second pass.
 # Hammer has no LeftOff/RightOff/HighOff: its defender needs both arms.
 import os, re, subprocess, sys, tempfile
 
@@ -25,16 +26,16 @@ PITCHES = (-0.6, -0.3, 0, 0.25, 0.5)
 # "Off" lines look like the ones they stand in for.
 SHAPES = {
     "Longsword": {
-        "Left": (-1.10, -0.25, -1.30, 0.95, 0.50, 0.5), "Right": (0.45, -0.35, 1.00, 1.10, 0.90, 0.5),
+        "Left": (-1.10, -0.25, -1.30, 0.95, 0.50, 0.5), "Right": (0.35, 0.80, 1.30, -1.15, 0.80, 0.4),
         "High": (0.30, 0.95, -1.42, 0.30, 0.47, 0.2), "Diagonal": (-0.70, 0.15, -1.45, 0.70, 0.55, 0.4),
     },
     "Katana": {
-        "Left": (-1.05, -0.15, -1.10, 1.05, 0.55, 0.5), "Right": (0.30, -0.25, 0.80, 1.10, 0.90, 0.5),
-        "High": (0.35, 0.80, -1.45, -0.20, 0.50, 0.4), "Diagonal": (-0.35, 0.40, -1.50, 0.35, 0.60, 0.4),
+        "Left": (-1.05, -0.15, -1.10, 1.05, 0.55, 0.5), "Right": (0.30, 0.75, 1.20, -1.10, 0.75, 0.4),
+        "High": (0.35, 0.95, -1.45, -0.10, 0.47, 0.3), "Diagonal": (-0.35, 0.40, -1.50, 0.35, 0.60, 0.4),
     },
     "Hammer": {
-        "Left": (-0.90, -0.45, -1.30, 0.75, 0.70, 0.5), "Right": (0.45, -0.50, 0.90, 1.05, 0.80, 0.5),
-        "High": (0.35, 0.60, -1.50, 0.05, 0.50, 0.4), "Diagonal": (-0.20, 0.10, -1.40, 0.60, 0.60, 0.4),
+        "Left": (-1.45, -0.10, -0.60, 0.85, 0.60, 0.4), "Right": (-0.05, 0.00, 1.45, 0.75, 0.85, 0.4),
+        "High": (0.08, 0.45, 1.70, 0.13, 0.75, 0.3), "Diagonal": (-1.30, 0.20, -0.30, 0.55, 0.65, 0.4),
     },
 }
 
@@ -59,6 +60,10 @@ def run(name, template, subs):
     return done.returncode
 
 def shape(weapon, line):
+    before = os.path.join(os.environ.get("GUARDFIT_FROM", ""), "fit_%s_%s.txt" % (weapon, line))
+    if os.environ.get("GUARDFIT_FROM") and os.path.exists(before):
+        rows = re.findall(ROW, read(before), re.M)
+        return [tuple(float(v) for v in re.findall(r"-?[\d.]+", row)) for row in rows]
     yaw, pitch, *rest, follows = SHAPES[weapon][line.replace("Off", "")]
     return [(yaw, round(pitch + follows * aim, 2), *rest) for aim in PITCHES]
 
