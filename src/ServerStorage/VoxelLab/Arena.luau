@@ -357,8 +357,8 @@ end
 -- The line and height that meet the swing coming at a fighter, as far as its player can have seen it.
 local function guardLine(self: Arena, f: Fighter): (string?, number?)
 	local c = f.character
-	local weapon = c.now.weapon
-	if not weapon then
+	local with, arm = CombatState.guards(capsOf(f))
+	if not with then
 		return nil, nil
 	end
 	local threats: { CombatState.Threat } = {}
@@ -372,7 +372,7 @@ local function guardLine(self: Arena, f: Fighter): (string?, number?)
 			end
 		end
 	end
-	return CombatState.guardLine(weapon, c.now.frame, threats, if c.now.hand == "LeftArm" then -1 else 1)
+	return CombatState.guardLine(with.id, c.now.frame, threats, if arm == "LeftArm" then -1 else 1)
 end
 
 -- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.
@@ -497,8 +497,9 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			end,
 			-- Nobody braces against a blow from behind, even where the raised weapon sticks out into its path.
 			against = function(attacker: number): boolean
-				local swing = byId[attacker].character.attack
-				if swing and swing.profile.unblockable then
+				local blow = byId[attacker].character.now.action
+				local by = if blow then Weapons.get(blow.weapon) else nil
+				if blow and by and not CombatState.holds(weapon, by, by.moves[blow.move :: string]) then
 					return false
 				end
 				local frame = c.now.frame

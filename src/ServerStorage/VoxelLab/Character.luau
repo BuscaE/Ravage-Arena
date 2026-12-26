@@ -19,7 +19,7 @@ local World = require(script.Parent.World)
 local Lead = require(script.Parent.Lead)
 
 type State = Pose.State
-type Solved = { corner: CFrame, poses: Rig.Poses, grips: { [string]: CFrame }? }
+type Solved = { state: State, corner: CFrame, poses: Rig.Poses, grips: { [string]: CFrame }? }
 export type Kit = Pose.Kit
 export type SwingOptions = {
 	elapsed: number?, -- latency compensation: the action starts this far in
@@ -174,8 +174,9 @@ function Character.poseAt(self: Character, alpha: number, rewind: number?): Solv
 	local key = alpha - (rewind or 0) / self.dt
 	local found = self.solved[key]
 	if not found then
-		local corner, poses, grips = self:solve(self:stateAt(alpha, rewind))
-		found = { corner = corner, poses = poses, grips = grips }
+		local state = self:stateAt(alpha, rewind)
+		local corner, poses, grips = self:solve(state)
+		found = { state = state, corner = corner, poses = poses, grips = grips }
 		self.solved[key] = found
 	end
 	return found
@@ -183,16 +184,13 @@ end
 
 -- World frame of what `limb` holds (default: the limb that strikes or guards, else the weapon hand); -Z runs along the weapon.
 function Character.gripAt(self: Character, alpha: number, limb: string?, rewind: number?): CFrame
-	local name = limb
-	if not name then
-		local state = self:stateAt(alpha, rewind)
-		local action = state.action
-		name = if action and (action.kind == "Attack" or action.kind == "Guard") then action.limb else state.hand
-	end
 	local at = self:poseAt(alpha, rewind)
+	local action = at.state.action
+	local name = limb or (if action and (action.kind == "Attack" or action.kind == "Guard") then action.limb else at.state.hand)
 	local held = (self.kit.limbs :: { [string]: Pose.Limb })[name :: string]
-	local grip = (at.grips :: { [string]: CFrame })[name :: string]
-	return at.corner * at.poses[held.tail or held.lower] * (CFrame.new(held.tip * (self.kit.unit or Config.BaseVoxelSize)) * grip)
+	local strap = Weapons.strap(action, name :: string)
+	local grip = strap or (at.grips :: { [string]: CFrame })[name :: string]
+	return at.corner * at.poses[if strap then held.lower else held.tail or held.lower] * (CFrame.new(held.tip * (self.kit.unit or Config.BaseVoxelSize)) * grip)
 end
 
 -- What belongs to the body, `thing` in the world, where the body's own player has it at that instant of the step. For what it

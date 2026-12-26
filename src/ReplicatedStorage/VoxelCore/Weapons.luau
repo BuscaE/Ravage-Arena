@@ -81,7 +81,8 @@ export type Guard = {
 	parryStagger: number,
 	-- A blade can only be on one side of a body at a time, so a guard covers a line: the side the blow comes from, as
 	-- the defender sees it. Each line holds one pose per GUARD_PITCHES entry, right-hand view:
-	-- { hand yaw, hand pitch, blade yaw, blade pitch, elbow bend }; positive yaw = to the right.
+	-- { hand yaw, hand pitch, blade yaw, blade pitch, elbow bend }; positive yaw = to the right. Of something strapped to the
+	-- arm the second pair is where its outer side faces, as far as the elbow can turn it there, and positive = outward.
 	lines: { [string]: { { number } } },
 	blocks: { [string]: string }, -- move name -> the line that meets it, for a right-handed attacker
 	default: string,
@@ -313,6 +314,16 @@ local MORE_BLOCKS: { [string]: string } = {
 for _, more in { MORE_BLOCKS, MonsterWeapons.blocks } do
 	for name, line in more do
 		KIT_BLOCKS[name] = line
+	end
+end
+-- A shield stands where it stands, whatever comes: over the head against blows from above, else in front. Whoever asks for a
+-- line of a blade gets the same.
+local SHIELD_BLOCKS: { [string]: string } = {}
+for name, line in KIT_BLOCKS do
+	local own = if line == "High" then "High" else "Front"
+	SHIELD_BLOCKS[name] = own
+	if line ~= own then
+		SHIELD_BLOCKS[line] = own
 	end
 end
 
@@ -565,18 +576,42 @@ Weapons.all.Spear = {
 for _, m in Weapons.all.Spear.moves do
 	m.boxes = SPEAR_HEAD
 end
--- The arm behind a shield pushes with it. The box is a stand-in until the shield is modelled.
+-- A wall on the left arm. In its guard it covers the front and the side it is on; it leaves open the side of the spear, the back,
+-- what comes over its rim, and it does not hold heavy blows (CombatState.holds): those go into the iron and push it aside.
 Weapons.all.Shield = {
 	id = "Shield", version = 1, hands = 0, limbs = { "LeftArm" }, bend = 0.6, needs = "Shield",
-	-- A stand-in until there is a clip that turns the outer side of the arm to the front. The Sentinel's shield is then
-	-- { size = Vector3.new(1.8, 2.4, 0.6), offset = CFrame.new(0, 0.7, -0.6) }.
-	boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } },
+	-- the Sentinel's own shield and a little more, so that a blade is stopped before it touches the voxels
+	boxes = { { size = Vector3.new(2, 2.6, 0.8), offset = CFrame.new(0, 0.7, -0.6) } },
 	strapped = CFrame.fromMatrix(Vector3.zero, -Vector3.zAxis, Vector3.yAxis, Vector3.xAxis), -- -Z: the outer side of the arm, +Y: the elbow
 	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
 	openers = { "Bash" },
+	guard = {
+		raise = 0.2, lower = 0.2, parryWindow = 0.12, parryStagger = 0.6,
+		lines = {
+			-- Fitted with the body of the clip Shield_Guard behind it, for what of him the shield hides at the height of the blow:
+			-- two thirds from the front, all of it from the shield's side, nothing from that of the spear.
+			Front = {
+				{ -0.99, -1.24, 0.07, 0.24, 0.68 },
+				{ -1.12, -0.95, -0.02, 0.44, 0.98 },
+				{ -1.09, -0.50, -0.03, 0.35, 1.39 },
+				{ -1.01, -0.53, 0.02, 0.59, 1.51 },
+				{ -1.04, -0.53, 0.30, 0.48, 1.67 },
+			},
+			High = {
+				{ -0.84, -0.28, -0.46, 0.40, 1.78 },
+				{ -0.84, -0.28, -0.46, 0.40, 1.78 },
+				{ -0.76, -0.23, -0.34, 0.49, 1.85 },
+				{ -0.59, 0.09, -0.45, 0.91, 1.67 },
+				{ -0.59, 0.09, -0.45, 0.91, 1.67 },
+			},
+		},
+		blocks = SHIELD_BLOCKS, default = "Front",
+	},
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
 }
 Weapons.all.Shield.moves.Bash.limb = "LeftArm"
+-- A stand-in until there is a clip that turns the outer side of the arm to the front.
+Weapons.all.Shield.moves.Bash.boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } }
 -- Slow and very long. It goes through armour at once, and there is time to be inside it: the blade begins 3.3 studs in front of
 -- its wielder. Execute and Reap make room for it, a step back as they come round, and kill whoever stands from 3.5 studs on;
 -- Cleave comes forward and maims. Execute falls slanting, from the shoulder to the other hip: straight down it splits a body
@@ -676,6 +711,15 @@ function Weapons.natural(own: { string }?, plates: { [string]: boolean }): { str
 		end
 	end
 	return list
+end
+
+-- How a limb holds what this action is done with, if that is fixed to its lower bone; nil: in its hand, as the pose has it.
+-- Only a guard yet, see the Bash of the shield.
+function Weapons.strap(action: any, limb: string): CFrame? -- action: Pose.Action?
+	if action and action.kind == "Guard" and action.limb == limb then
+		return Weapons.all[action.weapon].strapped
+	end
+	return nil
 end
 
 function Weapons.get(id: string): Weapon
