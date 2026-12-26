@@ -165,7 +165,8 @@ function ArenaView.frame(self: ArenaView, now: number)
 		end
 		local bright = self.bright[light] or light.Brightness
 		self.bright[light] = bright
-		light.Brightness = if still then bright else bright * (1 + FLICKER * math.noise(now * QUICK, i * 7.3))
+		-- noise reckons with 32 bits: as large as the server time is, every moment would be the same to it
+		light.Brightness = if still then bright else bright * (1 + FLICKER * math.noise(now % 1000 * QUICK, i * 7.3))
 	end
 end
 

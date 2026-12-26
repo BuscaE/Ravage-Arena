@@ -5,9 +5,9 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Shaft", shape = "Block", size = { 5, 26, 5 }, cf = { 0, 13, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 165, 162 }, material = "Concrete", solid = true },
-		{ name = "Foot", shape = "Block", size = { 5.8, 2, 5.8 }, cf = { 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 106, 108, 112 }, material = "Concrete" },
-		{ name = "Collar", shape = "Block", size = { 5.3, 0.6, 5.3 }, cf = { 0, 9.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
-		{ name = "Box", shape = "Block", size = { 1.8, 2.8, 0.7 }, cf = { 0.6, 5.8, -2.6, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
+		{ name = "Shaft", shape = "Block", size = { 5, 26, 5 }, cf = { 0, 13, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 188, 189, 184 }, material = "Concrete", solid = true },
+		{ name = "Foot", shape = "Block", size = { 5.8, 2, 5.8 }, cf = { 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 146, 147, 146 }, material = "Concrete" },
+		{ name = "Collar", shape = "Block", size = { 5.3, 0.6, 5.3 }, cf = { 0, 9.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
+		{ name = "Box", shape = "Block", size = { 1.8, 2.8, 0.7 }, cf = { 0.6, 5.8, -2.6, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 	},
 }

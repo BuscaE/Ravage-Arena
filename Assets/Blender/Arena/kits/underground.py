@@ -2,12 +2,13 @@
 A module of the wall is 24 wide; the hall is five of them long and three deep, 26 high."""
 from .kit import FRONT, Piece, axes, turn, v
 
-RAW, LIGHT, DEEP = (138, 140, 141), (164, 165, 162), (106, 108, 112)  # concrete: wall, pillars and edges, foot of the wall
-STEEL, EDGE, BLACK = (116, 120, 127), (150, 154, 160), (36, 37, 41)
-PIPE, PAINT, RUST = (108, 134, 122), (68, 128, 110), (150, 86, 76)  # green and rust red: the only colours of the house
+RAW, LIGHT, DEEP = (122, 124, 126), (146, 147, 146), (92, 94, 98)  # concrete: wall, pillars and edges, foot of the wall
+STEEL, EDGE, BLACK = (70, 76, 88), (112, 118, 130), (30, 31, 35)
+PIPE, PAINT, RUST = (92, 112, 104), (52, 100, 88), (126, 74, 66)  # green and rust red: the only colours of the house
 LAMP, DEAD = (232, 238, 236), (112, 118, 118)  # a lamp that burns, and one that has gone out
 EMBER = (255, 214, 140)
-COAT, WORN = (98, 128, 118), (122, 128, 127)  # an old coat of paint on the lower wall, and where it has come off
+PALE, TANK, HOOP = (188, 189, 184), (92, 156, 134), (124, 130, 140)  # lighter than all else: what stands in the dark between two lamps (pillars, pumps)
+COAT, WORN = (86, 108, 102), (106, 112, 112)  # an old coat of paint on the lower wall, and where it has come off
 PATCH, STAIN = (122, 125, 129), (110, 113, 117)  # slabs of the floor that were laid later; oil
 WHITE = (176, 178, 174)  # worn marks on the floor: white, because yellow means danger
 FLAT = dict(shadow=False)
@@ -244,14 +245,14 @@ def hoist():
 
 def pump():
     p = Piece("Pump", "A pump 13 across, 12 high: runs since before anybody can remember.")
-    p.post("Base", (14, 1.2), (0, 0, 0), DEEP, "Concrete")
-    p.post("Tank", (11.6, 7.6), (0, 1.2, 0), PAINT, "Metal")
-    p.post("Flange", (12.6, 0.8), (0, 4.6, 0), STEEL, "Metal")
-    p.post("Shoulder", (12.4, 0.9), (0, 8.8, 0), STEEL, "Metal")
+    p.post("Base", (14, 1.2), (0, 0, 0), LIGHT, "Concrete")
+    p.post("Tank", (11.6, 7.6), (0, 1.2, 0), TANK, "Metal")
+    p.post("Flange", (12.6, 0.8), (0, 4.6, 0), HOOP, "Metal")
+    p.post("Shoulder", (12.4, 0.9), (0, 8.8, 0), HOOP, "Metal")
     p.post("Head", (6, 2.2), (0, 9.7, 0), EDGE, "Metal")
     for k in range(4):
         around = turn("Y", 90 * k + 45)
-        p.box(f"Fin{k + 1}", (1, 7.4, 1.8), tuple(around @ v(0, 4.9, -5.9)), STEEL, "Metal", rotation=around)
+        p.box(f"Fin{k + 1}", (1, 7.4, 1.8), tuple(around @ v(0, 4.9, -5.9)), HOOP, "Metal", rotation=around)
     p.box("Gauge", (2.6, 2.6, 0.8), (0, 5.6, -5.9), EDGE, "Metal")
     p.body = ((11.6, 12, 11.6), (0, 6, 0))
     p.finish()
@@ -295,8 +296,8 @@ def container_worn():
 
 def concrete_pillar():
     p = Piece("ConcretePillar", "Carries the ceiling: 5 x 5, 26 high.")
-    p.box("Shaft", (5, HIGH, 5), (0, 0, 0), LIGHT, "Concrete", solid=True)
-    p.box("Foot", (5.8, 2, 5.8), (0, 0, 0), DEEP, "Concrete")
+    p.box("Shaft", (5, HIGH, 5), (0, 0, 0), PALE, "Concrete", solid=True)
+    p.box("Foot", (5.8, 2, 5.8), (0, 0, 0), LIGHT, "Concrete")
     p.box("Collar", (5.3, 0.6, 5.3), (0, 9, 0), STEEL, "Metal")
     p.box("Box", (1.8, 2.8, 0.7), (0.6, 4.4, -2.6), STEEL, "Metal")
     p.finish()
