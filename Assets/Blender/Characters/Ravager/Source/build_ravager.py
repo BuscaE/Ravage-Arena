@@ -34,8 +34,6 @@ def main():
     b.paint("gum", (120, 48, 58))
     b.paint("iron", (74, 77, 90), "Metal")
     b.paint("steel", (168, 178, 192), "Metal")
-    b.paint("brass", (190, 144, 66), "Metal")
-    b.paint("wood", (122, 82, 50), "Wood")
     b.paint("eye", (255, 236, 150), "Neon")
 
     legs(b)
@@ -118,18 +116,19 @@ def head(b):
 
 
 def trophies(b):
-    # What stayed in its back: two swords to the hilt, two broken shafts.
-    b.box(cols(-4), (2, 3), (23, 25), "Torso", "steel")
-    b.box(cols(-5, -3), (2, 3), (25, 26), "Torso", "brass")
-    b.box(cols(-4), (2, 3), (26, 28), "Torso", "wood")
-    b.box(cols(1), (3, 4), (24, 26), "Torso", "wood")
-    b.box(cols(1), (4, 5), (25, 28), "Torso", "wood")
-    b.box(cols(4), (3, 5), (21, 22), "Torso", "wood")
-    b.box(cols(4), (4, 6), (22, 23), "Torso", "wood")
-    b.box(cols(4), (5, 7), (23, 24), "Torso", "wood")
-    b.box(cols(-1), (4, 6), (17, 18), "Torso", "steel")
-    b.box(cols(-1), (6, 7), (16, 19), "Torso", "brass")
-    b.box(cols(-1), (7, 9), (17, 18), "Torso", "wood")
+    # What stayed in its back: two swords to the hilt, two broken shafts. To the game each is a plate: it only sticks in
+    # the body, counts for nothing when the Ravager's survival is judged, and comes loose as a whole.
+    looks = {"steel": ((168, 178, 192), "Metal"), "brass": ((190, 144, 66), "Metal"), "wood": ((122, 82, 50), "Wood")}
+    for name, parts in {
+        "Sword": (("steel", -4, -4, (2, 3), (23, 25)), ("brass", -5, -3, (2, 3), (25, 26)), ("wood", -4, -4, (2, 3), (26, 28))),
+        "Spear": (("wood", 1, 1, (3, 4), (24, 26)), ("wood", 1, 1, (4, 5), (25, 28))),
+        "Pike": (("wood", 4, 4, (3, 5), (21, 22)), ("wood", 4, 4, (4, 6), (22, 23)), ("wood", 4, 4, (5, 7), (23, 24))),
+        "Dagger": (("steel", -1, -1, (4, 6), (17, 18)), ("brass", -1, -1, (6, 7), (16, 19)), ("wood", -1, -1, (7, 9), (17, 18))),
+    }.items():
+        for look, x0, x1, y, z in parts:
+            rgb, material = looks[look]
+            b.paint(look + name, rgb, material, 100, name)
+            b.box(cols(x0, x1), y, z, "Torso", look + name)
 
 
 main()
