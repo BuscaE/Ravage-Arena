@@ -12,6 +12,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GateMotion = require(ReplicatedStorage.VoxelNet.GateMotion)
+local Veil = require(ReplicatedStorage.VoxelNet.Veil)
 local Footprint = require(script.Parent.Arenas.Footprint)
 local Schema = require(script.Parent.Arenas.Schema)
 local Within = require(script.Parent.Arenas.Within)
@@ -141,6 +142,13 @@ local function put(self: Place, piece: string, at: CFrame): Model
 	return model
 end
 
+-- A set piece that stands about: the camera may look through it. Not through walls and gates, inside of which it stays.
+local function cover(self: Place, piece: string, at: CFrame): Model
+	local model = put(self, piece, at)
+	model:AddTag(Veil.TAG)
+	return model
+end
+
 -- The one box round all that is solid of a piece.
 local function whole(piece: string): Footprint.Box
 	local boxes = Footprint.of(piece)
@@ -226,7 +234,7 @@ local function tell(b: Barricade)
 end
 
 local function raise(self: Place, b: Barricade)
-	b.model, b.strength, b.wanted = put(self, b.piece, b.at), 1, false
+	b.model, b.strength, b.wanted = cover(self, b.piece, b.at), 1, false
 	table.insert(self.solids, b.solid)
 	if b.solid.id then
 		self.named[b.solid.id] = { model = b.model :: Model, solid = b.solid }
@@ -275,7 +283,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 			table.insert(self.barricades, b)
 			raise(self, b)
 		else
-			local made, solid = put(self, item.piece, at), solidOf(item, at)
+			local made, solid = cover(self, item.piece, at), solidOf(item, at)
 			table.insert(self.solids, solid)
 			if item.id then
 				self.named[item.id] = { model = made, solid = solid }
