@@ -14,6 +14,9 @@ export type DamageProfile = {
 	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
 	impact: Impact?, -- a blunt weapon's head: resolved by VoxelCore.Impact instead of per contact
 	stops: boolean?, -- the swing ends at the first body it hits instead of passing through
+	-- Of a blade: square studs of flesh it goes through in one body whose flesh clings to it (Anatomy.clings), before it sticks.
+	-- Every voxel the edge touches counts with one of its faces. nil: nothing but armour ever holds it.
+	depth: number?,
 }
 -- How a blunt blow is spent. Distances in studs from the first contact, so they do not depend on the voxel size.
 export type Impact = {
@@ -340,6 +343,15 @@ local BASH: DamageProfile = { id = "Bash", kind = "Blunt", damage = 60, minSpeed
 local AIR_CUT: DamageProfile = { id = "AirCut", kind = "Cut", damage = 255, minSpeed = 10, mass = 4, impulse = 1, stagger = 0.3, shove = 6, unblockable = true }
 local DASH_CUT: DamageProfile = { id = "DashCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2.5, impulse = 0.8, stagger = 0.3, shove = 0, unblockable = true }
 local TITAN_BLOW: DamageProfile = { id = "TitanBlow", kind = "Blunt", damage = 255, minSpeed = 0, mass = 60, impulse = 1, stagger = 1, shove = 30, unblockable = true }
+
+-- How deep a blade goes into a monster. Men are cut through whatever the number is; see DamageProfile.depth. The ultimates have
+-- none: nothing holds them.
+for profile, depth in {
+	[LONGSWORD_CUT] = 4, [KATANA_CUT] = 3.6, [GLADIUS_CUT] = 3.6, [TWIN_CUT] = 2.4, [SPEAR_CUT] = 3, [CLEAVER_CUT] = 7,
+	[STAB] = 4, [DART] = 2.4, [THRUST] = 4,
+} :: { [DamageProfile]: number } do
+	profile.depth = depth
+end
 
 local Weapons = {}
 

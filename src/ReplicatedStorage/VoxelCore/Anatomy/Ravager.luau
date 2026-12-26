@@ -13,5 +13,5 @@ Ravager.name = "Ravager"
 Ravager.regions = regions
 Ravager.gaits = { [2] = "Normal", [1] = "Limp" }
 Ravager.natural = { "RavagerFists" }
-Ravager.radius, Ravager.weight = 2.4, 3
+Ravager.radius, Ravager.weight, Ravager.clings = 2.4, 3, 1
 return Ravager

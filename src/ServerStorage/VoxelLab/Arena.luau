@@ -537,7 +537,8 @@ local function touched(self: Arena, by: Fighter, attack: Attack.Attack, bodies: 
 	for body, hits in if self.listener.impact then self.world.contacts[attack] or {} else {} do
 		local on = bodies[body]
 		local first = if attack.told[if on then on.id else LOOSE] then nil else Impacts.first(body, hits, attack.profile)
-		local held = if holds == "Armor" then Impacts.held(body, hits, attack.profile) else nil
+		local held = if holds == "Armor" then Impacts.held(body, hits, attack.profile)
+			elseif holds == "Flesh" then Impacts.stuck(body, hits, attack.profile) else nil
 		for _, touch in { first or held, held } do
 			tell(self, by, attack, on, touch)
 		end
@@ -968,7 +969,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		noteTouches(self, s.attack)
 		s.holds = holds
 		if spent and spent < (s.attack.stoppedAt or math.huge) then
-			s.attack.stoppedAt = spent -- in the body it struck, or on armour: before anything else could stop it
+			s.attack.stoppedAt = spent -- in the body it struck, or on armour or in flesh that holds it: before anything else could stop it
 			stops[s.fighter.id] = { alpha = 1, reason = "Wall" }
 		end
 		local quake = s.attack.quake

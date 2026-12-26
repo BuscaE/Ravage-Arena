@@ -45,6 +45,8 @@ export type Structure = {
 	-- With sample: whether nothing can hit it at that instant or, with rewind, that long before (it rolls out of the way). A weapon that would have touched it
 	-- then has missed it for good.
 	evades: ((alpha: number, rewind: number?) -> boolean)?,
+	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
+	dense: number?, -- how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
 	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
 	collapses: ((Integrity.Status) -> boolean)?,
 }
@@ -742,7 +744,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			for _, idx in hits.order do
 				report.stale += if grid:isOccupied(idx) then 0 else 1
 			end
-			for _, blow in Impact.strike(grid, hits, profile) do
+			for _, blow in Impact.strike(grid, hits, profile, s.dense) do
 				table.insert(report.ids, grid:voxelId(blow.idx))
 				harm(blow.idx, blow.damage, blow.velocity, batch)
 			end
@@ -1263,6 +1265,31 @@ local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
 	return if holder then at else nil, holder
 end
 
+-- When flesh held a blade: the moment its edge had gone through as much of one standing body that clings to it as it is good
+-- for (DamageProfile.depth).
+local function stuck(self: World, attack: Attack.Attack): number?
+	local depth, damage = attack.profile.depth, attack.profile.damage
+	local at = nil :: number?
+	for s, hits in if depth then self.contacts[attack] else {} do
+		local grid = s.grid
+		local holds = if s.clings and s.standing then math.max(1, math.floor((depth :: number) / s.clings / grid.voxelSize ^ 2 + 1e-6)) else math.huge
+		if #hits.order < holds then
+			continue
+		end
+		local times: { number } = {}
+		for _, idx in hits.order do
+			if not grid:endures(idx, damage) then
+				table.insert(times, hits.at[idx] or 0)
+			end
+		end
+		if #times >= holds then
+			table.sort(times)
+			at = math.min(at or math.huge, times[holds])
+		end
+	end
+	return at
+end
+
 local function drop(hits: BladeSweep.Hits, unwanted: (idx: number, at: number) -> boolean)
 	local stay: { number } = {}
 	for _, idx in hits.order do
@@ -1310,9 +1337,9 @@ local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, dam
 end
 
 -- When something ended this attack on its way (attack time), and what: a blow that does not pass through bodies has spent
--- itself on the first one, or armour held a blade. nil while nothing has. Contacts after that moment are dropped. Ask in
+-- itself on the first one, armour held a blade, or the flesh of something large did. nil while nothing has. Contacts after that moment are dropped. Ask in
 -- every step, also when the swing ends or is stopped by something else, and before anything it touched is committed.
-function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "Armor")?)
+function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "Armor" | "Flesh")?)
 	local profile = attack.profile
 	if not self.contacts[attack] then
 		return nil, nil
@@ -1329,7 +1356,13 @@ function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "A
 		return nil, nil
 	end
 	local at, holder = jammed(self, attack)
-	if not at or not holder then
+	local sunk = stuck(self, attack)
+	if sunk and sunk <= (at or math.huge) then
+		for _, hits in self.contacts[attack] do
+			drop(hits, function(_, t) return t > sunk end)
+		end
+		return sunk, "Flesh"
+	elseif not at or not holder then
 		return nil, nil
 	end
 	-- The edge still bites into the armour that holds it for a moment. Whatever happens first ends the wait; a blade that

@@ -97,6 +97,7 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		local seen = self:stateAt(alpha, rewind)
 		return CombatState.evading(seen.action, seen.actionT)
 	end
+	structure.clings, structure.dense = kit.clings, kit.dense
 	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
 	-- Without its head a body on its feet still folds up; one cut in two or without legs simply falls.
 	structure.collapses = function(status: Integrity.Status): boolean
