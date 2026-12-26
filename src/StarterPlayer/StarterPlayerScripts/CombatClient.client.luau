@@ -493,7 +493,7 @@ local actions = {
 	-- An attack button names a move of whatever is in hand; during a swing, one that can follow it.
 	strike = function(slot: string)
 		local own = world.fighters[world.yourId]
-		if own and not own.alive then
+		if (own and not own.alive) or (slot == "Primary" and hud and hud:over()) then
 			return
 		end
 		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]

@@ -220,7 +220,6 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local menuScales: { UIScale } = {}
 	for i, b in { menu, strip } do
 		b.frame.AnchorPoint, b.frame.Visible = Vector2.new(1, 0), false
-		b.frame.Selectable = false -- a gamepad has a button for it
 		menuScales[i] = Look.scaler(b.frame)
 	end
 
@@ -254,6 +253,14 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(look)
 	look()
 	return self
+end
+
+-- The mouse is on something of the HUD that can be pressed: that press is not a blow. Actions do not know what lies under them.
+function CombatHud.over(self: CombatHud): boolean
+	if not self.gui.Enabled or UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse then
+		return false
+	end
+	return (self.menu.over and self.menu.frame.Visible) or (self.strip.over and self.strip.frame.Visible)
 end
 
 -- Something was asked for and there was not enough for it.
@@ -473,6 +480,7 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 		local key = self.controls.key("Menu")
 		Look.show(self.strip, if key and key ~= "" and not self.touch then `{input.strip}  {key}` else input.strip, true, true, false)
 	end
+	self.menu.frame.Selectable, self.strip.frame.Selectable = false, false -- a gamepad has a button for it
 end
 
 return CombatHud
