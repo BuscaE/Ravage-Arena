@@ -33,6 +33,7 @@ type Fields = {
 	drift: Vector3, -- horizontal velocity kept while falling
 	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
 	hung: boolean, -- in somebody's hand: see hang
+	still: boolean, -- its feet stay where they are, whatever the player asks for; it turns
 	due: Vector3?, late: number, -- a ride: where it should have the capsule by now, and seconds since it ended
 }
 
@@ -181,7 +182,7 @@ local function input(self: Mover, dt: number)
 		return
 	end
 	-- the control scripts have just asked for this frame's walk, relative to the camera
-	self.wish = humanoid.MoveDirection * MovementFrame
+	self.wish = if self.still then Vector3.zero else humanoid.MoveDirection * MovementFrame
 	local camera = workspace.CurrentCamera
 	if camera then
 		self.face = Locomotion.yawOf(camera.CFrame.LookVector, self.state.yaw)
@@ -282,7 +283,7 @@ function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ 
 	local self: Mover = setmetatable({
 		provide = provide, ignore = ignore, others = others, born = born, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false, hung = false, due = nil, late = 0,
+		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0,
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)
