@@ -16,6 +16,7 @@ local Attack = require(Core.Attack)
 local ClashSweep = require(Core.ClashSweep)
 local CombatState = require(Core.CombatState)
 local Integrity = require(Core.Integrity)
+local Vitals = require(Core.Vitals)
 local Kit = require(Core.Kit)
 local World = require(script.Parent.World)
 local Character = require(script.Parent.Character)
@@ -31,10 +32,13 @@ export type Fighter = {
 	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
 	tempo: number, -- see CombatState.Caps
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
+	vitals: Vitals.Vitals,
+	paid: number, -- id of the last action that was paid for
 }
 export type Intent = {
-	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip",
+	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll",
 	move: string?, pitch: number?,
+	yaw: number?, -- Roll: where to, as the body sees it: 0 = backwards, positive = to its left
 	place: number?, -- Equip: which weapon of the loadout to draw
 }
 export type Listener = {
@@ -43,6 +47,7 @@ export type Listener = {
 	shove: ((Fighter, velocity: Vector3) -> ())?,
 	clash: ((point: Vector3, a: Fighter, b: Fighter?) -> ())?, -- b is nil for a wall
 	impact: ((Impacts.Impact) -> ())?, -- at most one per swing, body and kind; a touch is told in the step it happens
+	vitals: ((Fighter) -> ())?, -- stamina was spent or a meter moved; regeneration is not told
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
@@ -82,14 +87,31 @@ local function capsOf(f: Fighter): CombatState.Caps
 	local v = now.vel
 	return {
 		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo,
-		natural = Weapons.natural(f.character.kit.natural, f.status.plates),
+		natural = Weapons.natural(f.character.kit.natural, f.status.plates), winded = not Vitals.affords(f.vitals, Vitals.ROLL),
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
 	}
+end
+
+-- Takes the price of an action when it starts, however long ago it was asked for.
+local function pay(self: Arena, f: Fighter, action: Pose.Action)
+	if action.id == f.paid then
+		return
+	end
+	f.paid = action.id
+	if action.kind == "Roll" then
+		Vitals.spend(f.vitals, Vitals.ROLL)
+		if self.listener.vitals then
+			self.listener.vitals(f)
+		end
+	end
 end
 
 -- Makes the body do what the state machine says. Returns a swing that this ended before it was committed.
 local function sync(self: Arena, f: Fighter): Attack.Attack?
 	local c, action = f.character, f.machine.action
+	if action then
+		pay(self, f, action)
+	end
 	if c.now.action == action or not c.active or c:dying() then
 		return nil
 	end
@@ -121,6 +143,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
+		vitals = Vitals.new(), paid = 0,
 	}
 	self.nextId += 1
 	character.onDrop = function(model: Model, weapon: string)
@@ -246,7 +269,7 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 		move, pitch = line, height or pitch
 	end
 	local ok, why = CombatState.request(f.machine, {
-		kind = intent.kind, move = move, pitch = pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+		kind = intent.kind, move = move, pitch = pitch, yaw = intent.yaw, advance = math.min(f.rtt / 2, Config.MaxAdvance),
 	}, self.clock, capsOf(f))
 	if ok then
 		f.guard = if aimed then { pitch = pitch or 0 } else nil
@@ -363,6 +386,14 @@ local function push(self: Arena, f: Fighter, velocity: Vector3)
 	end
 end
 
+-- A meter grows with the flesh its own weapon destroys. An ultimate earns nothing: it would pay for the next one.
+local function earn(self: Arena, by: Fighter?, attack: Attack.Attack?, volume: number)
+	local weapon = attack and attack.weapon
+	if by and attack and weapon and not attack.ultimate and Vitals.earn(by.vitals, weapon, volume) and self.listener.vitals then
+		self.listener.vitals(by)
+	end
+end
+
 -- Tells what a swing met, once per body and kind.
 local function tell(self: Arena, by: Fighter, attack: Attack.Attack, on: Fighter?, touch: Impacts.Touch)
 	local impact = self.listener.impact
@@ -403,8 +434,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			local batch = world:commitAll(finished, running)
 			finished, running = {}, nil
 			local victims: { [number]: Fighter } = {}
+			local lived: { [Fighter]: boolean } = {}
 			for _, f in self.fighters do
 				victims[f.character.structure.id] = f
+				lived[f] = f.status.alive
 				local ended = f.character:refresh()
 				if ended then
 					table.insert(finished, ended)
@@ -421,6 +454,11 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				end
 				if not victim then
 					continue
+				end
+				for _, m in if lived[victim] then r.marks else {} do
+					if m.kind == "Flesh" or m.kind == "Crush" then
+						earn(self, owners[m.attack], attacks[m.attack], m.volume)
+					end
 				end
 				local damaged = listener.damaged
 				local striker = owners[r.attacks[1]]
@@ -507,6 +545,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	debug.profilebegin("VoxelPose")
 	for _, f in self.fighters do
 		f.character:step(dt)
+		Vitals.step(f.vitals, dt)
 	end
 	debug.profileend()
 	self.clock += dt
@@ -542,7 +581,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	for _, s in swings do
 		local stop = stops[s.fighter.id]
 		local segments = if stop then s.attack:stop(stop.alpha, s.segments) else s.segments
-		world:sweep(s.attack, segments)
+		for _, e in world:sweep(s.attack, segments) or {} do
+			tell(self, s.fighter, s.attack, bodies[e.structure], Impacts.missed(e))
+		end
 		local spent, by = world:spent(s.attack)
 		for body, hits in if listener.impact then world.contacts[s.attack] or {} else {} do
 			local on = bodies[body]

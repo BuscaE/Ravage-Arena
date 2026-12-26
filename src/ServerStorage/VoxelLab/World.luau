@@ -40,6 +40,9 @@ export type Structure = {
 	place: ((alpha: number, rewind: number?) -> Vector3)?,
 	reach: number,
 	stepDt: number, -- duration of the current step, for pose velocities
+	-- With sample: whether nothing can hit it at that instant (it rolls out of the way). A weapon that would have touched it
+	-- then has missed it for good.
+	evades: ((alpha: number, rewind: number?) -> boolean)?,
 	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
 	collapses: ((Integrity.Status) -> boolean)?,
 }
@@ -71,6 +74,7 @@ export type Options = {
 }
 type Batch = { hits: BladeSweep.Hits, profile: Weapons.DamageProfile, attack: number }
 type Piece = { s: Structure, dx: number, dy: number, dz: number } -- a component on its own, and where its grid was cropped
+export type Evasion = { structure: Structure, point: Vector3, velocity: Vector3 } -- where and how the weapon went by
 export type Drop = { model: Model, weapon: string, at: number }
 
 local FLAT = Vector3.new(1, 0, 1)
@@ -246,11 +250,13 @@ local function ahead(self: World, attack: Attack.Attack, s: Structure, seg: Atta
 	return found
 end
 
--- Tests this step's weapon path against every structure, in each structure's own moving frame.
-function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segment })
+-- Tests this step's weapon path against every structure, in each structure's own moving frame. Returns the bodies that
+-- got out of its way in this step.
+function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segment }): { Evasion }?
 	if #segments == 0 then
-		return
+		return nil
 	end
+	local evasions: { Evasion }? = nil
 	local contacts = self.contacts[attack]
 	if not contacts then
 		contacts = {}
@@ -328,7 +334,18 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 					end
 				end
 				local now = seg.time + seg.dt
-				if #hits.order >= most then
+				if #hits.order > known and s.evades and s.evades(seg.alpha1, rewind) then
+					local idx = hits.order[known + 1]
+					local frame = posed(corner1, poses1, buffer.readu8(grid.bone, idx))
+					local list = evasions or {}
+					evasions = list
+					table.insert(list, { structure = s, point = frame * grid:center(idx), velocity = frame:VectorToWorldSpace(hits.map[idx]) })
+					for i = #hits.order, known + 1, -1 do
+						local late = hits.order[i]
+						hits.order[i], hits.map[late], hits.at[late] = nil :: any, nil :: any, nil :: any
+					end
+					gone = true -- what it had cut before stays cut
+				elseif #hits.order >= most then
 					gone = true -- it takes no more than that, first contacted first
 				elseif passes and #hits.order > known then
 					hits.due = nil
@@ -345,13 +362,14 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		end
 		if #hits.order > 0 then
 			contacts[s] = hits
-			if gone then
-				left = left or {}
-				self.left[attack] = left :: any;
-				(left :: any)[s] = false
-			end
+		end
+		if gone then
+			left = left or {}
+			self.left[attack] = left :: any;
+			(left :: any)[s] = #hits.order == 0 -- nothing to commit: it is over
 		end
 	end
+	return evasions
 end
 
 -- Whether the weapon has left a body whose cut has not been committed yet.
