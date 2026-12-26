@@ -375,5 +375,54 @@ def dais():
     p.finish()
 
 
-PIECES = (wall, gate, pillar, barricade, brazier, banner, side_door, cell, falling_pillar, falling_stone, spikes, ring_gate, spike_pit, stump,
+# The ground: a few large quiet shapes. Feet and shadows are read on it, and a pattern would flicker under a moving camera.
+SAND, PAVING, SEAM = (172, 148, 114), (132, 120, 108), (80, 72, 70)
+KERB = 0.7
+FLAT = dict(shadow=False)
+
+
+def _disc(p, name, radius, lift, color, material="SmoothPlastic"):
+    p.post(name, (radius * 2, 0.2), (0, lift - 0.2, 0), color, material, **FLAT)
+
+
+def _way(p, gates, far, near=8.96):
+    """Paved ways from the gates (0 is towards +Z, on to the left) to `near` studs from the middle, each between two kerbs:
+    without them the bare edge is a hair of shadow that breaks up at a flat angle."""
+    for g in gates:
+        around, long = turn("Y", 90 * g), far - near
+        for name, x, wide, lift in (("Way", 0, 14, 0.06), ("WayKerb", -7 - KERB / 2, KERB, 0.07), ("WayKerb", 7 + KERB / 2, KERB, 0.07)):
+            p.box(name, (wide, 0.2, long), tuple(around @ v(x, lift - 0.1, near + long / 2)), PAVING if wide > 1 else SEAM, rotation=around, **FLAT)
+
+
+def broken_floor():
+    p = Piece("BrokenFloor", "The Broken Colosseum: sand round a wide paved middle that has cracked across.")
+    _disc(p, "Kerb", 43.5, 0.02, SEAM)
+    _disc(p, "Sand", 42.5, 0.04, SAND, "Sand")
+    _disc(p, "Ring", 20.7, 0.06, SEAM)
+    _disc(p, "Middle", 20, 0.08, PAVING)
+    for k, (x, z, long, a) in enumerate(((-3, 1, 39, 24), (6.5, -8, 21, -52), (-9, 8.5, 18, 80))):
+        p.box(f"Crack{k + 1}", (0.4, 0.2, long), (x, -0.01, z), SEAM, rotation=turn("Y", a), **FLAT)
+    p.finish()
+
+
+def execution_floor():
+    p = Piece("ExecutionFloor", "The Execution Grounds: two paved ways that cross between the four pits. Boxes only, because the pits are holes in the ground.")
+    p.box("WayLong", (9, 0.2, 88), (0, -0.14, 0), PAVING, **FLAT)
+    for side in (-1, 1):
+        p.box("WayShort", (39.5, 0.2, 9), (side * 24.25, -0.14, 0), PAVING, **FLAT)
+        for end in (-1, 1):
+            p.box("Kerb", (KERB, 0.2, 39.5), (side * 4.85, -0.13, end * 24.25), SEAM, **FLAT)
+            p.box("Kerb", (39.5, 0.2, KERB), (end * 24.25, -0.13, side * 4.85), SEAM, **FLAT)
+    p.finish()
+
+
+def fallen_floor():
+    p = Piece("FallenFloor", "The Fallen Arena: sand that has covered the middle; ways from the three gates that are left, broken off early.")
+    _disc(p, "Kerb", 43.5, 0.02, SEAM)
+    _disc(p, "Sand", 42.5, 0.04, SAND, "Sand")
+    _way(p, (1, 2, 3), 50.273, 35)
+    p.finish()
+
+
+PIECES = (broken_floor, execution_floor, fallen_floor, wall, gate, pillar, barricade, brazier, banner, side_door, cell, falling_pillar, falling_stone, spikes, ring_gate, spike_pit, stump,
           lying_column, low_wall, execution_post, rubble, collapse, dais)
