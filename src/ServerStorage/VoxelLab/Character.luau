@@ -52,6 +52,7 @@ type Fields = {
 	-- driver says. That one is still asked, so that it knows.
 	held: Pose.Held?, carried: { frame: CFrame, air: number }?,
 	blocked: boolean?, -- its driver ran into something solid with it in this step
+	fell: { kind: "Falling" | "Landed", duration: number }?, -- there is no ground under it from this step on, or there is again (Legs)
 	solved: { [number]: Solved }, solvedPrev: State?, solvedNow: State?, -- poses of the current step, by instant
 	onDrop: ((model: Model, weapon: string) -> ())?,
 }
@@ -438,7 +439,7 @@ function Character.step(self: Character, dt: number)
 	end
 	local a = self.now
 	local frame, air
-	self.blocked = nil
+	self.blocked, self.fell = nil, nil
 	if self.drive then
 		frame, air = self.drive(dt)
 	else

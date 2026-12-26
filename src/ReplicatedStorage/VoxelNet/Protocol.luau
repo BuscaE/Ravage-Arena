@@ -58,6 +58,8 @@ local WORDS = {
 	"Players", "Opponents",
 	-- somebody in a hand
 	"Throw", "Thrown", "Dropped", "held",
+	-- no ground under it, and the ground again
+	"Falling", "Landing",
 }
 Protocol.WORDS = table.freeze(WORDS)
 Protocol.MAX_LOADOUT = 4

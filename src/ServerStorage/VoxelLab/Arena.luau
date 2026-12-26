@@ -1110,6 +1110,14 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					sync(self, f)
 				end
 			end
+			local fell = c.fell
+			if fell then -- over an edge, or down again: what it was doing is broken off, and what that has cut already counts
+				CombatState.interrupt(f.machine, { kind = fell.kind, duration = fell.duration }, self.clock)
+				local cut = sync(self, f)
+				if cut then
+					table.insert(crashed, cut)
+				end
+			end
 			anticipate(self, f, dt)
 			Vitals.step(f.vitals, dt)
 		end
