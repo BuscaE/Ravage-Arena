@@ -2,7 +2,8 @@
 local Lab = game:GetService("ServerStorage").VoxelLab
 local ArenaPlace = require(Lab.ArenaPlace)
 local folder = Instance.new("Folder"); folder.Parent = workspace
-local place = ArenaPlace.build(CFrame.new(), folder, { light = false })
+local configuration = require(Lab.Arenas.Configure).of(require(Lab.Arenas.Colosseum)) -- another layout: its name as second argument
+local place = ArenaPlace.build(configuration, CFrame.new(), folder, { light = false })
 local out, count, solid, emit = {}, 0, 0, 0
 for _, d in folder:GetDescendants() do
 	if d:IsA("BasePart") then

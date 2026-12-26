@@ -15,6 +15,25 @@ local function joined(a: { any }, b: { any }?): { any }
 	return out
 end
 
+-- The ground with what closes the pits that are not in this game.
+local function groundOf(definition: Schema.Definition, layout: Schema.Layout, traps: { Schema.Trap }): { Schema.Slab }?
+	local ground = layout.ground or definition.ground
+	local taken: { [string]: boolean } = {}
+	for _, trap in traps do
+		taken[trap.id] = true
+	end
+	local plugs: { [string]: Schema.Slab } = {} -- a pit may be in several sets
+	for _, set in layout.traps do
+		for _, trap in set.of do
+			if trap.plug and not taken[trap.id] and not plugs[trap.id] then
+				plugs[trap.id] = trap.plug
+				ground = joined(assert(ground, `{layout.name} has a pit and no ground`), { trap.plug })
+			end
+		end
+	end
+	return ground
+end
+
 local function made(definition: Schema.Definition, layout: Schema.Layout, choice: Choice): Schema.Configuration
 	local open, closed = {}, {}
 	for _, e in definition.entrances do
@@ -22,7 +41,7 @@ local function made(definition: Schema.Definition, layout: Schema.Layout, choice
 	end
 	return {
 		arena = definition.name, layout = layout.name, title = layout.title, seed = choice.seed, danger = choice.danger, light = definition.light,
-		items = joined(definition.items, layout.items), obstacles = layout.obstacles, ground = layout.ground or definition.ground,
+		items = joined(definition.items, layout.items), obstacles = layout.obstacles, ground = groundOf(definition, layout, choice.traps),
 		traps = choice.traps, trapSet = choice.trapSet, entrances = open, closed = closed,
 		starts = layout.starts, duel = layout.duel, within = definition.within, edge = definition.edge or "Fence",
 	}
