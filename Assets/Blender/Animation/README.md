@@ -36,7 +36,7 @@ Everything is written for the right hand; the runtime mirrors it. While `arc=1` 
 | `Move` | `Walk`, `Run`: how the feet lift and roll, for all sets |
 | `Hop` | on the right leg: `Idle` armed, `Unarmed` lower with hands up, `Cycle` landing, push and flight |
 | `Kick` | `Kick` with the right leg, `Leap` the same with only one leg left |
-| `React` | pushed `Back`, `Front`, `Side` (left); `Parried`; `ArmLost`, `LegLost`, `WeaponLost`; `Draw`; `Refused` blow |
+| `React` | pushed `Back`, `Front`, `Side` (left); knocked off its feet `DownBack`, `DownFront`; `Parried`; `ArmLost`, `LegLost`, `WeaponLost`; `Draw`; `Refused` blow |
 | `Death` | falling `Back`, `Front`, `Side` (left) until physics takes over |
 
 **Blows: the clip is how it looks, `Clips/Strike.luau` where the weapon goes.** During the active window (and shortly before and

@@ -3,7 +3,7 @@
  "budget": 3200,
  "result": {
   "voxel": 0.2,
-  "occupied": 3168,
+  "occupied": 3169,
   "exposed": 1876,
   "carved_for_gaps": {
    "trunk-rarm": 11,
@@ -21,7 +21,7 @@
   },
   "cells_per_bone": {
    "Pelvis": 197,
-   "Torso": 1223,
+   "Torso": 1224,
    "Neck": 18,
    "Head": 258,
    "LeftUpperArm": 316,
@@ -47,7 +47,7 @@
    "RightThigh": 6
   },
   "plates": {
-   "Chest": 369,
+   "Chest": 340,
    "Helmet": 124,
    "LeftShoulder": 150,
    "RightShoulder": 37
@@ -58,13 +58,13 @@
    12
   ],
   "palette": 22,
-  "parts": 234,
+  "parts": 228,
   "height_studs": 7.2
  },
  "other_sizes": [
   {
    "voxel": 0.25,
-   "occupied": 1679,
+   "occupied": 1680,
    "exposed": 1110,
    "carved_for_gaps": {
     "larm-lleg": 8,
@@ -84,7 +84,7 @@
    },
    "cells_per_bone": {
     "Pelvis": 96,
-    "Torso": 653,
+    "Torso": 654,
     "Neck": 6,
     "Head": 124,
     "LeftUpperArm": 158,
@@ -101,6 +101,7 @@
     "RightFoot": 40
    },
    "broken": [
+    "plate Chest is [210, 5, 1, 1] separate patches, at (-2, -3, 10), (2, -3, 10), (-2, 0, 10)",
     "plate Helmet is [44, 8] separate patches, at (-4, -3, 25)",
     "plate LeftShoulder is [48, 3, 3] separate patches, at (7, -2, 18), (8, 1, 18)",
     "LeftShoulder has 5 faces of flesh under the plates (need 6)",
@@ -115,7 +116,7 @@
     "RightThigh": 6
    },
    "plates": {
-    "Chest": 235,
+    "Chest": 217,
     "Helmet": 52,
     "LeftShoulder": 54,
     "RightShoulder": 18
@@ -123,7 +124,7 @@
   },
   {
    "voxel": 0.15,
-   "occupied": 7679,
+   "occupied": 7682,
    "exposed": 3732,
    "carved_for_gaps": {
     "trunk-rarm": 14,
@@ -141,7 +142,7 @@
    },
    "cells_per_bone": {
     "Pelvis": 503,
-    "Torso": 2992,
+    "Torso": 2995,
     "Neck": 32,
     "Head": 606,
     "LeftUpperArm": 740,
@@ -167,7 +168,7 @@
     "RightThigh": 16
    },
    "plates": {
-    "Chest": 861,
+    "Chest": 793,
     "Helmet": 259,
     "LeftShoulder": 350,
     "RightShoulder": 85

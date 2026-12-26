@@ -427,6 +427,88 @@ return function(t)
 		expect.truthy(bladeLow > -0.1, `a weapon is {-bladeLow} studs in the ground: {where}`)
 		return string.format("deepest cell %.2f studs, weapons %.2f studs above it", deepest, bladeLow)
 	end)
+	smoothly("knocked down and up again", function()
+		local cases = {}
+		local function down(yaw, duration) return suffer({ kind = "Knockdown", yaw = yaw, duration = duration }) end
+		local function add(name, weapon, length, script, more)
+			local case = { name = name, weapon = weapon, length = length, script = script }
+			for k, v in more or {} do case[k] = v end
+			table.insert(cases, case)
+		end
+		for i = -3, 4 do
+			add(`way {i}`, "Longsword", 1.6, { { 0.1, down(i * math.pi / 4) } })
+		end
+		for _, w in { "Longsword", "Katana", "Hammer", false } do
+			local name, weapon = w or "nothing", w or nil
+			add(`{name}, running`, weapon, 2, { { 0, go(0, 1) }, { 0.5, down(0) } })
+			add(`{name}, hit while it gets up`, weapon, 2, { { 0.1, down(1) }, { 1.1, suffer({ kind = "Hit", duration = 0.4, yaw = 0 }) } })
+			add(`{name}, for longer`, weapon, 2.4, { { 0.1, down(math.pi, 2) } })
+			add(`{name}, not for long`, weapon, 1.4, { { 0.1, down(-1.5, 0.9) } })
+			if w then
+				local first = ARSENAL[w][1]
+				local m = Weapons.get(w).moves[first]
+				for _, share in { 0.8, 1.5, 2.3 } do
+					local at = 0.1 + (if share < 1 then share * m.startup elseif share < 2 then m.startup + (share - 1) * m.active else m.startup + m.active + (share - 2) * m.recovery)
+					add(`{name}, in a blow at {share}`, weapon, at + 1.5, { { 0.1, ask("Attack", first) }, { at, down(0.4) } })
+				end
+				add(`{name}, out of a guard`, weapon, 2.1, { { 0, ask("GuardUp", "High") }, { 0.5, down(0) } })
+				add(`{name}, blow after it`, weapon, 2.6, { { 0.1, down(2) }, { 1.42, ask("Attack", first) } })
+			end
+		end
+		for _, kit in { "Raider", "Brute" } do
+			add(`{kit}`, "Hammer", 1.6, { { 0.1, down(0) } }, { kit = kit })
+			add(`{kit} sideways`, "Longsword", 1.6, { { 0.1, down(1.6) } }, { kit = kit })
+		end
+		add("one arm", "Longsword", 1.6, { { 0.1, down(0) } }, { missing = { "LeftArm" } })
+		add("no arm", nil, 1.6, { { 0.1, down(math.pi) } }, { missing = { "LeftArm", "RightArm" } })
+		add("one leg", "Longsword", 1.8, { { 0.1, down(0.5) } }, { missing = { "LeftLeg" } })
+		add("one leg, sideways", nil, 1.8, { { 0.1, down(-1.5) } }, { missing = { "RightLeg" } })
+		return cases
+	end)
+	t.test("who is knocked down lies on the ground, neither in it nor over it", function()
+		local deepest, highest, flattest, bladeLow, where = 0, 0, 0, math.huge, ""
+		for _, kit in { "Player", "Raider", "Brute" } do
+			for _, w in WEAPONS do
+				for i = -3, 4, if w == "Longsword" then 1 else 2 do
+					local f = fighter(kit, w)
+					f:suffer({ kind = "Knockdown", yaw = i * math.pi / 4 })
+					f:sync()
+					for frame = 1, 26 do
+						f.state.actionT = frame * 0.05
+						local b = f.body
+						local corner, poses, grips = Pose.solve(b.kit, b.rig, b.center, f.state)
+						local what = `{kit}, {w}, way {i} at {f.state.actionT} s`
+						local low = math.huge
+						for _, cell in b.grid:occupied() do
+							local bone = buffer.readu8(b.grid.bone, cell)
+							local y = (corner * (poses[bone] * b.grid:center(cell))).Y
+							if y < low then low = y end
+							if y < -0.5 then error(`{what}: {b.rig.bones[bone].name} is {-y} studs in the ground`) end
+						end
+						deepest = math.max(deepest, -low)
+						if frame >= 8 and frame <= 11 then -- after it has bounced, before it gets up
+							local torso = b.bones.Torso
+							local tall = (corner * (poses[torso] * b.rig.bones[torso].pivot)).Y / b.rig.bones[torso].pivot.Y
+							local lean = math.abs((corner * poses[torso]).UpVector.Y)
+							highest, flattest = math.max(highest, tall), math.max(flattest, lean)
+							expect.truthy(low < 0.1 + 0.2, `{what}: the lowest cell is {low} studs above the ground`) -- its middle: half a cell and one more
+							expect.truthy(tall < (if kit == "Brute" then 0.66 else 0.55), `{what}: the waist is still at {tall} of its height`) -- his chest is 1.6 studs deep from the middle
+							expect.truthy(lean < 0.5, `{what}: the trunk leans at {lean}`)
+						end
+						local l = b.kit.limbs.RightArm
+						local grip = corner * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips.RightArm
+						for _, box in Weapons.get(w).boxes do
+							local at, half = grip * box.offset, box.size / 2
+							local under = at.Position.Y - math.abs(at.XVector.Y) * half.X - math.abs(at.YVector.Y) * half.Y - math.abs(at.ZVector.Y) * half.Z
+							if under < bladeLow then bladeLow, where = under, what end
+						end
+					end
+				end
+			end
+		end
+		expect.truthy(bladeLow > -0.1, `a weapon is {-bladeLow} studs in the ground: {where}`)
+		return string.format("deepest cell %.2f studs, waist at most at %.2f of its height, leaning %.2f, weapons %.2f studs above the ground", deepest, highest, flattest, bladeLow)
+	end)
 	smoothly("other kits and the left hand", function()
 		local cases = {}
 		for _, kit in { "Raider", "Brute" } do

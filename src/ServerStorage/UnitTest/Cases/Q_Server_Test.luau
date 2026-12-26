@@ -74,6 +74,67 @@ return function(t)
 		return P
 	end
 
+	t.test("server: the client script itself plays against it: sees the words, walks, strikes, rolls, falls and watches", function()
+		local P = play()
+		local ok, why = pcall(function()
+			workspace.Gravity = 196.2
+			local G = P.game
+			local queue, C = {}, nil
+			local player = { Name = "me", Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+			P.clients[player] = { queue = queue, player = player, script = true }
+			G.join(player)
+			C = G.client(player)
+			C.camera.CFrame = CFrame.lookAt(Vector3.new(0, 26, 162), Vector3.new(0, 20, 120))
+			local gui = C.gui:FindFirstChildOfClass("ScreenGui")
+			local wish = Vector3.zero
+			local function run(seconds, until_)
+				for _ = 1, math.round(seconds * 60) do
+					P.frame += 1
+					G.step(1 / 60)
+					C.changed()
+					while queue[1] and queue[1].frame <= P.frame do
+						local m = table.remove(queue, 1)
+						C.receive(m.remote, m.payload)
+					end
+					C.frame(1 / 60, wish)
+					if until_ and until_() then return true end
+				end
+				return until_ == nil
+			end
+			local function text(name) return gui:FindFirstChild(name, true) end
+			local function root() return player.Character:FindFirstChild("HumanoidRootPart") end
+			local function bodies() return workspace:FindFirstChild("CombatView"):FindFirstChild("Bodies") end
+			run(2)
+			expect.equal(gui.Enabled, true); expect.equal(P.phase(), "Breath", "the server knows that this client shows its body")
+			expect.equal(text("Word").Visible, true)
+			local began = root().CFrame.Position
+			wish = Vector3.new(0, 0, -1); run(1); wish = Vector3.zero
+			local walked = (root().CFrame.Position - began).Magnitude
+			expect.truthy(walked > 5 and walked < 16, `walked {walked}`)
+			run(0.5); began = root().CFrame.Position
+			C.press("Roll"); run(1.5)
+			expect.near((root().CFrame.Position - began).Magnitude, 7, 0.5, "a roll")
+			local function action() return string.match(G.probe("cut", 0), "action (%w+) ") end
+			C.press("Attack1"); expect.truthy(run(0.5, function() return action() == "Attack" end), "the server lets it strike")
+			run(1.5); C.press("Guard"); expect.truthy(run(0.5, function() return action() == "Guard" end), "and guard")
+			C.release("Guard"); expect.truthy(run(0.5, function() return action() ~= "Guard" end), "and let go")
+			C.press("Draw2"); run(0.5); expect.truthy(string.find(G.probe("cut", 0), "weapon Katana", 1, true), "and draw another weapon")
+			G.probe("charge"); run(0.3); began = root().CFrame.Position
+			C.press("Ultimate"); run(2)
+			expect.near((root().CFrame.Position - began).Magnitude, 9, 0.6, "a dash")
+			expect.truthy(run(12, function() return P.phase() == "Fight" end), "the fight"); run(0.6)
+			expect.equal(#bodies():GetChildren() >= 2, true, "the opponent is on the screen")
+			-- fallen: the camera leaves the own body for whoever is left
+			G.probe("cut", tonumber(string.match(G.probe("cut", 0), "(%d+) Player")), "Neck")
+			expect.truthy(run(8, function() return C.camera.CameraSubject ~= nil and C.camera.CameraSubject.Name == "Eye" end), "watches the others")
+			expect.truthy(run(25, function() return C.camera.CameraSubject.Name ~= "Eye" and string.find(G.probe("cut", 0), "Player at .-alive true") ~= nil end), "and is back")
+			return string.format("walked %.1f studs in a second", walked)
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
 	t.test("server: the script itself runs the waves for players who come, fall and go", function()
 		local P = play()
 		local ok, why = pcall(function()
@@ -106,13 +167,14 @@ return function(t)
 				expect.truthy(fight() ~= began, `after {began} comes {fight()}`)
 				table.insert(waves, fight())
 			end
-			-- both fall: lost, and the act begins again with whole bodies
+			-- both fall: lost, and the same fight begins again with whole bodies
+			local lost = fight()
 			P.game.probe("cut", a.world.yourId, "Neck"); P.game.probe("cut", b.world.yourId, "Neck")
 			local fallen = a.world.yourId
 			expect.truthy(P.run(5, function() return P.phase() == "Lost" end), "lost")
 			expect.truthy(P.run(15, function() return P.phase() == "Breath" end), "another try")
 			expect.truthy(P.run(10, function() return a.world.yourId ~= fallen and a.world.fighters[a.world.yourId] ~= nil and a.world.fighters[a.world.yourId].alive end), "whole again")
-			expect.equal(P.course().wave, 1, "the act from its beginning")
+			expect.equal(fight(), lost, "the same fight once more")
 			P.leave(b); P.run(1)
 			local bodies = 0
 			for _, f in a.world.fighters do bodies += if f.kit.name == "Player" then 1 else 0 end

@@ -12,7 +12,7 @@ Format: `docs/asset-contract.md`. Tools: `../Framework` (see its README). All fi
 | Sentinel | 6.2 | 1784 (2000) | steel and green, tower helm, tower shield | Helmet, Collar, Chest, both shoulders, both shins, Shield (200) | his back, elbows, backs of the legs |
 | Champion | 6.4 | 1788 (2000) | ivory and gold, half a purple cape, one wing | Helmet, Collar, Chest, RightShoulder, both shins (200) | waist, thighs, elbows, the caped arm |
 | Executioner | 7.0 | 2936 (3200) | black, an iron bell with one red eye, apron of dried blood | Helmet, Chest (around front and sides), both shoulders (210) | arms, legs, back |
-| Brute | 7.2 | 3168 (3200) | olive hide, horns, rust | Helmet, Chest (around front and sides), both shoulders (200) | back, elbows, sides of the neck, legs |
+| Brute | 7.2 | 3169 (3200) | olive hide, horns, rust | Helmet, Chest (around front and sides), both shoulders (200) | back, elbows, sides of the neck, legs |
 | Ravager | 11.2 | 2598 (2600) | plum hide, arms to the ground, tusks, weapons left in its back | none (Sword, Spear, Pike, Dagger only stick in it) | arms: they are its strength |
 | Stalker | 5.0, 10 long | 1724 (2600) | dark slate hide, bones growing out, six ice-blue eyes, wide haunches | none | legs: they are its speed |
 | Colossus | 17.0 | 3198 (3200) | pale stone on dark flesh, menhirs on its back, a stone club for a left arm, a glowing crack | Chest, Back, both shoulders, thighs and shins (255) | backs of the legs, waist, elbows, then the core behind the crack |

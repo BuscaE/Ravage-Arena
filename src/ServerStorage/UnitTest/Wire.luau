@@ -135,7 +135,7 @@ function Wire.player(latency, options)
 		local studs, seconds = PlayerBinding.ride(state.action)
 		if studs > 0 then guard:grant(state.action.id, studs, seconds, clock) end
 		if options.old then return guard:step(root, clock, PlayerBinding.speedFor(f.status, state.action, state.actionT), nil, false) end
-		return follow:step(dt, { root = root, now = clock, speedCap = PlayerBinding.speedFor(f.status, state.action, state.actionT), hop = false })
+		return follow:step(dt, { root = root, now = clock, speedCap = PlayerBinding.speedFor(f.status, state.action, state.actionT), hop = false, advance = f.machine.advance })
 	end
 	S.replicator:assign("me", f.id)
 	S.join("me", latency)
@@ -155,13 +155,14 @@ function Wire.player(latency, options)
 		local payload = Protocol.encodeIntent(intent)
 		table.insert(up, { at = S.clock + latency, run = function()
 			local heard = Protocol.decodeIntent(payload)
+			if heard.facing then follow.facing = { yaw = heard.facing, at = clock } end
 			local ok, why = S.arena:request(f, RequestGuard.toRequest(heard), 2 * latency)
 			if not ok then S.replicator:refused("me", heard.seq, why or "") end
 		end })
 		return P.seq
 	end
 	function P.roll(yaw)
-		local seq = P.press({ kind = "Roll", move = 0, pitch = 0, yaw = yaw })
+		local seq = P.press({ kind = "Roll", move = 0, pitch = 0, yaw = yaw, facing = face })
 		local shown = c.world:roll(yaw, S.clock, seq)
 		if shown then P.vitals:spend(seq, Vitals.ROLL, S.clock) end
 		return shown
