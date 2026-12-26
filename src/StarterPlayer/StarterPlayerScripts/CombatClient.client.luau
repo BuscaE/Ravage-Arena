@@ -150,6 +150,13 @@ end, { root }, function(): ({ Vector3 }, { number })
 		end
 	end
 	return at, gaps
+end, function(root: BasePart)
+	-- The camera turns the body, so it has to look where a new one looks before the mover asks it. (Afterwards, one long frame had
+	-- turned the body all the way round to where the last one had looked.)
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera.CFrame = Shoulder.behind(root.CFrame)
+	end
 end)
 
 worldRemote.OnClientEvent:Connect(function(payload: unknown)
