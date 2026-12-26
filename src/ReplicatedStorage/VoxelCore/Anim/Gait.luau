@@ -37,7 +37,18 @@ local function smooth(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
-function Gait.pace(leg: number, vel: Vector3, turn: number): Pace
+-- The clips of a body's own kind say at what speed (leg lengths per second) they belong, how many cycles they make there
+-- and how long a foot stands; every man has the numbers below.
+local function own(k: Skeleton.Skeleton, speed: number, aside: number): (number, number, number)
+	local slow, fast = Library.get(`{k.kind}_Walk`).info, Library.get(`{k.kind}_Run`).info
+	local run = smooth((speed - slow.Speed) / (fast.Speed - slow.Speed))
+	local cadence = if speed < slow.Speed then slow.Cadence * (0.55 + 0.45 * speed / slow.Speed)
+		else slow.Cadence + (fast.Cadence - slow.Cadence) * (speed - slow.Speed) / (fast.Speed - slow.Speed)
+	return run, cadence * (1 + 0.3 * aside * aside), slow.Stance + (fast.Stance - slow.Stance) * run
+end
+
+function Gait.pace(k: Skeleton.Skeleton, vel: Vector3, turn: number): Pace
+	local leg = k.leg
 	local along = math.sqrt(vel.X * vel.X + vel.Z * vel.Z) / leg
 	local speed = along + TURN_STEP * math.abs(turn)
 	local ahead, aside = 0, 0
@@ -46,17 +57,19 @@ function Gait.pace(leg: number, vel: Vector3, turn: number): Pace
 		ahead, aside = -vel.Z * share, vel.X * share
 	end
 	local run = smooth((speed - 1.9) / 1.7)
+	local cadence, stance = (0.85 + 0.16 * speed) * (1 + 0.45 * aside * aside) * math.sqrt(LEG / leg), 0.62 - 0.24 * run
+	if k.kind then
+		run, cadence, stance = own(k, speed, aside)
+	end
 	return {
-		speed = speed, ahead = ahead, aside = aside, run = run,
-		cadence = (0.85 + 0.16 * speed) * (1 + 0.45 * aside * aside) * math.sqrt(LEG / leg),
-		stance = 0.62 - 0.24 * run,
-		moving = smooth((speed - 0.1) / 0.7),
+		speed = speed, ahead = ahead, aside = aside, run = run, cadence = cadence, stance = stance,
+		moving = smooth(if k.kind then (speed - 0.04) / 0.5 else (speed - 0.1) / 0.7),
 	}
 end
 
 -- Radians the gait advances in dt.
-function Gait.advance(leg: number, vel: Vector3, turn: number, dt: number): number
-	return TAU * Gait.pace(leg, vel, turn).cadence * dt
+function Gait.advance(k: Skeleton.Skeleton, vel: Vector3, turn: number, dt: number): number
+	return TAU * Gait.pace(k, vel, turn).cadence * dt
 end
 
 -- Position of a foot along the way of its step, -0.5 (behind) .. 0.5: straight back while it stands, forward in between.
@@ -72,6 +85,11 @@ end
 
 Gait.stride = stride
 
+-- How high a heavy limb is between two steps, 0..1: up at once, down onto the ground without braking.
+local function arch(u: number): number
+	return math.sin(math.pi * u) ^ 0.75
+end
+
 local walk, run = Posture.new(), Posture.new()
 local landed, off = Posture.new(), Posture.new()
 
@@ -81,14 +99,30 @@ local function warp(clip: Clip.Clip, at: number, stance: number): number
 	return if at < stance then at / stance * own else own + (at - stance) / (1 - stance) * (1 - own)
 end
 
--- The clip of the weapon, or the one for empty hands: how one stands then depends on the arms that are left.
-local function clipOf(s: State, name: string, mirror: boolean, tuned: boolean?): Clip.Clip
+-- The clip of the weapon, or the one for empty hands: how one stands then depends on the arms that are left. A body of a
+-- kind of its own has its own.
+local function clipOf(k: Skeleton.Skeleton, s: State, name: string, mirror: boolean, tuned: boolean?): Clip.Clip
+	if k.kind then
+		return Library.get(`{k.kind}_{name}`)
+	end
 	if s.weapon then
 		local full = `{s.weapon}_{name}`
 		return (if tuned then Library.tuned(full, mirror) else nil) or Library.get(full, mirror)
 	end
 	local right, left = s.missing.RightArm, s.missing.LeftArm
 	return Library.get((if right and left then "Armless_" elseif right or left then "OneArm_" else "Unarmed_") .. name, mirror)
+end
+
+-- How much a body is carried off the fight, and by which share of a cycle the left foot is ahead of the right one.
+local function carriedOf(pace: Pace): number
+	return pace.run * smooth(pace.ahead * 1.4 - 0.3)
+end
+local function apartOf(k: Skeleton.Skeleton, pace: Pace): number
+	local apart = 0.5 - 0.22 * pace.aside
+	if k.kind then
+		apart += (Library.get(`{k.kind}_Run`).info.Feet - 0.5) * carriedOf(pace) -- it leaps off both feet
+	end
+	return apart
 end
 
 -- Two legs. Returns how much of the posture is locomotion.
@@ -99,11 +133,11 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	end
 	local at = (s.phase / TAU) % 1
 	local body = if mirror then at + 0.5 else at
-	Clip.sample(clipOf(s, "Walk", mirror, tuned), body, walk)
-	Clip.sample(clipOf(s, "Run", mirror, tuned), body, run)
+	Clip.sample(clipOf(k, s, "Walk", mirror, tuned), body, walk)
+	Clip.sample(clipOf(k, s, "Run", mirror, tuned), body, run)
 	Posture.blend(walk, run, pace.run, walk, 1, 12)
 	-- the weapon is only carried off the fight when running ahead, and only then the other hand may let go of it
-	local carried = pace.run * smooth(pace.ahead * 1.4 - 0.3)
+	local carried = carriedOf(pace)
 	Posture.blend(walk, run, carried, walk, 13, 26)
 	Posture.blend(walk, run, carried, walk, 37, 38)
 	Posture.blend(p, walk, moving, p, 1, 26)
@@ -118,28 +152,95 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	if tuned then
 		walking, running = Library.tuned("Move_Walk") or walking, Library.tuned("Move_Run") or running
 	end
-	local lift = math.min(1, pace.speed / 1.2)
+	local lift = if k.kind then moving else math.min(1, pace.speed / 1.2)
+	local apart, raise = apartOf(k, pace), 0
+	if k.kind then
+		local slow, fast = Library.get(`{k.kind}_Walk`).info.Step, Library.get(`{k.kind}_Run`).info.Step
+		raise = slow + (fast - slow) * pace.run
+	end
 	local time = pace.stance / pace.cadence -- seconds a foot stands
 	for _, g in k.legs do
 		local c = g.first
-		local own = (at + (if g.side > 0 then 0 else 0.5 - 0.22 * pace.aside)) % 1
+		local own = (at + (if g.side > 0 then 0 else apart)) % 1
 		local z = stride(own, pace.stance)
 		-- both feet take the right one's channels
 		Clip.sample(walking, warp(walking, own, pace.stance), walk, 27, 31)
 		Clip.sample(running, warp(running, own, pace.stance), run, 27, 31)
 		Posture.blend(walk, run, pace.run, walk, 27, 31)
+		if k.kind and own > pace.stance then
+			walk[28] = raise * arch((own - pace.stance) / (1 - pace.stance))
+		end
 		-- where the foot is halfway through its step, and how fast the body passes over that point
 		local x0 = p[c] + (walk[27] + 0.05 * math.abs(pace.aside) - p[c]) * moving
 		local z0 = p[c + 2] * (1 - moving)
 		local hx, hz = g.ankle.X - k.pelvis.X + x0 * g.side * k.leg, g.ankle.Z - k.pelvis.Z + z0 * k.leg
 		local vx, vz = vel.X + s.turn * hz, vel.Z - s.turn * hx
 		p[c] = x0 + vx * time * z / k.leg * g.side
-		p[c + 1] = p[c + 1] * (1 - moving) + walk[28] * lift
+		p[c + 1] = p[c + 1] * (1 - moving) + walk[28] * lift * g.rise
 		p[c + 2] = z0 + vz * time * z / k.leg
-		p[c + 3] = p[c + 3] * (1 - moving) + walk[30] * lift * pace.ahead
+		p[c + 3] = p[c + 3] * (1 - moving) + walk[30] * lift * g.tilt * pace.ahead
 		p[c + 4] += (walk[31] - p[c + 4]) * moving - (hips + s.turn * time * z) * g.side
 	end
 	return moving
+end
+
+-- The hands of a body that goes on its knuckles: one on the ground stays where it was put, like a foot; in between it is
+-- carried forwards. Their places, beats and heights are in the clips' info, in leg lengths and cycles. p: with all that moves
+-- the trunk in it.
+function Gait.knuckles(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture)
+	if not k.kind then
+		return
+	end
+	local home, slow, fast = Library.get(`{k.kind}_Idle`).info, Library.get(`{k.kind}_Walk`).info, Library.get(`{k.kind}_Run`).info
+	if not home.HandZ then
+		return
+	end
+	p[38] = 1 -- both hands are on the ground, see Moves
+	local trunk = Skeleton.trunk(k, p)
+	local function by(name: string): number
+		return slow[name] + (fast[name] - slow[name]) * pace.run
+	end
+	local at, stance, first, apart, high = (s.phase / TAU) % 1, by("Hands"), by("Lead"), by("Pair"), by("Lift")
+	local time = stance / pace.cadence
+	for _, arm in k.arms do
+		if s.missing[arm.name] then
+			continue
+		end
+		local own = (at - first - (if arm.side > 0 then 0 else apart)) % 1
+		local z, up = stride(own, stance), 0
+		if own > stance then
+			local u = (own - stance) / (1 - stance)
+			up = arch(u) * pace.moving
+		end
+		local hx = home.HandX * arm.side * k.leg
+		local hz = (home.HandZ + (by("Ahead") - home.HandZ) * pace.moving) * k.leg
+		local vx, vz = vel.X + s.turn * hz, vel.Z - s.turn * hx
+		local hand = Vector3.new(k.pelvis.X + hx + vx * time * z, arm.under + up * high * k.leg, k.pelvis.Z + hz + vz * time * z)
+		-- in the air the fist hangs back from the wrist
+		Skeleton.plant(arm, p, trunk, hand, CFrame.Angles(0, -home.HandYaw * arm.side - s.turn * time * z, 0) * CFrame.Angles(Skeleton.BACK - 0.6 * up, 0, 0))
+	end
+end
+
+local beats: { [string]: number } = {}
+-- Where in the cycle (0..1) each limb that carries the body comes down on the ground. The table is used again.
+function Gait.beats(k: Skeleton.Skeleton, s: State): { [string]: number }
+	table.clear(beats)
+	if s.missing.LeftLeg or s.missing.RightLeg then
+		return beats -- it hops or drags itself
+	end
+	local pace = Gait.pace(k, s.vel, s.turn)
+	beats.RightLeg, beats.LeftLeg = 0, (1 - apartOf(k, pace)) % 1
+	if k.kind and Library.get(`{k.kind}_Idle`).info.HandZ then
+		local slow, fast = Library.get(`{k.kind}_Walk`).info, Library.get(`{k.kind}_Run`).info
+		local first = slow.Lead + (fast.Lead - slow.Lead) * pace.run
+		if not s.missing.RightArm then
+			beats.RightArm = first % 1
+		end
+		if not s.missing.LeftArm then
+			beats.LeftArm = (first + slow.Pair + (fast.Pair - slow.Pair) * pace.run) % 1
+		end
+	end
+	return beats
 end
 
 -- One leg. Hop_Cycle has three stretches: landing, bending and pushing off, flight. Which one it is in, and how far, is
@@ -219,8 +320,8 @@ end
 -- that an action must leave alone. tuned: hips and feet of the body that decides where a blow goes, see Library.tuned.
 function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture, tuned: boolean?): number
 	-- clips have the weapon in the right hand; those for one arm have lost the right one
-	local mirror = if s.weapon then s.hand == "LeftArm" else s.missing.LeftArm == true and not s.missing.RightArm
-	local idle = clipOf(s, "Idle", mirror, tuned)
+	local mirror = if k.kind then false elseif s.weapon then s.hand == "LeftArm" else s.missing.LeftArm == true and not s.missing.RightArm
+	local idle = clipOf(k, s, "Idle", mirror, tuned)
 	Clip.sample(idle, s.time / idle.length, p)
 	if s.rested and s.rested > Pose.EASE and not tuned then
 		ease(s, mirror, p)

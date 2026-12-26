@@ -348,4 +348,40 @@ return function(t)
 		expect.truthy(kept > 2.1, `the roll kept {kept} studs away`)
 		return string.format("roll to %.2f, dash to %.2f in front of a wall at -4", rolled.Z, dashed.Z)
 	end)
+
+	t.test("move: before the fight begins the feet stay, on the screen as well: it turns and guards, and neither walks, rolls nor strikes", function()
+		local Game = require(ServerStorage.UnitTest.Game)
+		local P = Game.new(here, { up = 0.05, down = 0.05 })
+		P.place()
+		local net, SessionModel = P.game.net, require(ReplicatedStorage.VoxelNet.SessionModel)
+		for name, value in SessionModel.write(require(ServerStorage.UnitTest.Sessions).free(2, { phase = "Ready" })) do net:SetAttribute(name, value) end
+		P.bound().still = true
+		P.run(0.2)
+		expect.equal(SessionModel.still(SessionModel.read(net:GetAttributes()), 1), true, "the rule holds for this player")
+		local own, me = P.fighter(), P.own()
+		local from, shown = own.character.now.frame.Position, me.state.frame.Position
+		local worst, walked, did = 0, 0, {}
+		local function look()
+			worst = math.max(worst, (own.character.now.frame.Position - from).Magnitude, (P.own().state.frame.Position - shown).Magnitude)
+			walked = math.max(walked, P.own().state.walk)
+			for _, a in { P.own().state.action or false, own.machine.action or false } do if a then did[a.kind] = true end end
+			return false
+		end
+		P.puts, P.wish, P.yaw = 0, Vector3.new(0, 0, -1), math.rad(120)
+		P.run(0.6, look)
+		walked = 0 -- it stepped round; from here on it stands
+		for _, key in { "Roll", "Attack1", "Attack3", "Pickup" } do P.client.press(key); P.run(0.3, look) end
+		expect.truthy(worst < 0.05, `{worst} studs from its place`); expect.truthy(walked < 0.02, `walks on the spot: {walked}`)
+		expect.equal(next(did), nil, `does nothing of it: {next(did)}`); expect.equal(P.puts, 0, P.bound().guard.why)
+		expect.near(math.deg(math.atan2(-own.character.now.frame.LookVector.X, -own.character.now.frame.LookVector.Z)), 120, 2, "it turns")
+		P.client.press("Guard"); P.run(0.5, look)
+		expect.equal(own.machine.action and own.machine.action.kind, "Guard"); expect.equal(P.own().state.action and P.own().state.action.kind, "Guard")
+		P.client.release("Guard"); P.run(0.5)
+		-- and off it goes, with the key still down
+		P.bound().still = false; net:SetAttribute("Phase", "Fight")
+		P.run(1.2)
+		expect.truthy((own.character.now.frame.Position - from).Magnitude > 4, `free: {(own.character.now.frame.Position - from).Magnitude} studs in 1.2 s`); expect.equal(P.puts, 0, P.bound().guard.why)
+		P.stop()
+		return string.format("%.3f studs at most", worst)
+	end)
 end

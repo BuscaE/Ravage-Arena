@@ -11,7 +11,7 @@ return function(t)
 		Banner = { -14, 0 }, BannerTorn = { -14, 0 }, GreatWheel = { 18, 26 }, HallCeiling = { 15, 26 }, Hoist = { 8, 10 }, -- they hang
 		Scaffold = { 0, 1 }, HallUpperDoor = { -6.1, -5.9 }, -- on slabs, on a gallery
 		Spikes = { -4, 0 }, SpikePit = { -20, 0 }, RingGate = { -20, 0 }, FallingPillar = { -3.5, 0 }, -- out of the ground
-		LyingColumn = { -2.5, 0 }, Cliff = { -2.5, 0 }, Cleft = { -2.5, 0 }, CraterRim = { -2.5, 0 }, CrumblingGround = { -2.5, 0 }, -- sunk in at a slant
+		LyingColumn = { -2.5, 0 }, Cliff = { -2.5, 0 }, SlagFall = { -2.5, 0 }, Cleft = { -2.5, 0 }, CraterRim = { -2.5, 0 }, CrumblingGround = { -2.5, 0 }, -- sunk in at a slant
 		Core = { -51, 0 }, CoreDeck = { -8, 0 }, TwinDeck = { -8, 0 }, GridDeck = { -8, 0 }, ShaftEnds = { -51, 0 }, ShaftGlass = { -51, 0 }, ShaftLanding = { -51, 0 }, ShaftSide = { -51, 0 }, -- down the shaft
 	}
 	-- A box that lies flat under everybody's feet may reach so far into the ground, so that no other face lies in the same plane.

@@ -1,46 +1,59 @@
 # Arena set pieces
 
-Warm stone held together by cold iron; crimson and ivory only on the banner. One script builds them from exact boxes, wedges and cylinders, like the
-weapons (`../Weapons`): the parts of the game are the Blender geometry. All of them, alone and together: `Documentation/Arena_Review.jpg`.
+Four arenas, one way to make them. Scripts build every piece from exact boxes, wedges and cylinders, like the weapons (`../Weapons`): the parts of the
+game are the Blender geometry. One file per arena in `kits/`, what they share in `kits/kit.py`.
 
-| piece | size (studs) | parts, solid | use |
-|---|---|---|---|
-| Wall | 20 wide, 26 high, 7 deep | 21, 5 | ring of the arena, front face at z = 0; the buttress on its right end hides the seam, also at an angle |
-| Gate | 20 between the seams (26 with cornice), opening 15 x 19 | 23, 13 | the Colossus fits through; model `Grille` slides up; what waits behind it is seen through the bars |
-| Pillar | 7 x 7 x 12 | 12, 1 | cover, and the Stalker's perch: one plain box, nothing sticks out more than 0.3 |
-| Barricade | 10 x 5 x 4 | 25, 7 | wood that breaks: `ArenaPiece.release(piece, "Breaks")` lets every part fly |
-| Brazier | 5 high | 12, 4 | attachment `Flame` for fire and light |
-| Banner | 6 wide, 13 long | 16, 0 | hang it by its origin, behind the rod |
-
-In the game: `ArenaPiece.build("Wall", cframe)` (`src/ServerStorage/VoxelLab/ArenaPiece.luau`). Origin on the ground, front to -Z, which is into the arena.
-Only solid parts collide and answer rays, so a blade meets one plain wall and not its ornaments.
+| kit | what it is made of | what one knows it by |
+|---|---|---|
+| `colosseum.py` | warm stone held together by cold iron, crimson and ivory only on the banner | the ring; in each layout one thing more (scaffold and wheel, gaps in the wall) |
+| `underground.py` | raw concrete, black steel, green and rust red paint | pools of light under lamps, a furnace behind bars in the south |
+| `nexus.py` | grey steel, pale tiles, brass windings | pale rims along every drop, a dark shaft below |
+| `wasteland.py` | burnt earth, ash, bone-coloured ruins, rust | a crooked basin, ruins on the horizon, slag |
 
 ```
 ../blender.sh build_arena.py                     # all, or: build_arena.py -- Gate Wall
-../blender.sh review_arena.py -- --out Documentation/Arena_Review.jpg
-tools/test.sh pieces:                             # from the repo root
+"$LUNE" run tools/localtest.luau P_Pieces        # from the repo root; P_Sign and U_Arenas belong to it, too
 ```
 
-## The place
+It writes `Source/<Piece>.blend` and `src/ServerStorage/VoxelLab/ArenaPieces/<Piece>.luau`. In the game: `ArenaPiece.build("Wall", cframe)`. Origin on the
+ground, front to -Z, which is into the arena.
 
-`src/ServerStorage/VoxelLab/ArenaPlan.luau` says what stands where, `ArenaPlace.luau` builds it and moves gates and barricades, `ArenaLight.luau` sets
-light and air and puts them back. A ring of 16 segments (100 studs across), a gate on every axis, behind each a chamber where opponents wait; per
-quarter one pillar, two barricades and two braziers. Its rules are tests (`P_Place_Test`): at most 1200 parts, the axes clear for the Colossus, room for
-it behind every pillar, 3 studs between any two things, all gates in sight from the middle, three from every start, 25 studs from a start to a gate.
+## Rules for a piece
 
-To see it without Studio, from exactly the parts the game builds (the light is an approximation):
+- **Few plain boxes collide.** Either parts with `solid=True`, or one `p.body` for all of it. A blade meets a wall and not its ornaments.
+- **At most 40 parts**; an arena with every trap of its largest set stays near 1020.
+- **What moves is a group** with a motion in `p.moves` (`by`, or `about`, `axis` and `turn`). A door one can see through calls its group `Grille`: the room
+  behind it is built even while it is shut. Behind any other door it is not.
+- **Named points** are lit by `ArenaLight.points`: `Flame`, `Lamp...`, `Glow...`, `Smoke...`, `Shine`. The hazards use `Mouth`, `Leak` and `Nozzle`.
+- **Spikes and stakes** stand where `HazardMotion.SPIKE` and `STAKE` say, because the server harms there. After a change of those numbers build `Spikes` and
+  `SpikePit` again.
+- **What is painted on the ground** ends below 0.1: the sign of danger lies at 0.13 (`P_Sign_Test`).
+
+## Colours that mean something
+
+- **Orange belongs to wounds.** Open flesh is Neon on every body and keeps its colour in any light, so whatever warms skin, brass, sand or wood hides cuts.
+  Fire, embers and slag are golden, and the light on the bodies stays nearly white.
+- **Signal yellow belongs to danger**, with the same sign in all four arenas (`VoxelNet/ArenaSign`).
+- **What glows without being a danger** is never where somebody can stand.
+
+After a change of paint or light:
 
 ```
-"$LUNE" run tools/localtest.luau --script Assets/Blender/Arena/dump_arena.luau > parts.txt      # from the repo root
-../blender.sh view_arena.py -- --parts parts.txt --out view.png --view start                    # or fight, above, side
+python measure_wounds.py [--arena Wasteland]     # every paint against a wound in sun, shade and beside a fire (CIEDE2000); from 20 on plainly different
 ```
 
-**Orange belongs to wounds.** Open flesh is Neon `255 92 36` on every body and keeps that colour in any light, so whatever warms skin, brass, sand or
-wood hides cuts. No set piece glows in it, the embers included, and the light stays nearly white. After a change of paint or light run
+It reckons with a model of the light, good for comparing two lights, not for predicting the engine.
+
+## The places
+
+`Arenas/<Arena>.luau` holds the walls and the entrances, `Arenas/Layouts/*.luau` what stands inside and which traps there are; `ArenaLook` says what ground
+is made of, `ArenaLight` sets light and air and puts them back. The Colosseum's ring comes from `ColosseumRing`, so that a layout can show damage on it;
+its solid boxes are the same in every layout. The floor of the Nexus is pale, and `CoreDeck`, `TwinDeck` and `GridDeck` lay darker plates on it that end 0.8
+before every drop: after a change of a deck in the layout, change its piece as well.
+
+To see a layout without Studio, from exactly the parts the game builds (the light is an approximation):
 
 ```
-python measure_wounds.py            # every paint against the wound colour in sun, shade and beside a fire (CIEDE2000)
+OUT=<folder> bash view.sh Nexus TheGrid 4 0.5 plan,eye --cast "Player:Longsword:0,16,10; Colossus::0,-26,180"
+WITHOUT=HallCeiling ...                          # leaves a piece out, to look in from above
 ```
-
-It reckons with a model of the light, good for comparing two lights, not for predicting the engine. Even in white light the paints themselves allow no
-more than about 16 (the Player's skin, the Gladius' bronze).

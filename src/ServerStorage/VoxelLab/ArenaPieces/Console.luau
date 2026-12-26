@@ -6,8 +6,8 @@ return {
 	},
 	body = { size = { 5.2, 3.6, 2.6 }, offset = { 0, 1.8, 0 } },
 	parts = {
-		{ name = "Foot", shape = "Block", size = { 5, 2.6, 2 }, cf = { 0, 1.3, 0.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 78, 78, 84 }, material = "Metal" },
-		{ name = "Desk", shape = "Block", size = { 5.4, 0.7, 2.8 }, cf = { 0, 2.9, 0, 1, 0, 0, 0, 0.96126, 0.27564, 0, -0.27564, 0.96126 }, color = { 104, 104, 108 }, material = "Metal" },
+		{ name = "Foot", shape = "Block", size = { 5, 2.6, 2 }, cf = { 0, 1.3, 0.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 98, 98, 103 }, material = "Metal" },
+		{ name = "Desk", shape = "Block", size = { 5.4, 0.7, 2.8 }, cf = { 0, 2.9, 0, 1, 0, 0, 0, 0.96126, 0.27564, 0, -0.27564, 0.96126 }, color = { 126, 126, 128 }, material = "Metal" },
 		{ name = "Screen", shape = "Block", size = { 4, 0.12, 1.6 }, cf = { 0, 3.32, -0.1, 1, 0, 0, 0, 0.96126, 0.27564, 0, -0.27564, 0.96126 }, color = { 70, 96, 108 }, material = "Glass" },
 	},
 }

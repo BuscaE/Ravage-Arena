@@ -38,6 +38,7 @@ export type Anatomy = {
 	-- How firmly its flesh holds a blade: one sticks after DamageProfile.depth / clings square studs. nil, as in everybody of
 	-- a man's size: it passes through.
 	clings: number?,
+	firm: { [string]: number }?, -- by bone: how many times as firmly as `clings` it holds one there; nil: 1
 	dense: { [string]: number }?, -- by bone: how many times as much a blunt blow must be worth to crush the same of it; nil: 1
 }
 
