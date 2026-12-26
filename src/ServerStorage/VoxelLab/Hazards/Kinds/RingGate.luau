@@ -35,12 +35,9 @@ local RingGate: Trap.Kind = {
 			local side = trap.at:PointToObjectSpace(body.character.now.frame.Position).Z
 			local out = trap.at:VectorToWorldSpace(Vector3.new(0, 0, if side < 0 then -1 else 1))
 			local box = Harm.box(bounds.at, bounds.size)
-			trap.met[body] = io.harm(body, {
-				what = "RingGate", profile = TIPS, bounds = bounds, most = MOST, velocity = out * THROW, by = trap.by,
-				inside = function(p: Vector3): number? -- from the ground up
-					return if box(p) then p.Y else nil
-				end,
-			}) > 0 or nil
+			trap:harm(io, body, { profile = TIPS, bounds = bounds, most = MOST, velocity = out * THROW, inside = function(p: Vector3): number?
+				return if box(p) then p.Y else nil -- from the ground up
+			end })
 		end
 	end,
 	solid = function(trap: Trap.Trap)

@@ -44,6 +44,11 @@ local EVENTS: { [string]: { [string]: Event } } = {
 			dust = { places = 5, count = 12, high = 0.5 }, ring = 1.3,
 		},
 	},
+	SpikePit = {
+		Warning = { voices = { { name = "clash", volume = 0.5, speed = 0.4 } }, dust = { places = 2, count = 4, high = 0.3 } },
+		Activation = { voices = { { name = "clash", volume = 0.9, speed = 0.42 }, { name = "crush", volume = 0.6, speed = 0.5 } }, dust = { places = 3, count = 6, high = 0.3 } },
+		Cooldown = { voices = { { name = "clash", volume = 0.7, speed = 0.5 }, { name = "step", volume = 0.6, speed = 0.6 } } },
+	},
 	RingGate = {
 		Warning = { voices = { { name = "clash", volume = 0.4, speed = 0.5 } } },
 		Activation = { voices = { { name = "clash", volume = 0.9, speed = 0.55 }, { name = "draw", volume = 0.8, speed = 0.6 } }, dust = { places = 1, count = 14, high = 0.3 } },

@@ -229,6 +229,42 @@ return function(t)
 		return out
 	end)
 
+	-- Falls as a body will: with the ground gone from under its middle.
+	local function falling(f, trap, x, z)
+		local y, v = 0, 0
+		f.character.drive = function(dt)
+			local over = math.abs(x) < trap.size.X / 2 and math.abs(z) < trap.size.Z / 2
+			local ground = if over and #trap.kind.solid(trap) == 0 then -trap.size.Y else 0
+			v = if y > ground then v + 60 * dt else 0
+			y = math.max(math.min(y, 0) - v * dt, ground)
+			return CFrame.new(x, y, z), 0
+		end
+	end
+	t.test("pit: it takes the ground away, impales who falls, and nobody comes up again on their legs; the rim is safe", function()
+		local out = {}
+		for _, kit in { "Player", "Brute", "Stalker", "Ravager" } do
+			local s = stage({ { id = "p", kind = "SpikePit", at = CFrame.identity, size = Vector3.new(12, 7, 9) } }, { { kit, CFrame.new(0.6, 0, 0.8) }, { "Player", CFrame.new(7.4, 0, 0) } })
+			local f, near, trap = s.bodies[1], s.bodies[2], s.hazards.traps[1]
+			falling(f, trap, 0.6, 0.8)
+			expect.equal(#trap.kind.solid(trap), 1, "shut it is ground")
+			s.untilState(trap, "Activation")
+			expect.equal(#trap.kind.solid(trap), 0)
+			s.run(0.35)
+			expect.equal(s.lost[f], 0, "it falls")
+			local before = f.character.structure.grid.count
+			s.run(0.5)
+			local first = before - f.character.structure.grid.count
+			s.run(1.3)
+			expect.truthy(first > 20, `{kit} {first}`); expect.equal(f.status.alive, false, kit); expect.equal(s.died[f].what, "SpikePit")
+			expect.equal(s.lost[near], 0)
+			table.insert(out, `{kit} {first}, then {before - f.character.structure.grid.count} of {before} {f.status.cause}`)
+			s.untilState(trap, "Cooldown")
+			expect.equal(#trap.kind.solid(trap), 1)
+			s.done()
+		end
+		return table.concat(out, ", ")
+	end)
+
 	t.test("place: pieces, signs and what is solid; the pillar is the one that stands there already", function()
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local model = Instance.new("Model"); model.Parent = folder

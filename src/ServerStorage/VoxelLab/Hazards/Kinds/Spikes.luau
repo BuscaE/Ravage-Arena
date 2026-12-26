@@ -23,9 +23,7 @@ local Spikes: Trap.Kind = {
 			return if HazardMotion.spiked(size, share, q) then q.Y else nil
 		end
 		for _, body in trap:within(io, io.now - trap.since) do
-			trap.met[body] = io.harm(body, {
-				what = "Spikes", profile = Blows.IRON, inside = inside, bounds = { at = at * CFrame.new(0, out.Y / 2, 0), size = out }, velocity = UP, by = trap.by,
-			}) > 0 or nil
+			trap:harm(io, body, { profile = Blows.IRON, inside = inside, bounds = { at = at * CFrame.new(0, out.Y / 2, 0), size = out }, velocity = UP })
 		end
 	end,
 }

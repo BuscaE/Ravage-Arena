@@ -52,7 +52,7 @@ type Fields = {
 	asleep: boolean, -- no round begins
 	gone: boolean, -- it has happened and is no more
 	under: any?, -- a trap that fell on this one; as long as it lies there, nothing comes out of the ground here
-	met: { [any]: boolean }, -- bodies it has harmed in this round
+	met: { [any]: number }, -- when it harmed a body in this round
 	asked: { [any]: number }, -- when it was last asked whether it meets a body
 	heading: number?, strength: number, by: any?, -- which way it goes (degrees), what is left to break, who set it off
 	stop: (() -> ())?, -- ends what it does in the arena
@@ -216,11 +216,13 @@ function Trap.gap(area: HazardMotion.Area, at: Vector3): (number, Vector3)
 end
 
 -- Whom it may meet now and has not met in this round: whoever stands so near to one of its areas that a foot or an arm can be in
--- it. Asking every voxel of a body is dear, so each is asked only ten times a second. later: seconds since it began to harm.
-function Trap.within(self: Trap, io: Io, later: number): { any }
+-- it. Asking every voxel of a body is dear, so each is asked only ten times a second. later: seconds since it began to harm. again:
+-- seconds after which one it has met is met once more; nil: not in this round.
+function Trap.within(self: Trap, io: Io, later: number, again: number?): { any }
 	local out, areas = {}, self:areas()
 	for _, body in io.bodies do
-		if self.met[body] or later < io.late(body) or io.now - (self.asked[body] or -math.huge) < ASK then
+		local met = self.met[body]
+		if (met and not (again and io.now - met >= again)) or later < io.late(body) or io.now - (self.asked[body] or -math.huge) < ASK then
 			continue
 		end
 		local c = body.character
@@ -233,6 +235,14 @@ function Trap.within(self: Trap, io: Io, later: number): { any }
 		end
 	end
 	return out
+end
+
+-- Harms a body with a shape of this trap, and remembers it if that has met it.
+function Trap.harm(self: Trap, io: Io, body: any, shape: any)
+	shape.what, shape.by = self.kind.name, self.by
+	if io.harm(body, shape) > 0 then
+		self.met[body] = io.now
+	end
 end
 
 -- Whether two areas share ground.

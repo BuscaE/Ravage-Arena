@@ -19,9 +19,11 @@ local HazardMotion = {}
 HazardMotion.TAG = "ArenaHazard"
 HazardMotion.ORDER = { "Warning", "Activation", "Active", "Deactivation", "Cooldown" } :: { State }
 HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fromRGB(30, 27, 30) -- the sign lit and at rest, in every arena
--- The spikes of a field: studs between two of them, how thick they are at the foot and at the tip, how high they come out, and
--- how much wider than the iron the hole is that it tears.
-HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.5 }
+-- Studs between two spikes, how thick they are at the foot and at the tip, how high, and how much wider than the iron the hole is that
+-- it tears.
+export type Spike = { gap: number, thick: number, tip: number, height: number, tears: number }
+HazardMotion.SPIKE = { gap = 1.6, thick = 0.62, tip = 0.16, height = 2.6, tears = 0.5 } :: Spike -- they come out of the ground
+HazardMotion.STAKE = { gap = 3, thick = 0.8, tip = 0.2, height = 3.4, tears = 1.1 } :: Spike -- at the bottom of a pit
 HazardMotion.EVER = 1e6 -- seconds; what is over once and for all
 
 local PLATE = 0.08 -- studs above the ground at which the plates of a sign lie, a little lower than its teeth (ArenaSign)
@@ -83,6 +85,10 @@ local CURVES: { [string]: Curve } = {
 		go = function(u) return LEAN + (1 - LEAN) * u ^ 2.3 end, hits = 0.6,
 	},
 	FallingStone = { go = function(u) return u * u end, hits = 0.7 },
+	SpikePit = { -- the bolts rattle, then the leaves drop
+		warn = function(u, seconds) return if u < 0.3 then 0 else 0.012 + 0.012 * math.sin(seconds * 50) end,
+		go = function(u) return math.max(0.024, u * u) end, back = away, hits = 0,
+	},
 	-- One tug, and it is up.
 	RingGate = {
 		warn = function(u, seconds) return if u < 0.4 then 0 else 0.03 + 0.012 * math.sin(seconds * 40) end,
@@ -158,16 +164,17 @@ end
 
 -- Shapes -------------------------------------------------------------------------------------------------------------
 -- Along one side of a field: the first place, and how many there are.
-local function row(length: number): (number, number)
-	local n = math.max(1, math.floor((length - HazardMotion.SPIKE.thick) / HazardMotion.SPIKE.gap) + 1)
-	return -(n - 1) * HazardMotion.SPIKE.gap / 2, n
+local function row(length: number, spike: Spike): (number, number)
+	local n = math.max(1, math.floor((length - spike.thick) / spike.gap) + 1)
+	return -(n - 1) * spike.gap / 2, n
 end
 
 -- Where the spikes of a field stand, seen from its middle.
-function HazardMotion.spikes(size: Vector3): { Vector3 }
-	local out: { Vector3 }, gap = {}, HazardMotion.SPIKE.gap
-	local x0, nx = row(size.X)
-	local z0, nz = row(size.Z)
+function HazardMotion.spikes(size: Vector3, spike: Spike?): { Vector3 }
+	local form = spike or HazardMotion.SPIKE
+	local out: { Vector3 }, gap = {}, form.gap
+	local x0, nx = row(size.X, form)
+	local z0, nz = row(size.Z, form)
 	for i = 0, nx - 1 do
 		for k = 0, nz - 1 do
 			table.insert(out, Vector3.new(x0 + i * gap, 0, z0 + k * gap))
@@ -177,14 +184,14 @@ function HazardMotion.spikes(size: Vector3): { Vector3 }
 end
 
 -- Whether a point, seen from the middle of the field, is torn by one of its spikes while they are out by that share.
-function HazardMotion.spiked(size: Vector3, share: number, p: Vector3): boolean
-	local spike = HazardMotion.SPIKE
+function HazardMotion.spiked(size: Vector3, share: number, p: Vector3, form: Spike?): boolean
+	local spike = form or HazardMotion.SPIKE
 	local up = (p.Y + (1 - share) * spike.height) / spike.height -- 0 at the foot of the spike, 1 at its tip
 	if p.Y < 0 or up >= 1 then
 		return false
 	end
-	local x0, nx = row(size.X)
-	local z0, nz = row(size.Z)
+	local x0, nx = row(size.X, spike)
+	local z0, nz = row(size.Z, spike)
 	local i, k = math.round((p.X - x0) / spike.gap), math.round((p.Z - z0) / spike.gap)
 	local half = (spike.thick + (spike.tip - spike.thick) * up + spike.tears) / 2
 	return i >= 0 and k >= 0 and i < nx and k < nz
