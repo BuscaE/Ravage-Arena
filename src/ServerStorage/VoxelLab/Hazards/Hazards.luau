@@ -1,0 +1,213 @@
+--!strict
+-- Runs the dangers of the arena that is being played. Server only: it decides when a trap warns and strikes and whom it meets;
+-- what it does to a body goes through the arena like every blow (Arena.harm, Arena.strike), and the clients draw what
+-- HazardMotion makes of a few attributes (Site).
+
+local Trap = require(script.Parent.Trap)
+local Site = require(script.Parent.Site)
+local Schema = require(script.Parent.Parent.Arenas.Schema)
+
+export type Options = {
+	parent: Instance?, -- where they are built; nil: nowhere (tests)
+	now: (() -> number)?, -- the clock that clients know as well; nil: the server's
+	kinds: { [string]: Trap.Kind }?, -- in place of those in Kinds
+	harms: ((fighter: any) -> boolean)?, -- whom they touch; nil: everybody who lives
+}
+-- How dangerous a place is. level: 0..1; way, out: which way leads out, and how many studs until there; due: seconds until it
+-- strikes, nil for a trap that rests.
+export type Danger = { level: number, way: Vector3, out: number, due: number?, trap: Trap.Trap }
+type Fields = {
+	arena: any, options: Options, traps: { Trap.Trap }, sites: { [Trap.Trap]: Site.Site }, folder: Folder?,
+	stats: { steps: number, time: number, worst: number },
+}
+
+local Hazards = {}
+Hazards.__index = Hazards
+export type Hazards = typeof(setmetatable({} :: Fields, Hazards))
+
+local LATE = 0.15 -- seconds at most that a player's body may be behind its player
+local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
+
+function Hazards.new(arena: any, options: Options?): Hazards
+	return setmetatable({ arena = arena, options = options or {}, traps = {}, sites = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
+end
+
+local function clock(self: Hazards): number
+	local now = self.options.now
+	return if now then now() else workspace:GetServerTimeNow()
+end
+
+local function kindOf(self: Hazards, name: string): Trap.Kind
+	local kinds = self.options.kinds
+	local own = if kinds then kinds[name] else nil
+	return own or (require :: any)(script.Parent.Kinds:FindFirstChild(name) or error(`there is no danger {name}`))
+end
+
+-- Puts up the traps of a configuration, in place of those there were. center: the middle of the arena on its ground.
+function Hazards.start(self: Hazards, configuration: { traps: { Schema.Trap } }, center: CFrame)
+	self:clear()
+	local parent = self.options.parent
+	if parent then
+		local folder = Instance.new("Folder")
+		folder.Name, folder.Parent = "Hazards", parent
+		self.folder = folder
+	end
+	local now = clock(self)
+	for _, site in configuration.traps do
+		local trap = Trap.new(site, kindOf(self, site.kind), center, now)
+		table.insert(self.traps, trap)
+		if self.folder then
+			self.sites[trap] = Site.build(trap, self.folder)
+		end
+	end
+end
+
+function Hazards.clear(self: Hazards)
+	for _, trap in self.traps do
+		if trap.stop then
+			trap.stop()
+		end
+	end
+	if self.folder then
+		self.folder:Destroy()
+		self.folder = nil
+	end
+	table.clear(self.traps)
+	table.clear(self.sites)
+end
+
+local function write(self: Hazards, trap: Trap.Trap)
+	local site = self.sites[trap]
+	if site then
+		Site.write(site, trap)
+	end
+end
+
+-- No round begins any more; those that run end as they always do. For the time between two waves.
+function Hazards.sleep(self: Hazards)
+	for _, trap in self.traps do
+		trap:sleep()
+	end
+end
+
+-- They begin again, one after the other.
+function Hazards.wake(self: Hazards)
+	local now = clock(self)
+	for i, trap in self.traps do
+		trap:wake(now, (i * 0.618) % 1)
+	end
+end
+
+-- Takes away what lies about of what has fallen.
+function Hazards.mend(self: Hazards)
+	for _, trap in self.traps do
+		trap:mend()
+		write(self, trap)
+	end
+end
+
+local function io(self: Hazards, now: number): Trap.Io
+	local arena, harms = self.arena, self.options.harms
+	local bodies = {}
+	for _, f in arena.fighters do
+		if f.status.alive and f.character.active and (not harms or harms(f)) then
+			table.insert(bodies, f)
+		end
+	end
+	return {
+		now = now, bodies = bodies, others = self.traps,
+		harm = function(body: any, shape: any): number
+			return arena:harm(body, shape)
+		end,
+		strike = function(solid: any): () -> ()
+			return arena:strike(solid)
+		end,
+		late = function(body: any): number
+			return math.min(body.rtt or 0, LATE)
+		end,
+	}
+end
+
+-- An impact as the arena tells it, of any kind: what has to be broken is broken by blows.
+function Hazards.struck(self: Hazards, blow: Trap.Blow)
+	for _, trap in self.traps do
+		local struck = trap.kind.struck
+		if struck and not trap.gone and not trap.asleep then
+			local before, world = trap.strength, io(self, clock(self))
+			if struck(trap, blow, world) then
+				local by: any = nil
+				for _, f in self.arena.fighters do
+					by = if f.id == blow.by then f else by
+				end
+				trap:arm(world.now, by)
+			end
+			if trap.strength ~= before then
+				write(self, trap)
+			end
+		end
+	end
+end
+
+-- Once per frame, before the arena's own step.
+function Hazards.step(self: Hazards)
+	if #self.traps == 0 then
+		return
+	end
+	local t0 = os.clock()
+	debug.profilebegin("Hazards")
+	local world = io(self, clock(self))
+	for _, trap in self.traps do
+		local near = false
+		if trap.when == "Near" and not trap.began and not trap.asleep then
+			for _, area in trap:areas() do
+				for _, f in world.bodies do
+					near = near or Trap.gap(area, f.character.now.frame.Position) < 0
+				end
+			end
+		end
+		local kind, resting = trap.kind, trap.began == nil
+		local entered = trap:step(world.now, near)
+		for _, state in entered do
+			if kind.enter then
+				kind.enter(trap, state, world)
+			end
+		end
+		if kind.step and trap.began then
+			kind.step(trap, world)
+		end
+		if #entered > 0 or resting ~= (trap.began == nil) then
+			write(self, trap)
+		end
+	end
+	debug.profileend()
+	local spent = os.clock() - t0
+	self.stats.steps += 1
+	self.stats.time += spent
+	self.stats.worst = math.max(self.stats.worst, spent)
+end
+
+-- How dangerous it is for a body of that radius to be at a place within so many seconds, and which way is out; nil: not at all.
+-- Of several dangers the worst. It says no more than a player can see.
+function Hazards.danger(self: Hazards, position: Vector3, radius: number, seconds: number): Danger?
+	local now = clock(self)
+	local worst: Danger? = nil
+	for _, trap: Trap.Trap in self.traps do
+		local due = trap:due(now)
+		if not due and (trap.began or trap.gone or trap.when == "Struck") then
+			continue -- it is over, or nothing happens unless somebody breaks it
+		end
+		for _, area in trap:areas() do
+			local gap, way = Trap.gap(area, position)
+			if gap >= radius or math.abs(area.at:PointToObjectSpace(position).Y) > area.size.Y + 3 then
+				continue
+			end
+			local level = trap.kind.deadly * (if not due then RESTS elseif due <= seconds then 1 else WAITS)
+			if not worst or level > worst.level then
+				worst = { level = level, way = way, out = radius - gap, due = due, trap = trap :: any }
+			end
+		end
+	end
+	return worst
+end
+
+return Hazards
