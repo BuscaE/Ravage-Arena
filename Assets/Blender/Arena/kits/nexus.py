@@ -4,7 +4,7 @@ import math
 
 from .kit import FRONT, Piece, axes, turn, v
 
-PLATE, PANEL, DEEP = (104, 104, 108), (78, 78, 84), (44, 45, 50)  # steel without any blue in it
+PLATE, PANEL, DEEP = (126, 126, 128), (98, 98, 103), (50, 51, 56)  # steel without any blue in it
 EDGE, BLACK = (160, 160, 158), (18, 19, 22)
 TILE, TILE2 = (188, 182, 168), (166, 160, 148)  # the second colour: pale tiles that stand the heat, above the heads of the bodies
 WIRE = (150, 118, 72)  # the windings of the coils

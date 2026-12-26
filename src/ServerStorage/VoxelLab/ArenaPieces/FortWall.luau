@@ -5,12 +5,16 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Body", shape = "Block", size = { 22, 10, 5 }, cf = { 0, 5, 2.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 128, 122, 122 }, material = "Slate", solid = true },
-		{ name = "High", shape = "Block", size = { 12, 7, 5 }, cf = { -5, 13.5, 2.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 128, 122, 122 }, material = "Slate", solid = true },
-		{ name = "Merlon", shape = "Block", size = { 4, 3, 5 }, cf = { -9, 18.5, 2.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 128, 122, 122 }, material = "Slate" },
-		{ name = "Foot", shape = "Block", size = { 22, 2.6, 0.8 }, cf = { 0, 1.3, -0.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 88, 82, 86 }, material = "Slate" },
-		{ name = "Course", shape = "Block", size = { 22, 0.3, 0.2 }, cf = { 0, 6.55, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 88, 82, 86 }, material = "SmoothPlastic" },
-		{ name = "Break", shape = "Block", size = { 6, 4, 4.4 }, cf = { 3.4, 11, 2.5, 0.91355, -0.40674, 0, 0.40674, 0.91355, 0, 0, 0, 1 }, color = { 128, 122, 122 }, material = "Slate" },
-		{ name = "Beam", shape = "Block", size = { 1, 8, 1 }, cf = { 6, 12.2, 1.4, 0.88295, 0.46947, 0, -0.46947, 0.88295, 0, 0, 0, 1 }, color = { 88, 76, 74 }, material = "Wood" },
+		{ name = "Body", shape = "Block", size = { 22, 10, 5 }, cf = { 0, 5, 2.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate", solid = true },
+		{ name = "High", shape = "Block", size = { 12, 7, 5 }, cf = { -5, 13.5, 2.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate", solid = true },
+		{ name = "Merlon", shape = "Block", size = { 4, 3, 5 }, cf = { -9, 18.5, 2.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate" },
+		{ name = "Foot", shape = "Block", size = { 22, 2.6, 0.8 }, cf = { 0, 1.3, -0.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 56, 48, 48 }, material = "Slate" },
+		{ name = "Course", shape = "Block", size = { 22, 0.3, 0.2 }, cf = { 0, 6.55, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 98, 86 }, material = "SmoothPlastic" },
+		{ name = "Soot1", shape = "Block", size = { 6, 5, 0.2 }, cf = { -6, 4.9, -0.02, 0.99452, -0.10453, 0, 0.10453, 0.99452, 0, 0, 0, 1 }, color = { 56, 48, 48 }, material = "Slate" },
+		{ name = "Soot2", shape = "Block", size = { 7, 3.6, 0.2 }, cf = { 4.6, 4.2, -0.02, 0.99027, 0.13917, 0, -0.13917, 0.99027, 0, 0, 0, 1 }, color = { 56, 48, 48 }, material = "Slate" },
+		{ name = "Slit1", shape = "Block", size = { 0.9, 3.4, 0.2 }, cf = { -8, 12.3, -0.04, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 28, 24, 27 }, material = "SmoothPlastic" },
+		{ name = "Slit2", shape = "Block", size = { 0.9, 3.4, 0.2 }, cf = { -2.6, 12.3, -0.04, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 28, 24, 27 }, material = "SmoothPlastic" },
+		{ name = "Break", shape = "Block", size = { 6, 4, 4.4 }, cf = { 3.4, 11, 2.5, 0.91355, -0.40674, 0, 0.40674, 0.91355, 0, 0, 0, 1 }, color = { 164, 148, 126 }, material = "Slate" },
+		{ name = "Beam", shape = "Block", size = { 1, 8, 1 }, cf = { 6, 12.2, 1.4, 0.88295, 0.46947, 0, -0.46947, 0.88295, 0, 0, 0, 1 }, color = { 56, 48, 48 }, material = "Wood" },
 	},
 }

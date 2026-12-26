@@ -5,11 +5,11 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "PostLeft", shape = "Block", size = { 1.4, 8.6, 1.8 }, cf = { -8.7, 4.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal", solid = true },
+		{ name = "PostLeft", shape = "Block", size = { 1.4, 8.6, 1.8 }, cf = { -8.7, 4.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal", solid = true },
 		{ name = "CapLeft", shape = "Block", size = { 1.8, 0.8, 2.2 }, cf = { -8.7, 8.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal" },
-		{ name = "PostRight", shape = "Block", size = { 1.4, 8.6, 1.8 }, cf = { 8.7, 4.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 104, 108 }, material = "Metal", solid = true },
+		{ name = "PostRight", shape = "Block", size = { 1.4, 8.6, 1.8 }, cf = { 8.7, 4.3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 126, 128 }, material = "Metal", solid = true },
 		{ name = "CapRight", shape = "Block", size = { 1.8, 0.8, 2.2 }, cf = { 8.7, 8.8, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal" },
-		{ name = "Track", shape = "Block", size = { 16, 0.2, 1 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 44, 45, 50 }, material = "Metal", shadow = false },
+		{ name = "Track", shape = "Block", size = { 16, 0.2, 1 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 50, 51, 56 }, material = "Metal", shadow = false },
 		{ name = "Sheet", shape = "Block", size = { 16, 8, 0.2 }, cf = { 0, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 236, 244, 255 }, material = "Neon", shadow = false, hidden = true, group = "Field" },
 	},
 }

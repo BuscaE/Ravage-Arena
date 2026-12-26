@@ -51,12 +51,13 @@ for _, one in {
 	})
 	put(i, { { "Cliff", -21, 0.5, 2 }, { "Cliff", 21, 0.5, -2 } })
 end
+table.insert(items, { piece = "Skyline", at = CFrame.identity })
 put(2, { { "Cliff", -9.5, 0.2, 2 }, { "Cliff", 9.5, 0.6, -3 } })
 put(3, { { "FortWall", -9.5, 0, 1 }, { "Cliff", 10, 0.6, -3 } })
 put(7, { { "Cliff", -9.5, 0.6, 3 }, { "FortWall", 9.5, 0, -1 } })
 
 local definition: Schema.Definition = {
-	name = "Wasteland", title = "The Wasteland", light = "Afternoon", -- its own light comes with the fine pieces
+	name = "Wasteland", title = "The Wasteland", light = "Wasteland",
 	items = items, entrances = entrances,
 	ground = { { at = CFrame.identity, size = Vector3.new(172, 20, 172), look = "Scorched" } }, -- reaches under the chambers
 	layouts = { require(script.Parent.Layouts.TheCrater), require(script.Parent.Layouts.TheSlagworks), require(script.Parent.Layouts.FallenTower) },
