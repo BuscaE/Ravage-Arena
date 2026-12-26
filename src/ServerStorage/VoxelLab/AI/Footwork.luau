@@ -13,6 +13,7 @@ local RUSHED = 6 -- studs/s towards it
 local WAITING = 2.5 -- studs beyond its own reach at which it waits for its turn
 local USED = 4 -- studs beyond its reach from which its pause can still be used
 local STALK = 5 -- studs beyond its reach up to which it does not run
+local TROT = 1.2 -- how much rather it looks where it runs than at them, when it runs round them
 local WALKING, HURRIED = 0.6, 0.8 -- shares of its speed; the second when others wait for their turn
 
 -- The gap it wants to the target now.
@@ -83,10 +84,11 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 		off = 0
 	end
 	-- it stalks up to somebody, goes in at a walk, and breaks into a run only if that is its way
+	local runs = self.archetype.runs or 1
 	local pace = if self.archetype.relentless or view.distance > view.reach + STALK or (turn and self.charging) then temper.walk
 		elseif turn then math.min(temper.walk, if self.io.crowded(view.target) then HURRIED else WALKING)
 		else temper.walk * 0.6
-	local radial = direction * (if off > 0 then math.min(off / 1.2, 1) * pace else math.max(off / 1.2, -temper.yield) * temper.walk)
+	local radial = direction * (if off > 0 then math.min(off / 1.2, if off > 2 then runs else 1) * pace else math.max(off / 1.2, -temper.yield) * temper.walk)
 	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * math.max(temper.circle, if near > 0 then 0.35 + near else 0) * math.clamp(1.6 - math.abs(off) / 1.5, if near > 0 then 0.4 else 0, 1)
 	local flank = self.archetype.flank
 	if flank and turn and off > 0.5 then
@@ -96,10 +98,19 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 		strafe = Vector3.zero -- it has them where it wants them
 	end
 	if now < self.retreatUntil then
-		self.state, self.move = "Retreat", -direction * 0.8 + strafe
+		self.state, self.move = "Retreat", -direction * 0.8 * runs + strafe
 	else
 		self.state = if punishing and turn then "Punish" elseif off > 1 then "Approach" else "Circle"
 		self.move = if punishing and turn then direction * math.clamp(off, if self.archetype.relentless then 0 else -0.7, 1) else radial + strafe
+	end
+	if runs > 1 and not turn then
+		if now < self.retreatUntil or off < -1.5 then
+			self.move = (strafe * 0.7 - direction).Unit * runs -- away in a curve
+			self.face = self.move
+		elseif math.abs(off) < 3 and strafe.Magnitude > 0.1 then
+			self.move = radial + strafe * (1 + runs) / 2
+			self.face = (strafe.Unit * TROT + direction).Unit -- goes round them as a beast does, not sideways
+		end
 	end
 	-- stands clear of an ally's swing
 	for _, ally in self.io.allies() do
@@ -137,9 +148,9 @@ function Footwork.steer(self: Mind.Mind, dt: number): (Vector3, Vector3)
 		local yaw = from + math.clamp(difference, -rate * dt, rate * dt)
 		self.heading = Vector3.new(math.sin(yaw), 0, math.cos(yaw))
 	end
-	local move = self.move
-	if move.Magnitude > 1 then
-		move = move.Unit
+	local move, most = self.move, self.archetype.runs or 1
+	if move.Magnitude > most then
+		move = move.Unit * most
 	end
 	return move, self.heading
 end

@@ -22,6 +22,7 @@ local HOLDS = 1.2 -- weight up to which somebody can be taken hold of (Grabs)
 local PRISES = 14 -- times rather against a guard
 local WEIGHED = { 0.7, 1.4 } -- seconds between two thoughts of running somebody down
 local PROVED = 3 -- seconds after its first other blow from which it may run somebody down
+local GATHERS = 2.5 -- seconds in which it tries to get far enough away for a leap
 local BEHIND = 6 -- studs behind them in which a wall makes it a bad idea
 local THROWN = { 1.4, 2 } -- seconds it stands and looks after whom it has thrown
 local LAPSES = 0.1 -- seconds after a combo could have gone on from which it does not any more, and the turn is given back
@@ -79,6 +80,11 @@ end
 local function feintable(action: any): number
 	local move = Weapons.get(action.weapon).moves[action.move]
 	return math.min(move.cancelUntil * math.max(1, action.startup / move.startup), action.startup * 0.6)
+end
+
+-- Does it go for the end of somebody who is as good as beaten? Not everybody sees that they are.
+local function finishes(self: Mind.Mind, seen: Perception.Seen): boolean
+	return not self.spares and Tactics.finishable(seen)
 end
 
 -- quick: an answer to something that will not last, and so never a feint.
@@ -213,7 +219,7 @@ function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
 	end
 	-- it sees at once what its own blow has just cut off, and does not go on into the rest
 	if view.target.status.arms + view.target.status.legs >= view.whole then
-		followUp(self, view, Tactics.finishable(view.seen), now)
+		followUp(self, view, finishes(self, view.seen), now)
 	end
 	local move = Weapons.get(action.weapon).moves[action.move]
 	local more = swing ~= nil and swing.asked > swing.step
@@ -296,6 +302,22 @@ local function grabs(self: Mind.Mind, view: Mind.View, now: number): boolean | n
 	return 1 + guards * PRISES
 end
 
+-- Ready to leap, and too near for it: a beast that runs makes room first, and gives that up after a while.
+function Offence.gathers(self: Mind.Mind, view: Mind.View, now: number): boolean
+	local a = self.archetype
+	local r = a.rush
+	if not r or not a.runs or now < self.rushAt or view.distance >= r.near or not self.io.ready(view.weapon or "", r.move) then
+		return false
+	end
+	local since = self.gathers or now
+	self.gathers = since
+	if now - since > GATHERS or self.fighter.status.locomotion ~= "Normal" then
+		self.gathers, self.rushAt = nil, now + r.every[1] / 2
+		return false
+	end
+	return true
+end
+
 -- Runs down, or leaps on, somebody who keeps away from it. Whoever has a wall behind them is a trap: it takes wits to see that.
 function Offence.rush(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local r = self.archetype.rush
@@ -309,7 +331,7 @@ function Offence.rush(self: Mind.Mind, view: Mind.View, now: number): boolean
 		return false
 	end
 	if self.rng:NextNumber() < self.temper.aggression and begin(self, view.target, { r.move }, 0, now, true) then
-		self.rushAt = now + Mind.draw(self.rng, r.every)
+		self.rushAt, self.gathers = now + Mind.draw(self.rng, r.every), nil
 		self.state = "Attack"
 		return true
 	end
@@ -320,6 +342,7 @@ end
 -- meanwhile; with any other it falls short, unless they step into it.
 local function blunder(self: Mind.Mind, strikes: { Archetypes.Strike })
 	self.sloppy, self.wild = 0, false
+	self.spares = self.rng:NextNumber() >= (self.archetype.kills or 1)
 	if self.rng:NextNumber() < self.temper.mistake then
 		self.wild = Tactics.wild(strikes)
 		self.sloppy = if self.wild then 0 else self.rng:NextNumber(SHORT[1], SHORT[2])
@@ -329,7 +352,7 @@ end
 -- The blow is chosen before the distance is: it decides where to stand.
 function Offence.intend(self: Mind.Mind, view: Mind.View, turn: boolean, now: number)
 	local strikes = if view.weapon then self.archetype.strikes[view.weapon] else nil
-	local finishing = Tactics.finishable(view.seen)
+	local finishing = finishes(self, view.seen)
 	local intent, aside = self.intent, beside(self, view)
 	if strikes and turn and not intent then
 		blunder(self, strikes)
@@ -421,7 +444,7 @@ local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Str
 	end
 	local chosen: Archetypes.Strike? = if fits(intent) then intent else nil
 	if not chosen and (urgent or distance < intent.near) then
-		chosen = Tactics.strike(strikes, rng, Tactics.finishable(seen), fits)
+		chosen = Tactics.strike(strikes, rng, finishes(self, seen), fits)
 		if chosen and not chosen.beside and self.heading:Dot(Mind.turned(view.mark, Body.handed(self, chosen))) < math.cos(if urgent then AIMED else EXACT) then
 			self.intent, chosen = chosen, nil -- turns to it first
 		end
