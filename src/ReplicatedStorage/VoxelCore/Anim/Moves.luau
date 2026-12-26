@@ -88,6 +88,9 @@ local function follow(scene: Scene, p: Posture.Posture, action: Action, move: We
 	local short = room * (1 - smooth((from - dir * along).Magnitude / room)) - along
 	hand += dir * ((short + math.sqrt(short * short + 0.02 * room * room)) / 2 * weight)
 	Skeleton.place(arm, p, trunk, hand)
+	if Weapons.get(action.weapon).hands == 0 then
+		return -- a bare fist goes on where the forearm points; behind the back the arc's own direction would turn it over
+	end
 	Skeleton.point(arm, p, trunk, weight, function(at: Vector3): CFrame
 		return SwingPose.frame(dir * AIM_ROOM + normal * (normal:Dot(origin - at) * ahead), edge)
 	end)
@@ -252,7 +255,9 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		local thrown = rebound(w, move, s - 1, stopped)
 		Clip.sample(clip, s, out)
 		Clip.sample(clip, s - thrown, out, 1, 26)
-		out[37] = 1
+		if w.hands > 0 then
+			out[37] = 1 -- a fist follows the arc only as far as its clip says
+		end
 		at -= thrown * move.active
 	else
 		Clip.sample(clip, s, out)

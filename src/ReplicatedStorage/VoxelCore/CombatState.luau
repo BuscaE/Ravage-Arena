@@ -158,7 +158,7 @@ local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, 
 		for _, name in caps.natural or KICK do
 			local w = Weapons.all[name]
 			local move = w and w.moves[id]
-			for _, limb in if move then w.limbs else {} do
+			for _, limb in if move then move.limbs or w.limbs else {} do
 				if caps.limbs[limb] and (not move.limb or move.limb == limb) then
 					return w, move, limb
 				end

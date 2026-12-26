@@ -10,7 +10,10 @@ local Pose = require(script.Parent.Parent.Pose)
 
 -- The box around the flesh of a bone at rest, studs.
 export type Extent = { min: Vector3, max: Vector3 }
-export type Spec = { name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent } }
+-- gaits: how a body goes on so many working legs (BodyPlan.Anatomy.gaits); nil for the ordinary biped.
+export type Spec = {
+	name: string?, rig: Rig.Rig, limbs: { [string]: Pose.Limb }, unit: number, extents: { [string]: Extent }, gaits: { [number]: string }?,
+}
 export type Arm = {
 	name: string, side: number, first: number, -- first channel
 	shoulder: Vector3, -- from the torso's joint

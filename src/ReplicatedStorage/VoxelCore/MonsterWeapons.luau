@@ -1,0 +1,121 @@
+--!strict
+-- What the monsters strike with: parts of their own bodies, as weapons like any other. Weapons.luau registers them; the
+-- anatomies say who has which. A box is as large as the fist, foot or paw it stands for, in the frame of the limb's grip:
+-- for a hand -Z runs out along the forearm, X points backwards and Y to the right; for feet, paws and a jaw -Z is ahead.
+--
+-- All of them are `flesh`: a blade that meets an arm on its way goes into it, so a monster's blow is answered by cutting what
+-- it strikes with. Windups are long enough to be seen and rolled through (0.65 s and more for what is heavy).
+
+local rad = math.rad
+
+local ARMS, LEGS = { "RightArm", "LeftArm" }, { "RightLeg", "LeftLeg" }
+
+local function box(x: number, y: number, z: number, at: Vector3)
+	return { size = Vector3.new(x, y, z), offset = CFrame.new(at) }
+end
+
+-- Degrees. The hand is led by the clip; the arc says at which height it passes and how far up and down it can be aimed.
+local function arc(roll: number, from: number, to: number, pitchMin: number, pitchMax: number)
+	return { roll = rad(roll), from = rad(from), to = rad(to), pitchMin = rad(pitchMin), pitchMax = rad(pitchMax), twist = 0, inward = 0 }
+end
+
+local function move(id: string, startup: number, active: number, recovery: number, lunge: number, a: any, profile: any, more: any?)
+	local m = {
+		id = id, startup = startup, active = active, recovery = recovery, cooldown = 0, cancelUntil = 0.25 * startup,
+		chainAt = 0.5 * recovery, chainStartup = 0.75 * startup, next = {} :: { string }, arc = a, profile = profile, lunge = lunge, ease = 1.3,
+	}
+	for key, value in more or {} do
+		(m :: any)[key] = value
+	end
+	return m
+end
+
+-- impact.most is the volume one blow can crush, in cubic studs; a man is 12, his arm 0.9, his leg 1.5.
+local MAUL = {
+	id = "Maul", kind = "Blunt", damage = 100, minSpeed = 9, mass = 14, impulse = 1, stagger = 0.6, shove = 24, stops = true,
+	impact = { window = 0.03, core = 0.6, reach = 1.4, cost = 9500, most = 1.2 },
+}
+local SLAM = {
+	id = "Slam", kind = "Blunt", damage = 100, minSpeed = 9, mass = 22, impulse = 1, stagger = 0.8, shove = 10, stops = true, unblockable = true,
+	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2 },
+}
+local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4 }
+local BITE = {
+	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
+	impact = { window = 0.05, core = 0.45, reach = 0.8, cost = 4000, most = 0.9 },
+}
+local SWEEP = {
+	id = "GiantSweep", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 34, stops = true, unblockable = true,
+	impact = { window = 0.04, core = 0.7, reach = 1.7, cost = 9500, most = 1.8 },
+}
+local CRUSH = {
+	id = "Crush", kind = "Blunt", damage = 100, minSpeed = 8, mass = 40, impulse = 1, stagger = 1, shove = 8, stops = true, unblockable = true,
+	impact = { window = 0.05, core = 1.1, reach = 2.1, cost = 9500, most = 3.6 },
+}
+local STOMP = {
+	id = "Stomp", kind = "Blunt", damage = 100, minSpeed = 6, mass = 60, impulse = 1, stagger = 0.8, shove = 6, stops = true, unblockable = true,
+	impact = { window = 0.05, core = 0.9, reach = 1.8, cost = 1800, most = 2.8 }, -- a slow foot, but all of its weight is behind it
+}
+local STRIKE = {
+	id = "Strike", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 20, stops = true, unblockable = true,
+	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2 },
+}
+
+local FIST = box(2, 2, 2, Vector3.new(-0.36, 0, -0.2)) -- hand and fingers of the Ravager
+local STONE = box(2, 2, 1.5, Vector3.zero) -- the hand of the Colossus
+-- What stands closer than the fist lands is under the arm: it comes down as well, only slower.
+local FOREARM = box(2, 2, 3.5, Vector3.new(0, 0, 2.5))
+local WRIST = box(1.8, 2, 2.6, Vector3.new(-0.2, 0, 2.1)) -- the same of the Ravager
+
+local all = {
+	RavagerFists = {
+		id = "RavagerFists", version = 1, hands = 0, limbs = ARMS, bend = 0.2, flesh = true,
+		boxes = { FIST },
+		moves = {
+			-- The long arm once around the front: whoever backs off in time or rolls towards the other side is not there.
+			Maul = move("Maul", 0.7, 0.22, 0.75, 0, arc(0, 95, -80, -45, 15), MAUL, { next = { "Slam" } }),
+			-- Both fists down on the ground in front of it, and the ground throws everybody near off their feet.
+			Slam = move("Slam", 0.95, 0.18, 0.95, 0, arc(90, 80, -60, 0, 0), SLAM, { ease = 1.8, boxes = { FIST, WRIST }, quake = { radius = 6, stagger = 0.5, shove = 14, knockdown = true } }),
+		},
+		openers = { "Maul", "Slam" },
+		clashRecoil = 0.55, clashWeight = 2.6, heft = 0.8,
+	},
+	StalkerClaws = {
+		id = "StalkerClaws", version = 1, hands = 0, limbs = { "FrontRightLeg", "FrontLeftLeg" }, bend = 0.2, flesh = true,
+		-- three claws: they rake, they do not cut a body in two
+		boxes = {
+			box(0.12, 0.5, 0.75, Vector3.new(-0.28, 0, -0.2)), box(0.12, 0.5, 0.75, Vector3.new(0, 0, -0.2)),
+			box(0.12, 0.5, 0.75, Vector3.new(0.28, 0, -0.2)),
+		},
+		moves = {
+			Claw = move("Claw", 0.45, 0.14, 0.4, 2, arc(60, 60, -60, -40, 35), CLAW, { next = { "Claw", "Bite" } }),
+			-- For whoever has got inside the reach of its paws.
+			Bite = move("Bite", 0.5, 0.12, 0.55, 2.4, arc(90, 20, -20, -45, 40), BITE, { limbs = { "Jaw" }, boxes = { box(1.1, 1, 1.1, Vector3.new(0, 0.1, 0.35)) } }),
+		},
+		openers = { "Claw", "Bite" },
+		clashRecoil = 0.45, clashWeight = 0.9, heft = 0.35,
+	},
+	ColossusFists = {
+		id = "ColossusFists", version = 1, hands = 0, limbs = ARMS, bend = 0.2, flesh = true,
+		boxes = { STONE },
+		moves = {
+			-- Low and all the way around, fist and forearm: under it there is no room, behind it there is.
+			Sweep = move("Sweep", 1, 0.34, 1.05, 0, arc(0, 95, -80, -45, 0), SWEEP, { boxes = { STONE, FOREARM } }),
+			-- One fist straight down on whoever stands still.
+			Strike = move("Strike", 0.85, 0.2, 0.85, 0, arc(90, 80, -60, 0, 0), STRIKE, { ease = 1.6, boxes = { STONE, FOREARM } }),
+			Crush = move("Crush", 1.3, 0.22, 1.4, 0, arc(90, 80, -60, 0, 0), CRUSH, { ease = 1.9, boxes = { STONE, FOREARM }, quake = { radius = 9, stagger = 0.7, shove = 18, knockdown = true } }),
+			-- For those who think that its feet are a safe place.
+			Stomp = move("Stomp", 0.75, 0.16, 0.8, 0, arc(90, -30, 30, 0, 0), STOMP, {
+				limbs = LEGS, boxes = { box(2.4, 1.5, 4, Vector3.new(0, 0.5, -0.5)) }, ease = 1.8, quake = { radius = 6.5, stagger = 0.6, shove = 20 },
+			}),
+		},
+		openers = { "Sweep", "Strike", "Crush", "Stomp" },
+		clashRecoil = 0.5, clashWeight = 5, heft = 1,
+	},
+}
+
+return {
+	all = all,
+	-- The guard line that meets a blow which a guard can stop at all.
+	blocks = { Maul = "Left", Claw = "High" } :: { [string]: string },
+}
