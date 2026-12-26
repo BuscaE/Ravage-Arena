@@ -145,6 +145,25 @@ return function(t)
 		return table.concat(rows, "; ")
 	end)
 
+	t.test("shatter: the parts into which a blow has cut a body share its budget by the chunks they make", function()
+		local w, c, s, close = lab("Executioner", true)
+		c:step(1 / 60)
+		local voxels = s.grid.count
+		w:shatter(s, World.cellPosition(s, s.grid:occupied()[1500]), Vector3.zero, 3)
+		for _, b in w.bursts do b.at -= Config.ShatterWindow + 1 end
+		local halves, rows = table.clone(w.structures), {}
+		for _, half in halves do
+			local pieces = math.max(2, math.round(Config.ShatterPieces * half.grid.count / voxels))
+			w:shatter(half, half.view.root.CFrame.Position, Vector3.new(0, 0, 60), pieces)
+			table.insert(rows, `{pieces}`)
+		end
+		local parts = partsOf(w.structures)
+		expect.truthy(parts <= Config.ShatterParts * 1.1, `{parts} parts`) -- each of them is rounded up
+		Support.check(w, voxels, 0.03)
+		close()
+		return `{parts} parts in {table.concat(rows, " + ")} chunks`
+	end)
+
 	t.test("shatter: a body that was cut up and cracked before is kept within the budget too", function()
 		local rng = Random.new(3)
 		local w, c, s, close = lab("Brute", true)

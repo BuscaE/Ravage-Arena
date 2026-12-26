@@ -1097,9 +1097,11 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 			struck, nearest = idx, away
 		end
 	end
-	local budget = allowance(self)
+	-- Half of a body that makes half of the chunks gets half of the parts.
 	local most = math.clamp(math.floor(pieces or Config.ShatterPieces), 1, Config.MaxFragments)
-	local result = Shatter.chunks(grid, struck, if pieces then most else math.max(FEWEST, math.round(most * math.min(1, budget / FULL_BURST))))
+	local share = math.min(1, most / Config.ShatterPieces)
+	local budget = math.min(allowance(self), math.ceil(Config.ShatterParts * share))
+	local result = Shatter.chunks(grid, struck, math.max(math.min(FEWEST, most), math.round(most * math.min(1, budget / (FULL_BURST * share)))))
 	local components, labels = result.components, result.labels
 	local body = Connectivity.body(components, s.coreRegion) :: Connectivity.Component
 	grid.revision += 1
