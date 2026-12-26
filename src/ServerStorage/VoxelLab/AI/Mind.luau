@@ -127,8 +127,8 @@ end
 -- Has it taken the measure of this one? Before that it does not attack.
 function Mind.sized(self: Mind, target: any, now: number): boolean
 	local shows = self.archetype.shows
-	if shows and not self.attacker and now < (self.shown or now) + shows then
-		return false -- everybody gets a look at it first, unless they strike it
+	if shows and now < (self.shown or now) + shows then
+		return false -- everybody gets a look at it first
 	end
 	return now >= (self.met[target] or math.huge)
 end

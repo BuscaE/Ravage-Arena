@@ -412,6 +412,19 @@ return function(t)
 		return report
 	end)
 
+	t.test("great opponents: everybody gets a look at them before they strike, however good they are", function()
+		local rows = {}
+		for _, kind in { "Ravager", "Stalker", "Colossus" } do
+			for _, skill in { 0.5, 1 } do
+				local r = Bouts.fight({ kind = kind, style = "Still", seed = 3, seconds = 9, distance = 8, sparring = true, spawn = { skill = skill } })
+				local first = r.first or math.huge
+				table.insert(rows, string.format("%s %.1f s", kind, first))
+				expect.truthy(first >= 3 and first < 8, `{kind}, skill {skill}: strikes after {first} s`)
+			end
+		end
+		return table.concat(rows, ", ")
+	end)
+
 	-- Somebody at its feet, somebody before it, and somebody who keeps behind it.
 	t.test("Colossus: its foot for whoever is at its feet, its fists for whoever is before it, and time for whoever is behind it", function()
 		local rows = {}

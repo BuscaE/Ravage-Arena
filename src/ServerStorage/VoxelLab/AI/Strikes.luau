@@ -107,8 +107,8 @@ local Strikes: { [string]: { Strike } } = {
 	},
 	-- Every one of them costs a leg or an arm of whoever stands there, none of them the life.
 	StalkerClaws = {
-		{ move = "Claw", pitch = 0.1, yaw = 0, near = 2.6, far = 6.2, weight = 2 },
-		{ move = "Claw", pitch = -0.2, yaw = 0, near = 2.6, far = 6.4, weight = 1 }, -- a leg
+		{ move = "Claw", pitch = 0.1, yaw = 0, near = 2.6, far = 6.2, weight = 3 },
+		{ move = "Claw", pitch = -0.2, yaw = 0, near = 2.6, far = 6.4, weight = 0.5 }, -- a leg; seldom, because the second one is the end
 		{ move = "Bite", pitch = -0.2, yaw = 0, near = 2.6, far = 7.2, weight = 1 },
 	},
 	-- All of them kill. The foot is for its feet; one step out from there the arms come down.
