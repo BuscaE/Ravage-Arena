@@ -11,14 +11,16 @@ local BUFFER = 0.06 -- seconds for which the engine holds reports back to draw a
 Game.CENTRE = Vector3.new(0, 20, 120) -- of the arena, on the ground
 Game.FLOOR = { CFrame = CFrame.new(0, 19.5, 120), Size = Vector3.new(80, 1, 80) }
 
--- link: { up, down: seconds one way; jitter: seconds a packet may take longer; loss: share of the packets that get lost }
+-- link: { up, down: seconds one way; jitter: seconds a packet may take longer; loss: share of the packets that get lost;
+-- waves: the game brings its opponents; arena: it is played in the arena, else on a floor with nothing on it }
 function Game.new(here, link)
 	link = link or {}
 	local up, down, jitter, loss = link.up or 0, link.down or 0, link.jitter or 0, link.loss or 0
 	local random = Random.new(link.seed or 7)
 	local clock = 0
 	workspace.Gravity = 196.2
-	table.insert(here.walls, Game.FLOOR)
+	workspace:SetAttribute("PlainFloor", not link.arena)
+	if not link.arena then table.insert(here.walls, Game.FLOOR) end
 
 	-- What is on its way in one direction. Whatever must arrive does so in order, and a lost packet of it is sent again.
 	local function wire(delay)

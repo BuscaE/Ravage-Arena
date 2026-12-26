@@ -15,6 +15,7 @@ local Vitals = require(Core.Vitals)
 local Locomotion = require(Core.Locomotion)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
+local ArenaView = require(script.Parent.ArenaView)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
@@ -116,6 +117,7 @@ end)
 
 feel = CombatFeel.new(world, shown, CombatSound.new(particles))
 waves = CombatWaves.new(world, particles)
+local scenery = ArenaView.new()
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
@@ -240,6 +242,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
 	waves:frame(now)
+	scenery:frame(now)
 	if hud then
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,

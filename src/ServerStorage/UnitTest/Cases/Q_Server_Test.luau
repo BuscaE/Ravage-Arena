@@ -14,6 +14,7 @@ return function(t)
 
 	local function play()
 		local ClientWorld = require(VoxelNet.ClientWorld)
+		workspace:SetAttribute("PlainFloor", true)
 		table.insert(here.walls, FLOOR)
 		local P = { clients = {} }
 		local G = here.serve(function(remote, player, payload)

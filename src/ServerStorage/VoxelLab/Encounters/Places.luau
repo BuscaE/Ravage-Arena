@@ -5,12 +5,13 @@ local Places = {}
 
 Places.OPPONENT, Places.PLAYER = "OpponentSpawn", "PlayerSpawn" -- CollectionService tags of parts; they look along their front
 Places.LARGE = "Large" -- attribute of an OpponentSpawn: a monster fits through
+Places.GATE = "Gate" -- attribute of an OpponentSpawn: the number of the gate it waits behind
 
 local FLAT = Vector3.new(1, 0, 1)
 local FAR = 30 -- studs beyond which farther is no better: the fight should come to them. Never less than 25 where there is a choice
 local ROOM = 6 -- studs to somebody who has just entered
 
-export type Place = { frame: CFrame, large: boolean }
+export type Place = { frame: CFrame, large: boolean, gate: number? }
 
 -- The ground frame of the best place: far from `away`, not on top of `taken`. large: only where there is room for a monster,
 -- if there is such a place.
