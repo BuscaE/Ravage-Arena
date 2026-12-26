@@ -119,9 +119,9 @@ def leg(b, side, s):
     b.box(x(0.5, 6.5), (-3, 2), (3, 7), shin, "stone" + shin)
     b.box(x(0.5, 6.5), (-3, 2), (2, 3), foot, "edge" + shin)
     # One crack each, never the same on both legs.
-    cracks = {thigh: ((0.5, 3.5, 8, 9), (3.5, 6.5, 9, 10))}
+    cracks = {thigh: ((2.5, 6.5, 9, 10),)}
     if s < 0:
-        cracks = {shin: ((0.5, 2.5, 5, 6), (2.5, 6.5, 6, 7))}
+        cracks = {thigh: ((0.5, 3.5, 8, 9),)}
     for bone, bars in cracks.items():
         for x0, x1, z0, z1 in bars:
             b.box(x(x0, x1), (-3, 2), (z0, z1), bone, "edge" + bone, layer=1)
@@ -133,7 +133,7 @@ def chest(b):
     # A slab with broken corners. Its crack opens before the core.
     open_cells = {(1, 21), (1, 20), (0, 20), (0, 19), (-1, 19), (-1, 18)}
     rows = {16: (-2, 4), 17: (-4, 5), 18: (-5, 5), 19: (-6, 6), 20: (-6, 6), 21: (-6, 6), 22: (-6, 5), 23: (-6, 4)}
-    dark = {(2, 22), (2, 23), (3, 23), (-2, 17), (-2, 16), (-3, 17), (4, 17), (5, 18), (-6, 19), (-5, 18), (-6, 23), (5, 22), (4, 23)}
+    dark = {(2, 22), (2, 23), (-2, 17), (-2, 16)}  # the crack runs on to both rims
     for z, (x0, x1) in rows.items():
         row = [k for k in range(x0, x1 + 1) if (k, z) not in open_cells]
         while row:
@@ -147,7 +147,7 @@ def chest(b):
 def back(b):
     b.box(cols(-4, 3), (4, 5), (17, 18), "Torso", "edgeBack")
     b.box(cols(-6, 6), (4, 5), (18, 26), "Torso", "stoneBack")
-    for x0, x1, z in ((-6, -3, 21), (-3, 0, 20), (1, 1, 21), (1, 6, 22)):
+    for x0, x1, z in ((-6, 0, 20), (1, 6, 21)):
         b.box(cols(x0, x1), (4, 5), (z, z + 1), "Torso", "edgeBack", layer=1)
     # Standing stones, chipped and apart from each other: a ridge that falls from his right shoulder to his left.
     for x0, x1, y0, z0, z1, look in (
