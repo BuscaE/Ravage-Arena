@@ -31,12 +31,12 @@ end
 local QUARTER: { Item } = {
 	-- Off the diagonal, so that the four of them turn like a wheel. High and wide enough to break a line of sight, to run
 	-- round and, for the Stalker, to sit on.
-	{ piece = "Pillar", at = CFrame.new(23, 0, 18) },
+	{ piece = "Pillar", at = CFrame.new(24, 0, 19) },
 	-- Beside the way out of the gate, its stakes towards it: whoever stands behind it is safe from a spear, but not from a
 	-- hammer.
-	{ piece = "Barricade", at = CFrame.new(-14.5, 0, 34) * CFrame.Angles(0, math.rad(180 + 14), 0) },
+	{ piece = "Barricade", at = CFrame.new(-15, 0, 36.5) * CFrame.Angles(0, math.rad(180 + 14), 0) },
 	-- The same near the middle, two steps from where the players begin.
-	{ piece = "Barricade", at = CFrame.new(-14, 0, 15) * CFrame.Angles(0, math.rad(180 + 42), 0) },
+	{ piece = "Barricade", at = CFrame.new(-13, 0, 12.5) * CFrame.Angles(0, math.rad(180 + 42), 0) },
 	{ piece = "Brazier", at = CFrame.new(-10.5, 0, ArenaPlan.INSIDE - 5.2) },
 	{ piece = "Brazier", at = CFrame.new(10.5, 0, ArenaPlan.INSIDE - 5.2) },
 }
