@@ -310,7 +310,12 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		local own = world.fighters[watched or world.yourId]
 		-- a camera that something else holds has no focus of its own
 		local held = camera.CameraType ~= Enum.CameraType.Custom
-		lens = if held then level else Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
+		if held then
+			lens = level
+		else
+			-- the only place that sets the field of view; what else wants to change it adds to this
+			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
+		end
 		veil:frame(lens.Position, if own then own.state.frame.Position else nil, if own then nearestTo(own) else nil, dt)
 		if own and own.view and not watched and not held then
 			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y

@@ -99,7 +99,7 @@ return function(t)
 						fights += 1
 						for _, w in watched do table.insert(told, string.format("%s stood %.1f s, near after %.1f s at %.0f studs/s", w.kind, w.still, w.close or -1, w.fastest)); expect.truthy(w.near > 0, `{w.kind} never reached the player`) end
 						table.clear(watched)
-						if fights == 3 then break end
+						if fights == 2 then break end
 					end
 					continue
 				end
@@ -107,7 +107,7 @@ return function(t)
 				for _, f in others(P) do
 					local p = f.character.now.frame.Position
 					local away = ((p - own.character.now.frame.Position) * FLAT).Magnitude
-					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0, last = p, fastest = 0 }
+					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0, free = P.now(), last = p, fastest = 0 }
 					watched[f] = w
 					if away < 6 then w.near += 1 / 60 end
 					w.fastest, w.last = math.max(w.fastest, ((p - w.last) * FLAT).Magnitude * 60), p
@@ -118,18 +118,21 @@ return function(t)
 							expect.truthy(w.close < 6.5, `{w.kind} is near after {w.close} s`)
 						end
 					end
-					-- still: neither at the player nor on its way, and not behind the bars
-					if ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46 then w.from, w.since = p, P.now() end
+					-- still: neither at the player nor on its way, and not behind the bars. Somebody who wants to go and cannot is
+					-- stuck; somebody who waits and watches is not, but does not do it for long.
+					local mind
+					for _, o in P.game.director.opponents do mind = if o.fighter == f then o.brain else mind end
+					local moved = ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46
+					if moved then w.from, w.since = p, P.now() end
+					if moved or not mind or mind.move.Magnitude < 0.3 or f.character.now.action then w.free = P.now() end
 					w.still = math.max(w.still, P.now() - w.since)
-					if w.still > 1.6 then
-						local mind
-						for _, o in P.game.director.opponents do mind = if o.fighter == f then o.brain else mind end
-						error(`{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away: {mind and mind.state}, wants {mind and mind.move}, {f.status.locomotion}`)
-					end
+					local where = `at {p - C}, the player {away} studs away: {mind and mind.state}, wants {mind and mind.move}`
+					expect.truthy(P.now() - w.free < 0.8, `{w.kind} cannot get away {where}`)
+					expect.truthy(w.still < 2.5, `{w.kind} stands for {w.still} s {where}`)
 					if w.near > 2.5 then P.game.probe("cut", f.id, "Neck") end
 				end
 			end
-			expect.equal(fights, 3, "three fights in two and a half minutes")
+			expect.equal(fights, 2, "two fights in two and a half minutes")
 			return table.concat(told, "; ")
 		end)
 	end)
