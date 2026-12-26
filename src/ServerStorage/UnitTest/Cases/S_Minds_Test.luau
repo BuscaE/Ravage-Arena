@@ -4,7 +4,10 @@ return function(t)
 	local Lab = game:GetService("ServerStorage").VoxelLab
 	local Adaptation = require(Lab.AI.Adaptation)
 	local Archetypes = require(Lab.AI.Archetypes)
+	local Defence = require(Lab.AI.Defence)
+	local Perception = require(Lab.AI.Perception)
 	local Personalities = require(Lab.AI.Personalities)
+	local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
 	local Bouts = require(script.Parent.Parent.Bouts)
 	local expect = t.expect
 
@@ -98,30 +101,50 @@ return function(t)
 		return string.format("once %.2f, habit %.2f, much later %.2f, varied %.2f", once, habit, later, most)
 	end)
 
-	t.test("adaptation: somebody who repeats himself meets the guard more often, somebody who varies does not", function()
-		local share, out = {}, {}
+	t.test("adaptation: watching a fight teaches a habit, and nothing about somebody who has none", function()
+		local sure, out = {}, {}
 		for _, style in { "Repeater", "Varied" } do
-			for _, adapts in if style == "Varied" then { true } else { false, true } do
-				local blows, stopped = 0, 0
-				for seed = 1, 2 do
-					local r = Bouts.fight({
-						kind = "Raider", style = style, seed = seed, seconds = 40, distance = 8, sparring = true,
-						spawn = { adapts = if adapts then {} else nil },
-					})
-					for _, b in r.blows do
-						if not b.own then
-							blows += 1
-							stopped += if b.blocked then 1 else 0
-						end
-					end
-				end
-				share[style .. tostring(adapts)] = stopped / blows
-				table.insert(out, string.format("%s%s %.0f%% of %d", style, if adapts then ", watched" else "", 100 * stopped / blows, blows))
-			end
+			Bouts.fight({ kind = "Raider", style = style, seed = 1, seconds = 18, distance = 7, sparring = true, spawn = { adapts = {} }, each = function(clock, opponent, person)
+				local _, most = Adaptation.likely(opponent.brain.memory, person.fighter, "Blow", clock)
+				sure[style] = math.max(sure[style] or 0, if clock > 9 then most else 0)
+			end })
+			table.insert(out, string.format("%s: %.2f", style, sure[style]))
 		end
-		local report = "met the guard: " .. table.concat(out, ", ")
-		expect.truthy(share.Repeatertrue > share.Repeaterfalse + 0.1, report)
-		expect.truthy(share.Variedtrue < share.Repeatertrue - 0.08, report)
+		local report = "expects at most " .. table.concat(out, ", ")
+		expect.truthy(sure.Repeater > 0.3 and sure.Varied < sure.Repeater - 0.12, report)
+		return report
+	end)
+
+	-- The same blow, answered a few hundred times: by somebody who has seen it often, never, or expects another one.
+	t.test("adaptation: the blow it expects meets the right guard more often, another one less often", function()
+		local share: { [string]: number } = {}
+		Bouts.fight({ kind = "Raider", style = "Still", seed = 1, seconds = 0.6, distance = 5, sparring = true, spawn = { adapts = {} }, each = function(clock, opponent, person)
+			if share.expected or clock < 0.5 then
+				return
+			end
+			local brain, of = opponent.brain, person.fighter
+			local seen = Perception.look(of, clock)
+			seen.action, seen.move, seen.actionWeapon, seen.actionId = "Attack", "Slash", "Longsword", 99
+			seen.t, seen.startup, seen.pitch, seen.stopped = 0.02, 0.26, -0.15, false
+			local blow = Adaptation.blow(seen) :: string
+			local right = Weapons.guardAgainst(Weapons.get("Longsword"), "Slash", seen.side, 1)
+			for name, learned in { expected = blow, surprised = "High/High", none = "" } do
+				brain.memory = Adaptation.new({})
+				for i = 1, if learned ~= "" then 8 else 0 do
+					Adaptation.learn(brain.memory, of, "Blow", learned, clock)
+				end
+				local met = 0
+				for _ = 1, 600 do
+					brain.guardAt, brain.guardLine, brain.rollAt = nil, nil, nil
+					Defence.answer(brain, of, seen, "Longsword", clock)
+					met += if brain.guardAt and brain.guardLine == right then 1 else 0
+				end
+				share[name] = met / 600
+			end
+		end })
+		local report = string.format("right guard: %.0f%% unknown, %.0f%% expected, %.0f%% surprised", share.none * 100, share.expected * 100, share.surprised * 100)
+		expect.truthy(share.expected > share.none + 0.1 and share.expected < 0.99, report)
+		expect.truthy(share.surprised < share.none - 0.1, report)
 		return report
 	end)
 

@@ -138,7 +138,7 @@ local function enter(self: Director, o: Opponent)
 	local archetype = assert(Archetypes[o.spawn.kind], `there is no archetype {o.spawn.kind}`)
 	local arena = self.arena
 	local fighter = arena:spawn({
-		kit = o.spawn.kit, kitName = archetype.kit, tempo = archetype.tempo, tells = archetype.tells, frame = o.spawn.frame,
+		kit = o.spawn.kit, kitName = archetype.kit, tempo = archetype.tempo, tells = archetype.tells, steady = archetype.steady, frame = o.spawn.frame,
 		weapon = (o.spawn.loadout or archetype.loadout)[1], loadout = o.spawn.loadout or archetype.loadout,
 	})
 	self.spawned += 1

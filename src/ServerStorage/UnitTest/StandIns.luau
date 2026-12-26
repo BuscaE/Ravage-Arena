@@ -4,6 +4,7 @@
 -- A style is what somebody does, a skill how well. For tests and balance only.
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Config = require(Core.Config)
 local Weapons = require(Core.Weapons)
 local Locomotion = require(Core.Locomotion)
 local Lab = game:GetService("ServerStorage").VoxelLab
@@ -163,11 +164,23 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	local face = math.atan2(-direction.X, -direction.Z)
 	local action = fighter.machine.action
 	local held = fighter.character.now.weapon
-	if not held and not action then
+	local drop: Vector3? = nil -- a weapon on the ground that it goes for: it has none
+	if not held and self.style ~= "Still" then
 		for place, weapon in fighter.loadout do
-			if fighter.character:handFor(weapon) and arena:request(fighter, { kind = "Equip", place = place }) then
+			if fighter.character:handFor(weapon) then
+				arena:request(fighter, { kind = "Equip", place = place })
 				break
 			end
+		end
+		for _, d in if fighter.character.now.weapon then {} else arena.world.drops do
+			local handle = d.model.PrimaryPart
+			local off = if handle then (handle.CFrame.Position - here).Magnitude else math.huge
+			if off < 16 and fighter.character:handFor(d.weapon) and (not drop or off < (drop - here).Magnitude) then
+				drop = handle.CFrame.Position
+			end
+		end
+		if drop and not action and (drop - here).Magnitude < Config.PickupReach - 1 then
+			arena:request(fighter, { kind = "Pickup" })
 		end
 	end
 	if self.style == "Still" then
@@ -237,14 +250,18 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		return
 	end
 
+	if drop and (drop - here).Magnitude > 2 then
+		self.legs:steer(((drop - here) * FLAT).Unit, face)
+		return
+	end
+
 	-- where to be
 	local eager = self.style == "Masher" or self.style == "Spammer" or self.style == "Repeater" or self.style == "Varied" or now >= self.nextAttack
 	local chance = open or now < self.riposte
 	local wait = if self.style == "Spacer" then theirs + 1.6 else theirs + 0.4
-	local wanted = if chance or (eager and self.style ~= "Spacer" and self.style ~= "Roller" and self.style ~= "Blocker") then mine - 0.6
-		elseif now >= self.nextAttack + (if self.style == "Spacer" then 1.6 else 1.1) then mine - 0.6 -- somebody has to begin
-		else wait
-	local off = distance - math.max(wanted, 2.6)
+	local going = chance or (eager and self.style ~= "Spacer" and self.style ~= "Roller" and self.style ~= "Blocker")
+		or now >= self.nextAttack + (if self.style == "Spacer" then 1.6 else 1.1) -- somebody has to begin
+	local off = distance - math.max(if going then mine - 0.6 else wait, 2.6)
 	local wish = direction * math.clamp(off / 0.8, -0.9, 1)
 	if math.abs(off) < 1.5 and self.style ~= "Masher" and self.style ~= "Spammer" and self.style ~= "Repeater" then
 		wish += across * 0.35
@@ -253,7 +270,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 
 	-- and when to strike
 	local facing = fighter.character.now.frame.LookVector:Dot(direction) > 0.85
-	if not action and facing and distance <= mine + 0.3 and now >= self.nextAttack and (wanted < wait or distance < wait - 1) then
+	if not action and facing and distance <= mine + 0.3 and now >= self.nextAttack and (going or distance < wait - 1) then
 		strike(self, arena, seen, distance)
 	elseif self.combo > 0 and now >= self.combo and action and action.kind == "Attack" and distance <= mine + 0.5 then
 		self.combo = 0

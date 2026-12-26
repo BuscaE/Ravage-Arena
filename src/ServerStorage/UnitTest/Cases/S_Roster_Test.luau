@@ -12,9 +12,9 @@ return function(t)
 	local expect = t.expect
 
 	-- Seconds from the first motion of a blow until it is live. The last roll that still saves a player at 20 ms comes
-	-- 160 ms before that, at 80 ms 200 ms before, and people need about 250 ms to react.
-	local LIGHT, HEAVY, CHAIN = 0.45, 0.65, 0.3
-	local LESS: { [string]: number } = { Assassin = 0.4 } -- pays for it with reach and damage
+	-- 160 ms before that, at 80 ms 200 ms before, and people need about 250 ms to react (tools/dodge.sh measures it).
+	local LIGHT, HEAVY, CHAIN = 0.52, 0.65, 0.3
+	local LESS: { [string]: number } = { Assassin = 0.46 } -- pays for it with reach and damage
 	local MORE: { [string]: number } = { Executioner = 0.8 }
 
 	t.test("tells: no opponent has a blow that a player cannot see coming in time", function()
@@ -29,7 +29,7 @@ return function(t)
 				local w = Weapons.get(id)
 				for _, move in w.moves do
 					local first, follow = CombatState.windup(w, move, false, a.tempo, a.tells), CombatState.windup(w, move, true, a.tempo, a.tells)
-					local floor = if w.hands == 0 then LIGHT else MORE[kind] or (if CombatState.heavy(w, move) then HEAVY else LESS[kind] or LIGHT)
+					local floor = if w.hands == 0 then LESS[kind] or LIGHT else MORE[kind] or (if CombatState.heavy(w, move) then HEAVY else LESS[kind] or LIGHT)
 					expect.truthy(first >= floor - 1e-9, `{kind} {id} {move.id}: {first} s, at least {floor}`)
 					expect.truthy(follow >= CHAIN - 1e-9, `{kind} {id} {move.id} in a chain: {follow} s`)
 					least, n = math.min(least, first), n + 2

@@ -32,6 +32,7 @@ export type Fighter = {
 	reported: boolean, -- death has been announced
 	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
 	tempo: number, tells: CombatState.Tells?, -- see CombatState.Caps
+	steady: number, -- cubic studs of wound that break its blow
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
@@ -53,7 +54,7 @@ export type Listener = {
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, resolution: number? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
 
 local Arena = {}
@@ -156,6 +157,7 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1, tells = options.tells,
+		steady = options.steady or character.kit.steady or CombatState.STEADY,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
 		vitals = Vitals.new(), paid = 0, growth = nil,
 	}
@@ -505,7 +507,7 @@ local function breakBlows(self: Arena, owners: { [number]: Fighter }, bodies: { 
 				continue
 			end
 			local back = blow.touchedAt[by.character.structure]
-			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= (victim.character.kit.steady or CombatState.STEADY) then
+			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= victim.steady then
 				table.insert(broken, { victim = victim, by = by, blow = blow })
 			end
 		end

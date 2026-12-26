@@ -13,6 +13,7 @@ export type Archetype = {
 	kit: string,
 	tempo: number, -- its windups take this many times as long, so that they can be read
 	tells: { light: number, heavy: number, chain: number }, -- and at least so many seconds (CombatState.Tells)
+	steady: number?, -- cubic studs of wound that break its blow; nil: as its body says
 	weapon: string, -- the one it fights with, and in hand at the start
 	loadout: { string }, -- all it carries, `weapon` first
 	personality: string, -- unless the spawn names one
@@ -40,18 +41,19 @@ export type Archetype = {
 	parry: number?, -- chance to time a guard so that it turns the blow away, if there is time
 }
 
--- What a player must be given to see a blow, decide and be heard by the server. No archetype may be quicker by much.
-local TELLS = { light = 0.45, heavy = 0.65, chain = 0.3 }
+-- What a player must be given to see a blow, decide and be heard by the server: from 0.52 s on, a roll still saves a
+-- quarter of a second after the blow is first seen at a ping of 160 ms (tools/dodge.sh). Only the Assassin is quicker.
+local TELLS = { light = 0.52, heavy = 0.65, chain = 0.3 }
 
 local Archetypes: { [string]: Archetype } = {
 	-- The basics: he guards, leaves gaps, strikes in short clear series, and stops to be admired when one has bitten.
 	Gladiator = {
-		kit = "Gladiator", tempo = 1.9, tells = { light = 0.5, heavy = 0.65, chain = 0.38 }, weapon = "Gladius", loadout = { "Gladius" }, personality = "Balanced",
+		kit = "Gladiator", tempo = 1.9, tells = { light = 0.55, heavy = 0.65, chain = 0.38 }, weapon = "Gladius", loadout = { "Gladius" }, personality = "Balanced",
 		reaction = { 0.3, 0.44 }, reflex = { 0.24, 0.32 }, sight = 60, fov = 1.6, hearing = 10, memory = 5, turnRate = 3.6,
-		guardError = 0.3, guardDelay = { 0, 0.05 }, crowd = 2.3, whiff = { 0.7, 1.1 }, recover = { 0.5, 0.9 }, blows = 3, bow = { 0.9, 1.4 },
+		guardError = 0.3, guardDelay = { 0, 0.05 }, crowd = 2.3, whiff = { 0.7, 1.1 }, recover = { 0.5, 0.9 }, blows = 2, bow = { 0.9, 1.4 },
 		temper = {
-			bold = 1, aggression = 0.25, cooldown = { 2.2, 3.8 }, patience = 3.5, greet = { 1, 2 }, meet = 0.1, punish = 0.25, chain = 0.5,
-			feint = 0.05, heavy = 0.03, mistake = 0.25, kick = 0.2, guard = 0.45, ward = 0.6, brace = 0.35, backstep = 0.1, roll = 0.08, wary = 0.2, leave = 0.3,
+			bold = 1, aggression = 0.25, cooldown = { 2.2, 3.8 }, patience = 3.5, greet = { 1, 2 }, meet = 0.1, punish = 0.2, chain = 0.4,
+			feint = 0.05, heavy = 0.03, mistake = 0.4, kick = 0.2, guard = 0.45, ward = 0.6, brace = 0.35, backstep = 0.1, roll = 0.08, wary = 0.2, leave = 0.3,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.6, yield = 0.7, walk = 0.85, circle = 0.5, probe = 0.4,
 		},
 		strikes = Strikes, respite = { 3, 4.5 },
@@ -70,7 +72,7 @@ local Archetypes: { [string]: Archetype } = {
 	},
 	-- Never where he was: in on a curve, two or three cuts, out again. He has the breath for three rolls.
 	Assassin = {
-		kit = "Assassin", tempo = 1.6, tells = { light = 0.4, heavy = 0.65, chain = 0.3 }, weapon = "TwinBlades", loadout = { "TwinBlades" }, personality = "Balanced",
+		kit = "Assassin", tempo = 1.6, tells = { light = 0.46, heavy = 0.65, chain = 0.3 }, weapon = "TwinBlades", loadout = { "TwinBlades" }, personality = "Balanced",
 		reaction = { 0.2, 0.3 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.9, hearing = 14, memory = 6, turnRate = 6,
 		guardError = 0.3, guardDelay = { 0, 0.03 }, crowd = 2.2, whiff = { 0.15, 0.4 }, recover = { 0, 0.1 }, blows = 3, past = 0.5, flank = 0.8,
 		temper = {
@@ -81,11 +83,11 @@ local Archetypes: { [string]: Archetype } = {
 		strikes = Strikes, respite = { 2.5, 4 },
 	},
 	Brute = {
-		kit = "Brute", tempo = 1.25, tells = TELLS, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
+		kit = "Brute", tempo = 1.45, tells = TELLS, steady = 1.5, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7, turnRate = 2.6,
 		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 }, blows = 2,
 		temper = {
-			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 1, punish = 0.3, chain = 0.6,
+			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 0.6, punish = 0.3, chain = 0.6,
 			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, brace = 0.05, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, yield = 0.7, walk = 0.6, circle = 0.3, probe = 0,
 		},
@@ -105,7 +107,7 @@ local Archetypes: { [string]: Archetype } = {
 	},
 	-- He does not hurry and he does not stop. The blade is slow and very long; the place to be is inside it.
 	Executioner = {
-		kit = "Executioner", tempo = 1.2, tells = { light = 0.8, heavy = 0.8, chain = 0.55 }, weapon = "Cleaver", loadout = { "Cleaver" }, personality = "Balanced",
+		kit = "Executioner", tempo = 1.2, tells = { light = 0.8, heavy = 0.8, chain = 0.55 }, steady = 1.5, weapon = "Cleaver", loadout = { "Cleaver" }, personality = "Balanced",
 		reaction = { 0.26, 0.38 }, reflex = { 0.3, 0.4 }, sight = 60, fov = 1.5, hearing = 9, memory = 9, turnRate = 2.4,
 		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.4, whiff = { 0.4, 0.8 }, recover = { 0.2, 0.5 }, blows = 2, relentless = true,
 		temper = {
