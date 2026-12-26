@@ -52,6 +52,7 @@ type Fields = {
 	still: number, -- seconds since the capsule last moved
 	hopping: boolean?,
 	ride: { id: number, studs: number, spare: number, ends: number }?, -- a roll or dash the server has started
+	holds: ((at: Vector3) -> boolean)?, -- whether a player may be there at all (open gateways); nil: everywhere
 }
 export type MovementGuard = typeof(setmetatable({} :: Fields, MovementGuard))
 
@@ -60,7 +61,7 @@ function MovementGuard.new(position: Vector3, now: number): MovementGuard
 		position = position, at = now, bank = MovementGuard.MARGIN, shoveStuds = 0, shoveUntil = 0, strikes = 0,
 		rejected = 0, yaw = 0, corrected = 0, why = nil,
 		footing = position.Y, airtime = 0, grounded = true, crawl = MovementGuard.CRAWL_MARGIN, still = 0, hopping = nil,
-		ride = nil,
+		ride = nil, holds = nil,
 	} :: Fields, MovementGuard)
 end
 
@@ -104,6 +105,7 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 		self:shove(MovementGuard.HOP_GRACE, now)
 	end
 	self.hopping = hop
+	local beyond = false
 	local rate = math.max(0, speedCap) * MovementGuard.SLACK
 	local ride = self.ride
 	if ride and now > ride.ends + MovementGuard.RIDE_LATE then
@@ -139,6 +141,9 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 		end
 		ok = distance <= granted + spare + self.shoveStuds and not flying
 			and rose <= MovementGuard.RISE_SPEED * dt + MovementGuard.RISE_MARGIN
+		-- whoever is outside already, however they came there, may walk in again
+		beyond = ok and self.holds ~= nil and not self.holds(observed) and self.holds(self.position)
+		ok = ok and not beyond
 	end
 	-- A foot that was down at both ends of this stretch, or that has been "up" for too long, did not hop it.
 	local dragged = ok and hop and ((grounded and self.grounded) or (airtime > MovementGuard.AIR_TIME and rose > -0.05))
@@ -150,7 +155,7 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 		self.rejected += 1
 		self.why = string.format("moved %.1f, allowed %.1f, rose %.1f, cap %.0f, after %.0f ms%s", distance,
 			(if dragged then self.crawl else granted + spare) + self.shoveStuds, rose, speedCap, dt * 1000,
-			if flying then ", flying" elseif dragged then ", on the ground on one leg" elseif riding then ", rolling" else "")
+			if beyond then ", beyond the fence" elseif flying then ", flying" elseif dragged then ", on the ground on one leg" elseif riding then ", rolling" else "")
 		self.corrected += if self.strikes >= MovementGuard.STRIKES then 1 else 0
 		return { position = self.position, accepted = false, correct = self.strikes >= MovementGuard.STRIKES }
 	end

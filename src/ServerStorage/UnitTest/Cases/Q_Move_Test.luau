@@ -71,7 +71,7 @@ return function(t)
 			elseif walking and not M.direct then
 				root.CFrame += walked * humanoid.WalkSpeed * dt
 			else
-				root.CFrame += (root.AssemblyLinearVelocity - Vector3.yAxis * workspace.Gravity * dt) * dt
+				root.CFrame += (root.AssemblyLinearVelocity - Vector3.yAxis * workspace.Gravity * (dt + 1 / 240) / 2) * dt -- 240 steps a second
 			end
 			expect.near(root.Position.Y, 3, 0.02, "it stays on the ground")
 			return (root.Position - before) * Vector3.new(1, 0, 1)
@@ -207,6 +207,54 @@ return function(t)
 			end
 		end
 		return table.concat(notes, "; ")
+	end)
+
+	-- One frame takes far longer than the others (something is loaded or built), at every place within the ride. The physics then
+	-- runs as long as that frame took, with gravity: a capsule that is lifted by it must not sail on.
+	t.test("mover: one long frame anywhere in a ride does not make it longer", function()
+		local FlashDash = Weapons.all.Katana.moves.FlashDash
+		local told = {}
+		for _, case in { { "FlashDash", { id = 1, kind = "Attack", move = "FlashDash", weapon = "Katana", limb = "RightArm", pitch = 0, startup = FlashDash.startup, duration = 1.2 }, FlashDash.ultimate.distance, FlashDash.startup + FlashDash.active },
+			{ "Roll", { id = 1, kind = "Roll", weapon = "Katana", limb = "RightArm", pitch = 0, startup = 0, duration = Locomotion.ROLL.time, yaw = math.pi }, Locomotion.ROLL.distance, Locomotion.ROLL.time } } do
+			local name, action, want, over = unpack(case)
+			local least, most, highest = math.huge, 0, 0
+			for _, long in { 0.06, 0.134, 0.25 } do for at = 0, math.ceil(over * 60) + 4 do
+				table.clear(here.walls); table.insert(here.walls, FLOOR)
+				workspace.Gravity = 196.2
+				local root = setmetatable({ CFrame = CFrame.new(0, 3, 0), Parent = Instance.new("Model"), CollisionGroup = "Default", AssemblyLinearVelocity = Vector3.zero },
+					{ __index = function(r, key) return if key == "Position" then r.CFrame.Position else nil end })
+				local walked = Vector3.zero
+				local humanoid = { MoveDirection = Vector3.zero, WalkSpeed = 0, Move = function(_, way) walked = way end }
+				Players.LocalPlayer = { Character = { FindFirstChild = function() return root end, FindFirstChildOfClass = function() return humanoid end } }
+				workspace.CurrentCamera.CFrame = CFrame.new(0, 5, 10)
+				local clock, last = -0.1, 1 / 60
+				local M = Mover.new(function() return { kit = "Player", missing = {}, action = if clock >= 0 and clock < action.duration then action else nil, actionT = math.max(0, clock) } end, {}, function() return {}, {} end)
+				for i = -6, 90 do
+					local length = if i == at then long else 1 / 60
+					here.steps.Mover(last)
+					clock += length * 0.8 -- the work of the frame, then its physics
+					here.steps.PreSimulation(last)
+					local v, p = root.AssemblyLinearVelocity, root.CFrame.Position
+					if not M.direct then
+						local to = walked * humanoid.WalkSpeed - v * Vector3.new(1, 0, 1)
+						v = v * Vector3.new(1, 0, 1) + (if to.Magnitude > BRAKES * last then to.Unit * BRAKES * last else to) + Vector3.yAxis * v.Y
+					end
+					local y = p.Y + v.Y * last - workspace.Gravity * last * (last + 1 / 240) / 2
+					v -= Vector3.yAxis * workspace.Gravity * last
+					if y <= 3 then y, v = 3, v * Vector3.new(1, 0, 1) end
+					root.CFrame = CFrame.new(p.X + v.X * last, y, p.Z + v.Z * last) * root.CFrame.Rotation
+					root.AssemblyLinearVelocity = v
+					highest = math.max(highest, y - 3)
+					clock += length * 0.2; last = length
+				end
+				local far = (root.Position * Vector3.new(1, 0, 1)).Magnitude
+				least, most = math.min(least, far), math.max(most, far)
+				if far > want + 0.3 or far < want - 0.3 then table.insert(told, string.format("[%s %.0f ms at %d: %.1f]", name, long * 1000, at, far)) end
+			end end
+			table.insert(told, 1, string.format("%s %.1f to %.1f of %d, lifted %.2f", name, least, most, want, highest))
+			expect.truthy(most < want + 0.3 and least > want - 0.3, table.concat(told, " "))
+		end
+		return table.concat(told, "; ")
 	end)
 
 	t.test("legs: along a slanted wall it goes on at a good pace and keeps off it, and into a corner it does not squeeze", function()
