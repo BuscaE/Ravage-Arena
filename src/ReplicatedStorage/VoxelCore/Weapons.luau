@@ -14,6 +14,7 @@ export type DamageProfile = {
 	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
 	impact: Impact?, -- a blunt weapon's head: resolved by VoxelCore.Impact instead of per contact
 	stops: boolean?, -- the swing ends at the first body it hits instead of passing through
+	fells: boolean?, -- whoever is harmed by it and is no giant is thrown off their feet instead of staggered
 	-- Of a blade: square studs of flesh it goes through in one body whose flesh clings to it (Anatomy.clings), before it sticks.
 	-- Every voxel the edge touches counts with one of its faces. nil: nothing but armour ever holds it.
 	depth: number?,
@@ -39,8 +40,15 @@ export type Arc = {
 export type Thrust = { from: number, to: number }
 -- What reaches beyond the weapon when a blow comes down: everybody on the ground within `radius` of the point.
 export type Quake = { radius: number, stagger: number, shove: number, knockdown: boolean? }
--- A blow that takes hold of the first body it meets instead of harming it, carries it and throws it.
-export type Grab = { hold: number, throw: number, lift: number } -- seconds, studs/s away, studs/s up
+-- A blow that takes hold of the first body it meets instead of harming it. It turns by itself into another move of the same
+-- weapon, which carries the body through its windup and throws it (Locomotion.THROW).
+export type Grab = { into: string }
+-- A blow with the whole body, which runs or leaps straight ahead through its active window, whatever its legs want: studs, and
+-- how high its feet get. crash: seconds it staggers when something solid ends that. The boxes of such a move are in the frame of the
+-- body, from the ground between its feet, and not in that of a hand.
+export type Rush = { distance: number, lift: number, crash: number }
+-- opens: share of its active window at which the hand lets go. breaks: cubic studs cut out of the arm that open it before.
+export type Throws = { opens: number, breaks: number }
 -- A move that needs a full meter. Every number is tuned here and nowhere else.
 export type Wave = { kind: "Wave", speed: number, range: number, size: Vector3, targets: number }
 export type Dash = { kind: "Dash", distance: number } -- covered in the active window; untouchable exactly that long
@@ -65,7 +73,7 @@ export type Move = {
 	limb: string?, -- struck with this limb only (one of a pair of blades, a claw); nil: the hand that holds the weapon
 	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
-	thrust: Thrust?, quake: Quake?, grab: Grab?, ultimate: Ultimate?,
+	thrust: Thrust?, quake: Quake?, grab: Grab?, throws: Throws?, rush: Rush?, ultimate: Ultimate?,
 }
 export type Guard = {
 	raise: number, lower: number,
@@ -770,6 +778,16 @@ function Weapons.validate(w: Weapon)
 		assert(not m.limbs or (w.hands == 0 and #m.limbs >= 1), `{name}: limbs`)
 		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
 		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
+		if m.grab then
+			local into = w.moves[m.grab.into]
+			assert(into and into.throws, `{name}: turns into a move that throws nobody`)
+		elseif m.throws then
+			assert(m.throws.opens > 0 and m.throws.opens <= 1 and m.throws.breaks > 0, `{name}: throws`)
+			assert(not table.find(w.openers, key), `{name}: there is nobody in the hand yet`)
+		end
+		if m.rush then
+			assert(m.rush.distance > 0 and m.rush.lift >= 0 and m.rush.crash > 0 and m.boxes and not m.ultimate, `{name}: rush`)
+		end
 		local what = m.ultimate
 		if what then
 			assert(w.ultimate == key, `{name}: an ultimate that its weapon does not name`)

@@ -32,6 +32,7 @@ type Fields = {
 	footing: number, fall: number, falling: boolean, -- one leg: height of the ground stood on, speed of a fall
 	drift: Vector3, -- horizontal velocity kept while falling
 	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
+	hung: boolean, -- in somebody's hand: see hang
 	due: Vector3?, late: number, -- a ride: where it should have the capsule by now, and seconds since it ended
 }
 
@@ -62,7 +63,7 @@ local function bind(self: Mover): (BasePart?, Humanoid?)
 		self.state = Locomotion.new(Locomotion.yawOf(root.CFrame.LookVector, 0))
 		self.pushed, self.wish, self.drift = Vector3.zero, Vector3.zero, Vector3.zero
 		self.footing, self.fall, self.falling = root.Position.Y - ROOT_HEIGHT, 0, false
-		self.direct, self.due, self.late = false, nil, 0
+		self.direct, self.due, self.late, self.hung = false, nil, 0, false
 		humanoid.EvaluateStateMachine = true
 	end
 	return root, humanoid
@@ -97,10 +98,11 @@ local function carried(info: Self?): boolean
 	return info ~= nil and select(3, Locomotion.carried(info.action, info.actionT)) == true
 end
 
--- What is left of a travel next to the other living bodies, as for server fighters. A dash goes through them.
+-- What is left of a travel next to the other living bodies, as for server fighters. A dash goes through them, and so does whoever
+-- is thrown.
 local function apart(self: Mover, root: BasePart, move: Vector3, dt: number): Vector3
 	local info = self.provide()
-	if info and info.action and info.action.kind == "Attack" and carried(info) then
+	if info and info.action and info.action.kind ~= "Roll" and carried(info) then
 		return move
 	end
 	local planted = self.state.mode == "Hop" and self.state.stage ~= "Flight"
@@ -181,7 +183,7 @@ local function input(self: Mover, dt: number)
 	if camera then
 		self.face = Locomotion.yawOf(camera.CFrame.LookVector, self.state.yaw)
 	end
-	if driven(self) then
+	if self.hung or driven(self) then
 		return
 	end
 	dt = math.min(dt, LONGEST)
@@ -207,7 +209,13 @@ local function drive(self: Mover, dt: number)
 		return -- the engine sometimes sends an empty frame; 0 / 0 would lose the capsule for good
 	end
 	local root, humanoid = self.root, self.humanoid
-	if not root or not root.Parent or not humanoid or not driven(self) then
+	if not root or not root.Parent or not humanoid then
+		return
+	elseif self.hung then
+		root.AssemblyLinearVelocity = Vector3.yAxis * workspace.Gravity * (dt + PHYSICS) / 2 -- stays where it was put
+		root.AssemblyAngularVelocity = Vector3.zero
+		return
+	elseif not driven(self) then
 		return
 	end
 	if not self.direct then
@@ -270,7 +278,7 @@ function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ 
 	local self: Mover = setmetatable({
 		provide = provide, ignore = ignore, others = others, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false, due = nil, late = 0,
+		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false, hung = false, due = nil, late = 0,
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)
@@ -284,6 +292,24 @@ end
 -- A push ordered by the server (studs/s).
 function Mover.shove(self: Mover, velocity: Vector3)
 	self.pushed += velocity
+end
+
+-- The body hangs in somebody's hand: `frame` on the ground under it, its feet `air` above that. The capsule goes along, so that
+-- the camera does and a throw begins from there. nil: it is free.
+function Mover.hang(self: Mover, frame: CFrame?, air: number)
+	local root, humanoid = self.root, self.humanoid
+	if not frame or not root or not root.Parent or not humanoid then
+		self.hung = false
+		return
+	end
+	if not self.hung then
+		self.hung, self.direct, self.due = true, true, nil
+		humanoid.EvaluateStateMachine = false
+	end
+	self.state = Locomotion.new(Locomotion.yawOf(frame.LookVector, self.state.yaw))
+	self.state.air, self.pushed, self.drift = air, Vector3.zero, Vector3.zero
+	self.footing, self.fall, self.falling = frame.Position.Y, 0, false
+	root.CFrame = CFrame.new(frame.Position + Vector3.yAxis * (ROOT_HEIGHT + air)) * CFrame.Angles(0, self.state.yaw, 0)
 end
 
 -- Where a roll would go now: the direction the player asks to walk in, as Pose.Action.yaw; without one, backwards.

@@ -23,7 +23,7 @@ def _direction(rotation):
 
 
 def _faces():
-    """(corners, colour, glows, is floor) of every visible polygon, in world space."""
+    """(corners, colour, glows, casts no shadow) of every visible polygon, in world space."""
     override = bpy.context.view_layer.material_override
     out = []
     for ob in bpy.context.scene.objects:
@@ -47,7 +47,7 @@ def _faces():
                 colour = tint[polygon.loop_start][:3]
             else:
                 colour = material.diffuse_color[:3] if material else (0.5, 0.5, 0.5)
-            out.append((points[list(polygon.vertices)], colour, glows, ob.name.startswith("Review_Floor")))
+            out.append((points[list(polygon.vertices)], colour, glows, ob.name.startswith("Review_Floor") or bool(ob.get("dull"))))
     return out
 
 

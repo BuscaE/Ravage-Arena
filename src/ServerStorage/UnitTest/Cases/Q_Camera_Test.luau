@@ -9,7 +9,9 @@ return function(t)
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
 	local Veil = require(ReplicatedStorage.VoxelNet.Veil)
-	local ArenaPlan = require(game:GetService("ServerStorage").VoxelLab.ArenaPlan)
+	-- A ring like the Colosseum's: so many walls, each 20 wide, and studs from the middle to the face of one.
+	local SEGMENTS = 16
+	local INSIDE = 10 / math.tan(math.pi / SEGMENTS)
 	local FLAT, UP, DT = Vector3.new(1, 0, 1), Vector3.yAxis, 1 / 60
 	local STANDS = 3 -- studs from the ground to the middle of a body
 
@@ -19,8 +21,8 @@ return function(t)
 	end
 	local function ring()
 		table.clear(here.walls)
-		for k = 0, ArenaPlan.SEGMENTS - 1 do
-			table.insert(here.walls, { CFrame = ArenaPlan.segment(k) * CFrame.new(0, 12, 3.5), Size = Vector3.new(20.5, 24, 7) })
+		for k = 0, SEGMENTS - 1 do
+			table.insert(here.walls, { CFrame = CFrame.Angles(0, k * 2 * math.pi / SEGMENTS, 0) * CFrame.new(0, 12, INSIDE + 3.5), Size = Vector3.new(20.5, 24, 7) })
 		end
 		table.insert(here.walls, { CFrame = CFrame.new(0, -0.5, 0), Size = Vector3.new(160, 1, 160) })
 	end
@@ -72,7 +74,7 @@ return function(t)
 			for turn = 0, 67.5, 22.5 do -- the ring is the same four times
 				for _, off in { -50, 0, 50 } do -- does not look straight to the middle
 					local out = CFrame.Angles(0, math.rad(turn), 0)
-					local at = out * Vector3.new(0, STANDS, ArenaPlan.INSIDE - room)
+					local at = out * Vector3.new(0, STANDS, INSIDE - room)
 					local look = looking(turn + off, Shoulder.TILT)
 					local lens, pulled, field = settled(at, look)
 					local label = `{room} studs from the wall, {off} degrees off`
@@ -92,7 +94,7 @@ return function(t)
 					end
 					nearest = math.min(nearest, (lens.Position - at - UP * 2).Magnitude)
 					script = math.min(script, (pulled.Position - at - UP * 2).Magnitude)
-					expect.truthy((lens.Position * FLAT).Magnitude < ArenaPlan.INSIDE / math.cos(math.pi / 16) - 0.3, `{label}: the lens is in the arena`)
+					expect.truthy((lens.Position * FLAT).Magnitude < INSIDE / math.cos(math.pi / 16) - 0.3, `{label}: the lens is in the arena`)
 				end
 			end
 		end
@@ -105,7 +107,7 @@ return function(t)
 		local a = { shoulder = Shoulder.new(), zoom = 13 }
 		local last, most, turned = nil, 0, 0
 		for i = 1, 600 do -- backs up to the wall at 12 studs/s, stands, walks away
-			local z = if i < 300 then math.min(ArenaPlan.INSIDE - 1.2, 30 + i * 0.2) else math.max(30, ArenaPlan.INSIDE - 1.2 - (i - 300) * 0.2)
+			local z = if i < 300 then math.min(INSIDE - 1.2, 30 + i * 0.2) else math.max(30, INSIDE - 1.2 - (i - 300) * 0.2)
 			local at = Vector3.new(0, STANDS, z)
 			local lens = frame(a, at, looking(0, Shoulder.TILT))
 			if last then
@@ -117,10 +119,10 @@ return function(t)
 		expect.truthy(most < 0.45, `{most} studs in a frame`); expect.truthy(turned < 1.5, `{turned} degrees in a frame`)
 		-- a quick turn that puts the wall behind the player
 		a = { shoulder = Shoulder.new(), zoom = 13 }
-		local at = Vector3.new(0, STANDS, ArenaPlan.INSIDE - 1.5)
+		local at = Vector3.new(0, STANDS, INSIDE - 1.5)
 		for i = 1, 90 do
 			local lens = frame(a, at, looking(math.clamp((i - 30) * 12, 0, 180) + 180, Shoulder.TILT))
-			expect.truthy(lens.Position.Z < ArenaPlan.INSIDE - 0.2, `frame {i}: {ArenaPlan.INSIDE - lens.Position.Z} from the wall`)
+			expect.truthy(lens.Position.Z < INSIDE - 0.2, `frame {i}: {INSIDE - lens.Position.Z} from the wall`)
 		end
 		local lens = settled(at, looking(0, -15))
 		expect.truthy(lens.LookVector.Y > 0.2, "looks up")
@@ -223,5 +225,37 @@ return function(t)
 		expect.equal(coal.LocalTransparencyModifier, 0); expect.equal(flame.LocalTransparencyModifier, 0)
 		veil:own(near, 1); expect.near(near:GetChildren()[1].LocalTransparencyModifier, 0.5, 1e-6)
 		veil:own(near, -3); expect.equal(near:GetChildren()[1].LocalTransparencyModifier, 0)
+	end)
+
+	t.test("camera: an arena that is taken down in front of the lens is forgotten, and one that arrives in parts clears as a whole", function()
+		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
+		local folder, there = Instance.new("Folder"), {}
+		local function part(model, size, y)
+			local p = Instance.new("Part"); p.Size, p.CFrame, p.CanCollide, p.LocalTransparencyModifier = size, CFrame.new(0, y, 3), true, 0
+			p.Parent = model
+			return p
+		end
+		local pillar = Instance.new("Model"); pillar.Parent = folder
+		part(pillar, Vector3.new(9.6, 5, 1.6), 2.5)
+		there[1] = pillar
+		local veil = CombatVeil.new(function() return there end)
+		local lens, body = Vector3.new(0, 9, 12), Vector3.new(0, 3, 0)
+		local function run(n) for _ = 1, n do veil:frame(lens, body, nil, DT) end end
+		run(40)
+		expect.near(pillar:GetChildren()[1].LocalTransparencyModifier, Veil.CLEAR, 1e-6)
+		local late = part(pillar, Vector3.new(3, 1, 0.4), 5.5)
+		run(40)
+		expect.near(late.LocalTransparencyModifier, Veil.CLEAR, 1e-6, "what came later as well")
+		-- between two looks, and while the engine still names it
+		for _, named in { true, false } do
+			pillar:Destroy()
+			if not named then table.clear(there) end
+			run(40)
+			expect.equal(next(veil.pieces), nil); expect.equal(#veil.models, 0)
+			pillar = Instance.new("Model"); pillar.Parent = folder
+			part(pillar, Vector3.new(9.6, 5, 1.6), 2.5); there[1] = pillar
+			run(40); expect.truthy(veil.pieces[pillar], "and the next one is there")
+		end
+		folder:Destroy()
 	end)
 end

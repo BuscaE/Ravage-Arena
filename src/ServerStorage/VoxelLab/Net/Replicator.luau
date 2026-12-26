@@ -24,6 +24,7 @@ type Sent = {
 	growth: any, grown: Protocol.Growth?, -- the fighter's own record, and what was told of it
 	vitals: boolean, -- something was spent or earned since the owner was told
 	side: string?, safe: boolean, elite: boolean,
+	held: Protocol.Held?,
 	loadout: string?, -- what the owner was last told it carries
 }
 type Fields = {
@@ -116,7 +117,7 @@ local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 		occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {}, missing = missingLimbs(f), alive = alive(f),
 		weapon = s.weapon, hand = s.hand, motion = motion(f),
 		time = now, startTime = now - (s.actionT or 0), action = s.action, grown = sent.grown,
-		side = sent.side, safe = sent.safe, elite = sent.elite,
+		side = sent.side, safe = sent.safe, elite = sent.elite, held = sent.held,
 	}
 end
 
@@ -139,7 +140,7 @@ function Replicator.spawned(self: Replicator, f: any)
 		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
 		occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), action = s.action, flinch = s.flinch, supports = s.supports,
 		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand, growth = nil, grown = nil, vitals = true, loadout = nil,
-		side = f.side, safe = f.safe == true, elite = f.elite == true,
+		side = f.side, safe = f.safe == true, elite = f.elite == true, held = f.character.held,
 	}
 	table.insert(self.fighters, sent)
 	broadcast(self, snapshot(self, sent))
@@ -371,6 +372,13 @@ function Replicator.flush(self: Replicator)
 		if s.weapon ~= sent.weapon or s.hand ~= sent.hand then
 			sent.weapon, sent.hand = s.weapon, s.hand
 			broadcast(self, { type = "equipped", id = f.id, stamp = stamp, by = by, weapon = s.weapon, hand = s.hand })
+		end
+		-- the character knows it at once; its state (now.held) only from its next step on, and by then it may fly
+		local held: Protocol.Held? = f.character.held
+		if held ~= sent.held then
+			local whose = ((held or sent.held) :: Protocol.Held).by
+			sent.held = held
+			broadcast(self, { type = "held", id = f.id, stamp = Protocol.stamp(now), by = whose, held = held })
 		end
 		-- Actions are never mutated (a change is a clone), so identity is enough.
 		if s.action ~= sent.action then

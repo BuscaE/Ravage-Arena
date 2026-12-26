@@ -2,89 +2,10 @@
 return function(t)
 	local expect = t.expect
 	local Lab = game:GetService("ServerStorage").VoxelLab
-	local Acts = require(Lab.Encounters.Acts)
 	local Encounters = require(Lab.Encounters.Encounters)
 	local Gates = require(Lab.Encounters.Gates)
 	local Places = require(Lab.Encounters.Places)
 	local DT = 1 / 30
-
-	local function only(...)
-		local there = {}
-		for _, kind in { ... } do there[kind] = true end
-		return function(kind) return there[kind] == true end
-	end
-	local function named(fights)
-		local out = {}
-		for _, f in fights do table.insert(out, table.concat(f.kinds, "+") .. (if f.boss then "!" else "")) end
-		return table.concat(out, " ")
-	end
-
-	t.test("acts: what does not exist yet is left out, and the waves grow with what does", function()
-		expect.equal(#Acts.fights(Acts.LIST, only()), 0)
-		expect.equal(named(Acts.fights(Acts.LIST, only("Raider"))), "Raider Raider", "the second act has none")
-		local two = Acts.fights(Acts.LIST, only("Raider", "Brute"))
-		expect.equal(named({ two[1], two[2] }), "Raider Brute!")
-		-- the first set
-		local first = {}
-		for _, f in Acts.fights(Acts.LIST, only("Gladiator", "Raider", "Assassin", "Brute")) do if f.act == 1 then table.insert(first, f) end end
-		expect.equal(named(first), "Gladiator Raider Gladiator+Raider Assassin Raider+Assassin Brute!")
-		for i, f in first do expect.equal(f.wave, i); expect.equal(f.waves, 6) end
-		-- all of them: every act ends with its monster, nothing is left out
-		local all = Acts.fights(Acts.LIST, function() return true end)
-		local bosses = {}
-		for _, f in all do if f.boss then table.insert(bosses, f.kinds[1]) end end
-		expect.equal(table.concat(bosses, " "), "Ravager Stalker Colossus")
-		expect.equal(#all, 17)
-		-- never the same twice running within an act, whatever is missing
-		local kinds = Acts.kinds(Acts.LIST)
-		for mask = 0, 2 ^ #kinds - 1 do
-			local fights = Acts.fights(Acts.LIST, function(kind) return bit32.extract(mask, (table.find(kinds, kind) :: number) - 1) == 1 end)
-			for i, f in fights do
-				local before = fights[i - 1]
-				if #f.kinds == 0 or (before and before.act == f.act and table.concat(before.kinds) == table.concat(f.kinds)) then error(`mask {mask}: {named(fights)}`) end
-			end
-		end
-	end)
-
-	t.test("acts: the first opponent comes alone, and whoever is new comes before they come with others", function()
-		local met, fights = {}, Acts.fights(Acts.LIST, function() return true end)
-		expect.equal(table.concat(fights[1].kinds), "Gladiator")
-		for _, f in fights do
-			local new = {}
-			for _, kind in f.kinds do if not met[kind] then met[kind] = true; table.insert(new, kind) end end
-			expect.truthy(#new <= 1, `{f.title} {f.wave}: {table.concat(new, " and ")} are both new`)
-			expect.truthy(#new == 0 or #f.kinds == 1, `{f.title} {f.wave}: {new[1]} is new and does not come alone`)
-		end
-	end)
-
-	t.test("acts: more players meet more opponents, but never two of a great one", function()
-		local fights = Acts.fights(Acts.LIST, function() return true end)
-		local counts, great = {}, {}
-		for players = 1, 6 do
-			counts[players] = #Acts.muster(fights[1], players, 0)
-			local monsters, all = 0, Acts.muster(fights[6], players, 0)
-			for _, kind in all do if kind == "Ravager" then monsters += 1 end end
-			expect.equal(monsters, 1); expect.equal(all[1], "Ravager")
-			great[players] = #all
-			if players > 1 then expect.truthy(counts[players] >= counts[players - 1] and great[players] >= great[players - 1]) end
-		end
-		expect.equal(counts[1], 1); expect.equal(counts[2], 2); expect.equal(counts[6], 5); expect.equal(great[2], 1); expect.equal(great[6], 2)
-		expect.equal(#Acts.muster(fights[3], 1, 0), 2); expect.equal(#Acts.muster(fights[3], 1, 1), 3); expect.equal(#Acts.muster(fights[3], 1, 99), 2 + Acts.ROUNDS)
-		return `players 1 to 6: {table.concat(counts, " ")} opponents in a wave of one, {table.concat(great, " ")} with a monster`
-	end)
-
-	t.test("acts: as a source they give a fight for every wave, the same one each time it is asked", function()
-		local source = Acts.source(only("Gladiator", "Raider", "Assassin", "Brute"))
-		local seen = {}
-		for wave = 1, 60 do
-			local a, b = source(wave, 2), source(wave, 2)
-			expect.equal(a.wave, wave); expect.truthy(#a.comers > 0 and a.entrances >= 1 and a.together == Acts.TOGETHER)
-			expect.equal(#a.comers, #b.comers); expect.equal(a.last, a.boss)
-			seen[a.title] = true
-		end
-		expect.truthy(#source(1, 1).comers < #source(19, 1).comers, "harder when they come round again")
-		expect.truthy(seen)
-	end)
 
 	-- A game whose fighters are only marks on paper. fights: what comes, wave by wave: { { "Raider", ... }, boss =, last = }.
 	local function paper(fights, breath)
@@ -102,7 +23,7 @@ return function(t)
 			stands = function(o) return o.stands end,
 			leave = function(o) o.stands = false; local i = table.find(G.there, o); if i then table.remove(G.there, i) end end,
 			players = function() return G.players, G.alive end,
-			mend = function() G.mended += 1 end, clean = function() G.cleaned += 1 end,
+			mend = function() G.mended += 1 end, clean = function() G.cleaned += 1 end, ended = function() G.ended = G.state.phase end,
 			mood = function(o) return o.mood end,
 			bring = function(o) G.io.leave(o); local new = G.io.enter(o); new.brought = (o.brought or 0) + 1; new.mood = o.mood; return new end,
 			report = function(o, what) table.insert(G.reports, what) end,
@@ -122,7 +43,8 @@ return function(t)
 		G.run(0.1); expect.equal(G.state.phase, "Breath"); expect.equal(#G.there, 0); expect.near(G.state.seconds, Encounters.FIRST, 0.01)
 		G.run(Encounters.FIRST); expect.equal(G.state.phase, "Fight"); expect.equal(#G.there, 1); expect.equal(G.there[1].kind, "Raider"); expect.equal(G.state.left, 1)
 		G.run(30); expect.equal(G.state.phase, "Fight", "as long as it takes")
-		G.strike(); G.run(0.1); expect.equal(G.state.phase, "Won"); expect.equal(G.state.left, 0); expect.equal(#G.there, 1, "the body still lies there")
+		expect.equal(G.ended, nil)
+		G.strike(); G.run(0.1); expect.equal(G.state.phase, "Won"); expect.equal(G.ended, "Fight"); expect.equal(G.state.left, 0); expect.equal(#G.there, 1, "the body still lies there")
 		local mended = G.mended
 		G.run(Encounters.WON); expect.equal(G.state.phase, "Breath"); expect.equal(#G.there, 0); expect.equal(G.mended, mended + 1); expect.equal(G.state.fight.boss, true)
 		expect.equal(G.state.fight.comers[1].kind, "Brute", "who comes next is known"); expect.near(G.state.seconds, Encounters.BREATH, 0.01)
@@ -398,7 +320,6 @@ return function(t)
 	t.test("encounters: a real wave in a real arena, from the first step to a clean floor", function()
 		local Arena = require(Lab.Arena)
 		local Director = require(Lab.AI.Director)
-		local Archetypes = require(Lab.AI.Archetypes)
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local arena = Arena.new(folder, { looseCubes = false })
 		local player = arena:spawn({ kitName = "Player", frame = CFrame.new(0, 0, 0), weapon = "Longsword" })
@@ -407,11 +328,11 @@ return function(t)
 		local places = Places.ring(CFrame.new(), 24, 8)
 		local function at(f) return f.character.now.frame.Position end
 		local game_ = Encounters.new({
-			next = Acts.source(function(kind) return Archetypes[kind] ~= nil end),
+			next = require(Lab.Modes.Waves).new("Normal", 7),
 			enter = function(comer)
 				local others = {}
 				for _, f in arena.fighters do if f ~= player then table.insert(others, at(f)) end end
-				return director:add({ kind = comer.kind, frame = Places.choose(places, { at(player) }, others) })
+				return director:add({ kind = comer.kind, skill = comer.skill, personality = comer.personality, frame = Places.choose(places, { at(player) }, others) })
 			end,
 			stands = function(o) return o.fighter ~= nil and o.fighter.status.alive end,
 			leave = function(o) director:remove(o) end,

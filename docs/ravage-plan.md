@@ -32,10 +32,11 @@ unless a line here says otherwise. State of the work: `ravage-progress.md`.
 ## Contracts
 Types are in `Pose.luau` and `Weapons.luau` already. Change a contract only through the lead.
 
-**Actions.** `Attack`, `Guard`, `Stagger`, `Roll`, `Held`, `Death`. A stagger's `move` names its cause: `LimbLost`, `WeaponLost`, `Feint`,
-`Draw`, `Parried`, `Knockdown`, `ArmorBreak`, nil for a plain blow. Knocked down is a stagger with a prone pose: 1.3 s, may be hit, cannot act.
+**Actions.** `Attack`, `Guard`, `Stagger`, `Roll`, `Death`. A stagger's `move` names its cause: `LimbLost`, `WeaponLost`, `Feint`,
+`Draw`, `Parried`, `Knockdown`, `ArmorBreak`, `Thrown`, `Dropped`, nil for a plain blow. Knocked down is a stagger with a prone pose: 1.3 s, may be hit, cannot act.
 A roll: 0.55 s, travel 7 studs, evades from 0.06 to 0.30 s; the curve is one pure function `Locomotion.roll(t)` used by client, guard and
 server. Evading means: no weapon contact counts, if the body was evading in the attacker's view or in its own (as with a guard).
+Being held is no action but `State.held = { by, limb, at }`: whoever hangs in a hand may still strike, and an action would have to end for that.
 A stagger is divided by `kit.weight`; below 0.12 s there is none. A lost limb staggers everybody.
 
 **Vitals** (`VoxelCore/Vitals.luau`, pure): stamina and meters of one fighter. `max 100, roll 30, regen 22/s after 0.7 s without use`; hooks for
@@ -55,7 +56,7 @@ do not count as flesh for limbs and charge nothing.
 
 **Depth and density: why a monster is not cut in two.** Two numbers of an anatomy, nil for everybody of a man's size, whom every blade goes through as
 before. `clings`: a cut sticks after `DamageProfile.depth / clings` square studs of flesh in that body (voxels touched x one face), its swing ends there
-like at armour, and the impact is told as `Stuck`. `dense`: a blunt blow crushes and cracks that much less of it. `depth` belongs to the weapon
+like at armour, and the impact is told as `Stuck`. `dense`, by bone: each voxel there takes that many times its share of a blunt blow (the Colossus: trunk 3, core 10, legs 1). `depth` belongs to the weapon
 (longsword 4, katana and gladius 3.6, twin blades 2.4, spear 3 to 4, cleaver 7); ultimates have none, nothing holds them. One number per weapon alone
 would not do: among men a Chop touches up to 14 square studs and a cleaver 24, and the waist of a Ravager has 11.
 Measured, blows in a row until dead: longsword Slash at a Ravager 4 to 9 (7 on average, it was 1 to 2), hammer Swing 1 to 6 (3).
@@ -79,7 +80,7 @@ Limb names of monsters: Ravager as bipeds; Stalker `FrontLeftLeg, FrontRightLeg,
 
 Clip names stay `<Weapon>_<Move>`; new sets start as `Library.LIKE` of the nearest existing one so that the game always loads.
 
-**Protocol** is version 6 (impacts, vitals, pieces drawn by the client until the engine has them, rides along a server path with the look of the fighter, sides). It goes up again with `held`. `MOVES` is append only.
+**Protocol** is version 6 (impacts, vitals, pieces drawn by the client until the engine has them, rides along a server path with the look of the fighter, sides, who holds whom). `MOVES` is append only.
 
 ## The roster, and what each one asks of the player
 | fighter | the question it asks | the answer |

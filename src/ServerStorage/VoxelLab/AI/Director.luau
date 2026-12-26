@@ -7,11 +7,14 @@
 -- Between two of them there is time for an answer. Whose turn it is goes by who has waited longest, and to whom the target
 -- is not looking if that is what they live by. A turn that leads to nothing is lost.
 
+local CombatState = require(game:GetService("ReplicatedStorage").VoxelCore.CombatState)
 local Obstacles = require(script.Parent.Parent.Obstacles)
 local Legs = require(script.Parent.Parent.Legs)
 local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Brain = require(script.Parent.Brain)
+local Ground = require(script.Parent.Ground)
+local Mind = require(script.Parent.Mind)
 local Perception = require(script.Parent.Perception)
 local Skill = require(script.Parent.Skill)
 
@@ -23,6 +26,8 @@ export type Options = {
 	-- The place it all happens in, if there is more to it than a floor:
 	within: ((Vector3) -> boolean)?, -- nobody walks out of it of their own will
 	through: ((fighter: any) -> { Instance })?, -- what this one breaks instead of walking round it
+	danger: ((position: Vector3, radius: number, seconds: number) -> Mind.Danger?)?, -- what the ground does there within so many seconds
+	guide: ((fighter: any, wish: Vector3, to: Vector3, now: number) -> Vector3)?, -- the way round walls and up ramps, for a wish to go there
 	rouse: boolean?, -- whoever has lost all targets hears where the nearest one is
 	onRequest: ((fighter: any, intent: any, ok: boolean, why: string?) -> ())?,
 }
@@ -49,8 +54,10 @@ export type Opponent = {
 	spawn: Spawn, fighter: any?, brain: Brain.Brain?, legs: Legs.Legs?,
 	nextThink: number, again: number?, -- respawn due, or removal of the body
 	turnAt: number, -- when it last had a turn, or lost one
-	struckAt: number, -- when it last was seen striking during its turn
+	struckAt: number, -- when it last was seen striking during its turn, or got it
+	struck: boolean, -- it has struck in this turn
 	entrance: Entrance?, -- not through it yet
+	out: { way: Vector3, from: Vector3?, by: number }?, -- comes out of its gate: which way, where the threshold was, until when at most
 	hurry: number?, -- on the run to its target; the voxels it had when it set out
 	alone: number, -- since when it has known of nobody
 }
@@ -63,10 +70,15 @@ local THINK, IDLE = 1 / 20, 1 / 5
 local NEAR = 24 -- studs from which on it thinks quickly
 local GAP = 0.4 -- seconds between the end of one opponent's last blow and the next one going in
 local HOLD = 3.5 -- seconds a turn lasts without a blow
+local GRACE = 0.5 -- seconds for which it is kept for somebody who is not ready just now
 local FRESH = 0.12 -- so long somebody who asked for the turn counts as asking
 local WAITED, UNSEEN = 30, 3 -- most seconds of waiting that count, and what a flanker's blind side is worth in them
 local ARC, APART = math.rad(150), math.rad(70) -- the part of the circle in front of a target that is shared, and the most that one takes
-local GREETED = 10 -- studs at which somebody in its way is dealt with in the gate
+local GREETED = 10 -- studs at which somebody in its way is noticed in the gate
+-- Studs from the threshold before it stays anywhere: nobody fights in a gateway who can help it. A man lets himself be
+-- stopped by whoever stands within reach; a body of at least LARGE comes out whatever is done to it.
+local OUT, FAR_OUT, REACH, LARGE = 9, 15, 6.5, 1.5
+local OUT_BY = 8 -- seconds after which it has been stopped after all
 local ROOM = 1.5 -- studs between it and its target that no way round has to look into
 local RUN, SLOWEST = 1.5, 1.25 -- times its own speed for whoever hurries, and what even the slow ones manage: times full speed
 local ARRIVED = 25 -- studs from its target at which it stops running and does things its own way
@@ -76,7 +88,7 @@ local LINGER = 8 -- a dead body stays this long when nothing respawns
 
 type Fields = {
 	arena: any, options: Options, seed: number, clock: number, opponents: { Opponent }, spawned: number,
-	turns: { [any]: { [any]: boolean } }, -- target -> who is going for it
+	turns: { [any]: { [any]: number } }, -- target -> who is going for it, and when they last asked to go on
 	freed: { [any]: number }, -- target -> when somebody last gave up its turn
 	wants: { [any]: { [any]: number } }, -- target -> who asked for a turn, and when
 	sweepAt: number,
@@ -110,14 +122,18 @@ local function placeOf(self: Director, fighter: any): Opponent?
 	return nil
 end
 
-local function release(self: Director, fighter: any)
+-- Whoever had a turn waits for the next one from the start. A turn that was given back before a blow could come of it, because
+-- the other turned round or had to be guarded against, costs only half of the waiting. pausing: it would give the turn back
+-- now, but may be ready again in a moment.
+local function release(self: Director, fighter: any, pausing: boolean?)
 	for target, holders in self.turns do
-		if holders[fighter] then
+		local at = holders[fighter]
+		if at and not (pausing and self.clock - at < GRACE) then
 			holders[fighter] = nil :: any
 			self.freed[target] = self.clock
 			local o = placeOf(self, fighter)
 			if o then
-				o.turnAt = self.clock
+				o.turnAt = if o.struck or self.clock - o.struckAt > HOLD then self.clock else (o.turnAt + self.clock) / 2
 			end
 		end
 	end
@@ -163,11 +179,12 @@ local function claim(self: Director, fighter: any, target: any): boolean
 		elseif holders[fighter] then
 			local action = fighter.machine.action
 			if action and action.kind == "Attack" then
-				o.struckAt = self.clock
+				o.struckAt, o.struck = self.clock, true
 			elseif self.clock - o.struckAt > HOLD then
 				release(self, fighter)
 				return false
 			end
+			holders[fighter] = self.clock
 			return true
 		end
 		local wants = self.wants[target] or {}
@@ -185,6 +202,7 @@ local function claim(self: Director, fighter: any, target: any): boolean
 		end
 	end
 	if holders[fighter] then
+		holders[fighter] = self.clock
 		return true
 	end
 	local count = 0
@@ -199,8 +217,8 @@ local function claim(self: Director, fighter: any, target: any): boolean
 		return false
 	end
 	release(self, fighter)
-	holders[fighter] = true
-	o.struckAt = self.clock
+	holders[fighter] = self.clock
+	o.struckAt, o.struck = self.clock, false
 	return true
 end
 
@@ -248,6 +266,15 @@ local function legsFor(self: Director, fighter: any): Legs.Legs
 	})
 end
 
+-- May it fight that one? Nobody goes for whom his blows would only go past.
+local function wants(self: Director, fighter: any, other: any): boolean
+	if CombatState.spares(fighter, other) then
+		return false
+	end
+	local isTarget = self.options.isTarget
+	return if isTarget then isTarget(other) else not self:owns(other)
+end
+
 local function enter(self: Director, o: Opponent)
 	local archetype = Skill.at(assert(Archetypes[o.spawn.kind], `there is no archetype {o.spawn.kind}`), o.spawn.skill or Skill.AVERAGE, o.spawn.elite)
 	local arena = self.arena
@@ -263,6 +290,7 @@ local function enter(self: Director, o: Opponent)
 	o.nextThink = self.clock + (self.spawned % 4) * THINK / 4
 	o.turnAt, o.struckAt = self.clock, self.clock
 	o.entrance, o.alone = o.spawn.entrance, -math.huge
+	o.out = if o.entrance then { way = ((o.entrance.to - o.spawn.frame.Position) * Vector3.new(1, 0, 1)).Unit, from = nil, by = math.huge } else nil
 	o.hurry = if o.entrance and o.entrance.runs then fighter.character.structure.grid.count else nil
 	o.brain = Brain.new(fighter, archetype, Random.new(self.seed * 7919 + self.spawned), {
 		request = function(intent: any): (boolean, string?)
@@ -281,8 +309,8 @@ local function enter(self: Director, o: Opponent)
 		claim = function(target: any): boolean
 			return claim(self, fighter, target)
 		end,
-		release = function()
-			release(self, fighter)
+		release = function(pausing: boolean?)
+			release(self, fighter, pausing)
 		end,
 		crowded = function(target: any): boolean
 			return crowded(self, fighter, target)
@@ -293,7 +321,7 @@ local function enter(self: Director, o: Opponent)
 		targets = function(): { any }
 			local list = {}
 			for _, f in arena.fighters do
-				local wanted = if self.options.isTarget then (self.options.isTarget :: (any) -> boolean)(f) else not self:owns(f)
+				local wanted = wants(self, fighter, f)
 				if f ~= fighter and wanted and f.character.active then
 					table.insert(list, f)
 				end
@@ -312,6 +340,10 @@ local function enter(self: Director, o: Opponent)
 		drops = function(): { any }
 			return arena.world.drops
 		end,
+		danger = self.options.danger,
+		guide = if self.options.guide then function(wish: Vector3, to: Vector3): Vector3
+			return (self.options.guide :: any)(fighter, wish, to, self.clock)
+		end else nil,
 	}, o.spawn.personality, o.spawn.adapts or archetype.adapts)
 end
 
@@ -328,7 +360,7 @@ end
 
 -- A lasting place for one opponent; it is there at once and, with `respawn`, comes back after dying.
 function Director.add(self: Director, spawn: Spawn): Opponent
-	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, entrance = nil, hurry = nil, alone = 0 }
+	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, struck = false, entrance = nil, out = nil, hurry = nil, alone = 0 }
 	table.insert(self.opponents, o)
 	enter(self, o)
 	return o
@@ -404,7 +436,7 @@ local function nearest(self: Director, fighter: any): (any?, number)
 	local best, least = nil, math.huge
 	for _, f in self.arena.fighters do
 		if f ~= fighter and f.status.alive and f.character.active then
-			local wanted = if self.options.isTarget then (self.options.isTarget :: (any) -> boolean)(f) else not self:owns(f)
+			local wanted = wants(self, fighter, f)
 			local away = (f.character.now.frame.Position - fighter.character.now.frame.Position).Magnitude
 			if wanted and away < least then
 				best, least = f, away
@@ -426,8 +458,11 @@ local function entering(self: Director, o: Opponent): boolean
 	end
 	local at = fighter.character.now.frame.Position
 	if entrance.inside(at) then
-		o.entrance = nil;
-		(o.brain :: any).post = at -- where it strolls about when it has nobody
+		o.entrance = nil
+		if o.out then
+			o.out.from, o.out.by = at, self.clock + OUT_BY
+		end
+		;(o.brain :: any).post = at -- where it strolls about when it has nobody
 		return false
 	end
 	local passes = entrance.passes()
@@ -458,7 +493,33 @@ local function hurrying(self: Director, o: Opponent): boolean
 		return false
 	end
 	local way = (target.character.now.frame.Position - fighter.character.now.frame.Position) * Vector3.new(1, 0, 1)
-	;(o.legs :: Legs.Legs):steer(way.Unit, math.atan2(-way.X, -way.Z), away - ROOM, paceOf(o))
+	local brain = o.brain :: Brain.Brain
+	local guide = brain.io.guide
+	brain.move = if guide then guide(way.Unit, target.character.now.frame.Position) else way.Unit
+	Ground.heed(brain, self.clock) -- whoever runs looks where they run
+	;(o.legs :: Legs.Legs):steer(brain.move, math.atan2(-way.X, -way.Z), away - ROOM, paceOf(o))
+	return true
+end
+
+-- In the gate and just out of it: goes on into the open, whoever is about. It looks at them, strikes and guards as it likes.
+local function emerging(self: Director, o: Opponent, facing: Vector3): boolean
+	local out, fighter = o.out, o.fighter
+	if not out then
+		return false
+	end
+	local at = fighter.character.now.frame.Position
+	local large = (fighter.character.kit.radius or 0) >= LARGE
+	if (out.from and (at - out.from):Dot(out.way) >= (if large then FAR_OUT else OUT)) or self.clock > out.by then
+		o.out = nil
+		return false
+	end
+	local action = fighter.machine.action
+	local _, away = nearest(self, fighter)
+	if (action and action.kind ~= "Guard") or (not large and away < REACH) then
+		return false
+	end
+	local face = if away < GREETED then facing else out.way
+	;(o.legs :: Legs.Legs):steer(out.way, math.atan2(-face.X, -face.Z), nil, if o.hurry then paceOf(o) else nil)
 	return true
 end
 
@@ -523,7 +584,7 @@ function Director.step(self: Director, dt: number)
 		end
 		brain:react(now)
 		local move, facing = brain:steer(dt)
-		if hurrying(self, o) then
+		if hurrying(self, o) or emerging(self, o, facing) then
 			continue
 		end
 		local target = brain.target

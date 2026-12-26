@@ -65,12 +65,23 @@ function MovementGuard.new(position: Vector3, now: number): MovementGuard
 	} :: Fields, MovementGuard)
 end
 
+local function finite(v: number): boolean
+	return v == v and math.abs(v) <= MovementGuard.LIMIT
+end
+
 -- The server moved the capsule itself (spawn, teleport).
 function MovementGuard.reset(self: MovementGuard, position: Vector3, now: number)
 	self.position, self.at, self.bank, self.strikes = position, now, MovementGuard.MARGIN, 0
 	self.shoveStuds, self.shoveUntil = 0, 0
 	self.footing, self.airtime, self.grounded, self.crawl = position.Y, 0, true, MovementGuard.CRAWL_MARGIN
 	self.still, self.ride = 0, nil
+end
+
+-- Takes the capsule for where it is, whatever way it came: it goes after a body that something else moves.
+function MovementGuard.trust(self: MovementGuard, position: Vector3, now: number)
+	if finite(position.X) and finite(position.Y) and finite(position.Z) then
+		self:reset(position, now)
+	end
 end
 
 -- The server ordered the client to be pushed at this speed (studs/s).
@@ -89,10 +100,6 @@ function MovementGuard.grant(self: MovementGuard, id: number, studs: number, sec
 	if not ride or ride.id ~= id then
 		self.ride = { id = id, studs = studs, spare = MovementGuard.RIDE_MARGIN, ends = now + seconds }
 	end
-end
-
-local function finite(v: number): boolean
-	return v == v and math.abs(v) <= MovementGuard.LIMIT
 end
 
 -- motion: whether the body is down to one leg, and how high its foot is above the ground (math.huge over a void).

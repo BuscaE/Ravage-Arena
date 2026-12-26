@@ -1,0 +1,91 @@
+--!strict
+-- Which arena a match is played in, and how it is laid out this time: asks Arenas/Rotation and Arenas/Configure for something
+-- that has not been played lately and that suits the mode, the wave and those who will come. Pure; remembers what was played on
+-- this server.
+
+local Lab = script.Parent.Parent
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Kit = require(ReplicatedStorage.VoxelCore.Kit)
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
+local Archetypes = require(Lab.AI.Archetypes)
+local Configure = require(Lab.Arenas.Configure)
+local Rotation = require(Lab.Arenas.Rotation)
+local Schema = require(Lab.Arenas.Schema)
+local Encounters = require(Lab.Encounters.Encounters)
+local Difficulty = require(script.Parent.Difficulty)
+
+type Fields = { arenas: { Schema.Definition }, history: { Schema.Played }, random: Random }
+
+local Venue = {}
+Venue.__index = Venue
+export type Venue = typeof(setmetatable({} :: Fields, Venue))
+
+-- All there are. A new arena is one line here.
+Venue.ARENAS = { require(Lab.Arenas.Colosseum) } :: { Schema.Definition }
+
+local MAN = 1 -- Kit.radius of a player
+local RISK = { 0.3, 0.9 } -- how dangerous the ground is where players fight each other
+local WARY = 0.4 -- the same for two who want it in their duel
+
+function Venue.new(seed: number, arenas: { Schema.Definition }?): Venue
+	return setmetatable({ arenas = arenas or Venue.ARENAS, history = {}, random = Random.new(seed) } :: Fields, Venue)
+end
+
+function Venue.titled(self: Venue, name: string): string
+	for _, d in self.arenas do
+		if d.name == name then
+			return d.title
+		end
+	end
+	return name
+end
+
+-- To vote for. With a single one there is nothing to vote about. Which layout it will be is nobody's business.
+function Venue.choices(self: Venue): { SessionModel.Choice }
+	local out: { SessionModel.Choice } = {}
+	for i, d in if #self.arenas > 1 then self.arenas else {} do
+		out[i] = { arena = d.name, title = d.title, votes = 0 }
+	end
+	return out
+end
+
+-- What an arena must be like for the waves that will be fought in it, from this one on.
+function Venue.wish(match: SessionModel.Match, wave: number, source: Encounters.Source?, random: Random): Schema.Wish
+	if match.mode == "Duel" then
+		return { danger = if match.hazards then WARY else 0, entrances = 1, largest = MAN, duel = true }
+	elseif match.mode ~= "Endless" or not source then
+		return { danger = random:NextNumber(RISK[1], RISK[2]), entrances = 1, largest = MAN }
+	end
+	local profile = Difficulty.all[match.difficulty]
+	local most = (SessionModel.mode(match.mode) :: SessionModel.ModeInfo).most
+	local wish: Schema.Wish = { danger = profile.danger(wave), entrances = 1, largest = MAN }
+	for w = wave, wave + profile.rotate - 1 do
+		local fight = source(w, most) -- as many as may join yet
+		wish.entrances = math.max(wish.entrances, fight.entrances)
+		for _, comer in fight.comers do
+			wish.largest = math.max(wish.largest, Kit.get(Archetypes[comer.kind].kit).radius or MAN)
+		end
+		if fight.last then
+			break
+		end
+	end
+	return wish
+end
+
+-- arena: the one that was voted for. breathe: may yield; the choice takes up to a third of a second.
+function Venue.pick(self: Venue, match: SessionModel.Match, wave: number, source: Encounters.Source?, arena: string?, breathe: (() -> ())?): Schema.Configuration
+	local definition: Schema.Definition? = nil
+	for _, d in self.arenas do
+		definition = if d.name == arena then d else definition
+	end
+	local seed = self.random:NextInteger(1, 1e6)
+	local chosen = definition or Rotation.next(self.arenas, seed, self.history)
+	local configuration, report = Configure.pick(chosen, seed, self.history, Venue.wish(match, wave, source, self.random), { breathe = breathe })
+	if report.plain then
+		warn(`[Venue] {chosen.name}, seed {seed}: nothing drawn has passed, {configuration.layout} as it was drawn by hand`)
+	end
+	self.history = Rotation.note(self.history, configuration)
+	return configuration
+end
+
+return Venue

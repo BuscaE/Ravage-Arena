@@ -39,6 +39,7 @@ export type Io = {
 	-- With gates: `call` comes CALL seconds before a fight, those who come first enter right after it, and `begin` lets them out.
 	call: ((fight: Fight) -> ())?,
 	begin: ((fight: Fight) -> ())?,
+	ended: (() -> ())?, -- the fight is over, won or lost; its end is still being looked at
 	-- Without these nobody is ever taken for lost.
 	mood: ((opponent: any) -> Mood)?, -- Busy: in the fight. Chasing: after somebody who keeps running. Lost: neither
 	bring: ((opponent: any) -> any)?, -- it comes in again by another way
@@ -60,7 +61,7 @@ export type Encounters = typeof(setmetatable({} :: Fields, Encounters))
 
 Encounters.BREATH = 8 -- seconds between two fights, unless the difficulty says otherwise
 Encounters.FIRST = 5 -- before the very first
-Encounters.WON, Encounters.LOST, Encounters.ACT = 3, 4, 7 -- seconds an end is left to be seen; ACT: that of a great opponent
+Encounters.WON, Encounters.LOST, Encounters.GREAT = 3, 4, 7 -- seconds an end is left to be seen; GREAT: that of a great opponent
 Encounters.ENTRY = 0.9 -- seconds between two who enter
 Encounters.CALL = 3 -- seconds before a fight at which its gates are called
 Encounters.MOVE = 5 -- seconds that a change of the arena is shown at least
@@ -180,9 +181,15 @@ local function fight(self: Encounters, alive: number, dt: number)
 		self.left = left
 		tell(self)
 	end
+	if left > 0 and alive > 0 then
+		return
+	end
+	if self.io.ended then
+		self.io.ended()
+	end
 	if left == 0 then -- also when both fall together: the last blow counts
-		enter(self, "Won", if self.fight.boss then Encounters.ACT else Encounters.WON)
-	elseif alive == 0 then
+		enter(self, "Won", if self.fight.boss then Encounters.GREAT else Encounters.WON)
+	else
 		enter(self, "Lost", Encounters.LOST)
 	end
 end
