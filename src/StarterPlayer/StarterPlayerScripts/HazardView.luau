@@ -36,6 +36,19 @@ local EVENTS: { [string]: { [string]: Event } } = {
 			dust = { places = 6, count = 14, high = 0.6 }, ring = 1,
 		},
 	},
+	FallingStone = {
+		Warning = { voices = { { name = "crush", volume = 0.45, speed = 0.6 } }, dust = { places = 3, count = 6, high = 12 } }, -- grit comes first
+		Activation = { voices = { { name = "swing", volume = 0.8, speed = 0.45 } } },
+		Strike = {
+			voices = { { name = "quake", volume = 0.9, speed = 1.1 }, { name = "crush", volume = 1, speed = 0.6 } },
+			dust = { places = 5, count = 12, high = 0.5 }, ring = 1.3,
+		},
+	},
+	RingGate = {
+		Warning = { voices = { { name = "clash", volume = 0.4, speed = 0.5 } } },
+		Activation = { voices = { { name = "clash", volume = 0.9, speed = 0.55 }, { name = "draw", volume = 0.8, speed = 0.6 } }, dust = { places = 1, count = 14, high = 0.3 } },
+		Deactivation = { voices = { { name = "clash", volume = 0.5, speed = 0.45 } } },
+	},
 }
 -- Groups that are there only at times.
 type Look = { state: HazardMotion.State, strength: number, gone: boolean }
@@ -44,6 +57,10 @@ local SHOWN: { [string]: { [string]: (Look) -> boolean } } = {
 		Falls = function(o) return not o.gone and (o.state == "Idle" or o.state == "Warning" or o.state == "Activation") end,
 		Cracks = function(o) return not o.gone and (o.state == "Warning" or (o.state == "Idle" and o.strength < 0.7)) end,
 		Rubble = function(o) return o.gone or o.state == "Active" or o.state == "Deactivation" end,
+	},
+	FallingStone = {
+		Stone = function(o) return o.state == "Activation" end,
+		Shards = function(o) return o.state == "Active" or o.state == "Deactivation" end,
 	},
 }
 
@@ -226,7 +243,9 @@ local function show(self: HazardView, model: any, now: number, still: boolean)
 	local state, inside = HazardMotion.at(times, seconds)
 	local from = HazardMotion.harms(kind, times)
 	local struck, ticks = seconds >= from and state ~= "Idle", HazardMotion.ticks(kind, times, seconds)
-	draw(danger, HazardMotion.share(kind, times, seconds), heading, if gone then math.clamp((now - gone) / SINK, 0, 1) else 0, {
+	-- What lies about for good is cleared away; what comes again and again goes by itself.
+	local sunk = if gone then now - gone elseif state == "Deactivation" and times.Deactivation < HazardMotion.EVER then inside - times.Deactivation + SINK else 0
+	draw(danger, HazardMotion.share(kind, times, seconds), heading, math.clamp(sunk / SINK, 0, 1), {
 		state = state, strength = strength, gone = gone ~= nil,
 	})
 	local fill, glow = HazardMotion.sign(kind, times, seconds)

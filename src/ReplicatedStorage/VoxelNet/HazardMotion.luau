@@ -82,6 +82,12 @@ local CURVES: { [string]: Curve } = {
 		warn = function(u, seconds) return LEAN * smooth(u) + 0.0015 * math.sin(seconds * 38) * u end,
 		go = function(u) return LEAN + (1 - LEAN) * u ^ 2.3 end, hits = 0.6,
 	},
+	FallingStone = { go = function(u) return u * u end, hits = 0.7 },
+	-- One tug, and it is up.
+	RingGate = {
+		warn = function(u, seconds) return if u < 0.4 then 0 else 0.03 + 0.012 * math.sin(seconds * 40) end,
+		go = function(u) return 1 - 0.97 * (1 - u) ^ 2 end, back = away, hits = 0,
+	},
 }
 local PLAIN: Curve = { go = smooth, back = away, hits = 0 }
 

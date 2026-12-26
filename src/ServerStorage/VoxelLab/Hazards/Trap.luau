@@ -35,6 +35,7 @@ export type Kind = {
 	deadly: number, -- 0..1, what it costs a man who stands in it
 	rolled: boolean?, -- there is no getting out of its way, but a roll or a jump goes past it
 	once: boolean?, -- it happens once and stays in Deactivation (HazardMotion.EVER) until Trap.mend takes away what is left of it
+	waits: ((trap: Trap, io: Io) -> boolean)?, -- no round by the clock begins as long as this is true
 	enter: ((trap: Trap, state: State, io: Io) -> ())?, -- it has just come into this state
 	-- What of it feet, blades and eyes meet in the state it is in, boxes seen from its place; nil: nothing, ever.
 	solid: ((trap: Trap) -> { HazardMotion.Area })?,
@@ -131,11 +132,11 @@ function Trap.arm(self: Trap, now: number, by: any?): boolean
 	return true
 end
 
--- Moves it on to `now`. Returns the states it has come into since the last call, in order; none is ever left out. near: somebody
--- stands on it.
-function Trap.step(self: Trap, now: number, near: boolean): { State }
+-- Moves it on to `now`. Returns the states it has come into since the last call, in order; none is ever left out. go: what its
+-- round waits for has happened: somebody stands on it, or, by the clock, nothing holds it up.
+function Trap.step(self: Trap, now: number, go: boolean): { State }
 	local entered: { State } = {}
-	if not self.began and (self.when == "Round" or (self.when == "Near" and near)) then
+	if not self.began and go and self.when ~= "Struck" then
 		self:arm(now)
 	end
 	local began = self.began
