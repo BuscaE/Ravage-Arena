@@ -310,7 +310,7 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	local w, move, limb = choose(intent.move or "", caps)
 	if not w or not move then
 		return limb
-	elseif not table.find(w.openers, move.id) and not move.ultimate then
+	elseif not table.find(w.openers, move.id) and not move.ultimate and move.id ~= w.armless then
 		return "not an opener"
 	elseif (m.readyAt[`{w.id}/{move.id}`] or 0) > now + 1e-9 then
 		return "cooldown"
