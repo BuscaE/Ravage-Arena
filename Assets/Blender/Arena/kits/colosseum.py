@@ -85,9 +85,9 @@ def barricade():
     p = Piece("Barricade", "10 wide, 5 high. Every part is a piece of its own that can fly when it breaks (group Breaks).")
     kw = dict(group="Breaks")
     for k, (x, h) in enumerate(((-4, 5.4), (0.2, 4.8), (4.1, 5.7))):
-        p.post(f"Post{k + 1}", (0.9, h), (x, 0, 0.4), WOOD, "Wood", solid=True, **kw)
+        p.post(f"Post{k + 1}", (0.9, h), (x, 0, 0.4), WOOD, "Wood", **kw)
     for k, (y, w, tilt, c) in enumerate(((0.9, 10, 1.5, WOOD), (2.2, 9.4, -2, SPLIT), (3.5, 9.8, 2.5, WOOD), (4.6, 7.4, -3, SPLIT))):
-        p.box(f"Plank{k + 1}", (w, 1.05, 0.4), ((-0.4, 0.3, 0, -0.8)[k], y, -0.2), c, "Wood", rotation=turn("Z", tilt), solid=True, **kw)
+        p.box(f"Plank{k + 1}", (w, 1.05, 0.4), ((-0.4, 0.3, 0, -0.8)[k], y, -0.2), c, "Wood", rotation=turn("Z", tilt), **kw)
     for k, x in enumerate((-3, 3.2)):
         p.box(f"Brace{k + 1}", (0.7, 4.4, 0.6), (x, 1.93, 1.8), WOOD, "Wood", rotation=turn("X", -38), **kw)
     # Stakes that point at whoever comes running.
@@ -108,24 +108,26 @@ def barricade():
     p.cylinder("Shield", 0.3, 2.9, (0.1, 1.6, 1.75), CLOTH, "Wood", facing)["group"] = "Breaks"
     p.cylinder("ShieldRim", 0.2, 3.2, tuple(v(0.1, 1.6, 1.75) + lean @ v(0, 0, -0.1)), IRON, "Metal", facing)["group"] = "Breaks"
     p.cylinder("ShieldBoss", 0.5, 0.9, tuple(v(0.1, 1.6, 1.75) + lean @ v(0, 0, 0.12)), EDGE, "Metal", facing)["group"] = "Breaks"
+    p.body = ((9.6, 5, 1.6), (0, 2.5, 0.1))
     p.finish()
 
 
 def brazier():
     p = Piece("Brazier", "5 high. The point Flame is where fire and light belong; ArenaLight says how.")
-    p.post("Foot", (2.8, 0.4), (0, 0, 0), IRON, "Metal", solid=True)
-    p.post("Stem", (0.8, 3), (0, 0.4, 0), IRON, "Metal", solid=True)
+    p.post("Foot", (2.8, 0.4), (0, 0, 0), IRON, "Metal")
+    p.post("Stem", (0.8, 3), (0, 0.4, 0), IRON, "Metal")
     for k in range(3):
         around = turn("Y", 120 * k)
         x, _, z = around @ v(0, 0, -0.85)
         p.box(f"Leg{k + 1}", (0.35, 2.4, 0.5), (x, 1.35, z), EDGE, "Metal", rotation=around @ turn("X", 32))
     p.post("Neck", (1.3, 0.4), (0, 3.2, 0), EDGE, "Metal")
-    p.post("Bowl", (2.6, 0.7), (0, 3.5, 0), IRON, "Metal", solid=True)
-    p.post("Rim", (3.4, 0.6), (0, 4.1, 0), EDGE, "Metal", solid=True)
+    p.post("Bowl", (2.6, 0.7), (0, 3.5, 0), IRON, "Metal")
+    p.post("Rim", (3.4, 0.6), (0, 4.1, 0), EDGE, "Metal")
     p.post("Coal", (2.8, 0.3), (0, 4.55, 0), COAL, "Slate")
     for k, (x, z, s, a) in enumerate(((-0.5, -0.3, 1, 20), (0.6, 0.1, 0.8, 50), (0, 0.6, 0.7, 5))):
         p.box(f"Ember{k + 1}", (s, 0.5, s), (x, 4.95, z), FLAME if k == 0 else EMBER, "Neon", rotation=turn("Y", a))
     p.points["Flame"] = (0, 5.2, 0)
+    p.body = ((2.4, 4.8, 2.4), (0, 2.4, 0))
     p.finish()
 
 
@@ -174,6 +176,16 @@ def side_door():
     p.finish()
 
 
+def chamber():
+    p = Piece("Chamber", "What lies behind a gate: dark, 17 wide, 20 high, 18 long behind a wall 7 deep. Origin: the threshold of the gate.")
+    for side in (-1, 1):
+        p.box("Side", (1, 20, 18), (side * 9, 0, 16), NIGHT, solid=True)
+    p.box("Back", (19, 20, 1), (0, 0, 25.5), NIGHT, solid=True)
+    p.box("Roof", (19, 1, 19), (0, 20, 16.5), NIGHT)
+    p.box("Ground", (17, 0.2, 25), (0, -0.16, 12.5), NIGHT, shadow=False)
+    p.finish()
+
+
 def cell():
     p = Piece("Cell", "The room behind a SideDoor: 8 wide, 10 high, 12 deep behind the wall. Three men wait in it.")
     for side in (-1, 1):
@@ -191,8 +203,8 @@ def _drum(p, name, d, h, y, color, **kw):
 def falling_pillar():
     p = Piece("FallingPillar", "A column 16 high that can be brought down. Falls turns about the front edge of the foot; Cracks show after the first "
                                "heavy blow; Rubble lies where it came down, low enough to walk over.")
-    p.box("Plinth", (5.4, 1.2, 5.4), (0, 0, 0), SOOT)
-    p.post("Stub", (4.3, 0.5), (0, 1.2, 0), DRUM)
+    p.box("Plinth", (5.4, 1, 5.4), (0, 0, 0), SOOT)
+    p.post("Stub", (4.3, 0.2), (0, 1, 0), DRUM)  # what stays is 1.2 high: feet step on it
     kw = dict(group="Falls")
     p.post("Base", (5, 0.8), (0, 1.2, 0), ASH, **kw)
     for k, (h, y) in enumerate(((4.2, 2), (4.2, 6.2), (3.8, 10.4))):
@@ -385,13 +397,23 @@ def _disc(p, name, radius, lift, color, material="SmoothPlastic"):
     p.post(name, (radius * 2, 0.2), (0, lift - 0.2, 0), color, material, **FLAT)
 
 
-def _way(p, gates, far, near=8.96):
+def _way(p, gates, far, near):
     """Paved ways from the gates (0 is towards +Z, on to the left) to `near` studs from the middle, each between two kerbs:
     without them the bare edge is a hair of shadow that breaks up at a flat angle."""
     for g in gates:
         around, long = turn("Y", 90 * g), far - near
         for name, x, wide, lift in (("Way", 0, 14, 0.06), ("WayKerb", -7 - KERB / 2, KERB, 0.07), ("WayKerb", 7 + KERB / 2, KERB, 0.07)):
             p.box(name, (wide, 0.2, long), tuple(around @ v(x, lift - 0.1, near + long / 2)), PAVING if wide > 1 else SEAM, rotation=around, **FLAT)
+
+
+def ring_floor():
+    p = Piece("RingFloor", "The Old Ring: sand inside a kerb, paved ways from the four gates to a ring round the middle. Looks only; the floor itself is a slab.")
+    _disc(p, "Kerb", 43.5, 0.02, SEAM)
+    _disc(p, "Sand", 42.5, 0.04, SAND, "Sand")
+    _way(p, (0, 1, 2, 3), 50.27339, 9)
+    _disc(p, "Ring", 12, 0.08, SEAM)
+    _disc(p, "Middle", 11.2, 0.1, PAVING)
+    p.finish()
 
 
 def broken_floor():
@@ -424,5 +446,5 @@ def fallen_floor():
     p.finish()
 
 
-PIECES = (broken_floor, execution_floor, fallen_floor, wall, gate, pillar, barricade, brazier, banner, side_door, cell, falling_pillar, falling_stone, spikes, ring_gate, spike_pit, stump,
+PIECES = (ring_floor, broken_floor, execution_floor, fallen_floor, chamber, wall, gate, pillar, barricade, brazier, banner, side_door, cell, falling_pillar, falling_stone, spikes, ring_gate, spike_pit, stump,
           lying_column, low_wall, execution_post, rubble, collapse, dais)
