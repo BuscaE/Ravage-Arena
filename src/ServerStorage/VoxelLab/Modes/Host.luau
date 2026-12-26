@@ -9,13 +9,14 @@ local Lab = script.Parent.Parent
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Colosseum = require(Lab.Arenas.Colosseum)
 local Configure = require(Lab.Arenas.Configure)
-local Acts = require(Lab.Encounters.Acts)
 local Encounters = require(Lab.Encounters.Encounters)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Course = require(script.Parent.Course)
+local Difficulty = require(script.Parent.Difficulty)
 local Endless = require(script.Parent.Endless)
 local Scene = require(script.Parent.Scene)
 local Session = require(script.Parent.Session)
+local Waves = require(script.Parent.Waves)
 
 export type Options = {
 	arena: any, scene: Scene.Scene, net: Instance, remote: RemoteEvent,
@@ -75,7 +76,7 @@ end
 local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Course.Course
 	local scene = self.options.scene
 	local ground: Endless.Ground = {
-		next = Acts.source(Scene.exists),
+		next = Waves.new(match.difficulty, Random.new():NextInteger(1, 1e6)) :: any,
 		enter = function(comer: Encounters.Comer): any
 			return scene:enter(comer)
 		end,
@@ -98,6 +99,9 @@ local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Co
 		begin = function(fight: Encounters.Fight)
 			scene:begin(fight)
 		end,
+		ended = function()
+			scene:rest()
+		end,
 		mood = function(o: any): Encounters.Mood
 			return scene:mood(o)
 		end,
@@ -114,7 +118,7 @@ local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Co
 			warn(`[Endless] {describe(o)} {what}`)
 		end,
 	}
-	return Endless.new(io, ground) :: any
+	return Endless.new(io, ground, Difficulty.all[match.difficulty].breath) :: any
 end
 
 -- Session ------------------------------------------------------------------------------------------------------------

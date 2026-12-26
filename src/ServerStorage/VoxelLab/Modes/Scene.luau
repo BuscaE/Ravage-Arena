@@ -16,6 +16,7 @@ local ArenaPlace = require(Lab.ArenaPlace)
 local Archetypes = require(Lab.AI.Archetypes)
 local Director = require(Lab.AI.Director)
 local Encounters = require(Lab.Encounters.Encounters)
+local Hazards = require(Lab.Hazards.Hazards)
 local Gates = require(Lab.Encounters.Gates)
 local Places = require(Lab.Encounters.Places)
 local Schema = require(Lab.Arenas.Schema)
@@ -29,11 +30,13 @@ export type Options = {
 	isPlayer: (fighter: any) -> boolean,
 	awake: (fighter: any) -> boolean, -- opponents may go for this player
 }
+type Built = { place: ArenaPlace.Place, hazards: Hazards.Hazards }
 type Anchor = { at: Vector3, since: number }
 type Fields = {
 	options: Options, clock: number,
 	place: ArenaPlace.Place?, gates: Gates.Gates?, director: Director.Director,
-	site: number, coming: ArenaPlace.Place?, -- which site is played on; what stands on the other one, ready
+	hazards: Hazards.Hazards?, -- the dangers of this arena
+	site: number, coming: Built?, -- which site is played on; what stands on the other one, ready
 	building: number, -- counts what has been begun, so that an older one that is ready late knows it is not wanted
 	taking: boolean, -- the last arena is still being taken down
 	sweeping: boolean, -- what lies about is being taken away
@@ -49,7 +52,7 @@ export type Scene = typeof(setmetatable({} :: Fields, Scene))
 local FLAT = Vector3.new(1, 0, 1)
 local SITES = { CFrame.identity, CFrame.new(400, 0, 0) } -- from the first; so far apart that neither is seen from the other
 local BUDGET = 0.004 -- seconds of each frame for building and taking down
-local GATES = 8 -- as many as an arena can have
+local GATES, CALLED = 8, 4 -- as many as an arena can have, and as are called for one wave
 local ABYSS = 40 -- studs under the middle of the arena at which somebody is out of the game
 local INSIDE, STEP_IN = 4, 9 -- studs beyond its threshold at which somebody is through a gate, and to which they walk
 local BARS = 3.5 -- studs behind it at which they wait for the bars to rise
@@ -61,7 +64,7 @@ local STAYS, SETTLED = 15, 20 -- a player who has kept within so many studs for 
 function Scene.new(options: Options): Scene
 	local arena = options.arena
 	local self: Scene = setmetatable({
-		options = options, clock = 0, place = nil, gates = nil, site = 1, coming = nil, building = 0, taking = false, sweeping = false, introduction = nil, stirred = {}, anchors = {},
+		options = options, clock = 0, place = nil, gates = nil, hazards = nil, site = 1, coming = nil, building = 0, taking = false, sweeping = false, introduction = nil, stirred = {}, anchors = {},
 		director = Director.new(arena, { isTarget = options.awake }),
 	} :: Fields, Scene)
 	return self
@@ -122,8 +125,9 @@ local function gatesOf(self: Scene, place: ArenaPlace.Place): Gates.Gates
 end
 
 -- Everything goes on in this arena from now on.
-local function settle(self: Scene, place: ArenaPlace.Place)
-	self.place, self.gates = place, gatesOf(self, place)
+local function settle(self: Scene, built: Built)
+	local place = built.place
+	self.place, self.gates, self.hazards = place, gatesOf(self, place), built.hazards
 	table.insert(self.options.arena.walls, place.loose) -- splinters stop neither blades nor eyes
 	local d = self.director.options
 	d.rouse = true
@@ -147,10 +151,10 @@ local function settle(self: Scene, place: ArenaPlace.Place)
 end
 
 -- Nobody is in the arena any more; what stood in it is given back, to be taken down.
-local function leave(self: Scene): ArenaPlace.Place?
+local function leave(self: Scene): Built?
 	self.director:clear()
-	local place = self.place
-	if not place then
+	local place, hazards = self.place, self.hazards
+	if not place or not hazards then
 		return nil
 	end
 	if self.gates then
@@ -161,20 +165,33 @@ local function leave(self: Scene): ArenaPlace.Place?
 	if i then
 		table.remove(walls, i)
 	end
-	self.place, self.gates = nil, nil
-	return place
+	self.place, self.gates, self.hazards = nil, nil, nil
+	return { place = place, hazards = hazards }
+end
+
+local function raze(built: Built, budget: number?)
+	built.hazards:clear()
+	built.place:clear(budget)
 end
 
 function Scene.clear(self: Scene)
-	local place = leave(self)
-	if place then
-		place:clear()
+	local last = leave(self)
+	if last then
+		raze(last)
 	end
 end
 
-local function raise(self: Scene, configuration: Schema.Configuration, site: number, budget: number?): ArenaPlace.Place
+local function raise(self: Scene, configuration: Schema.Configuration, site: number, budget: number?): Built
 	local o = self.options
-	return ArenaPlace.build(configuration, o.center * SITES[site], o.folder, { group = o.group, fence = o.fence, light = false, budget = budget })
+	local place = ArenaPlace.build(configuration, o.center * SITES[site], o.folder, { group = o.group, fence = o.fence, light = false, budget = budget })
+	local hazards = Hazards.new(o.arena, {
+		harms = function(f: any): boolean
+			return not f.safe
+		end,
+	})
+	hazards:start(place :: any)
+	hazards:sleep()
+	return { place = place, hazards = hazards }
 end
 
 -- This arena at once, in place of the one that stands: for the start of the server.
@@ -190,7 +207,7 @@ function Scene.prepare(self: Scene, configuration: Schema.Configuration)
 	self.coming = nil
 	task.spawn(function()
 		if before then
-			before:clear(BUDGET)
+			raze(before, BUDGET)
 		end
 		while self.taking do
 			task.wait() -- the site is not free yet
@@ -198,11 +215,11 @@ function Scene.prepare(self: Scene, configuration: Schema.Configuration)
 		if mine ~= self.building then
 			return
 		end
-		local place = raise(self, configuration, 3 - self.site, BUDGET)
+		local built = raise(self, configuration, 3 - self.site, BUDGET)
 		if mine == self.building then
-			self.coming = place
+			self.coming = built
 		else
-			place:clear(BUDGET)
+			raze(built, BUDGET)
 		end
 	end)
 end
@@ -213,19 +230,19 @@ end
 
 -- Over to it. Players are the caller's business: whoever has a body gets a new one, at a start place of this arena.
 function Scene.swap(self: Scene)
-	local place = assert(self.coming, "the next arena does not stand yet")
+	local built = assert(self.coming, "the next arena does not stand yet")
 	local last = leave(self)
 	self:clean()
 	self.coming, self.site = nil, 3 - self.site
-	if last and last.restore then
-		last.restore() -- its light goes at once, so that the next one finds that of the outside
-		last.restore = nil
+	if last and last.place.restore then
+		last.place.restore() -- its light goes at once, so that the next one finds that of the outside
+		last.place.restore = nil
 	end
-	settle(self, place)
+	settle(self, built)
 	if last then
 		self.taking = true
 		task.spawn(function()
-			last:clear(BUDGET)
+			raze(last, BUDGET)
 			self.taking = false
 		end)
 	end
@@ -291,10 +308,6 @@ local function entranceOf(self: Scene, gate: number, frame: CFrame, large: boole
 	} :: any
 end
 
-function Scene.exists(kind: string): boolean
-	return Archetypes[kind] ~= nil
-end
-
 function Scene.enter(self: Scene, comer: Encounters.Comer): any
 	local large = (Kit.get(Archetypes[comer.kind].kit).radius or 0) > LARGE
 	local gate = if self.gates then self.gates:next(eyes(self)) else nil
@@ -308,7 +321,7 @@ end
 function Scene.call(self: Scene, fight: Encounters.Fight)
 	self.introduction = self.introduction == nil and fight.wave == 1
 	if self.gates then
-		self.gates:call(math.clamp(fight.entrances, 1, 3), eyes(self))
+		self.gates:call(math.clamp(fight.entrances, 1, CALLED), eyes(self))
 	end
 end
 
@@ -316,6 +329,19 @@ function Scene.begin(self: Scene, fight: Encounters.Fight)
 	self.director.options.attackers = fight.attackers
 	if self.gates then
 		self.gates:begin()
+	end
+	self:wake()
+end
+
+-- The dangers of the arena begin, one after the other, and rest again: they belong to fights.
+function Scene.wake(self: Scene)
+	if self.hazards then
+		self.hazards:wake()
+	end
+end
+function Scene.rest(self: Scene)
+	if self.hazards then
+		self.hazards:sleep()
 	end
 end
 
@@ -373,6 +399,9 @@ function Scene.struck(self: Scene, e: any)
 	if self.place then
 		self.place:struck(e)
 	end
+	if self.hazards then
+		self.hazards:struck(e)
+	end
 end
 
 -- Afterwards ---------------------------------------------------------------------------------------------------------
@@ -380,11 +409,15 @@ function Scene.mend(self: Scene)
 	if self.place then
 		self.place:mend()
 	end
+	if self.hazards then
+		self.hazards:mend()
+	end
 end
 
--- What lies about goes, and the gates shut.
+-- What lies about goes, the gates shut, and the dangers rest.
 function Scene.clean(self: Scene)
 	self.sweeping = true
+	self:rest()
 	if self.gates then
 		self.gates:shut()
 	end
@@ -446,6 +479,9 @@ function Scene.step(self: Scene, dt: number, held: boolean?)
 	end
 	if self.place then
 		self.place:step(dt, self.options.arena.fighters)
+	end
+	if self.hazards then
+		self.hazards:step()
 	end
 end
 
