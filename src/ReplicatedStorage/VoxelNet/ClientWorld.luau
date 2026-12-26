@@ -738,7 +738,7 @@ local GIANT = 2 -- times its own size from which on a weapon is larger than what
 
 -- Lets a fighter's weapon hang where it is for a moment and then catch up. On screen only.
 local CATCH_UP, RECOIL = 1.5, 1.2 -- times its own pace; what was thrown back does not hurry, or it would be thrown harder
-local function hanging(f: Fighter): boolean
+local function caught(f: Fighter): boolean
 	local h = f.held
 	return h ~= nil and h.start == f.startTime and f.state.actionT <= h.at
 end
@@ -748,7 +748,7 @@ function ClientWorld.hold(self: ClientWorld, id: number, seconds: number)
 		return
 	end
 	local h, now = f.held, self.now or 0
-	if h and hanging(f) then
+	if h and caught(f) then
 		h.length = math.max(h.length, now - h.since + seconds)
 	else
 		f.held = { start = f.startTime, at = f.state.actionT, length = seconds, since = now, pace = CATCH_UP }
@@ -759,7 +759,7 @@ end
 function ClientWorld.settle(self: ClientWorld, id: number, seconds: number): boolean
 	local f = self.fighters[id]
 	local h = f and f.held
-	if not f or not h or not hanging(f) then
+	if not f or not h or not caught(f) then
 		return false
 	end
 	h.length = math.max(seconds, (self.now or h.since) - h.since)
