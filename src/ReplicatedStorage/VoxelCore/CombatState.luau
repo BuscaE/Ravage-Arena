@@ -4,6 +4,7 @@
 
 local Weapons = require(script.Parent.Weapons)
 local Pose = require(script.Parent.Pose)
+local Locomotion = require(script.Parent.Locomotion)
 
 export type Caps = {
 	alive: boolean,
@@ -12,10 +13,12 @@ export type Caps = {
 	yaw: number?, -- which way the body is travelling, as Action.yaw: where a lost limb throws it
 	tempo: number?, -- windups take this many times as long (1); opponents telegraph with it
 	natural: { string }?, -- weapons that are part of the body and still on it (Weapons.natural); nil: a kick
+	winded: boolean?, -- too little stamina for a roll
 }
 export type Intent = {
-	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Equip",
+	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Equip" | "Roll",
 	move: string?, pitch: number?, -- Equip: move is the id of the weapon to draw
+	yaw: number?, -- Roll: where to, seen from the body, as Action.yaw
 	advance: number?, -- latency compensation: the action starts this far in
 }
 export type Event = {
@@ -24,7 +27,7 @@ export type Event = {
 	duration: number?, -- recoil or stagger length
 	yaw: number?, -- Hit: where the blow pushes, as Action.yaw
 }
-export type Phase = "Idle" | "Windup" | "Active" | "Recovery" | "Recoil" | "Guard" | "Stagger" | "Dead"
+export type Phase = "Idle" | "Windup" | "Active" | "Recovery" | "Recoil" | "Guard" | "Stagger" | "Roll" | "Dead"
 export type Machine = {
 	action: Pose.Action?, since: number, nextId: number, dead: boolean,
 	advance: number,
@@ -43,6 +46,9 @@ export type Threat = {
 }
 
 local BUFFER = 0.25
+local ROLL_BUFFER = 0.35 -- an attack asked for from the middle of a roll on follows it
+local ROLL_FROM = 0.55 -- share of a recovery after which a roll may cut it short: whoever struck at nothing is open first
+local ROLL_BLEND = 0.15 -- seconds after which a rolling body no longer shows what it did before
 local FEINT_TIME = 0.15
 local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
@@ -104,6 +110,27 @@ local function working(w: Weapons.Weapon, caps: Caps): number
 	return n
 end
 
+-- Whether an action can be rolled out of at time t: standing or guarding at any time, a windup only as early as it could be
+-- feinted, a recovery only when most of it is over. Never while the weapon is live, stopped, or the body staggered.
+-- advance: how far the player's view of the action is behind.
+function CombatState.rollable(a: Pose.Action?, t: number, advance: number?): boolean
+	if not a or a.kind == "Guard" then
+		return true
+	elseif a.kind ~= "Attack" or a.stopAt then
+		return false
+	end
+	local move = Weapons.all[a.weapon].moves[a.move :: string]
+	if t < a.startup then
+		return t - (advance or 0) < math.min(move.cancelUntil, a.startup * 0.6)
+	end
+	return t + 1e-9 >= a.startup + move.active + ROLL_FROM * move.recovery
+end
+
+-- Nothing can hit the body at this time of its action.
+function CombatState.evading(a: Pose.Action?, t: number): boolean
+	return a ~= nil and a.kind == "Roll" and t >= Locomotion.ROLL.evadeFrom and t <= Locomotion.ROLL.evadeTo
+end
+
 local function anyArm(caps: Caps): boolean
 	return caps.limbs.RightArm == true or caps.limbs.LeftArm == true
 end
@@ -149,6 +176,7 @@ local function frozen(a: Pose.Action, t: number): Pose.Action
 	local copy = table.clone(a)
 	local settled = if a.kind == "Attack" then math.min(t, a.stopAt or math.huge) >= a.startup
 		elseif a.kind == "Guard" then math.min(t, a.releasedAt or math.huge) >= (Weapons.all[a.weapon].guard :: Weapons.Guard).raise
+		elseif a.kind == "Roll" then t >= ROLL_BLEND
 		else false
 	if settled or not a.from then
 		copy.from, copy.fromT = nil, nil
@@ -193,6 +221,29 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	local startup = move.startup * (caps.tempo or 1)
 	attack(m, now, w, move, limb, intent.pitch or 0, startup, math.clamp(advance, 0, startup * 0.5), from, fromT)
 	return nil
+end
+
+-- Over the shoulder, out of whatever the body is doing now.
+local function roll(m: Machine, intent: Intent, now: number, caps: Caps, advance: number): string?
+	if not caps.limbs.RightLeg or not caps.limbs.LeftLeg then
+		return "needs both legs"
+	elseif caps.winded then
+		return "stamina"
+	end
+	local a = m.action
+	local t = now - m.since
+	advance = math.clamp(advance, 0, Locomotion.ROLL.evadeFrom)
+	m.advance, m.buffered = advance, nil
+	set(m, {
+		id = m.nextId, kind = "Roll", weapon = caps.weapon or "", limb = caps.hand or "", pitch = 0, startup = 0, duration = Locomotion.ROLL.time,
+		yaw = ((intent.yaw or 0) + math.pi) % (2 * math.pi) - math.pi, from = if a then frozen(a, t) else nil, fromT = if a then t else nil,
+	}, now - advance)
+	return nil
+end
+
+-- Starts what was asked for before it could be done.
+local function begin(m: Machine, intent: Intent, now: number, caps: Caps): boolean
+	return (if intent.kind == "Roll" then roll(m, intent, now, caps, 0) else open(m, intent, now, caps, 0)) == nil
 end
 
 -- weapon, limb: what a pose needs to know when the body no longer shows it (a loss); else they are those of `from`.
@@ -263,7 +314,8 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		stagger(m, now, duration, label, nil, nil, caps.yaw or (a and a.yaw), weapon, lost or hand)
 		return
 	end
-	if a and (a.kind ~= "Stagger" or a.move == "Draw") and not supported(a, caps) then
+	local kind = if a then a.kind :: string else ""
+	if a and (kind == "Attack" or kind == "Guard" or a.move == "Draw") and not supported(a, caps) then
 		stagger(m, now, LOST_TIME, "WeaponLost", nil, nil, nil, weapon, hand)
 		return
 	end
@@ -272,13 +324,17 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		buffered, m.buffered = nil, nil
 	end
 	if not a then
-		if buffered and open(m, buffered.intent, now, caps, 0) == nil then
+		if buffered and begin(m, buffered.intent, now, caps) then
 			m.buffered = nil
 		end
 		return
 	end
 	local t = now - m.since
-	if a.kind == "Attack" and buffered and not a.stopAt then
+	if buffered and buffered.intent.kind == "Roll" then
+		if CombatState.rollable(a, t) and begin(m, buffered.intent, now, caps) then
+			return
+		end
+	elseif a.kind == "Attack" and buffered and not a.stopAt then
 		local move = Weapons.all[a.weapon].moves[a.move :: string]
 		local w, follow, limb = choose(buffered.intent.move or "", caps)
 		if w and follow and w.id == a.weapon and table.find(move.next, follow.id)
@@ -290,7 +346,7 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 	if t + 1e-9 >= a.duration then
 		m.action = nil
 		if buffered then
-			if open(m, buffered.intent, now, caps, 0) == nil then
+			if begin(m, buffered.intent, now, caps) then
 				m.buffered = nil
 			end
 		end
@@ -311,7 +367,7 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 		return false, "bad advance"
 	end
 	local kind = intent.kind :: string -- the value comes from outside, whatever its type says
-	if kind ~= "Attack" and kind ~= "Feint" and kind ~= "GuardUp" and kind ~= "GuardDown" and kind ~= "Equip" then
+	if kind ~= "Attack" and kind ~= "Feint" and kind ~= "GuardUp" and kind ~= "GuardDown" and kind ~= "Equip" and kind ~= "Roll" then
 		return false, "unknown intent"
 	end
 	local a = m.action
@@ -334,8 +390,34 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 			end
 			m.buffered = { intent = intent, expires = now + BUFFER }
 			return true, nil
+		elseif a and a.kind == "Roll" then
+			local _, move, why = choose(intent.move or "", caps)
+			if not move then
+				return false, why
+			end
+			m.buffered = { intent = intent, expires = now + ROLL_BUFFER }
+			return true, nil
 		end
 		local why = open(m, intent, now, caps, advance)
+		return why == nil, why
+	elseif intent.kind == "Roll" then
+		local yaw = intent.yaw or 0
+		if type(yaw) ~= "number" or yaw ~= yaw or math.abs(yaw) == math.huge then
+			return false, "bad yaw"
+		elseif not caps.limbs.RightLeg or not caps.limbs.LeftLeg then
+			return false, "needs both legs"
+		elseif caps.winded then
+			return false, "stamina"
+		elseif a and not CombatState.rollable(a, t, m.advance) then
+			if a.kind == "Attack" and not a.stopAt and t < a.startup then
+				return false, "too late" -- committed: the blow comes first
+			elseif a.kind == "Stagger" and a.move ~= "Feint" and a.move ~= "Draw" then
+				return false, "staggered"
+			end
+			m.buffered = { intent = intent, expires = now + BUFFER }
+			return true, nil
+		end
+		local why = roll(m, intent, now, caps, advance)
 		return why == nil, why
 	elseif intent.kind == "Equip" then
 		local w = Weapons.all[intent.move or ""]
