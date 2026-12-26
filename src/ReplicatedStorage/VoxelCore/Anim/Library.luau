@@ -15,12 +15,23 @@ end
 local plain: { [string]: Clip.Clip }, mirrored: { [string]: Clip.Clip } = {}, {}
 
 -- Weapons without clips of their own move like this one.
-local LIKE: { [string]: string } = { Sword = "Longsword", Greatsword = "Longsword" }
+local LIKE: { [string]: string } = {
+	Sword = "Longsword", Greatsword = "Longsword",
+	Gladius = "Longsword", TwinBlades = "Katana", Spear = "Longsword", Cleaver = "Hammer",
+}
+-- And a move without a clip like this one, until it has its own.
+local MOVE_LIKE: { [string]: string } = {
+	Gladius_Cut = "Longsword_Slash", Gladius_Cleave = "Katana_Kesa", Gladius_Stab = "Longsword_Slash",
+	TwinBlades_RightCut = "Katana_Crosscut", TwinBlades_LeftCut = "Katana_Crosscut", TwinBlades_Cross = "Katana_Kesa",
+	TwinBlades_Dart = "Longsword_Slash", Spear_Thrust = "Longsword_Slash", Spear_Sweep = "Longsword_Slash",
+	Shield_Bash = "Longsword_Slash",
+	Cleaver_Execute = "Hammer_Smash", Cleaver_Reap = "Hammer_Swing", Cleaver_Cleave = "Hammer_Swing",
+}
 
 local function source(name: string): Clip.Data?
 	local set, action = string.match(name, "^(%a+)_(.+)$")
 	local like = set and LIKE[set]
-	return sources[name] or (if like then sources[`{like}_{action}`] else nil)
+	return sources[name] or (if like then sources[`{like}_{action}`] else nil) or sources[MOVE_LIKE[name] or ""]
 end
 
 local Library = {}
