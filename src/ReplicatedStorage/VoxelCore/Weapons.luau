@@ -109,6 +109,8 @@ export type Weapon = {
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
 	heft: number?, -- 0 light .. 1 heavy, for effects and body animation
 	flesh: boolean?, -- a limb: a blade that meets it goes into it, only a guard stops it
+	-- The move that takes the place of all others for a body without an arm that could hold anything. Nobody else gets it.
+	armless: string?,
 }
 
 local MonsterWeapons = require(script.Parent.MonsterWeapons)
@@ -330,6 +332,8 @@ local BLADE = 130
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
 local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
 local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 100, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
+-- The same foot when there is nothing else left to fight with: the whole weight goes behind it.
+local DRIVE: DamageProfile = { id = "Drive", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 1, stagger = 0.6, maxCells = 18, shove = 18, unblockable = true }
 
 local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
 local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
@@ -446,8 +450,11 @@ Weapons.all = {
 	Kick = {
 		id = "Kick", version = 1, hands = 0, limbs = { "RightLeg", "LeftLeg" }, bend = -0.15,
 		boxes = { { size = Vector3.new(0.7, 0.7, 0.55), offset = CFrame.new(0, 0, -0.05) } },
-		moves = { Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT) },
-		openers = { "Kick" },
+		moves = {
+			Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT),
+			Drive = move("Drive", 0.42, 0.12, 0.42, 0.2, 0.42, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), DRIVE),
+		},
+		openers = { "Kick" }, armless = "Drive",
 		clashRecoil = 0.4,
 	},
 	-- Balanced: medium speed, the best all-round guard.
@@ -510,7 +517,7 @@ Weapons.all = {
 } :: { [string]: Weapon }
 
 -- The leg alone reaches less than the distance at which bodies are kept apart plus a step: the kick steps into it.
-Weapons.all.Kick.moves.Kick.lunge = 0.9
+Weapons.all.Kick.moves.Kick.lunge, Weapons.all.Kick.moves.Drive.lunge = 0.9, 1.2
 
 -- The opponents' weapons. Numbers are a start and not yet balanced.
 local ARMS = { "RightArm", "LeftArm" }
@@ -868,6 +875,7 @@ function Weapons.validate(w: Weapon)
 	for _, id in (w.slots or {}) :: { [string]: string } do
 		assert(table.find(w.openers, id), `{w.id}: slot move {id} is not an opener`)
 	end
+	assert(not w.armless or (w.hands == 0 and w.moves[w.armless] and not table.find(w.openers, w.armless)), `{w.id}: armless`)
 	if w.ultimate then
 		assert(w.moves[w.ultimate] and w.moves[w.ultimate].ultimate, `{w.id}: ultimate {w.ultimate} is not one`)
 		positive(w.charge or 0, `{w.id}.charge`)

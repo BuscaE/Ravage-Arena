@@ -218,20 +218,31 @@ local function anyArm(caps: Caps): boolean
 	return caps.limbs.RightArm == true or caps.limbs.LeftArm == true
 end
 
+-- A move of a natural weapon as this body does it, see Weapon.armless.
+local function naturally(w: Weapons.Weapon, id: string, caps: Caps): Weapons.Move?
+	local last = w.armless
+	if last and not anyArm(caps) then
+		return if w.moves[id] then w.moves[last] else nil
+	end
+	return if id == last then nil else w.moves[id]
+end
+
 -- Which weapon, move and limb a request means, or why it cannot be done.
-local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
+function CombatState.choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
 	local held = if caps.weapon then Weapons.all[caps.weapon] else nil
 	if not (held and held.moves[id]) then
 		local own = false
 		for _, name in caps.natural or KICK do
 			local w = Weapons.all[name]
-			local move = w and w.moves[id]
-			for _, limb in if move then move.limbs or w.limbs else {} do
-				if caps.limbs[limb] and (not move.limb or move.limb == limb) then
-					return w, move, limb
+			local move = naturally(w, id, caps)
+			if move then
+				for _, limb in move.limbs or w.limbs do
+					if caps.limbs[limb] and (not move.limb or move.limb == limb) then
+						return w, move, limb
+					end
 				end
+				own = true
 			end
-			own = own or move ~= nil
 		end
 		if own then
 			return nil, nil, "no limb for it"
@@ -255,6 +266,8 @@ local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, 
 	end
 	return held, move, move.limb or hand
 end
+
+local choose = CombatState.choose
 
 -- A copy of an action as it was at time t, keeping only as much history as its pose at t still depends on.
 local function frozen(a: Pose.Action, t: number): Pose.Action

@@ -22,7 +22,7 @@ Protocol.MOVES = table.freeze({
 	"Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash",
 	"AirSlash", "FlashDash", "Titan", -- ultimates
 	"Cut", "Cleave", "Stab", "LeftCut", "RightCut", "Cross", "Dart", "Thrust", "Sweep", "Bash", "Execute", "Reap",
-	"Maul", "Slam", "Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike", "Throw",
+	"Maul", "Slam", "Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike", "Throw", "Drive",
 })
 -- What a blow did, in the order of the wire; append only. See the plan, "Impact events".
 Protocol.IMPACTS = table.freeze({
