@@ -462,6 +462,18 @@ local function direction(yaw: number, pitch: number): Vector3
 	return Vector3.new(math.cos(pitch) * math.sin(yaw), math.sin(pitch), -math.cos(pitch) * math.cos(yaw))
 end
 
+-- Hafts that a guard holds with the hands apart: how far ahead of the main hand the other one may go, in studs.
+Moves.HAFT = { Hammer = { 0.6, 1.7 }, Cleaver = { 0.4, 1.2 } } :: { [string]: { number } }
+
+-- How a body stands behind a guard, read off where its hand is: the trunk turns towards it, the knees give under a high
+-- one and follow a low one down. In radians to the hand's own side and leg lengths.
+local function braced(handYaw: number, handPitch: number): (number, number)
+	local ahead = handYaw + 0.25
+	local turn = if ahead < 0 then 1.2 * math.tanh(1.3 * ahead) else 0.7 * math.tanh(2.23 * ahead)
+	local low, high = math.max(0, -handPitch - 0.2), math.max(0, handPitch - 0.3)
+	return turn, 0.05 + 0.20 * math.min(low, 0.7) + 0.07 * math.min(high, 1)
+end
+
 local function guard(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local k = scene.k
 	local w = Weapons.get(action.weapon)
@@ -469,21 +481,57 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	local strapped = w.strapped ~= nil -- a shield: it goes with the forearm, and the other hand has a weapon of its own
 	local clip = Library.get(`{action.weapon}_Guard`, action.limb == "LeftArm" and not strapped)
 	Clip.sample(clip, scene.state.time / clip.length, out)
-	ground(scene, out, if hopping(scene) then 1 else scene.legs)
-	-- The weapon is where the guard line puts it, whatever the body does behind it.
-	local arm = k.arms[if action.limb == "LeftArm" then 2 else 1]
-	local handYaw, handPitch, bladeYaw, bladePitch, bend = Weapons.guardPose(w, action.move or g.default, action.pitch, arm.side)
+	local arm, other = k.arms[if action.limb == "LeftArm" then 2 else 1], k.arms[if action.limb == "LeftArm" then 1 else 2]
+	local side = arm.side
+	local handYaw, handPitch, bladeYaw, bladePitch, bend = Weapons.guardPose(w, action.move or g.default, action.pitch, side)
 	local far = math.sqrt(arm.a * arm.a + arm.b * arm.b + 2 * arm.a * arm.b * math.cos(bend))
-	local trunk = Skeleton.trunk(k, out)
-	-- A shield is held out from the shoulder as the body has it, a blade from where the shoulder is at rest.
-	local shoulder = if strapped then trunk.torsoAt + trunk.torso * arm.shoulder else k.pelvis + k.torso + arm.shoulder
-	Skeleton.place(arm, out, trunk, shoulder + direction(handYaw, handPitch) * far)
+	local legs = if hopping(scene) then 1 else scene.legs
 	if strapped then
+		ground(scene, out, legs)
+		-- held out from the shoulder as the body has it
+		local trunk = Skeleton.trunk(k, out)
+		Skeleton.place(arm, out, trunk, trunk.torsoAt + trunk.torso * arm.shoulder + direction(handYaw, handPitch) * far)
 		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch), 1)
 	else
+		local turn, sink = braced(handYaw * side, handPitch)
+		-- whatever way the clip is turned: it is written for a guard held straight ahead
+		local more = -turn * side - (out[4] + out[7])
+		out[2] -= sink
+		out[4] += 0.4 * more
+		out[7] += 0.6 * more
+		out[5] += 0.10 * math.max(0, handPitch - 0.3) - 0.10 * math.max(0, -handPitch - 0.2)
+		out[8] += 0.12 * math.max(0, handPitch - 0.3) - 0.18 * math.max(0, -handPitch - 0.2)
+		out[9] -= 0.10 * turn * side
+		ground(scene, out, legs)
+		-- The weapon is where the guard line puts it, seen from the shoulder of a body that stands like that, whatever else
+		-- moves this one.
+		local shoulder = k.pelvis - Vector3.new(0, sink * k.leg, 0) + CFrame.Angles(0, -turn * side, 0) * (k.torso + arm.shoulder)
+		local trunk = Skeleton.trunk(k, out)
+		local hand, dir = shoulder + direction(handYaw, handPitch) * far, direction(bladeYaw, bladePitch)
+		Skeleton.place(arm, out, trunk, hand)
 		Skeleton.point(arm, out, trunk, 1, function(): CFrame
-			return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
+			return SwingPose.frame(dir, -Vector3.zAxis)
 		end)
+		local own = trunk.torsoAt + trunk.torso * other.shoulder
+		local haft = Moves.HAFT[action.weapon]
+		if haft then
+			-- the free hand takes the haft where it is nearest
+			hand = Skeleton.hand(arm, out, trunk)
+			local middle, half = (haft[1] + haft[2]) / 2, (haft[2] - haft[1]) / 2
+			local along = middle + half * math.tanh((dir:Dot(own - hand) - middle) / half)
+			Skeleton.place(other, out, trunk, hand + dir * along)
+			out[38] = 0
+		elseif w.offhand and out[38] > 0 then
+			-- it lets go of a handle that the turned shoulder would have to strain for
+			local need = (hand - dir * w.offhand - own).Magnitude / other.length
+			out[38] *= 1 - smooth((need - 0.88) / 0.12)
+		elseif not w.offhand and not w.dual then
+			-- the shoulder that is turned away takes its arm out of the blade's reach, bent in front of the ribs
+			local c, away = other.first, smooth(-turn / 0.8)
+			out[c] += (-0.30 - out[c]) * away
+			out[c + 1] += (-0.42 - out[c + 1]) * away
+			out[c + 2] += (-0.34 - out[c + 2]) * away
+		end
 	end
 	local trailing = not strapped and Library.get(`{action.weapon}_Idle`).info.Trails ~= nil -- its stance has it low behind the body
 	local released = action.releasedAt

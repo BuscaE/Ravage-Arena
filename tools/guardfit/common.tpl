@@ -40,7 +40,7 @@ end
 local Clear = require(game:GetService("ServerStorage").VoxelLab.GuardClearance)
 local PITCH_OF = { -0.6, -0.3, 0, 0.25, 0.5 }
 local PARTNER = { Left = "Right", Right = "Left", LeftOff = "RightOff", RightOff = "LeftOff" }
-local LOW = { -1.6, -0.5, -2.6, -1.55, 0.1 }
+local LOW = { -1.6, -1.0, -2.6, -1.55, 0.1 }
 local HIGH = { 1.6, 1.35, 2.6, 1.55, 1.8 }
 local GRAZE, HAFT = 0.09, 0.29 -- a little inside the limits of the test (0.1, 0.3)
 local function clearance(weapon, line)
@@ -71,79 +71,59 @@ local function clearance(weapon, line)
 	end
 end
 
-local function optimize(knots, affected, score, rough, violation, budget)
+-- Stops as many of the recorded blows as it can with poses that keep clear of the body, stay near `shape` (what the guard
+-- should look like: one pose per knot) and change little from one knot to the next.
+local FAR, ROUGH = @F@, 0.02 -- share of the blows a squared radian away from the shape, or between two knots, has to be worth
+local function optimize(knots, affected, score, rough, violation, budget, shape)
 	local random = Random.new(7)
 	local function gauss() return math.sqrt(-2 * math.log(1 - random:NextNumber())) * math.cos(2 * math.pi * random:NextNumber()) end
-	local function propose(i)
-		local new = table.clone(knots[i])
-		local kind = random:NextNumber()
-		if kind < 0.15 then
-			for p = 1, 5 do new[p] = random:NextNumber(LOW[p], HIGH[p]) end
-		elseif kind < 0.23 and knots[i - 1] then
-			new = table.clone(knots[i - 1])
-		elseif kind < 0.31 and knots[i + 1] then
-			new = table.clone(knots[i + 1])
-		else
-			local size = if kind < 0.65 then 0.45 else 0.12
-			for p = 1, 5 do
-				if random:NextNumber() < 0.6 then new[p] = math.clamp(new[p] + gauss() * size, LOW[p], HIGH[p]) end
-			end
+	local function near(from, size, share)
+		local new = table.clone(from)
+		for p = 1, 5 do
+			if random:NextNumber() < share then new[p] = math.round(math.clamp(new[p] + gauss() * size, LOW[p], HIGH[p]) * 100) / 100 end
 		end
-		for p = 1, 5 do new[p] = math.round(new[p] * 100) / 100 end
 		return new
 	end
-	local t0 = os.clock()
-	-- A broad search per knot first: the best of the allowed poses, most of them near the one the table started with.
-	-- Stopping is cheap to judge and clearance is not, so only a pose that would be an improvement is checked for it.
-	local free, start = {}, {}
-	for i = 1, 5 do start[i] = table.clone(knots[i]) end
-	for n, i in { 3, 2, 4, 1, 5 } do
-		local list, until_ = affected[i], t0 + budget * n / 5
-		local best, found = -math.huge, nil :: { number }?
-		local tries = 0
-		while os.clock() < until_ or (not found and tries < 1500 and os.clock() < until_ + budget) do
-			tries += 1
-			local kind, new = random:NextNumber(), nil
-			if kind < 0.45 then
-				new = table.clone(start[i])
-				local size = random:NextNumber(0.15, 0.9)
-				for p = 1, 5 do new[p] = math.round(math.clamp(new[p] + gauss() * size, LOW[p], HIGH[p]) * 100) / 100 end
-				knots[i] = new
-			elseif kind < 0.7 and found then
-				knots[i] = found
-				new = propose(i)
-			else
-				new = {}
-				for p = 1, 5 do new[p] = math.round(random:NextNumber(LOW[p], HIGH[p]) * 100) / 100 end
-			end
-			knots[i] = new
-			local value = score(list) - 0.15 * rough(i)
-			if value > best and violation(i, 0) == 0 then best, found = value, new end
-		end
-		free[i] = found ~= nil
-		knots[i] = found or start[i]
-		print("FEASIBLE", i, free[i], tries, best, #list, os.clock() - t0)
-	end
-	-- then stop as much as possible without giving that up
-	local t1 = os.clock()
-	while os.clock() - t1 < budget do
-		for i = 1, 5 do
-			local list = affected[i]
-			if #list == 0 or not free[i] then continue end
-			local best = score(list) - 0.15 * rough(i)
-			for _ = 1, 25 do
-				if os.clock() - t1 >= budget then break end
-				local old = knots[i]
-				knots[i] = propose(i)
-				local value = score(list) - 0.15 * rough(i)
-				if value >= best and violation(i, 0) == 0 then best = value else knots[i] = old end
-			end
-		end
-		if not (free[1] or free[2] or free[3] or free[4] or free[5]) then break end
+	local function worth(i)
+		local far = 0
+		for p = 1, 5 do far += (knots[i][p] - shape[i][p]) ^ 2 end
+		return score(affected[i]) - (FAR * far + ROUGH * rough(i)) * #affected[i]
 	end
 	for i = 1, 5 do
-		print("BLOCKED", i, violation(i, math.huge))
+		table.move(shape[i], 1, 5, 1, knots[i])
 	end
+	local free, best = {}, {}
+	for i = 1, 5 do
+		free[i] = violation(i, 0) == 0
+		print("SHAPE", i, score(affected[i]), #affected[i], "too deep by", violation(i, math.huge))
+	end
+	-- Stopping is cheap to judge and clearance is not, so only a pose that would be an improvement is checked for it.
+	local t0, round = os.clock(), 0
+	while os.clock() - t0 < budget do
+		round += 1
+		local heat = math.max(0.15, 1 - (os.clock() - t0) / (0.7 * budget)) -- wide steps first
+		for _, i in { 3, 2, 4, 1, 5 } do
+			best[i] = if free[i] then worth(i) else -math.huge
+			for _ = 1, 30 do
+				local old = knots[i]
+				local kind = random:NextNumber()
+				knots[i] = if kind < 0.1 and knots[i - 1] then near(knots[i - 1], 0.1, 0.6)
+					elseif kind < 0.2 and knots[i + 1] then near(knots[i + 1], 0.1, 0.6)
+					elseif kind < 0.35 then near(shape[i], 0.6 * heat, 1)
+					else near(old, random:NextNumber(0.05, 0.6) * heat, 0.6)
+				local value = worth(i)
+				if value > best[i] and violation(i, 0) == 0 then
+					best[i], free[i] = value, true
+				else
+					knots[i] = old
+				end
+			end
+		end
+	end
+	for i = 1, 5 do
+		print("KNOT", i, if free[i] then "clear" else "BLOCKED", score(affected[i]), #affected[i], "worth", worth(i), "too deep by", violation(i, math.huge))
+	end
+	print("rounds", round)
 end
 
 -- For the search only: blades as thick segments and the swing sampled in advance, in plain numbers. What it finds is
