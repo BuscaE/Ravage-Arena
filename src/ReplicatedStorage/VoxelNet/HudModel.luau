@@ -199,7 +199,9 @@ function HudModel.word(self: HudModel, state: State?, me: number, alive: boolean
 	elseif course.phase == "Move" then
 		return nil -- the change of the arena has a screen of its own
 	elseif course.phase == "Ready" then
-		return word(if match.mode == "Duel" then `Round {math.max(1, course.round)}` else (SessionModel.mode(match.mode) :: SessionModel.ModeInfo).title, if rest > 0 then tostring(rest) else "", rising)
+		-- nobody can leave their place yet: how long that lasts is the largest thing to be read
+		local what = if match.mode == "Duel" then `Round {math.max(1, course.round)}` else (SessionModel.mode(match.mode) :: SessionModel.ModeInfo).title
+		return word(tostring(math.max(1, rest)), what, rising)
 	elseif course.phase == "Round" then
 		return word(if course.won == 0 then "Drawn" elseif course.won == me then "Round won" elseif plays then "Round lost" else `{nameOf(state, course.won)} takes the round`, "", rising, plays and course.won ~= 0 and course.won ~= me)
 	elseif course.phase == "Over" then

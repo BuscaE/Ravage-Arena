@@ -341,7 +341,11 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 			table.insert(out.figures, { title = `Best, {MenuModel.terms(match)}`, value = tostring(mine.best) })
 			out.record = if mine.record then "Your farthest yet" else nil
 		end
-		out.columns = { "Felled", "Monsters", "Helped", "Falls" }
+		if mine and #r.lines == 1 then -- nobody to compare with: it stands large by itself
+			table.insert(out.figures, 3, { title = "Limbs", value = tostring(mine.limbs) })
+			table.insert(out.figures, 4, { title = "Parries", value = tostring(mine.parries) })
+		end
+		out.columns = { "Felled", "Limbs", "Parries", "Helped", "Falls" }
 	else
 		local winner = nil
 		for _, line in r.lines do
@@ -349,7 +353,7 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 		end
 		out.title = if r.winner == 0 then "Draw" elseif r.winner == me then "Victory" else `{winner or "Somebody"} wins`
 		out.grave = r.winner ~= 0 and r.winner ~= me and mine ~= nil
-		out.columns = if duel then { "Rounds", "Falls" } else { "Kills", "Falls" }
+		out.columns = if duel then { "Rounds", "Limbs", "Parries", "Falls" } else { "Kills", "Limbs", "Parries", "Falls" }
 		out.figures = { { title = "Time", value = MenuModel.time(r.seconds) } }
 	end
 	if #r.lines > 1 then
@@ -357,7 +361,7 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 			if i > MenuModel.SEATS then
 				break
 			end
-			local cells = if endless then { line.kills, line.monsters, line.helped, line.falls } elseif duel then { line.rounds, line.falls } else { line.kills, line.falls }
+			local cells = if endless then { line.kills, line.limbs, line.parries, line.helped, line.falls } else { if duel then line.rounds else line.kills, line.limbs, line.parries, line.falls }
 			local words = {}
 			for k, n in cells do
 				words[k] = tostring(n)

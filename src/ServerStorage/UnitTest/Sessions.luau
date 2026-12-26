@@ -87,7 +87,7 @@ function Sessions.results(mode, n, change)
 	change = change or {}
 	local lines = {}
 	for i = 1, n do
-		lines[i] = { id = i, name = NAMES[i], kills = 24 - 5 * i, monsters = if i == 1 then 2 else 0, helped = 4 + i, falls = i, rounds = if i == 1 then 2 else 1, best = if i == 1 then 14 else 11, record = i == 1 and change.record ~= false }
+		lines[i] = { id = i, name = NAMES[i], kills = 24 - 5 * i, monsters = if i == 1 then 2 else 0, helped = 4 + i, falls = i, rounds = if i == 1 then 2 else 1, best = if i == 1 then 14 else 11, record = i == 1 and change.record ~= false, limbs = 13 - 2 * i, parries = 3 * i, wave = 14 }
 	end
 	return state({
 		stage = "Results", ends = NOW + 18, match = match(mode, change.match), people = people(n, change.me or { role = "In" }, { role = "In" }),

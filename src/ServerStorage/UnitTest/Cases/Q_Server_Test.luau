@@ -12,10 +12,10 @@ return function(t)
 	local FLOOR = { CFrame = CFrame.new(0, 19.5, 120), Size = Vector3.new(80, 1, 80) }
 	local LATE = 3 -- frames everything takes
 
-	-- auto: the match that begins by itself, see CombatServer.
+	-- auto: the match that begins by itself, see CombatServer; nil: an Endless run.
 	local function play(auto)
 		local ClientWorld = require(VoxelNet.ClientWorld)
-		workspace:SetAttribute("Auto", auto)
+		workspace:SetAttribute("Auto", auto or "Endless")
 		workspace:SetAttribute("PlainFloor", true)
 		table.insert(here.walls, FLOOR)
 		local P = { clients = {} }
@@ -93,7 +93,7 @@ return function(t)
 			G.join(player)
 			C = G.client(player)
 			C.camera.CFrame = CFrame.lookAt(Vector3.new(0, 26, 162), Vector3.new(0, 20, 120))
-			local gui = C.gui:FindFirstChildOfClass("ScreenGui")
+			local gui = C.gui:FindFirstChild("CombatHud")
 			local wish = Vector3.zero
 			local function run(seconds, until_)
 				for _ = 1, math.round(seconds * 60) do
@@ -112,8 +112,8 @@ return function(t)
 			local function text(name) return gui:FindFirstChild(name, true) end
 			local function root() return player.Character:FindFirstChild("HumanoidRootPart") end
 			local function bodies() return workspace:FindFirstChild("CombatView"):FindFirstChild("Bodies") end
-			run(2)
-			expect.equal(gui.Enabled, true); expect.equal(P.phase(), "Breath", "the server knows that this client shows its body")
+			expect.truthy(run(8, function() return P.phase() == "Breath" and gui.Enabled end), "the server knows that this client shows its body, and the curtain rises")
+			run(0.5); expect.equal(C.gui.CombatMenu.Enabled, false, "a match that begins by itself needs no menu")
 			expect.equal(text("Word").Visible, true)
 			local began = root().CFrame.Position
 			wish = Vector3.new(0, 0, -1); run(1); wish = Vector3.zero

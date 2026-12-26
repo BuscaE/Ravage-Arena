@@ -12,7 +12,7 @@ local Look = require(script.Parent.Look)
 local BONE, EMBER, IRON, NIGHT = Look.BONE, Look.EMBER, Look.IRON, Look.NIGHT
 local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 local WIDE, HIGH = MenuModel.CANVAS.X, MenuModel.CANVAS.Y
-local FIGURES, COLUMNS = 4, 4
+local FIGURES, COLUMNS = 6, 5
 local ROW, FIRST = 24.5, 122 -- height of a line of the table, and where the first one stands
 local COLUMN = 96 -- width of one
 local DARK, DIM = 0.34, 7 -- transparency of what lies over the arena, and how fast it comes, per second
@@ -58,7 +58,7 @@ function CombatResults.new(parent: Instance, options: Options): CombatResults
 		for k = 1, COLUMNS do
 			cells[k] = Look.text(frame, `Cell{k}`, UDim2.fromOffset(WIDE - 14 - (COLUMNS - k + 1) * COLUMN, 0), UDim2.new(0, COLUMN, 1, 0), 19, RIGHT)
 		end
-		local name = Look.text(frame, "Name", UDim2.fromOffset(16, 0), UDim2.new(0, 300, 1, 0), 19, LEFT)
+		local name = Look.text(frame, "Name", UDim2.fromOffset(16, 0), UDim2.new(0, 270, 1, 0), 19, LEFT)
 		name.TextTruncate = Enum.TextTruncate.AtEnd
 		rows[i] = { frame = frame, mark = Look.box(frame, "Mark", UDim2.new(), UDim2.new(0, 4, 1, 0), EMBER), name = name, cells = cells }
 	end
@@ -138,7 +138,7 @@ function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, dt:
 			local each = if alone then WIDE / #result.figures else 98
 			view.frame.Position = if alone then UDim2.fromOffset((i - 1) * each + 2, 140) else UDim2.fromOffset(WIDE - 14 - (#result.figures - i + 1) * each, 8)
 			view.frame.Size = UDim2.fromOffset(each - 4, if alone then 110 else 60)
-			view.value.TextSize, view.title.TextSize = if alone then 78 else 36, if alone then 20 else 16
+			view.value.TextSize, view.title.TextSize = if alone then (if #result.figures > 4 then 62 else 78) else 36, if alone then 20 else 16
 			view.value.Size, view.title.Size = UDim2.new(1, 0, 0, if alone then 80 else 38), UDim2.new(1, 0, 0, if alone then 24 else 20)
 			view.title.Position = UDim2.fromOffset(0, if alone then 82 else 38)
 		end
