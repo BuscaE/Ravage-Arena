@@ -6,7 +6,7 @@ Format: `docs/asset-contract.md`. Tools: `../Framework` (see its README). All fi
 | Kit | Studs | Cells (budget) | Told apart by | Iron plates (toughness) | Where he is open |
 |---|---|---|---|---|---|
 | Player | 6.0 | 1493 (1600) | blue and steel, bare head | none | |
-| Raider | 6.2 | 1453 (1600) | crimson hood, bone spikes | none | everywhere |
+| Raider | 6.4 | 1453 (1600) | crimson hood, bone spikes | none | everywhere |
 | Gladiator | 6.0 | 1377 (1600) | bronze and teal, crest from brow to neck, one great guard | Helmet, LeftShoulder, LeftShin (200) | the bare chest |
 | Assassin | 5.6 | 837 (1200) | black, pale beaked mask, yellow scarf | none | everywhere, if you hit him |
 | Sentinel | 6.2 | 1773 (2000) | steel and green, tower helm, tower shield | Helmet, Chest, both shoulders, both shins, Shield (200) | his back, elbows, backs of the legs |

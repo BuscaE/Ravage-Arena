@@ -164,7 +164,7 @@ def main():
     tmp = tempfile.mkdtemp()
     main_ob = kit_object(kit, name)
     shots = []
-    centre, frame = (0, 0, height * 0.5), max(height, kit["size"][0] * kit["voxel"], kit["size"][2] * kit["voxel"]) * 1.12
+    centre, frame = (0, 0, height * 0.5), max(height * 1.12, max(kit["size"][0], kit["size"][2]) * kit["voxel"] * 1.4)  # a view is 3 wide and 4 high
     for view, azimuth in (("front", 0), ("three_quarter", 35), ("side", 90), ("back", 180)):
         shots.append(os.path.join(tmp, view + ".png"))
         render.shot(shots[-1], azimuth, centre, frame, 8, (600, 800))
