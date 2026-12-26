@@ -9,15 +9,18 @@ local Rig = require(script.Parent.Rig)
 -- One thing a fighter is doing. Never mutated: a change (stopped, released) is a clone with the same id.
 export type Action = {
 	id: number,
-	kind: "Attack" | "Guard" | "Stagger" | "Death",
-	weapon: string, move: string?, limb: string,
+	-- Roll: over the shoulder along `yaw`. Held: carried by the fighter `by` (a grab), which moves the body.
+	kind: "Attack" | "Guard" | "Stagger" | "Roll" | "Held" | "Death",
+	weapon: string, move: string?, limb: string, -- Stagger: move names the cause (LimbLost, Knockdown, Parried, ...)
 	pitch: number, -- aim, radians, positive = up
 	startup: number, -- effective windup; shorter when chained
 	duration: number, -- seconds until the action is over; math.huge for a guard that is still up
 	stopAt: number?, -- action time at which a clash, wall or parry stopped it
 	releasedAt: number?, -- Guard: action time at which it was lowered
 	from: Action?, fromT: number?, -- the action whose pose this one blends out of, and its frozen time
-	yaw: number?, -- Stagger, Death: where the blow pushes, seen from the body (0 = backwards, positive = to the left)
+	-- Stagger, Death: where the blow pushes, seen from the body (0 = backwards, positive = to the left). Roll: where it goes.
+	yaw: number?,
+	by: number?, -- Held: id of the fighter that holds it
 }
 -- The last blow that cut or struck the body. It moves the pose for a moment and changes nothing else.
 export type Flinch = {
@@ -38,6 +41,7 @@ export type State = {
 	flinch: Flinch?,
 	action: Action?, actionT: number, -- seconds since the action started
 	weapon: string?, hand: string?, -- held weapon and the limb that holds it
+	grown: number?, -- 0 or nil: the weapon has its own size .. 1: that of its Grow ultimate (Weapons.scale)
 	missing: { [string]: boolean }, -- limbs that no longer work; replaced, never mutated
 	supports: { Rig.Support }, -- what may touch the ground; replaced, never mutated
 }
@@ -99,6 +103,7 @@ function Pose.mix(a: State, b: State, t: number): State
 		weapon = from.weapon, hand = from.hand, missing = from.missing, supports = from.supports,
 		vel = a.vel:Lerp(b.vel, t), turn = n(a.turn, b.turn), air = n(a.air, b.air), rise = n(a.rise, b.rise),
 		landed = if b.landed >= a.landed then n(a.landed, b.landed) else b.landed, flinch = if same then b.flinch else a.flinch,
+		grown = if a.grown or b.grown then n(a.grown or 0, b.grown or 0) else nil,
 	}
 end
 

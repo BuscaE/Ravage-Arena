@@ -30,6 +30,18 @@ export type Arc = {
 	twist: number, -- torso yaw travelled during the active window
 	inward: number, -- yaw of the whole arc towards the midline
 }
+-- A straight stab instead of a swing: the weapon points along the aim and the grip travels along it. `arc` then only
+-- limits the aim. Distances in studs from the shoulder, along the aim.
+export type Thrust = { from: number, to: number }
+-- What reaches beyond the weapon when a blow comes down: everybody on the ground within `radius` of the point.
+export type Quake = { radius: number, stagger: number, shove: number, knockdown: boolean? }
+-- A blow that takes hold of the first body it meets instead of harming it, carries it and throws it.
+export type Grab = { hold: number, throw: number, lift: number } -- seconds, studs/s away, studs/s up
+-- A move that needs a full meter. Every number is tuned here and nowhere else.
+export type Wave = { kind: "Wave", speed: number, range: number, size: Vector3, targets: number }
+export type Dash = { kind: "Dash", distance: number } -- covered in the active window; untouchable exactly that long
+export type Grow = { kind: "Grow", scale: number, rise: number, time: number, sink: number } -- seconds to grow, at full size, to shrink
+export type Ultimate = Wave | Dash | Grow
 export type Move = {
 	id: string,
 	startup: number, active: number, recovery: number, cooldown: number,
@@ -43,6 +55,8 @@ export type Move = {
 	ease: number?, -- above 1 the blade starts the active window slower and ends it faster (Weapons.progress)
 	windup: number?, -- radians the blade is drawn back beyond arc.from during the windup; back at arc.from when active starts
 	follow: number?, -- radians it carries on past arc.to in recovery, unless the swing was stopped
+	limb: string?, -- struck with this limb only (one of a pair of blades, a claw); nil: the hand that holds the weapon
+	thrust: Thrust?, quake: Quake?, grab: Grab?, ultimate: Ultimate?,
 }
 export type Guard = {
 	raise: number, lower: number,
@@ -68,6 +82,9 @@ export type Weapon = {
 	clashWeight: number?, -- how hard it knocks a weapon back and resists being knocked (default 1)
 	slots: { Primary: string, Secondary: string, Heavy: string }?, -- the move each attack input starts
 	offhand: number?, -- studs behind the main grip where a free second hand holds the handle
+	dual: boolean?, -- one in each hand: a lost arm takes its own blade with it and the other fights on
+	ultimate: string?, -- the move a full meter allows
+	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
 	heft: number?, -- 0 light .. 1 heavy, for effects and body animation
 }
 
