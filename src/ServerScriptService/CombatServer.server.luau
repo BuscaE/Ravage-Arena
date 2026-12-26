@@ -12,6 +12,7 @@ local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Config = require(ReplicatedStorage.VoxelCore.Config)
 local Kit = require(ReplicatedStorage.VoxelCore.Kit)
 local Arena = require(Lab.Arena)
+local ArenaPlace = require(Lab.ArenaPlace)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
@@ -19,25 +20,41 @@ local Archetypes = require(Lab.AI.Archetypes)
 local Director = require(Lab.AI.Director)
 local Acts = require(Lab.Encounters.Acts)
 local Encounters = require(Lab.Encounters.Encounters)
+local Gates = require(Lab.Encounters.Gates)
 local Places = require(Lab.Encounters.Places)
 
-local CENTER = CFrame.new(0, 20, 120) -- a platform of its own, clear of the labs
+local CENTER = CFrame.new(0, 20, 120) -- of the arena, on the ground; clear of the labs
 local RESPAWN = 8 -- of the dummies in automated tests
 local ABYSS = 40 -- studs under the middle of the arena at which somebody is out of the game
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
 
+local INSIDE, STEP_IN = 4, 9 -- studs beyond its threshold at which somebody is through a gate, and to which they walk
+local GIANT = 2 -- Kit.weight of a body that goes through barricades instead of round them, as ArenaPlace has it
+
 Players.CharacterAutoLoads = false
+
+-- Automated multiplayer tests bring dummies whose behaviour is the same every time, and want a floor with nothing on it.
+-- For everything else the attribute PlainFloor of the workspace, set before the game starts, gives the same floor.
+local testing, calm = false, false
+if RunService:IsStudio() then
+	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
+	testing = type(args) == "table" and args.combat ~= nil and not args.opponents
+end
+local plain = testing or workspace:GetAttribute("PlainFloor") == true
 
 local folder = Instance.new("Folder")
 folder.Name = Protocol.PIECES[1]
 folder.Parent = workspace
-local floor = Instance.new("Part")
-floor.Name = "Floor"
-floor.Size = Vector3.new(80, 1, 80)
-floor.CFrame = CENTER * CFrame.new(0, -0.5, 0)
-floor.Color = Color3.fromRGB(75, 80, 90)
-floor.Anchored = true
-floor.Parent = folder
+local place: ArenaPlace.Place? = nil
+if plain then
+	local floor = Instance.new("Part")
+	floor.Name = "Floor"
+	floor.Size = Vector3.new(80, 1, 80)
+	floor.CFrame = CENTER * CFrame.new(0, -0.5, 0)
+	floor.Color = Color3.fromRGB(75, 80, 90)
+	floor.Anchored = true
+	floor.Parent = folder
+end
 local structures = Instance.new("Folder")
 structures.Name = Protocol.PIECES[2]
 structures.Parent = folder
@@ -71,6 +88,9 @@ if RunService:IsStudio() then
 end
 
 PlayerBinding.setupCollisions()
+if not plain then
+	place = ArenaPlace.build(CENTER, folder, { group = PlayerBinding.VOXEL_GROUP })
+end
 -- The first use of a kit takes a good part of a second; not in the middle of a fight.
 local function prepare(kit: string)
 	Kit.get(kit).build(1, Config.BaseVoxelSize, Config.VoxelDurability)
@@ -78,6 +98,9 @@ end
 prepare("Player")
 
 local arena: any = Arena.new(structures, { hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })
+if place then
+	table.insert(arena.walls, place.loose) -- splinters stop neither blades nor eyes
+end
 local replicator = Replicator.new({
 	send = function(client: any, payload: buffer)
 		worldRemote:FireClient(client, payload)
@@ -95,6 +118,9 @@ groundRay.RespectCanCollide = true
 local function groundAt(position: Vector3): number?
 	-- Bodies, fragments, dropped weapons and capsules are not ground.
 	local ignore: { Instance } = { arena.world.folder, arena.world.hidden }
+	if place then
+		table.insert(ignore, place.loose)
+	end
 	for _, player in Players:GetPlayers() do
 		if player.Character then
 			table.insert(ignore, player.Character)
@@ -105,13 +131,13 @@ local function groundAt(position: Vector3): number?
 	return if hit then hit.Position.Y else nil
 end
 
--- Where players and opponents enter: at the parts the arena has for it, else on two circles.
-local function placesOf(tag: string, radius: number, count: number, turn: number): { Places.Place }
+-- Where players and opponents enter: at the parts the arena has for it, else on two circles. gate: only those behind it.
+local function placesOf(tag: string, radius: number, count: number, turn: number, gate: number?): { Places.Place }
 	local out: { Places.Place } = {}
 	for _, part in CollectionService:GetTagged(tag) do
-		if part:IsA("BasePart") and part:IsDescendantOf(workspace) then
+		if part:IsA("BasePart") and part:IsDescendantOf(workspace) and (gate == nil or part:GetAttribute(Places.GATE) == gate) then
 			local flat = part.CFrame.LookVector * Vector3.new(1, 0, 1)
-			local foot = part.Position - Vector3.yAxis * (part.Size.Y / 2)
+			local foot = part.CFrame.Position - Vector3.yAxis * (part.Size.Y / 2)
 			table.insert(out, {
 				frame = CFrame.lookAlong(foot, if flat.Magnitude > 0.1 then flat else Vector3.zAxis), large = part:GetAttribute(Places.LARGE) == true,
 			})
@@ -120,7 +146,6 @@ local function placesOf(tag: string, radius: number, count: number, turn: number
 	return if #out > 0 then out else Places.ring(CENTER, radius, count, turn)
 end
 
-local testing, calm = false, false
 local encounters: Encounters.Encounters? = nil
 local binding: PlayerBinding.PlayerBinding
 
@@ -169,6 +194,9 @@ arena.listener = {
 	end,
 	impact = function(e: any)
 		replicator:impact(e)
+		if place then
+			place:struck(e)
+		end
 	end,
 	vitals = function(f: any)
 		replicator:vitals(f)
@@ -176,14 +204,74 @@ arena.listener = {
 }
 
 -- Opponents ----------------------------------------------------------------------------------------------------
--- Automated multiplayer tests run with dummies instead, whose behaviour is the same every time.
-if RunService:IsStudio() then
-	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
-	testing = type(args) == "table" and args.combat ~= nil and not args.opponents
+local FLAT = Vector3.new(1, 0, 1)
+local director = Director.new(arena, {
+	isTarget = function(f: any): boolean
+		return binding:awake(f, os.clock())
+	end,
+	within = if place then function(at: Vector3): boolean
+		return ((at - CENTER.Position) * FLAT).Magnitude < (place :: ArenaPlace.Place).radius
+	end else nil,
+	through = if place then function(f: any): { Instance }
+		local out: { Instance } = {}
+		if (f.character.kit.weight or 1) >= GIANT then
+			for _, b in (place :: ArenaPlace.Place).barricades do
+				if b.model then
+					table.insert(out, b.model)
+				end
+			end
+		end
+		return out
+	end else nil,
+	rouse = place ~= nil,
+})
+
+-- Gates --------------------------------------------------------------------------------------------------------
+local gates: Gates.Gates? = nil
+if place then
+	local at = place
+	local frames: { CFrame } = {}
+	for i, gate in at.gates do
+		frames[i] = gate.frame
+	end
+	gates = Gates.new({
+		frames = frames,
+		open = function(i: number)
+			at:open(i)
+		end,
+		close = function(i: number)
+			at:close(i)
+		end,
+		tell = function(called: { number })
+			for i = 1, #frames do -- where the clients point to
+				local gate = called[i]
+				net:SetAttribute(`Gate{i}`, if gate then frames[gate].Position else nil)
+			end
+		end,
+	})
 end
-local director = Director.new(arena, { isTarget = function(f: any): boolean
-	return binding:awake(f, os.clock())
-end })
+-- Players as a gate is chosen for them.
+local function eyes(): { CFrame }
+	local out: { CFrame } = {}
+	for _, f in arena.fighters do
+		if f.status.alive and isPlayer(f) then
+			table.insert(out, f.character.now.frame)
+		end
+	end
+	return out
+end
+-- How many still have to come out of each gate.
+local function waiting(): { [number]: number }
+	local out: { [number]: number } = {}
+	for _, o in director.opponents do
+		if o.entrance and o.fighter and o.fighter.status.alive then
+			local gate = (o.entrance :: any).gate
+			out[gate] = (out[gate] or 0) + 1
+		end
+	end
+	return out
+end
+
 type Dummy = { fighter: any, make: () -> any, respawnAt: number? }
 local dummies: { Dummy } = {}
 local walked, waited = 0, 0
@@ -212,8 +300,30 @@ if not testing then
 		end,
 		enter = function(kind: string): any
 			local large = (Kit.get(Archetypes[kind].kit).radius or 0) > 1.5
-			return director:add({ kind = kind, frame = Places.choose(placesOf(Places.OPPONENT, 24, 8, 0.4), standing(isPlayer), standing(isOpponent), large) })
+			local gate = if gates then gates:next(eyes()) else nil
+			local frame = Places.choose(placesOf(Places.OPPONENT, 24, 8, 0.4, gate), standing(isPlayer), standing(isOpponent), large)
+			local entrance: any = nil
+			if place and gate then
+				local through = place.gates[gate]
+				entrance = {
+					gate = gate,
+					to = (through.frame * CFrame.new(through.frame:PointToObjectSpace(frame.Position).X, 0, -STEP_IN)).Position,
+					passes = function(): boolean
+						return through.up and not through.bar.CanCollide
+					end,
+					inside = function(at: Vector3): boolean
+						return through.frame:PointToObjectSpace(at).Z < -INSIDE
+					end,
+				}
+			end
+			return director:add({ kind = kind, frame = frame, entrance = entrance })
 		end,
+		call = if gates then function(fight: any, kinds: { string }, round: number)
+			(gates :: Gates.Gates):call(Gates.many(fight.act, round, #kinds), eyes())
+		end else nil,
+		begin = if gates then function()
+			(gates :: Gates.Gates):begin()
+		end else nil,
 		stands = function(o: any): boolean
 			local f = o.fighter
 			return f ~= nil and f.status.alive and f.character.now.frame.Position.Y > CENTER.Y - ABYSS
@@ -226,9 +336,15 @@ if not testing then
 		end,
 		mend = function()
 			binding:mend()
+			if place then
+				place:mend()
+			end
 		end,
 		clean = function()
 			sweeping = true
+			if gates then
+				gates:shut()
+			end
 		end,
 		tell = function(state: Encounters.State)
 			local fight = state.fight
@@ -353,18 +469,24 @@ end
 
 RunService.Heartbeat:Connect(function(dt: number)
 	local now = os.clock()
+	if encounters then
+		encounters:step(dt)
+	end
 	if calm then
-		-- held by the probe
+		-- the opponents are held by the probe
 	elseif testing then
 		stepDummies(dt, now)
 	else
-		if encounters then
-			encounters:step(dt)
-		end
 		director:step(dt)
 	end
 	if sweeping then
 		sweep()
+	end
+	if gates then
+		gates:step(waiting())
+	end
+	if place then
+		place:step(dt, arena.fighters) -- before the bodies move: whoever charges is not held up by what they break
 	end
 	arena:step(dt)
 	binding:step(now)

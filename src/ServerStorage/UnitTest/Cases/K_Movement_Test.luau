@@ -559,8 +559,9 @@ return function(t)
 	t.test("movement guard: hops that arrive whole, hidden by a stalled connection, are not gliding", function()
 		local worst = 0
 		for _, case in { { net = 15, jitter = 0.05, stall = 0.3 }, { net = 15, jitter = 0.05, stall = 0.45 }, { net = 30, jitter = 0.03, stall = 0.6 } } do
-			for seed = 1, 6 do
-				local rejected, corrected = observe(hopped(30, function() return FORWARD end), 30, case.net, case.jitter, Random.new(seed), case.stall)
+			local path = hopped(30, function() return FORWARD end)
+			for seed = 1, 40 do
+				local rejected, corrected = observe(path, 30, case.net, case.jitter, Random.new(seed), case.stall)
 				expect.equal(corrected, 0, `put back {corrected} times at {case.net} Hz with stalls of {case.stall} s (seed {seed})`)
 				worst = math.max(worst, rejected)
 			end

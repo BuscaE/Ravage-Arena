@@ -21,10 +21,14 @@ export type Io = {
 	mend: () -> (), -- those alive get a whole body and their weapons back
 	clean: () -> (), -- what lies about goes
 	tell: (state: State) -> (), -- something of it has changed
+	-- With gates: `call` comes CALL seconds before a fight, those who come first enter right after it, and `begin` lets them out.
+	call: ((fight: Acts.Fight, kinds: { string }, round: number) -> ())?,
+	begin: (() -> ())?,
 }
 type Fields = {
 	io: Io, fights: { Acts.Fight }, at: number, round: number, phase: Phase, clock: number, ends: number?,
 	coming: { string }, opponents: { any }, kinds: { string }, nextEntry: number, left: number,
+	called: boolean, -- those who come are there already
 }
 
 local Encounters = {}
@@ -36,13 +40,14 @@ Encounters.FIRST = 5 -- before the very first
 Encounters.WON, Encounters.LOST, Encounters.ACT = 3, 4, 7 -- seconds an end is left to be seen; ACT: that of a great opponent
 Encounters.TOGETHER = 5 -- opponents that stand at the same time; the others come as these fall
 Encounters.ENTRY = 0.9 -- seconds between two who enter
+Encounters.CALL = 3 -- seconds before a fight at which its gates are called
 Encounters.RETURN = 20 -- seconds after which a player who fell comes back into a fight that others still fight
 local AGAIN = 1.5 -- seconds a fallen player lies there when no fight keeps them away
 
 function Encounters.new(io: Io, acts: { Acts.Act }?): Encounters
 	return setmetatable({
 		io = io, fights = Acts.fights(acts or Acts.LIST, io.exists), at = 1, round = 0, phase = "Empty", clock = 0, ends = nil,
-		coming = {}, opponents = {}, kinds = {}, nextEntry = 0, left = 0,
+		coming = {}, opponents = {}, kinds = {}, nextEntry = 0, left = 0, called = false,
 	} :: Fields, Encounters)
 end
 
@@ -64,7 +69,7 @@ local function sendAway(self: Encounters)
 	end
 	table.clear(self.opponents)
 	table.clear(self.coming)
-	self.left = 0
+	self.left, self.called = 0, false
 end
 
 local function breathe(self: Encounters, seconds: number, players: number)
@@ -76,10 +81,35 @@ local function breathe(self: Encounters, seconds: number, players: number)
 	enter(self, "Breath", seconds)
 end
 
-local function begin(self: Encounters, players: number)
-	self.kinds = Acts.muster(self.fights[self.at], players, self.round) -- somebody may have come or gone meanwhile
+-- Who comes, now that it is certain: somebody may have come or gone since it was announced.
+local function muster(self: Encounters, players: number)
+	self.kinds = Acts.muster(self.fights[self.at], players, self.round)
 	self.coming, self.left, self.nextEntry = table.clone(self.kinds), #self.kinds, self.clock
+end
+
+local function admit(self: Encounters)
+	table.insert(self.opponents, self.io.enter(table.remove(self.coming, 1) :: string))
+	self.nextEntry = self.clock + Encounters.ENTRY
+end
+
+local function call(self: Encounters, players: number)
+	muster(self, players)
+	self.called = true;
+	(self.io.call :: any)(self.fights[self.at], self.kinds, self.round)
+	while #self.coming > 0 and #self.opponents < Encounters.TOGETHER do
+		admit(self)
+	end
+	tell(self)
+end
+
+local function begin(self: Encounters, players: number)
+	if not self.called then
+		muster(self, players)
+	end
 	enter(self, "Fight", nil)
+	if self.io.begin then
+		self.io.begin()
+	end
 end
 
 local function fight(self: Encounters, alive: number)
@@ -90,8 +120,7 @@ local function fight(self: Encounters, alive: number)
 		end
 	end
 	if #self.coming > 0 and standing < Encounters.TOGETHER and self.clock >= self.nextEntry then
-		self.nextEntry = self.clock + Encounters.ENTRY
-		table.insert(self.opponents, self.io.enter(table.remove(self.coming, 1) :: string))
+		admit(self)
 		standing += 1
 	end
 	local left = standing + #self.coming
@@ -126,6 +155,8 @@ function Encounters.step(self: Encounters, dt: number)
 		breathe(self, Encounters.FIRST, players)
 	elseif self.phase == "Fight" then
 		fight(self, alive)
+	elseif self.phase == "Breath" and self.io.call and not self.called and alive > 0 and self.clock >= (self.ends or 0) - Encounters.CALL then
+		call(self, players)
 	elseif over and self.phase == "Breath" then
 		if alive > 0 then
 			begin(self, players)
