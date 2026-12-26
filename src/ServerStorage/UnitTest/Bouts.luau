@@ -175,6 +175,113 @@ function Bouts.fight(o: Options): Result
 	return r
 end
 
+export type Group = {
+	time: number, won: boolean, -- the opponents have
+	left: number, -- opponents standing at the end
+	blows: { { at: number, live: number, by: number, kind: string, near: boolean, behind: boolean } }, -- started, and live: when it can first touch
+	most: number, -- opponents with a blow under way at once
+	apart: number, -- mean angle between an opponent and the nearest other, seen from the target, degrees
+	waiting: number, -- mean gap between those who wait and the target, studs
+	crossfire: number, -- blows of opponents that hurt one of them
+	thinkMs: number,
+}
+
+-- Several opponents against one stand-in. sparring: bodies that cannot be cut.
+function Bouts.group(o: { kinds: { string }, style: string, skill: string?, seed: number, seconds: number?, sparring: boolean?, each: ((clock: number, opponents: { any }, person: any) -> ())? }): Group
+	local arena: any = Arena.new(folder(), { hidden = folder() })
+	local director: any = Director.new(arena, { seed = o.seed, visible = function() return true end })
+	local opponents = {}
+	for i, kind in o.kinds do
+		local angle = (i - (#o.kinds + 1) / 2) * 0.35
+		local at = CFrame.Angles(0, angle, 0) * CFrame.new(0, 0, 14)
+		table.insert(opponents, director:add({
+			kind = kind, frame = CFrame.lookAt(at.Position, Vector3.zero), kit = if o.sparring then hardened(Archetypes[kind].kit) else nil,
+		}))
+	end
+	local fighter = arena:spawn({
+		kitName = "Player", kit = if o.sparring then hardened("Player") else nil, weapon = "Longsword", loadout = { "Longsword", "Katana" },
+		frame = CFrame.lookAt(Vector3.zero, Vector3.zAxis),
+	})
+	local person = StandIns.new(arena, fighter, o.style, o.skill or "Average", o.seed)
+	StandIns.confine(fighter.character, 24)
+	for _, foe in opponents do StandIns.confine(foe.fighter.character, 28) end
+	local r: Group = { time = 0, won = false, left = 0, blows = {}, most = 0, apart = 0, waiting = 0, crossfire = 0, thinkMs = 0 }
+	arena.listener.damaged = function(f: any, cells: { number }, _, by: number?)
+		r.crossfire += if f ~= fighter and by and by ~= fighter.id and #cells > 0 then 1 else 0
+	end
+	local last: { [any]: number }, angles, waits, met = {}, 0, 0, false
+	for _ = 1, math.floor((o.seconds or 40) / DT) do
+		local enemy, nearest = nil :: any, math.huge
+		for _, foe in opponents do
+			local f = foe.fighter
+			local gap = if f and f.status.alive then ((f.character.now.frame.Position - fighter.character.now.frame.Position) * FLAT).Magnitude else math.huge
+			if gap < nearest then enemy, nearest = f, gap end
+		end
+		if not enemy or not fighter.status.alive then
+			break
+		end
+		met = met or nearest < 9
+		StandIns.step(person, arena, enemy, DT)
+		director:step(DT)
+		local frame, bearings, now = fighter.character.now.frame, {}, 0
+		for i, foe in opponents do
+			local f = foe.fighter
+			if not f or not f.status.alive then continue end
+			local to = (f.character.now.frame.Position - frame.Position) * FLAT
+			table.insert(bearings, math.deg(math.atan2(to.X, to.Z)))
+			local action = f.machine.action
+			local attacking = action ~= nil and action.kind == "Attack"
+			now += if attacking then 1 else 0
+			if attacking and last[f] ~= action.id then
+				last[f] = action.id
+				table.insert(r.blows, {
+					at = r.time, live = r.time + action.startup, by = i, kind = o.kinds[i], near = to.Magnitude < 11, behind = frame.LookVector:Dot(to.Unit) < -0.2,
+				})
+			elseif not attacking and met then
+				r.waiting += to.Magnitude
+				waits += 1
+			end
+		end
+		r.most = math.max(r.most, now)
+		if met and #bearings > 1 then
+			for i, a in bearings do
+				local least = 180
+				for j, b in bearings do
+					if i ~= j then least = math.min(least, math.abs((a - b + 180) % 360 - 180)) end
+				end
+				r.apart += least
+				angles += 1
+			end
+		end
+		arena:step(DT)
+		r.time += DT
+		if o.each then
+			o.each(r.time, opponents, person)
+		end
+	end
+	for _, foe in opponents do r.left += if foe.fighter and foe.fighter.status.alive then 1 else 0 end
+	r.won = not fighter.status.alive
+	r.apart /= math.max(angles, 1)
+	r.waiting /= math.max(waits, 1)
+	r.thinkMs = director.stats.thinkTime / math.max(director.stats.thinks, 1) * 1000
+	director:clear()
+	arena:clear()
+	return r
+end
+
+-- Least time between the live moments of two blows by different opponents, and how many a minute.
+function Bouts.rhythm(r: Group): (number, number)
+	local least, n = math.huge, 0
+	for i, blow in r.blows do
+		n += 1
+		local before = r.blows[i - 1]
+		if before and before.by ~= blow.by and before.near and blow.near then
+			least = math.min(least, math.abs(blow.live - before.live))
+		end
+	end
+	return least, n / math.max(r.time, 1e-3) * 60
+end
+
 -- Sums over bouts. Add with +=, read with Bouts.line.
 export type Total = { bouts: number, won: number, lost: number, time: number, first: number, firsts: number, sums: { [string]: number }, times: { number } }
 
