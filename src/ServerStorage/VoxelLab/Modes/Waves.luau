@@ -62,6 +62,7 @@ local MASTER = 0.5 -- share of its price that a master costs more
 local BETTER = 0.12 -- most skill that is bought with what is left
 local BESIDE = 0.6 -- share of what a great opponent leaves in the purse that goes to those who come with it
 local UNEVEN = 0.07 -- how far one is better or worse than the rest
+local EASY = 3 -- waves in which nobody hangs back: whoever has just begun would think that nothing happens
 local MOST = 6 -- bodies at once, whatever else is said (frame time)
 local TWO_GREAT = 1.9 -- times the price of one in the purse from which two may come
 
@@ -135,10 +136,13 @@ local function fill(theme: Theme, purse: number, kinds: { string }, players: num
 	return out, left
 end
 
-local function temperOf(profile: Difficulty.Profile, along: number, rng: Random, rather: string?): string
+-- timid: somebody who circles and waits may come. Not to whoever has nobody else to look at, and not to somebody new.
+local function temperOf(profile: Difficulty.Profile, along: number, rng: Random, rather: string?, timid: boolean): string
 	local names = {}
 	for name in profile.tempers do
-		table.insert(names, name)
+		if timid or name ~= "Cowardly" then
+			table.insert(names, name)
+		end
 	end
 	table.sort(names)
 	return draw(rng, names, function(name)
@@ -270,7 +274,7 @@ function Waves.new(difficulty: string, seed: number): Source
 			left -= if elite then cost else 0
 			table.insert(comers, {
 				kind = kind, elite = elite, skill = 0,
-				personality = if Waves.KINDS[kind].great then nil else temperOf(profile, along, rng, theme and theme.temper),
+				personality = if Waves.KINDS[kind].great then nil else temperOf(profile, along, rng, theme and theme.temper, #who > 1 and i > 1 and wave > EASY),
 			})
 		end
 		local better = math.clamp(left / spent, 0, 1) * BETTER

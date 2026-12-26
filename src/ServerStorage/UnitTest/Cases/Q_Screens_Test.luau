@@ -1,0 +1,90 @@
+--!nocheck
+-- The interfaces on screens of every size and with every kind of input: whether all of it can be read and pressed. Outside
+-- Studio, with the layout of UnitTest/Screen.
+return function(t)
+	local expect, here = t.expect, t.here
+	if not here then
+		return
+	end
+	local UnitTest = game:GetService("ServerStorage").UnitTest
+	local Screen, Pages = require(UnitTest.Screen), require(UnitTest.Pages)
+	local HudModel = require(game:GetService("ReplicatedStorage").VoxelNet.HudModel)
+	local PHONES = { Vector2.new(667, 375), Vector2.new(740, 360), Vector2.new(844, 390), Vector2.new(932, 430) }
+	local OTHERS = { Vector2.new(1024, 768), Vector2.new(1280, 720), Vector2.new(1366, 768), Vector2.new(1920, 1080), Vector2.new(2560, 1080), Vector2.new(3840, 2160) }
+	local FINGER, READ = 32, 8.5 -- points: what a finger hits, and letters (capital and what hangs below) that can still be read
+
+	local function within(a, b, slack) return a.x0 >= b.x0 - slack and a.x1 <= b.x1 + slack and a.y0 >= b.y0 - slack and a.y1 <= b.y1 + slack end
+	local function touch(a, b, slack) return a.x0 < b.x1 - slack and b.x0 < a.x1 - slack and a.y0 < b.y1 - slack and b.y0 < a.y1 - slack end
+	-- What is wrong with a page, as a list.
+	local function faults(name, size, gui, fingers)
+		local out, texts, buttons = {}, {}, {}
+		local whole = { x0 = 0, y0 = 0, x1 = size.X, y1 = size.Y }
+		local function wrong(what) table.insert(out, `{name} {size.X}x{size.Y}: {what}`) end
+		for _, item in Screen.lay(gui, size) do
+			local g = item.instance
+			if not item.shown or not item.inside then continue end
+			local letters = Screen.letters(item)
+			if letters and g.TextTransparency < 0.95 then
+				local cut = g.TextTruncate == Enum.TextTruncate.AtEnd
+				if cut then letters.x0, letters.x1 = math.max(letters.x0, item.x0), math.min(letters.x1, item.x1) end
+				if not within({ x0 = letters.x0, x1 = letters.x1, y0 = 0, y1 = 0 }, { x0 = item.x0, x1 = item.x1, y0 = 0, y1 = 0 }, 1) then wrong(`"{letters.text}" is wider than its place`) end
+				if not within(letters, whole, 1) then wrong(`"{letters.text}" is not on the screen`) end
+				if not within(letters, item.clip, 1) and touch(letters, item.clip, 0) then wrong(`"{letters.text}" is cut off`) end
+				if letters.high / Screen.LINE < READ then wrong(`"{letters.text}" is {letters.high / Screen.LINE} points small`) end
+				-- letters are lower than their line
+				local middle, half = (letters.y0 + letters.y1) / 2, letters.high / Screen.LINE / 2
+				letters.y0, letters.y1 = middle - half, middle + half
+				table.insert(texts, letters)
+			end
+			if g:IsA("TextButton") and g.Name ~= "Pick" then
+				if not within(item, whole, 1) then wrong(`{g.Name} is not on the screen`) end
+				if fingers and math.min(item.x1 - item.x0, item.y1 - item.y0) < FINGER then wrong(`{g.Name} is {math.min(item.x1 - item.x0, item.y1 - item.y0)} small for a finger`) end
+				table.insert(buttons, item)
+			end
+		end
+		for i, a in texts do
+			for k = i + 1, #texts do
+				if touch(a, texts[k], 0.5) then wrong(`"{a.text}" and "{texts[k].text}" lie over each other`) end
+			end
+		end
+		for i, a in buttons do
+			for k = i + 1, #buttons do
+				if touch(a, buttons[k], 0.5) then wrong(`{a.name} and {buttons[k].name} lie over each other`) end
+			end
+		end
+		return out, texts, buttons
+	end
+	local function all(screens, fingers, pad)
+		local list, pages = {}, 0
+		Pages.each(here, screens, function() return fingers end, function(name, size, gui)
+			pages += 1
+			local wrong, texts, buttons = faults(name, size, gui, fingers)
+			table.move(wrong, 1, #wrong, #list + 1, list)
+			-- the round buttons of the fight are there as long as the own body is
+			local lower = gui:FindFirstChild("Lower")
+			if fingers and lower and lower.Visible then
+				local k = HudModel.touchScale(size)
+				for what, b in HudModel.TOUCH do
+					local round = { x0 = size.X - (b.x + b.size / 2) * k, x1 = size.X - (b.x - b.size / 2) * k, y0 = size.Y - (b.y + b.size / 2) * k, y1 = size.Y - (b.y - b.size / 2) * k }
+					for _, group in { texts, buttons } do for _, one in group do
+						if touch(one, round, 1) then table.insert(list, `{name} {size.X}x{size.Y}: {one.text or one.name} lies under the button {what}`) end
+					end end
+				end
+			end
+		end, pad)
+		return pages, list
+	end
+
+	t.test("screens: on a phone every line can be read, nothing lies over anything else, and a finger hits every button", function()
+		local pages, wrong = all(PHONES, true)
+		expect.truthy(#wrong == 0, `{#wrong} faults: {table.concat(wrong, "; ", 1, math.min(#wrong, 12))}`)
+		return `{pages} pages`
+	end)
+	t.test("screens: on tablets and monitors, with keys and with a gamepad, the same", function()
+		local pages, wrong = all(OTHERS, false)
+		local more, others = all({ Vector2.new(1280, 720), Vector2.new(1920, 1080) }, false, true)
+		table.move(others, 1, #others, #wrong + 1, wrong)
+		expect.truthy(#wrong == 0, `{#wrong} faults: {table.concat(wrong, "; ", 1, math.min(#wrong, 12))}`)
+		return `{pages + more} pages`
+	end)
+end

@@ -25,6 +25,7 @@ def read(*path):
     return open(os.path.join(*path), encoding="utf-8").read()
 
 
+ROOFED = ("Underground", "Nexus")  # under a roof the engine lights the shade with Ambient, under the sky with OutdoorAmbient
 ARENAS = {  # name -> its light, its kit, what its ground looks like (ArenaLook)
     "Colosseum": ("Afternoon", "colosseum", ("Paving", "Sand", "Stone")),
     "Underground": ("Underground", "underground", ("Concrete",)),
@@ -76,7 +77,7 @@ def light(name):
         return tuple(int(v) / 255 for v in re.search(rf"\b{name} = Color3\.fromRGB\((\d+), (\d+), (\d+)\)", text).groups())
     glow = re.search(r"glow\.Color, glow\.Brightness, glow\.Range, glow\.Shadows = Color3\.fromRGB\((\d+), (\d+), (\d+)\), ([\d.]+), ([\d.]+)", whole)
     return {
-        "sun": number("Brightness") / 2.4, "shift": colour("ColorShift_Top"), "shade": colour("OutdoorAmbient"),
+        "sun": number("Brightness") / 2.4, "shift": colour("ColorShift_Top"), "shade": colour("Ambient" if name in ROOFED else "OutdoorAmbient"),
         "contrast": float(re.search(r"Contrast = ([\d.]+)", text)[1]), "saturation": float(re.search(r"Saturation = (-?[\d.]+)", text)[1]),
         "fire": tuple(int(v) / 255 for v in glow.groups()[:3]), "bright": float(glow[4]), "range": float(glow[5]),
     }

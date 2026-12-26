@@ -2,8 +2,10 @@
 -- Client wiring: listen to the server, draw the fight, turn input into intentions. Decides nothing.
 
 local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
 
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Protocol = require(ReplicatedStorage:WaitForChild("VoxelNet").Protocol)
@@ -21,8 +23,12 @@ local FallEye = require(script.Parent.FallEye)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
+local CombatCurtain = require(script.Parent.CombatCurtain)
 local CombatHud = require(script.Parent.CombatHud)
+local CombatMenu = require(script.Parent.CombatMenu)
+local CombatResults = require(script.Parent.CombatResults)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
+local MenuModel = require(ReplicatedStorage.VoxelNet.MenuModel)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
 local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
@@ -37,6 +43,7 @@ local intentRemote = net:WaitForChild("Intent") :: RemoteEvent
 local helloRemote = net:WaitForChild("Hello") :: RemoteEvent
 local worldRemote = net:WaitForChild("World") :: RemoteEvent
 local motionRemote = net:WaitForChild("Motion") :: UnreliableRemoteEvent
+local sessionRemote = net:WaitForChild(SessionModel.REMOTE) :: RemoteEvent
 
 local player = Players.LocalPlayer
 -- Nearer than this the own body fills the picture, and from farther away one would see more than others do.
@@ -189,16 +196,59 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
--- How the game stands, as the server last said.
-local course, gates = HudModel.course(net:GetAttributes()), HudModel.gates(net:GetAttributes())
+-- The screens over the fight. Nothing on them is the engine's: its player list, bars and backpack would stand between them.
+local SCREEN: { [string]: { { any } } } = { -- voice, volume, speed; heard right before the ear
+	Pick = { { "snap", 0.16, 2.1 } }, Press = { { "draw", 0.3, 1.25 } },
+	Fall = { { "crush", 0.8, 0.55 }, { "clash", 0.5, 0.4 } }, Rise = { { "snap", 0.6, 0.45 }, { "clash", 0.35, 0.35 } },
+}
+local function screenSound(name: string)
+	local camera = workspace.CurrentCamera
+	for _, one in SCREEN[name] do
+		sound:play(one[1], if camera then camera.CFrame.Position + camera.CFrame.LookVector * 6 else Vector3.zero, one[2], one[3])
+	end
+end
+local function ask(what: SessionModel.Ask)
+	sessionRemote:FireServer(what)
+end
+local screens = player:WaitForChild("PlayerGui")
+local curtain = CombatCurtain.new(screens, screenSound)
+local results = CombatResults.new(screens, { ask = ask, play = screenSound })
+local controls: CombatInput.Controls? = nil
+local menu = CombatMenu.new(screens, { ask = ask, play = screenSound, key = function(): string?
+	return if controls then controls.key("Menu") else nil
+end })
+for _, kind in { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Health, Enum.CoreGuiType.Backpack, Enum.CoreGuiType.EmotesMenu } do
+	StarterGui:SetCoreGuiEnabled(kind, false)
+end
+GuiService.AutoSelectGuiEnabled = false -- what a gamepad begins with is chosen by the menu
+
+sessionRemote.OnClientEvent:Connect(function(payload: unknown)
+	local why = if type(payload) == "table" then (payload :: any).why else nil
+	if type(why) == "string" then
+		menu:refused(why)
+		results:refused(why)
+	end
+end)
+
+-- How the session stands, as the server last said: read again once in a frame in which something of it has changed.
+local state: SessionModel.State = SessionModel.read({})
+local gates: { Vector3 } = {}
 -- Before a fight against others nobody leaves their place, and that goes for what this client shows before it is told.
-local rooted = SessionModel.still(SessionModel.read(net:GetAttributes()), player.UserId)
+local rooted = false
+local changed = true
 local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at the gate itself it would be lost
 net.AttributeChanged:Connect(function()
-	local before = #gates
-	local attributes = net:GetAttributes()
-	course, gates = HudModel.course(attributes), HudModel.gates(attributes)
-	rooted = SessionModel.still(SessionModel.read(attributes), player.UserId)
+	changed = true
+end)
+local stage: string? = nil -- the last one in which this player was known
+local function readSession()
+	if not changed then
+		return
+	end
+	changed = false
+	local before, attributes = #gates, net:GetAttributes()
+	state, gates = SessionModel.read(attributes), HudModel.gates(attributes)
+	rooted = SessionModel.still(state, player.UserId)
 	local camera = workspace.CurrentCamera
 	if before == 0 and #gates > 0 and camera then -- somebody is behind the bars
 		for _, gate in gates do
@@ -207,7 +257,14 @@ net.AttributeChanged:Connect(function()
 			sound:play("clash", from + (gate - from).Unit * CALL, 0.7, 0.4)
 		end
 	end
-end)
+	if SessionModel.person(state, player.UserId) then
+		local open = MenuModel.turn(stage, state, player.UserId)
+		stage = state.stage
+		if open ~= nil then
+			menu:set(open)
+		end
+	end
+end
 
 -- Tells the server once that a new own body is in sight: opponents wait for that.
 local seen = 0
@@ -225,22 +282,34 @@ local shoulder = Shoulder.new()
 local veil = CombatVeil.new()
 local faced: Model? = nil -- the last own capsule the camera was put behind
 
--- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
+-- Who has fallen, or takes no part, watches the others. The camera follows a part that goes where the watched one goes.
 local eye = Instance.new("Part")
 eye.Name, eye.Size, eye.Transparency = "Eye", Vector3.one, 1
 eye.Anchored, eye.CanCollide, eye.CanQuery, eye.CanTouch = true, false, false, false
 eye.Parent = particles
 local fallEye = FallEye.new()
-local watched: number? = nil
+local watched: number?, eyeOn: number? = nil, nil -- now; and the last one, who may only have been out of sight
+local watchable = 0
 local fell: number? = nil
 local function watch(turn: number, now: number): BasePart?
 	local own = world.fighters[world.yourId]
-	fell = if own and not own.alive then fell or now else nil
-	watched = if fell and now - fell > Spectate.AFTER then Spectate.choose(world.fighters, world.yourId, watched, turn) else nil
+	fell = if own and own.alive then nil else fell or now
+	watched, watchable = nil, 0
+	if state.stage == "Match" or own then
+		if not own or (fell and now - fell > Spectate.AFTER) then
+			watched, watchable = Spectate.choose(world.fighters, world.yourId, eyeOn, turn)
+		end
+	end
+	eyeOn = watched or eyeOn
 	if not watched then
 		return nil
 	end
-	eye.CFrame = CFrame.new(world.fighters[watched].state.frame.Position + Vector3.new(0, 4.5, 0))
+	local shown = world.fighters[watched].state
+	local at = shown.frame.Position + Vector3.new(0, 4.5, 0)
+	if shown.action and shown.action.move == "Falling" then -- over an edge nobody goes after them
+		at = Vector3.new(at.X, math.max(at.Y, eye.CFrame.Position.Y), at.Z)
+	end
+	eye.CFrame = CFrame.new(at)
 	return eye
 end
 
@@ -285,11 +354,12 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	local now = workspace:GetServerTimeNow()
 	local humanoid = ownHumanoid()
 	local camera = workspace.CurrentCamera
+	readSession()
+	local subject = watch(0, now) or humanoid
+	if camera and subject and camera.CameraSubject ~= subject then
+		camera.CameraSubject = subject
+	end
 	if humanoid and camera then
-		local subject = watch(0, now) or humanoid
-		if camera.CameraSubject ~= subject then
-			camera.CameraSubject = subject
-		end
 		local capsule = player.Character
 		if capsule ~= faced and capsule and capsule.PrimaryPart then
 			-- The camera turns the body, so it has to begin where the body looks: to the gate.
@@ -303,7 +373,6 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	end
-	mover.still = rooted
 	local frame, air = mover:read()
 	if frame then
 		world:moveOwn(frame, dt, air)
@@ -325,17 +394,30 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	waves:frame(now)
 	scenery:frame(now)
 	dangers:frame(now)
-	if hud then
+	local own = world.fighters[world.yourId]
+	local me = player.UserId
+	local role = SessionModel.person(state, me)
+	-- the curtain rises on a body that stands; who has none sees the others
+	curtain:frame(state, not role or role.role ~= "In" or (own ~= nil and own.alive and own.view ~= nil), dt)
+	results:frame(MenuModel.results(state, me, now), dt)
+	menu:frame(state, me, now, dt)
+	local busy = curtain.at > 0.5 or results.open or (menu.open and menu.view ~= nil)
+	mover.still = busy or rooted
+	if hud and controls then
+		controls.use(own ~= nil and own.alive and not busy, watched ~= nil and not busy)
 		hud:frame({
-			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
-			loadout = loadout, weapons = Weapons.all, now = now, course = course,
+			own = own, fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
+			loadout = loadout, weapons = Weapons.all, now = now, state = state, me = me,
+			watched = watched, several = watchable > 1, fell = if fell then now - fell else nil,
+			strip = if menu.open then nil else MenuModel.strip(state, me),
+			covered = curtain:shut() or results.open or (menu.open and menu.view ~= nil and menu.view.page ~= "Side"),
 			gates = gates, eye = lens, fov = if camera then camera.FieldOfView else 70,
 		}, dt)
 	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
 	if camera then
 		level = camera.CFrame
-		local own = world.fighters[watched or world.yourId]
+		local seen = world.fighters[watched or world.yourId]
 		-- a camera that something else holds has no focus of its own
 		local held = camera.CameraType ~= Enum.CameraType.Custom
 		if held then
@@ -344,10 +426,10 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 			-- the only place that sets the field of view; what else wants to change it adds to this
 			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
 		end
-		veil:frame(lens.Position, if own then own.state.frame.Position else nil, if own then nearestTo(own) else nil, dt)
-		if own and own.view and not watched and not held then
+		veil:frame(lens.Position, if seen then seen.state.frame.Position else nil, if seen then nearestTo(seen) else nil, dt)
+		if seen and seen.view and not watched and not held then
 			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y
-			veil:own(own.view.model, Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
+			veil:own(seen.view.model, Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
 		end
 		camera.CFrame = lens * feel:view(lens, room)
 		tilted = camera.CFrame
@@ -423,8 +505,7 @@ local actions = {
 	-- An attack button names a move of whatever is in hand; during a swing, one that can follow it.
 	strike = function(slot: string)
 		local own = world.fighters[world.yourId]
-		if own and not own.alive then
-			watch(if slot == "Secondary" then -1 else 1, workspace:GetServerTimeNow())
+		if (own and not own.alive) or (slot == "Primary" and hud and hud:over()) then
 			return
 		end
 		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
@@ -492,8 +573,21 @@ local actions = {
 			end
 		end
 	end,
+	menu = function()
+		if stage and curtain.at == 0 and not results.open then
+			menu:set(not menu.open)
+		end
+	end,
+	watch = function(turn: number)
+		if watched then
+			watch(turn, workspace:GetServerTimeNow())
+			screenSound("Pick")
+		end
+	end,
 }
-hud = CombatHud.new(player:WaitForChild("PlayerGui"), CombatInput(actions))
+local keys = CombatInput(actions)
+controls = keys
+hud = CombatHud.new(screens, { key = keys.key, glow = keys.glow, menu = actions.menu, watch = actions.watch })
 
 -- Studio only: the server's probe asks what this client has received and is showing, and in automated tests drives a
 -- bot through the same handlers the keys use.

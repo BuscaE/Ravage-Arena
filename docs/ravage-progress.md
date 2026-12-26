@@ -2,6 +2,23 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## The menu, and every mode played by two real clients without a fault (2026-12-26, `5600b26` and destruction `0c13573`)
+| what | where | result |
+|---|---|---|
+| menu: three modes, difficulty, alone or together, lobby with the vote for an arena, leaving, a run, results, once more | Studio, solo play, by mouse | right, no errors; phone and pad not looked at in Studio |
+| shared run, duel, going again, leaving a match, Free For All, leaving the server | Studio, two clients | 61 of 61 checks |
+| the same over 100 ms each way with jitter and loss | Studio, two clients, before the menu | 49 of 51: the camera at the start of a duel (repaired since), and the bots walked off the Nexus (they look where they step now) |
+| server frames while fighting, two players, busy computer | Studio | p50 17, p95 23, p99 108, longest 402 ms; the long ones are not explained yet |
+| Ravager's Ram on a real player | Studio, solo play | warning 1 s, knocked down, an arm lost, up again after about 1.4 s |
+| first opponent on Easy against somebody who does not move | Studio, solo play | 45 s and more, one arm lost |
+| blows at one place until the Ravager's arm goes | local | Hammer 2 to 4, Longsword 3 to 5, Katana 3 to 8 and more |
+
+Not good yet:
+- A great monster close by hides the player from the camera.
+- The new difficulty (`ra/ai`) is not merged: what is in the game is too hard. Stalker and Colossus are in no wave.
+- Falling over an edge is being built.
+- Studio's recorder yields no pictures on this busy computer; moves were looked at in stills (ProbeClient "freeze").
+
 ## Two real players in every mode, all four arenas in play (2026-12-26, `2103825`)
 New tool: `tools/multiplayer.py match [slow] [run,duel,left,free,gone]` (`UnitTest/MatchSession`): one server and two real clients open,
 join and play matches over the session's remote, as a menu would; a bot moves and strikes for each.
@@ -22,7 +39,6 @@ join and play matches over the session's remote, as a menu would; a bot moves an
 | types | local | 0 findings |
 
 Not good yet:
-- No menu: a player cannot choose a mode, a difficulty or an arena. Until then an Endless run on Normal begins by itself.
 - Whoever goes over an edge of the Nexus falls like a statue and dies; opponents never go over one. Falling is being built.
 - Too hard: simulated average players fall in wave 2 or 3 at every difficulty.
 - Nexus, Wasteland and Underground are rough versions; the traps there have not been looked at in Studio.

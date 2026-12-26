@@ -113,7 +113,7 @@ function Duel.step(self: Duel, dt: number)
 			ready(self)
 		end
 	elseif phase == "Ready" then
-		if due then
+		if due and Course.sighted(players, self.clock - (self.ends or 0)) then
 			table.clear(self.fallen)
 			enter(self, "Fight", self.format.seconds)
 			self.ground.begin()

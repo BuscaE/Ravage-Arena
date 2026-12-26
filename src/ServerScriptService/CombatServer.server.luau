@@ -29,7 +29,7 @@ local RequestGuard = require(Lab.Net.RequestGuard)
 
 local CENTER = CFrame.new(0, 20, 120) -- of the arena, on the ground; clear of the labs
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
-local AUTO = "Endless" -- as long as there is no menu; then "Menu"
+local AUTO = "Menu" -- the players choose; "Endless", "FreeForAll", "Duel": it begins by itself, for tests
 
 Players.CharacterAutoLoads = false
 

@@ -121,7 +121,8 @@ function FreeForAll.step(self: FreeForAll, dt: number)
 	elseif phase == "Empty" then
 		enter(self, "Ready", FreeForAll.READY)
 	elseif phase == "Ready" then
-		if self.clock >= (self.ends or 0) then
+		local late = self.clock - (self.ends or 0)
+		if late >= 0 and Course.sighted(players, late) then
 			enter(self, "Fight", self.format.seconds)
 			self.ground.begin()
 		end

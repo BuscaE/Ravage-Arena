@@ -12,7 +12,6 @@ return {
 		{ name = "Cap1", shape = "Block", size = { 5.2, 0.7, 2.1 }, cf = { -3.2, 3.95, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 148, 138, 130 }, material = "SmoothPlastic" },
 		{ name = "Cap2", shape = "Block", size = { 4.8, 0.6, 2.1 }, cf = { 2, 3.9, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 101, 101 }, material = "SmoothPlastic" },
 		{ name = "Broken", shape = "Wedge", size = { 1.9, 1.2, 1.2 }, cf = { 5.4, 4, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0 }, color = { 134, 126, 120 }, material = "SmoothPlastic" },
-		{ name = "Clamp1", shape = "Block", size = { 0.7, 1.9, 2.1 }, cf = { -2.4, 2.25, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
-		{ name = "Clamp2", shape = "Block", size = { 0.7, 1.9, 2.1 }, cf = { 2.4, 2.25, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
+		{ name = "Clamp", shape = "Block", size = { 0.9, 1.9, 2.1 }, cf = { -0.6, 2.25, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
 	},
 }
