@@ -17,7 +17,7 @@ export type Result = {
 
 local Runs = {}
 
-local DT = 1 / 60
+local DT = 1 / 30 -- half the steps of the game: blows are swept, and it takes half the time
 local FLAT = Vector3.new(1, 0, 1)
 local FROM, RING = 22, 30 -- studs from the middle at which they come in, and at which the ground ends
 local ENTRY = 0.9 -- seconds between two who come in

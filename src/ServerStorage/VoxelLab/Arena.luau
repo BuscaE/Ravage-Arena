@@ -509,10 +509,17 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 	return list
 end
 
+-- Whether something solid has stopped a body in its rush: along a wall it goes on.
+local function crashes(c: Character.Character, dt: number): boolean
+	local _, speed, under = Locomotion.carried(c.now.action, c.now.actionT)
+	local went = (c.now.frame.Position - c.prev.frame.Position) * FLAT
+	return under and went.Magnitude < 0.5 * speed * dt
+end
+
 local function wallHits(self: Arena, swings: { Swing }): { ClashSweep.Wall }
 	local walls: { ClashSweep.Wall } = {}
 	for _, s in swings do
-		if s.attack.ultimate then
+		if s.attack.ultimate or s.attack.rush then
 			continue -- a dash is stopped by its legs, and a giant weapon would always touch something
 		end
 		local longest = s.attack.boxes[1]
@@ -985,9 +992,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 						push(self, victim, way * profile.shove)
 					end
 					local stagger = staggerOf(victim, profile.stagger)
-					if stagger > 0 then
+					local fells = profile.fells and (victim.character.kit.weight or 1) < GIANT
+					if stagger > 0 or fells then
 						CombatState.interrupt(victim.machine, {
-							kind = "Hit", duration = stagger, yaw = yawOf(victim, way),
+							kind = if fells then "Knockdown" else "Hit", duration = if fells then nil else stagger, yaw = yawOf(victim, way),
 						}, self.clock)
 						local ended = sync(self, victim)
 						if ended then
@@ -1065,6 +1073,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	-- 2. Every body moves.
 	debug.profilebegin("VoxelPose")
 	self.clock += dt
+	local crashed = {}
 	local function solid(from: Vector3, to: Vector3): Vector3?
 		return Obstacles.hit(from, to, self.walls, self.group)
 	end
@@ -1082,15 +1091,25 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			if now.action and now.action.kind == "Roll" and now.actionT >= Locomotion.ROLL.evadeFrom then
 				f.rolled = self.clock
 			end
-			if c.blocked and now.action and now.action.move == "Thrown" then
-				CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT }, self.clock)
-				sync(self, f)
+			if c.blocked and now.action then
+				local rush = c.attack and c.attack.rush
+				if now.action.move == "Thrown" then
+					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT }, self.clock)
+					sync(self, f)
+				elseif c.attack and rush and crashes(c, dt) then
+					tell(self, f, c.attack, nil, { kind = "Wall", point = c:led(1, now.frame) * Vector3.new(0, CHEST, -(c.kit.radius or 1)), direction = now.frame.LookVector, power = 1 })
+					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT, duration = rush.crash }, self.clock)
+					table.insert(crashed, sync(self, f) :: Attack.Attack)
+				end
 			end
 			anticipate(self, f, dt)
 			Vitals.step(f.vitals, dt)
 		end
 	end
 	debug.profileend()
+	if #crashed > 0 then
+		commit(crashed)
+	end
 
 	-- 3. Paths of all swings, cut short where they meet a weapon or a wall.
 	debug.profilebegin("VoxelClash")

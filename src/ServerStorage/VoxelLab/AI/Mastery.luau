@@ -7,6 +7,7 @@ local Vitals = require(Core.Vitals)
 local Weapons = require(Core.Weapons)
 local Adaptation = require(script.Parent.Adaptation)
 local Mind = require(script.Parent.Mind)
+local Offence = require(script.Parent.Offence)
 
 local Mastery = {}
 
@@ -81,7 +82,8 @@ function Mastery.change(self: Mind.Mind, view: Mind.View, now: number): boolean
 	return best ~= nil and self.io.request({ kind = "Equip", place = best })
 end
 
--- Whoever it has read is told so: it lifts the blade to them once, from out of reach. Time to do something else.
+-- Whoever it has read is told so: it lifts the blade to them once, as soon as nothing of theirs can land meanwhile. Somebody
+-- who never lets go of it is told in the pause after their own blow. Time to do something else.
 function Mastery.nod(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local memory = self.memory
 	if not memory or self.nodded[view.target] or not view.weapon then
@@ -90,9 +92,12 @@ function Mastery.nod(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local _, blow = Adaptation.likely(memory, view.target, "Blow", now)
 	local _, answer = Adaptation.likely(memory, view.target, "Answer", now)
 	local _, theirs = Weapons.reach(Weapons.get(view.seen.weapon or "Kick"), 2.5)
-	if math.max(blow, answer) < SURE or view.seen.action == "Attack" then
+	if math.max(blow, answer) < SURE then
 		return false
-	elseif view.distance < theirs + 1 then
+	elseif Offence.lead(view, now) < NOD then
+		if view.seen.action == "Attack" or view.distance >= theirs + 1 then
+			return false
+		end
 		if now >= self.retreatUntil + 2 then
 			self.retreatUntil = now + 0.7 -- steps out for it
 		end
