@@ -15,6 +15,7 @@ local BAR = Vector2.new(312, 10)
 local FOLLOW, GHOST = 18, 3.5 -- per second: how fast the bar follows, and what was spent fades behind it
 local SHAKE = 0.35 -- seconds
 local MAX_PARTS = 16
+local MARKS, LINTEL = 4, 21 -- marks for gates, and studs above the ground at which a gate's hangs
 
 -- Silhouette of a biped seen from behind, in points: x, y, width, height.
 local FIGURE: { [string]: { number } } = {
@@ -28,6 +29,7 @@ export type Input = {
 	fighters: { [number]: any }, vitals: OwnVitals.OwnVitals, cost: number, -- of a roll
 	loadout: { [number]: string }, weapons: { [string]: any }, now: number,
 	course: HudModel.Course?,
+	gates: { Vector3 }, eye: CFrame, fov: number, -- where they come from, and how the camera sees it
 }
 type SlotView = { frame: Frame, name: TextLabel, key: TextLabel, edge: UIStroke, track: Frame, fill: Frame }
 type PartView = { frame: Frame, bar: Frame, edge: UIStroke, label: TextLabel }
@@ -37,6 +39,7 @@ type Fields = {
 	figure: Frame, limbs: { [string]: { frame: Frame, edge: UIStroke } },
 	foe: Frame, title: TextLabel, parts: { PartView },
 	word: Frame, loud: TextLabel, below: TextLabel, counter: Frame, count: TextLabel, top: number, -- scale of what is at the top
+	marks: { { frame: Frame, bars: { Frame } } }, viewport: Vector2, -- one for each gate that opens
 	shown: number, ghost: number, shaking: { [string]: number }, small: boolean, middle: number, -- of the lower edge's bar
 }
 local CombatHud = {}
@@ -72,7 +75,7 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 	for _, s in self.scales do
 		s.Scale = scale
 	end
-	self.small = math.min(viewport.X, viewport.Y) < 500
+	self.small, self.viewport = math.min(viewport.X, viewport.Y) < 500, viewport
 	self.middle = HudModel.middle(viewport, BAR.X * scale, touch)
 	self.lower.Position = UDim2.new(0, self.middle, 1, -18)
 	self.top = scale
@@ -138,8 +141,22 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	counter.AnchorPoint, counter.Visible = Vector2.new(0.5, 0), false
 	local count = text(counter, "Count", UDim2.new(), UDim2.fromScale(1, 1), 16, Enum.TextXAlignment.Center)
 
+	local marks, scaled = {}, { lower, figure, foe, word, counter }
+	for i = 1, MARKS do
+		local frame = box(gui, `Gate{i}`, UDim2.new(), UDim2.fromOffset(34, 34))
+		frame.AnchorPoint, frame.Visible = Vector2.one / 2, false
+		local bars: { Frame } = {}
+		for k, y in { 10, 24 } do -- two strokes that meet at the right: >
+			bars[k] = box(frame, `Bar{k}`, UDim2.fromOffset(17, y), UDim2.fromOffset(24, 6), EMBER)
+			bars[k].AnchorPoint, bars[k].Rotation = Vector2.one / 2, if k == 1 then 38 else -38
+			edge(bars[k], NIGHT, 1.5)
+		end
+		marks[i] = { frame = frame, bars = bars }
+		table.insert(scaled, frame)
+	end
+
 	local scales: { UIScale } = {}
-	for _, frame in { lower, figure, foe, word, counter } do
+	for _, frame in scaled do
 		local s = Instance.new("UIScale")
 		s.Parent = frame
 		table.insert(scales, s)
@@ -148,7 +165,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local self: CombatHud = setmetatable({
 		model = HudModel.new(), controls = controls, gui = gui, scales = scales, lower = lower, stamina = stamina, spent = spent, slots = slots,
 		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts,
-		word = word, loud = loud, below = below, counter = counter, count = count, top = 1, shown = 1, ghost = 1, shaking = {}, small = false, middle = 640,
+		word = word, loud = loud, below = below, counter = counter, count = count, marks = marks, viewport = Vector2.new(1280, 720), top = 1, shown = 1, ghost = 1, shaking = {}, small = false, middle = 640,
 	} :: Fields, CombatHud)
 	local function follow()
 		local camera = workspace.CurrentCamera
@@ -203,9 +220,28 @@ function CombatHud.tell(self: CombatHud, word: HudModel.Word?, count: string?)
 	end
 end
 
+-- Points to the gates they come through.
+local function point(self: CombatHud, input: Input)
+	local beat = if GuiService.ReducedMotionEnabled then 0 else math.abs(math.sin(input.now * 4 % (2 * math.pi)))
+	for i, mark in self.marks do
+		local gate = input.gates[i]
+		mark.frame.Visible = gate ~= nil
+		if gate then
+			local at, angle, over = HudModel.pointer(input.eye, input.fov, self.viewport, gate + Vector3.yAxis * LINTEL, 56 * self.top)
+			local push = (if over then -10 else 8) * beat * self.top
+			mark.frame.Position = UDim2.fromOffset(at.X + (if over then 0 elseif angle == 0 then push else -push), at.Y + (if over then push else 0))
+			mark.frame.Rotation = angle
+			for _, bar in mark.bars do
+				bar.BackgroundTransparency = if over then 0.35 else 0
+			end
+		end
+	end
+end
+
 -- Once per frame.
 function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	local own = input.own
+	point(self, input)
 	self.gui.Enabled = own ~= nil or input.course ~= nil
 	self:tell(self.model:word(input.course, if own then own.alive else nil, input.now))
 	if not own then

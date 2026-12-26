@@ -115,7 +115,8 @@ task.spawn(function()
 	})
 end)
 
-feel = CombatFeel.new(world, shown, CombatSound.new(particles))
+local sound = CombatSound.new(particles)
+feel = CombatFeel.new(world, shown, sound)
 waves = CombatWaves.new(world, particles)
 local scenery = ArenaView.new()
 
@@ -174,9 +175,20 @@ end)
 helloRemote:FireServer(Protocol.encodeHello())
 
 -- How the game stands, as the server last said.
-local course = HudModel.course(net:GetAttributes())
+local course, gates = HudModel.course(net:GetAttributes()), HudModel.gates(net:GetAttributes())
+local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at the gate itself it would be lost
 net.AttributeChanged:Connect(function()
-	course = HudModel.course(net:GetAttributes())
+	local before = #gates
+	local attributes = net:GetAttributes()
+	course, gates = HudModel.course(attributes), HudModel.gates(attributes)
+	local camera = workspace.CurrentCamera
+	if before == 0 and #gates > 0 and camera then -- somebody is behind the bars
+		for _, gate in gates do
+			local from = camera.CFrame.Position
+			sound:play("snap", from + (gate - from).Unit * CALL, 1, 0.45)
+			sound:play("clash", from + (gate - from).Unit * CALL, 0.7, 0.4)
+		end
+	end
 end)
 
 -- Tells the server once that a new own body is in sight: opponents wait for that.
@@ -190,6 +202,7 @@ local function tellSeen(camera: Camera?)
 end
 
 local level, tilted = CFrame.identity, CFrame.identity
+local faced: Model? = nil -- the last own capsule the camera was put behind
 
 -- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
 local eye = Instance.new("Part")
@@ -229,6 +242,13 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		if camera.CameraSubject ~= subject then
 			camera.CameraSubject = subject
 		end
+		local capsule = player.Character
+		if capsule ~= faced and capsule and capsule.PrimaryPart then
+			-- The camera turns the body, so it has to begin where the body looks: to the gate.
+			faced = capsule
+			local stands = capsule.PrimaryPart.CFrame
+			camera.CFrame = CFrame.lookAlong(stands.Position + Vector3.new(0, 5, 0) - stands.LookVector * 11, (stands.LookVector - Vector3.yAxis * math.tan(math.rad(12))).Unit)
+		end
 		humanoid.CameraOffset = Vector3.new(0, 1.5, 0)
 		humanoid.AutoRotate = false
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
@@ -247,6 +267,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
 			loadout = loadout, weapons = Weapons.all, now = now, course = course,
+			gates = gates, eye = level, fov = if camera then camera.FieldOfView else 70,
 		}, dt)
 	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.

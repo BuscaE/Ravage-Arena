@@ -334,7 +334,7 @@ return function(t)
 		local own, other = world.fighters[1], world.fighters[2]
 		other.kit = setmetatable({ name = "Champion" }, { __index = other.kit })
 		own.state.missing = { LeftArm = true }
-		local input = { own = own, fighters = world.fighters, vitals = vitals, cost = 30, loadout = { "Longsword", "Katana" }, weapons = Weapons.all, now = 10 }
+		local input = { own = own, fighters = world.fighters, vitals = vitals, cost = 30, loadout = { "Longsword", "Katana" }, weapons = Weapons.all, now = 10, gates = {}, eye = CFrame.new(), fov = 70 }
 		for _ = 1, 120 do hud:frame(input, 1 / 60) end
 		expect.equal(hud.gui.Enabled, true)
 		expect.near(hud.stamina.Size.X.Scale, 0.2, 0.005); expect.equal(hud.stamina.BackgroundColor3, Color3.fromRGB(255, 122, 42), "too little for a roll")
@@ -356,6 +356,10 @@ return function(t)
 		hud:frame(input, 1 / 60); input.now += 0.5; hud:frame(input, 1 / 60)
 		expect.equal(hud.word.Visible, true); expect.equal(hud.loud.Text, "FIGHT"); expect.equal(hud.count.Text, "WAVE 2 / 6   3 LEFT")
 		expect.truthy(hud.counter.Position.Y.Offset > hud.foe.Position.Y.Offset, "below the great opponent's line")
+		expect.equal(hud.marks[1].frame.Visible, false)
+		input.gates = { Vector3.new(0, 0, -40), Vector3.new(40, 0, 3) }; hud:frame(input, 1 / 60)
+		expect.equal(hud.marks[1].frame.Visible, true); expect.equal(hud.marks[1].frame.Rotation, 90, "over the one in view")
+		expect.equal(hud.marks[2].frame.Rotation, 0, "to the right"); expect.equal(hud.marks[3].frame.Visible, false)
 		own.alive = false; hud:frame(input, 1 / 60); expect.equal(hud.lower.Visible, false)
 		input.own = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, true, "words are there without a body")
 		input.course = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)

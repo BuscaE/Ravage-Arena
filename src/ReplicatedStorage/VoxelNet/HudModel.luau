@@ -105,6 +105,34 @@ function HudModel.course(attributes: { [string]: any }): Course?
 	}
 end
 
+-- The gates to look at now, as the server says it: Gate1, Gate2 and so on, points on the ground.
+function HudModel.gates(attributes: { [string]: any }): { Vector3 }
+	local out: { Vector3 } = {}
+	while typeof(attributes[`Gate{#out + 1}`]) == "Vector3" do
+		table.insert(out, attributes[`Gate{#out + 1}`])
+	end
+	return out
+end
+
+-- Where on the screen something is, for a mark that points to it: over it when it is in view, else at the edge on that side.
+-- fov: degrees from top to bottom. margin: points that stay free around the edge. angle: which way the mark points, degrees
+-- clockwise from the right; 90 (down) when it stands over the thing.
+function HudModel.pointer(eye: CFrame, fov: number, viewport: Vector2, at: Vector3, margin: number): (Vector2, number, boolean)
+	local p = eye:PointToObjectSpace(at)
+	local half = viewport / 2
+	local focal = half.Y / math.tan(math.rad(fov) / 2)
+	local inner = half - Vector2.one * margin
+	if p.Z < -0.1 then
+		local on = Vector2.new(p.X, -p.Y) * (focal / -p.Z)
+		if math.abs(on.X) <= inner.X and math.abs(on.Y) <= inner.Y then
+			return half + on, 90, true
+		end
+	end
+	-- to the side by which one gets there turning, not up or down: a gate is never overhead
+	local side = if p.X >= 0 then 1 else -1
+	return half + Vector2.new(side * inner.X, 0), if side > 0 then 0 else 180, false
+end
+
 -- { "Raider", "Gladiator", "Raider" } -> "Raider x2, Gladiator".
 function HudModel.names(kinds: { string }): string
 	local count: { [string]: number }, order: { string } = {}, {}

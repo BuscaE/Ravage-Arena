@@ -120,6 +120,23 @@ return function(t)
 		expect.equal(Spectate.choose({ [9] = f("Player") }, 9, nil, 0), nil)
 	end)
 
+	t.test("hud: a mark stands over a gate in view, and at the edge on the shorter way round to any other", function()
+		local screen, margin = Vector2.new(1280, 720), 56
+		for degrees = -175, 175, 5 do
+			local a = math.rad(degrees) -- to the right of where the camera looks
+			local at, angle, over = HudModel.pointer(CFrame.new(5, 8, 5) * CFrame.Angles(0, 0.7, 0) * CFrame.Angles(math.rad(-12), 0, 0), 70, screen,
+				Vector3.new(5, 21, 5) + (CFrame.Angles(0, 0.7, 0) * Vector3.new(math.sin(a), 0, -math.cos(a))) * 40, margin)
+			expect.truthy(at.X >= margin - 1e-3 and at.X <= screen.X - margin + 1e-3 and at.Y >= margin - 1e-3 and at.Y <= screen.Y - margin + 1e-3, `{degrees}: on the screen`)
+			if math.abs(degrees) <= 40 then
+				expect.truthy(over, `{degrees} in view`); expect.equal(angle, 90)
+				expect.truthy(degrees == 0 or (at.X > 640) == (degrees > 0))
+			elseif math.abs(degrees) >= 60 then
+				expect.truthy(not over, `{degrees} out of view`); expect.equal(angle, if degrees > 0 then 0 else 180)
+			end
+		end
+		expect.equal(#HudModel.gates({ Gate1 = Vector3.zero, Gate2 = Vector3.xAxis, Phase = "Fight" }), 2); expect.equal(#HudModel.gates({}), 0)
+	end)
+
 	t.test("hud: names, scale, and touch buttons that a thumb can tell apart", function()
 		expect.equal(HudModel.label("LeftArm"), "L ARM"); expect.equal(HudModel.label("FrontRightLeg"), "FRONT R LEG"); expect.equal(HudModel.label("Core"), "CORE")
 		expect.equal(HudModel.scale(Vector2.new(1280, 720)), 1); expect.equal(HudModel.scale(Vector2.new(667, 375)), 0.8); expect.equal(HudModel.scale(Vector2.new(3840, 2160)), 1.6)
