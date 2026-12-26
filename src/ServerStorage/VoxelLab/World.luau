@@ -962,6 +962,13 @@ end
 function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vector3, pieces: number?): Report
 	local grid, view = s.grid, s.view
 	local t0 = os.clock()
+	if not table.find(self.structures, s) then -- the blow that bursts it may have destroyed it already
+		return {
+			structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, cracked = 0, snapped = 0, stale = 0,
+			components = 0, detached = 0, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = velocity, marks = {},
+			ms = { mutate = 0, connect = 0, bridge = 0, view = 0, split = 0, total = 0 },
+		}
+	end
 	debug.profilebegin("VoxelShatter")
 	local all = grid:occupied()
 	local corner = view.root.CFrame

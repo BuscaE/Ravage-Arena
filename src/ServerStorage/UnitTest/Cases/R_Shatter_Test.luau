@@ -155,6 +155,23 @@ return function(t)
 		return `{touched} contacts`
 	end)
 
+	t.test("shatter: a body that is gone already stays gone, and nothing comes back", function()
+		local w, _, s, close = lab("Player", true)
+		w:remove(s)
+		local r = w:shatter(s, AT.Position, Vector3.new(0, 0, 40))
+		expect.equal(#w.structures, 0); expect.equal(r.components, 0); expect.equal(r.detached, 0)
+		close()
+		-- destroyed to the last voxel by the same blow that bursts it
+		w, _, s, close = lab("Player", true)
+		local hits = { map = {}, at = {}, order = s.grid:occupied(), duplicates = 0 }
+		for _, idx in hits.order do hits.map[idx] = Vector3.new(0, 0, 40) end
+		w:cut(s, hits, 255)
+		expect.equal(s.grid.count, 0)
+		w:shatter(s, AT.Position, Vector3.new(0, 0, 40))
+		expect.equal(#w.structures, 0)
+		close()
+	end)
+
 	t.test("shatter: the clients get one message about the body and one about its death", function()
 		local Arena = require(Lab.Arena)
 		local Replicator = require(Lab.Net.Replicator)
