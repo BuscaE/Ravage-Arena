@@ -2,7 +2,8 @@
 -- Fighters, and the order in which one simulation step happens. Server only; owns no voxels and no geometry of its own.
 --
 --   time-driven transitions -> all bodies move -> all swings yield their paths -> clashes, blocks and walls cut paths
---   short, in time order -> paths are swept -> finished and stopped swings are committed together -> consequences
+--   short, in time order -> paths are swept -> bodies that a weapon has left, and everything a finished or stopped swing
+--   still touches, are committed together -> consequences
 --
 -- Nothing is damaged until every path has been swept, so the result does not depend on the order of the fighters.
 -- A step is an atom of time: requests, starts and ends of actions fall between steps.
@@ -373,11 +374,12 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	end
 
 	-- Commits swings and everything that follows from it: bodies are read again, struck fighters stagger, and swings cut
-	-- short by either are committed too. Every swing is committed once, so this ends.
-	local function commit(finished: { Attack.Attack })
+	-- short by either are committed too. Every swing ends once, so this ends. running: swings that go on after they have
+	-- left a body.
+	local function commit(finished: { Attack.Attack }, running: { Attack.Attack }?)
 		repeat
-			local batch = world:commitAll(finished)
-			finished = {}
+			local batch = world:commitAll(finished, running)
+			finished, running = {}, nil
 			local victims: { [number]: Fighter } = {}
 			for _, f in self.fighters do
 				victims[f.character.structure.id] = f
@@ -493,7 +495,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 
 	-- 4. Sweep, then commit everything that ended.
 	debug.profilebegin("VoxelSweep")
-	local finished = {}
+	local finished, passing = {}, {}
 	local byId: { [number]: Fighter } = {}
 	local wielded: { [number]: string? } = {} -- what everyone is acting with as the weapons meet
 	for _, f in self.fighters do
@@ -512,11 +514,13 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		end
 		if stop or spent or s.done then
 			table.insert(finished, s.attack)
+		elseif world:landed(s.attack) then
+			table.insert(passing, s.attack)
 		end
 	end
 	debug.profileend()
-	if #finished > 0 then
-		commit(finished)
+	if #finished + #passing > 0 then
+		commit(finished, passing)
 	end
 
 	-- 5. Stopped swings recoil; a parried one leaves its owner open.

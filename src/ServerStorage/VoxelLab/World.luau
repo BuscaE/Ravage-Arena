@@ -1,9 +1,10 @@
 --!strict
 -- Server-side owner of voxel structures. Runs the cut transaction:
 --   collect contacts -> damage -> snap weak bridges -> relabel -> update boxes -> split off components -> impulses.
--- Contacts are gathered over the whole active window and committed once, when it ends. Attacks that end in the same step
--- are committed together, so every struck structure gets one mutation batch, one connectivity pass and one verdict, and
--- the result depends neither on frame rate nor on the order in which attackers are listed.
+-- Contacts with a structure are gathered while the weapon passes through it and committed once, when it has left it (see
+-- ahead) or the swing ends. What lands in the same step is committed together, so every struck structure gets one
+-- mutation batch, one connectivity pass and one verdict, and the result depends neither on frame rate nor on the order
+-- in which attackers are listed.
 
 local Debris = game:GetService("Debris")
 
@@ -62,6 +63,7 @@ export type Drop = { model: Model, weapon: string, at: number }
 
 local FLAT = Vector3.new(1, 0, 1)
 local MARGIN = 0.25 -- studs, for the bend of a path between two samples
+local AHEAD, AHEAD_STEPS = 0.05, 5 -- seconds a weapon is followed beyond its last contact, and in how many pieces
 
 local World = {}
 World.__index = World
@@ -69,6 +71,9 @@ World.__index = World
 type Fields = {
 	folder: Folder, hidden: Instance?, mode: VoxelView.Mode, options: Options, nextId: number,
 	structures: { Structure }, contacts: { [Attack.Attack]: Contacts },
+	-- Structures a running attack has left: false until that is committed, true afterwards. It never touches them again,
+	-- nor the pieces it cut from them.
+	left: { [Attack.Attack]: { [Structure]: boolean } },
 	sweepStats: BladeSweep.Stats, looseCubes: Folder, destroyedTotal: number, looseOmitted: number,
 	culled: number, culledVoxels: number, drops: { Drop },
 }
@@ -79,7 +84,7 @@ function World.new(folder: Folder, mode: VoxelView.Mode?, options: Options?): Wo
 	loose.Name = "LooseCubes"
 	loose.Parent = folder
 	return setmetatable({
-		folder = folder, hidden = if options then options.hidden else nil, mode = mode or "Greedy", options = options or {}, nextId = 1, structures = {}, contacts = {},
+		folder = folder, hidden = if options then options.hidden else nil, mode = mode or "Greedy", options = options or {}, nextId = 1, structures = {}, contacts = {}, left = {},
 		sweepStats = BladeSweep.newStats(), looseCubes = loose, destroyedTotal = 0, looseOmitted = 0,
 		culled = 0, culledVoxels = 0, drops = {},
 	} :: Fields, World)
@@ -153,6 +158,9 @@ function World.remove(self: World, s: Structure)
 	for _, contacts in self.contacts do
 		contacts[s] = nil :: any
 	end
+	for _, left in self.left do
+		left[s] = nil :: any
+	end
 	s.view.model:Destroy()
 end
 
@@ -166,8 +174,53 @@ function World.clear(self: World)
 	table.clear(self.drops)
 	self.looseCubes:ClearAllChildren()
 	table.clear(self.contacts)
+	table.clear(self.left)
 	self.sweepStats = BladeSweep.newStats()
 	self.destroyedTotal, self.looseOmitted, self.culled, self.culledVoxels = 0, 0, 0, 0
+end
+
+-- Seconds until the weapon meets a cell it has not touched yet, if it and the body keep moving as they did in this
+-- segment; nil if it has left the body behind. A weapon passes gaps on its way (between arm and chest, from leg to leg),
+-- so a moment without contact alone does not mean that it is through.
+local function ahead(self: World, attack: Attack.Attack, s: Structure, seg: Attack.Segment, hits: BladeSweep.Hits,
+	corner0: CFrame, poses0: VoxelView.Poses, corner1: CFrame, poses1: VoxelView.Poses): number?
+	local rest = attack.startup + attack.active - (seg.time + seg.dt)
+	local time = math.min(AHEAD, rest)
+	if time < 1e-6 then
+		return nil
+	end
+	local piece = time / AHEAD_STEPS
+	local ticks = piece / seg.dt
+	local whole = math.floor(ticks)
+	local found: number? = nil
+	for _, part in s.bones do
+		local from = posed(corner0, poses0, part.bone):ToObjectSpace(seg.from)
+		local at = posed(corner1, poses1, part.bone):ToObjectSpace(seg.to)
+		local tick = from:ToObjectSpace(at) -- the motion of one tick, carried on: a turn about a fixed axis stays one
+		local rest_ = CFrame.identity:Lerp(tick, ticks - whole)
+		for i = 1, AHEAD_STEPS do
+			if found and i * piece >= found then
+				break
+			end
+			local to = at
+			for _ = 1, whole do
+				to *= tick
+			end
+			to *= rest_
+			local probe = BladeSweep.newHits()
+			for _, box in attack.boxes do
+				BladeSweep.sweep(s.grid, box, at, to, piece, probe, self.sweepStats, false, part, attack.profile.minSpeed)
+			end
+			for _, idx in probe.order do
+				if not hits.map[idx] then
+					found = i * piece
+					break
+				end
+			end
+			at = to
+		end
+	end
+	return found
 end
 
 -- Tests this step's weapon path against every structure, in each structure's own moving frame.
@@ -191,8 +244,11 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 	end
 	local first, last = segments[1], segments[#segments]
 	local rewind, visible = attack.rewind, attack.visible
+	local passes = not attack.profile.stops -- else World.spent says when the blow is over
+	local most = attack.profile.maxCells or math.huge
+	local left = self.left[attack]
 	for _, s in self.structures do
-		if s == attack.owner then
+		if s == attack.owner or (left and left[s] ~= nil) then
 			continue
 		end
 		local hits = contacts[s] or BladeSweep.newHits()
@@ -209,6 +265,7 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 			end
 		end
 		local corner0, poses0, sampled = CFrame.identity, {} :: VoxelView.Poses, nil :: number?
+		local gone = false
 		for _, seg in segments do
 			if place then
 				-- Poses are solved only for a body that the weapon can touch in this segment.
@@ -217,6 +274,10 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 				local moved = ((stands - stood) * FLAT).Magnitude + (blade - seg.from * heart).Magnitude
 				stood = stands
 				if ((blade - stands) * FLAT).Magnitude > s.reach + radius + moved + MARGIN then
+					if passes and #hits.order > 0 then
+						gone = true
+						break
+					end
 					continue
 				end
 			end
@@ -243,13 +304,41 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 						end
 					end
 				end
+				local now = seg.time + seg.dt
+				if #hits.order >= most then
+					gone = true -- it takes no more than that, first contacted first
+				elseif passes and #hits.order > known then
+					hits.due = nil
+				elseif passes and known > 0 and now >= (hits.due or 0) - 1e-9 then
+					local wait = ahead(self, attack, s, seg, hits, corner0, poses0, corner1, poses1)
+					gone = wait == nil
+					hits.due = if wait then now + wait else nil
+				end
+				if gone then
+					break
+				end
 			end
 			corner0, poses0, sampled = corner1, poses1, seg.alpha1
 		end
 		if #hits.order > 0 then
 			contacts[s] = hits
+			if gone then
+				left = left or {}
+				self.left[attack] = left :: any;
+				(left :: any)[s] = false
+			end
 		end
 	end
+end
+
+-- Whether the weapon has left a body whose cut has not been committed yet.
+function World.landed(self: World, attack: Attack.Attack): boolean
+	for _, committed in self.left[attack] or {} do
+		if not committed then
+			return true
+		end
+	end
+	return false
 end
 
 -- Takes over a weapon that nobody holds any more. Oldest first beyond the budget.
@@ -381,8 +470,16 @@ function World.spawnLoose(self: World, s: Structure, destroyed: { number }, velo
 	end
 end
 
--- Contacts of attacks that are still running follow their voxels into the fragments of a split.
+-- Contacts of attacks that are still running follow their voxels into the fragments of a split. A weapon that has left
+-- the body has left its pieces too.
 local function followContacts(self: World, s: Structure, labels: buffer, pieces: { [number]: { s: Structure, dx: number, dy: number, dz: number } })
+	for _, left in self.left do
+		if left[s] ~= nil then
+			for _, piece in pieces do
+				left[piece.s] = left[s]
+			end
+		end
+	end
 	for _, contacts in self.contacts do
 		local hits = contacts[s]
 		if not hits then
@@ -710,28 +807,45 @@ end
 -- Forgets everything an attack touched.
 function World.cancel(self: World, attack: Attack.Attack)
 	self.contacts[attack] = nil :: any
+	self.left[attack] = nil :: any
 end
 
--- Commits everything these attacks touched, merged per structure. Attacks that hit nothing cost nothing.
-function World.commitAll(self: World, attacks: { Attack.Attack }): { Report }
+-- Commits everything these attacks touched, merged per structure. Attacks that hit nothing cost nothing. running: attacks
+-- that go on, of which only the bodies they have left are committed.
+function World.commitAll(self: World, attacks: { Attack.Attack }, running: { Attack.Attack }?): { Report }
+	local ordered = table.clone(attacks)
+	for _, attack in running or {} do
+		table.insert(ordered, attack)
+	end
 	local place: { [Attack.Attack]: number } = {}
-	for i, attack in attacks do
+	for i, attack in ordered do
 		place[attack] = i
 	end
-	local ordered = table.clone(attacks)
+	local ended = #attacks
 	table.sort(ordered, function(a: Attack.Attack, b: Attack.Attack): boolean
 		return a.id < b.id or (a.id == b.id and place[a] < place[b])
 	end)
 	local perStructure: { [Structure]: { Batch } } = {}
 	for _, attack in ordered do
+		local goesOn = place[attack] > ended
+		local left = self.left[attack] or {}
 		for s, hits in self.contacts[attack] or {} do
+			if goesOn then
+				if left[s] ~= false then
+					continue
+				end
+				left[s] = true
+				self.contacts[attack][s] = nil :: any
+			end
 			if #hits.order > 0 then
 				local list = perStructure[s] or {}
 				perStructure[s] = list
 				table.insert(list, { hits = hits, profile = attack.profile, attack = attack.id })
 			end
 		end
-		self.contacts[attack] = nil :: any
+		if not goesOn then
+			self:cancel(attack)
+		end
 	end
 	local reports: { Report } = {}
 	for _, s in table.clone(self.structures) do
