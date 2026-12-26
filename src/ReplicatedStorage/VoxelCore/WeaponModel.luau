@@ -1,5 +1,6 @@
 --!strict
--- What a weapon looks like, as parts: from its Blender model (WeaponModels/*) if it has one, else from its hit boxes.
+-- What a weapon looks like, as parts: from the look it is given (WeaponLooks/*), else from its Blender model (WeaponModels/*) if
+-- it has one, else from its hit boxes.
 
 local Weapons = require(script.Parent.Weapons)
 
@@ -8,6 +9,14 @@ export type PartSpec = { shape: string, size: { number }, cf: { number }, color:
 local WeaponModel = {}
 
 local models = script.Parent:FindFirstChild("WeaponModels")
+local looks = script.Parent:FindFirstChild("WeaponLooks")
+
+-- The parts of a look, if there is one of that name for this weapon.
+local function dressed(id: string, look: string?): { PartSpec }?
+	local module = if look and looks then looks:FindFirstChild(look) else nil
+	local data = if module then (require :: any)(module) else nil
+	return if data and data.weapon == id then data.parts else nil
+end
 
 -- One part per hit box and a handle, for weapons without a model.
 local function plain(id: string): { { part: BasePart, offset: CFrame } }
@@ -45,15 +54,18 @@ function WeaponModel.parts(specs: { PartSpec }): { { part: BasePart, offset: CFr
 end
 
 -- One assembly around an invisible, anchored handle whose CFrame is the grip.
-function WeaponModel.build(id: string, collisionGroup: string?): Model
+-- look: one that is not made for this weapon is none.
+function WeaponModel.build(id: string, collisionGroup: string?, look: string?): Model
+	local specs = dressed(id, look)
 	local module = models and models:FindFirstChild(id)
 	local model = Instance.new("Model")
 	model.Name = "Weapon"
 	model:SetAttribute("WeaponId", id)
+	model:SetAttribute("Look", look)
 	local handle = Instance.new("Part")
 	handle.Name, handle.Size, handle.Transparency = "Handle", Vector3.one * 0.1, 1
 	handle.Anchored = true
-	for _, item in if module then WeaponModel.parts((require :: any)(module).parts) else plain(id) do
+	for _, item in if specs then WeaponModel.parts(specs) elseif module then WeaponModel.parts((require :: any)(module).parts) else plain(id) do
 		local p = item.part
 		p.Name = "Part"
 		p.CFrame = item.offset

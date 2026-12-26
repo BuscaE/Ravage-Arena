@@ -86,6 +86,7 @@ export type Kit = {
 	firm: { [number]: number }?, -- by bone, how many times as firmly (BodyPlan.Anatomy); nil: 1
 	dense: { [number]: number }?, -- by bone, how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
 	steady: number?, -- cubic studs of wound that break a blow it is winding up or swinging; nil: CombatState.STEADY
+	skin: string?, dress: any?, -- in a skin: its name, and what clients hang on it (Dress.Dress)
 }
 
 local Pose = {}

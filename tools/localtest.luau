@@ -456,7 +456,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		services.Players.LocalPlayer = setmetatable({ WaitForChild = function() return gui end }, { __index = function(_, key)
 			return if key == "Character" and line then C.character else player[key]
 		end })
-		for _, name in { "ChildAdded", "DescendantAdded" } do property("Instance", name, signal) end
+		for _, name in { "ChildAdded", "ChildRemoved", "DescendantAdded", "AncestryChanged" } do property("Instance", name, signal) end
 		local changed = wire()
 		property("Instance", "AttributeChanged", function() return changed end)
 		method("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
