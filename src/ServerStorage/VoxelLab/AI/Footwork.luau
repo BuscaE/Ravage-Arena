@@ -79,7 +79,7 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 		off = 0
 	end
 	-- it stalks up to somebody, goes in at a walk, and breaks into a run only if that is its way
-	local pace = if view.distance > view.reach + STALK or (turn and self.charging) then temper.walk
+	local pace = if self.archetype.relentless or view.distance > view.reach + STALK or (turn and self.charging) then temper.walk
 		elseif turn then math.min(temper.walk, if self.io.crowded(view.target) then HURRIED else WALKING)
 		else temper.walk * 0.6
 	local radial = direction * (if off > 0 then math.min(off / 1.2, 1) * pace else math.max(off / 1.2, -temper.yield) * temper.walk)

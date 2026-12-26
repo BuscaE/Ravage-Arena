@@ -1,35 +1,36 @@
 --!strict
--- The Broken Colosseum: a middle 48 studs wide where nothing stands, and round it a belt of fallen columns that cuts the outer ring
--- into chambers. In the open there is nowhere to hide; among the stones there is, but the spikes are there. Four columns still stand
--- at the edge of the open: brought down inwards they reach almost to its centre, so the open does not stay open.
+-- The Broken Colosseum: a middle 48 studs wide where nothing stands, and round it a belt of fallen stone that cuts the outer ring into
+-- chambers. In the open there is nowhere to hide; among the stones there is, but the spikes are there. Four columns still stand at
+-- the edge of the open: brought down they lie across it, so the open does not stay open.
 
 local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
-local polar = Draw.polar
+local AWAY = CFrame.Angles(0, math.pi, 0)
 
--- One half; the other is the same turned about, so neither of two duellists stands better.
+-- One half; the other is the same turned about, so neither of two duellists stands better. Nothing stands on the ground that a
+-- column can fall on, whichever way it goes.
+local LONG = CFrame.Angles(0, math.pi / 2, 0) -- lying from the middle outwards
 local obstacles: { Schema.Obstacle } = Draw.turned({
-	{ piece = "FallingPillar", at = polar(45, 25), id = "Column" },
-	{ piece = "FallingPillar", at = polar(135, 25), id = "Other" },
-	{ piece = "LyingColumn", at = polar(20, 36.5, 72) }, -- across the belt: a chamber on either side
-	{ piece = "LyingColumn", at = polar(112, 38, 12) }, -- along it: a corridor at the wall
-	{ piece = "Stump", at = polar(69, 33) },
-	{ piece = "Stump", at = polar(158, 31, 20) },
-	{ piece = "Rubble", at = polar(29, 43.5, 30) },
-	{ piece = "Rubble", at = polar(149, 40, -40) },
+	{ piece = "FallingPillar", at = CFrame.new(19.2, 0, 19.2), id = "Column" },
+	{ piece = "FallingPillar", at = CFrame.new(19.2, 0, -19.2), id = "Other" },
+	{ piece = "LyingColumn", at = CFrame.new(10.8, 0, 29.5) * LONG }, -- beside the way out of the gate: a chamber behind it
+	{ piece = "LyingColumn", at = CFrame.new(41.2, 0, -15.8) * LONG * CFrame.Angles(0, math.rad(5), 0) }, -- along the wall: a corridor
+	{ piece = "Stump", at = CFrame.new(27.5, 0, 9) },
+	{ piece = "Stump", at = CFrame.new(10.5, 0, -26.5) * CFrame.Angles(0, 0.4, 0) },
+	{ piece = "Rubble", at = CFrame.new(26, 0, 37.5) * CFrame.Angles(0, 0.3, 0) },
+	{ piece = "Rubble", at = CFrame.new(26.6, 0, -26.6) * CFrame.Angles(0, -0.785, 0) }, -- before the side door
 	{ piece = "Brazier", at = CFrame.new(-10.5, 0, 45) },
 } :: { Schema.Obstacle }, 2)
 
 local SPIKES, COLUMN = Vector3.new(8, 2.6, 8), Vector3.new(5.4, 16.2, 5.4)
-local function spikes(id: string, degrees: number, radius: number, turn: number): Schema.Trap
-	return { id = id, kind = "Spikes", at = polar(degrees, radius), size = SPIKES, turn = turn }
-end
--- Ten places in the belt, where whoever leaves the open looks for cover.
-local belt = {
-	spikes("BeltA", 33, 34, 0), spikes("BeltB", 80, 41, 0.5), spikes("BeltC", 100, 31, 0.25), spikes("BeltD", 125, 43, 0.75), spikes("BeltE", 169, 40, 0),
-	spikes("BeltF", 213, 34, 0.5), spikes("BeltG", 260, 41, 0), spikes("BeltH", 280, 31, 0.75), spikes("BeltI", 305, 43, 0.25), spikes("BeltJ", 349, 40, 0.5),
-}
+-- Eight places in the belt, where whoever leaves the open looks for cover.
+local belt: { Schema.Trap } = Draw.turned({
+	{ id = "Door", kind = "Spikes", at = CFrame.new(26.1, 0, 26.1), size = SPIKES, turn = 0 },
+	{ id = "Wall", kind = "Spikes", at = CFrame.new(41, 0, 11.5), size = SPIKES, turn = 0.5 },
+	{ id = "Way", kind = "Spikes", at = CFrame.new(29, 0, -8.5), size = SPIKES, turn = 0.25 },
+	{ id = "Stump", kind = "Spikes", at = CFrame.new(11.2, 0, -35.5), size = SPIKES, turn = 0.75 },
+} :: { Schema.Trap }, 2)
 local columns: { Schema.Trap } = {}
 for _, o in obstacles do
 	if o.id then
@@ -37,7 +38,7 @@ for _, o in obstacles do
 	end
 end
 local mixed = table.clone(columns)
-for _, i in { 1, 3, 5, 6, 8, 10 } do
+for _, i in { 1, 2, 4, 5, 6, 8 } do
 	table.insert(mixed, belt[i])
 end
 
@@ -46,7 +47,7 @@ local layout: Schema.Layout = {
 	items = { { piece = "BrokenFloor", at = CFrame.identity } },
 	obstacles = obstacles,
 	traps = {
-		{ name = "Plain", of = { belt[2], belt[7] }, least = 2, most = 2, danger = 0.2 },
+		{ name = "Plain", of = { belt[2], belt[6] }, least = 2, most = 2, danger = 0.2 },
 		{ name = "The Belt", of = belt, least = 3, most = 5, danger = 0.55 },
 		{ name = "Loose Columns", of = columns, least = 2, most = 4, danger = 0.45 },
 		{ name = "Belt and Columns", of = mixed, least = 4, most = 6, danger = 0.8 },
@@ -54,8 +55,8 @@ local layout: Schema.Layout = {
 	entrances = {
 		{ "South", "North" }, { "East", "West" }, { "South", "East" }, { "North", "West" }, { "South", "NorthEast", "NorthWest" }, { "North", "SouthEast", "SouthWest" },
 	},
-	-- A ring of eight that look outwards: whoever comes, comes over open ground.
-	starts = Draw.round({ polar(22.5, 10, 180) }, 8),
-	duel = Draw.round({ polar(0, 14) }, 2),
+	-- Two for every gate, looking at it: whoever comes, comes over open ground.
+	starts = Draw.round({ CFrame.new(-3.5, 0, 10) * AWAY, CFrame.new(3.5, 0, 10) * AWAY }, 4),
+	duel = Draw.round({ CFrame.new(0, 0, 12) }, 2),
 }
 return layout

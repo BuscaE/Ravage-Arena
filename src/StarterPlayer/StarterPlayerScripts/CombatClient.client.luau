@@ -25,6 +25,7 @@ local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
 local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
+local CombatVeil = require(script.Parent.CombatVeil)
 local CombatWaves = require(script.Parent.CombatWaves)
 local Mover = require(script.Parent.Mover)
 local Pieces = require(script.Parent.Pieces)
@@ -36,6 +37,8 @@ local worldRemote = net:WaitForChild("World") :: RemoteEvent
 local motionRemote = net:WaitForChild("Motion") :: UnreliableRemoteEvent
 
 local player = Players.LocalPlayer
+-- Nearer than this the own body fills the picture, and from farther away one would see more than others do.
+player.CameraMinZoomDistance, player.CameraMaxZoomDistance = 8, 20
 
 local root = Instance.new("Folder")
 root.Name = "CombatView"
@@ -204,8 +207,10 @@ local function tellSeen(camera: Camera?)
 	end
 end
 
-local level, tilted = CFrame.identity, CFrame.identity
+-- level: where the camera script has it; lens: where the player's eye is, without the jolts; tilted: with them.
+local level, lens, tilted = CFrame.identity, CFrame.identity, CFrame.identity
 local shoulder = Shoulder.new()
+local veil = CombatVeil.new()
 local faced: Model? = nil -- the last own capsule the camera was put behind
 
 -- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
@@ -226,14 +231,40 @@ local function watch(turn: number, now: number): BasePart?
 	return eye
 end
 
--- The share of a way that the camera can go before it stands in a wall.
-local function room(from: Vector3, way: Vector3): number
+-- The share of a way that the camera can go before it stands in something.
+local function free(from: Vector3, way: Vector3, through: { Instance }): number
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { root, player.Character :: any }
+	local left: { Instance } = table.clone(through)
+	table.insert(left, root)
+	if player.Character then
+		table.insert(left, player.Character)
+	end
+	params.FilterDescendantsInstances = left
 	params.RespectCanCollide = true
 	local hit = workspace:Raycast(from, way, params)
-	return if hit then math.max(0, hit.Distance - 0.5) / way.Magnitude else 1
+	return if hit then Shoulder.share(way, hit.Distance, hit.Normal) else 1
+end
+local function open(from: Vector3, way: Vector3): number
+	return free(from, way, {})
+end
+-- The same for what the player cannot see through: walls.
+local function room(from: Vector3, way: Vector3): number
+	return free(from, way, veil.models)
+end
+
+-- The middle of the nearest one who still fights.
+local function nearestTo(own: any): Vector3?
+	local best, least = nil, math.huge
+	for _, f in world.fighters do
+		if f ~= own and f.alive then
+			local away = (f.state.frame.Position - own.state.frame.Position).Magnitude
+			if away < least then
+				best, least = f.state.frame.Position, away
+			end
+		end
+	end
+	return best
 end
 
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
@@ -273,13 +304,27 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
 			loadout = loadout, weapons = Weapons.all, now = now, course = course,
-			gates = gates, eye = level, fov = if camera then camera.FieldOfView else 70,
+			gates = gates, eye = lens, fov = if camera then camera.FieldOfView else 70,
 		}, dt)
 	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
 	if camera then
 		level = camera.CFrame
-		camera.CFrame = level * feel:view(level, room)
+		local own = world.fighters[watched or world.yourId]
+		-- a camera that something else holds has no focus of its own
+		local held = camera.CameraType ~= Enum.CameraType.Custom
+		if held then
+			lens = level
+		else
+			-- the only place that sets the field of view; what else wants to change it adds to this
+			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
+		end
+		veil:frame(lens.Position, if own then own.state.frame.Position else nil, if own then nearestTo(own) else nil, dt)
+		if own and own.view and not watched and not held then
+			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y
+			veil:own(own.view.model, Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
+		end
+		camera.CFrame = lens * feel:view(lens, room)
 		tilted = camera.CFrame
 	end
 end)

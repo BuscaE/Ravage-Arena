@@ -18,7 +18,7 @@ export type Options = {
 }
 type Fields = {
 	character: Character.Character, options: Options, params: Locomotion.Params, state: Locomotion.State,
-	wish: Vector3, face: number?, ahead: number?,
+	wish: Vector3, face: number?, ahead: number?, pace: number?,
 	route: Route.Route,
 	radius: number, -- studs it keeps between its middle and a wall
 }
@@ -122,7 +122,7 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		wish = self.route:turn(frame.Position + Vector3.yAxis * WAIST, wish, self.ahead, dt)
 	end
 	local moved = Locomotion.step(s, self.params, {
-		wish = wish, face = self.face, mode = if status then status.locomotion else "Normal",
+		wish = wish, face = self.face, pace = self.pace, mode = if status then status.locomotion else "Normal",
 		action = action, actionT = c.now.actionT + dt,
 	}, dt)
 	local dashing = action ~= nil and action.kind == "Attack" and select(3, Locomotion.carried(action, c.now.actionT + dt)) == true
@@ -153,7 +153,7 @@ function Legs.new(character: Character.Character, options: Options?): Legs
 	local self: Legs = setmetatable({
 		character = character, options = o, params = o.params or Locomotion.params(character.kit.name),
 		state = Locomotion.new(Locomotion.yawOf(character.now.frame.LookVector, 0)),
-		wish = Vector3.zero, face = nil, ahead = nil, route = route, radius = radius,
+		wish = Vector3.zero, face = nil, ahead = nil, pace = nil, route = route, radius = radius,
 	} :: Fields, Legs)
 	character.drive = function(dt: number)
 		return drive(self, dt)
@@ -163,10 +163,10 @@ end
 
 -- wish: world, planar, length 0..1 as a share of the walking speed, up to run / walk for a body that runs. face: yaw to turn
 -- to, nil to keep the current one. Both hold until the next call. ahead: it finds its way round what stands there, up to so
--- many studs away; nil: straight on.
-function Legs.steer(self: Legs, wish: Vector3, face: number?, ahead: number?)
+-- many studs away; nil: straight on. pace: for two legs, times the walking speed; nil: 1.
+function Legs.steer(self: Legs, wish: Vector3, face: number?, ahead: number?, pace: number?)
 	self.wish = if wish == wish then wish else Vector3.zero
-	self.face, self.ahead = face, ahead
+	self.face, self.ahead, self.pace = face, ahead, pace
 end
 
 return Legs

@@ -1,6 +1,6 @@
 --!strict
 -- What of a set piece bodies and blades meet, as boxes seen from its origin: its one plain `body`, or else its parts that are marked solid.
--- What a group opens or breaks away (a gate's Grille) is left out of those. Pure: read from the data, nothing is built.
+-- Parts of a group are left out of those, because a group moves or breaks away (a gate's Grille). Pure: read from the data, nothing is built.
 
 export type Box = { at: CFrame, size: Vector3 } -- at: its middle
 
@@ -35,6 +35,15 @@ function Footprint.body(piece: string): (Box?, boolean)
 		return { size = vector(own.size), at = CFrame.new(vector(own.offset)) }, true
 	end
 	return BODY[piece], false
+end
+
+-- The groups of the piece that move, by name (its data's `moves`, or Grille).
+function Footprint.moves(piece: string): { string }
+	local out = {}
+	for group in data(piece).moves or { Grille = true } do
+		table.insert(out, group)
+	end
+	return out
 end
 
 function Footprint.of(piece: string): { Box }

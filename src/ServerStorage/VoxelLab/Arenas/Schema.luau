@@ -15,12 +15,13 @@ export type Slab = { at: CFrame, size: Vector3, look: string? }
 
 -- Where a trap may be. kind: a file in Hazards/Kinds. at, size: the danger's box; at is the middle of its lower face. set: numbers that
 -- differ here from those of the kind. turn: 0..1, where in its round it begins, so that neighbours take turns. of: the id of the
--- obstacle it belongs to (a pillar that falls); any other obstacle in the danger's box is a fault.
-export type Trap = { id: string, kind: string, at: CFrame, size: Vector3, turn: number?, set: { [string]: any }?, of: string? }
+-- obstacle it belongs to (a pillar that falls); any other obstacle in the danger's box is a fault. plug: ground that lies there in a game
+-- without this trap (over a pit); with it the trap itself is the ground while it rests.
+export type Trap = { id: string, kind: string, at: CFrame, size: Vector3, turn: number?, set: { [string]: any }?, of: string?, plug: Slab? }
 
 -- Where opponents come in. at: the threshold on the ground, looking into the arena. waiting: where they stand before, seen from it;
 -- large: there is room for a monster. width, height: what fits through.
--- piece: what is built there; its group Grille is what opens. Shut, one box of width x height x 1.2 stands for that group, its middle
+-- piece: what is built there; its groups that move (`moves` in its data) are what opens. Shut, one box of width x height x 1.2 stands for them, its middle
 -- 1.4 studs behind the threshold. room: the piece behind it, with the same origin. behind: what is free there: width, height,
 -- and studs from the threshold to the back wall; it does not shut while somebody is in it. Entrances are for opponents only: across
 -- every threshold stands an unseen fence that stops players and nothing else (ArenaPlace), so nobody has to draw it.
