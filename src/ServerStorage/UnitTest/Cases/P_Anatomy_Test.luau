@@ -168,6 +168,56 @@ return function(t)
 		return row
 	end)
 
+	-- It kneels, and somebody stands before it and strikes down on the place where the core shines through its chest.
+	local function finish(weapon: string, move: string, side: number): (number, string?)
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local Lab = game:GetService("ServerStorage").VoxelLab
+		local arena = require(Lab.Arena).new(folder, { looseCubes = false })
+		local Harm = require(Lab.Harm)
+		local v = arena:spawn({ kit = kitOf("Colossus"), frame = CFrame.new() })
+		local grid = v.character.structure.grid
+		local core
+		for i, b in v.character.rig.bones do if b.name == "Core" then core = i end end
+		local function heart(): Vector3
+			local corner, poses = v.character:solve(v.character.now)
+			local sum, n = Vector3.zero, 0
+			for _, idx in grid:occupied() do
+				if buffer.readu8(grid.bone, idx) == core then sum += corner * (poses[core] * grid:center(idx)); n += 1 end
+			end
+			return sum / n
+		end
+		arena:step(1 / 60)
+		local SAW = { id = "Saw", kind = "Cut", damage = 255, minSpeed = 0, mass = 1, impulse = 0, stagger = 0, shove = 0 }
+		arena:harm(v, { what = "Test", profile = SAW, inside = Harm.box(CFrame.new(-1.8, 2.2, -2), Vector3.new(4, 0.9, 5)) })
+		for _ = 1, 100 do arena:step(1 / 60) end
+		expect.equal(v.status.locomotion, "Kneel")
+		local a = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.lookAt(Vector3.new(side, 0, -6.5), Vector3.zero), weapon = weapon })
+		local legs = Legs.new(a.character, { others = function() return { v.character } end })
+		local blows, at = 0, heart()
+		while v.status.alive and blows < 15 do
+			blows += 1
+			for i = 1, 100 do
+				local to = (at - a.character.now.frame.Position) * Vector3.new(1, 0, 1)
+				legs:steer(if to.Magnitude > 2.6 then to.Unit else Vector3.zero, math.atan2(-to.X, -to.Z))
+				if i == 1 then
+					arena:request(a, { kind = "Attack", move = move, pitch = math.atan2(at.Y - 3.9, math.max(to.Magnitude, 1)) })
+				end
+				arena:step(1 / 60)
+			end
+		end
+		arena:clear(); folder:Destroy()
+		return blows, v.status.cause
+	end
+	t.test("anatomy: on its knees the Colossus dies by its core, in some blows from above and not in one", function()
+		local row = {}
+		for _, case in { { "Hammer", "Smash", 0 }, { "Hammer", "Smash", 2 }, { "Longsword", "Chop", -1 } } :: { { any } } do
+			local blows, cause = finish(case[1], case[2], case[3])
+			table.insert(row, `{case[2]} {blows}`)
+			expect.truthy(blows >= 3 and blows <= 8, `{case[2]}: {blows}`); expect.equal(cause, "CoreLost")
+		end
+		return table.concat(row, ", ")
+	end)
+
 	t.test("anatomy: kit data that does not fit its anatomy is refused with a reason", function()
 		local data = Monsters.Stalker()
 		data.anatomy = "Biped"

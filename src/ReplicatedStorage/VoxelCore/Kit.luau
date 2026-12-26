@@ -206,6 +206,14 @@ function Kit.load(data: Data): Pose.Kit
 		outline = Outline.of(whole, rig),
 	}) else still(limbs)
 	local head = boundsOf(anatomy.eyes)
+	local dense: { [number]: number }? = nil
+	if anatomy.dense then
+		local by = {}
+		for bone, times in anatomy.dense do
+			by[assert(index[bone], `{data.name} has no bone {bone}`)] = times
+		end
+		dense = by
+	end
 	return {
 		name = data.name, unit = data.voxel, anatomy = anatomy.name,
 		build = function(resolution: number, _base: number, durability: number)
@@ -215,7 +223,7 @@ function Kit.load(data: Data): Pose.Kit
 		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift, fall = animator.fall,
 		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
 		radius = anatomy.radius, weight = anatomy.weight, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
-		clings = anatomy.clings, dense = anatomy.dense,
+		clings = anatomy.clings, dense = dense,
 	}
 end
 
