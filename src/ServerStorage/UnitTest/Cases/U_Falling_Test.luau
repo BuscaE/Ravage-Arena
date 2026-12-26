@@ -6,7 +6,7 @@ return function(t)
 	local Core = game:GetService("ReplicatedStorage").VoxelCore
 	local Lab = game:GetService("ServerStorage").VoxelLab
 	local CombatState = require(Core.CombatState)
-	local Falling, Kit, Locomotion = require(Core.Falling), require(Core.Kit), require(Core.Locomotion)
+	local Falling, Kit, Locomotion, Pose = require(Core.Falling), require(Core.Kit), require(Core.Locomotion), require(Core.Pose)
 	local Arena, ArenaPlace, Legs = require(Lab.Arena), require(Lab.ArenaPlace), require(Lab.Legs)
 	local Configure = require(Lab.Arenas.Configure)
 	local Nexus, Wasteland = require(Lab.Arenas.Nexus), require(Lab.Arenas.Wasteland)
@@ -329,6 +329,48 @@ return function(t)
 			table.insert(told, string.format("%d studs in %.2f s, %.2f s to recover", -case[2], fell, longest))
 		end
 		table.clear(t.here.walls); arena:clear(); folder:Destroy()
+		return table.concat(told, "; ")
+	end)
+
+	t.test("falling: nothing of the body jumps where a throw becomes a fall, nor where that meets the ground", function()
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local arena = Arena.new(folder, { looseCubes = false }); arena.walls = { folder }
+		table.insert(t.here.walls, { CFrame = CFrame.new(0, -1, 0), Size = Vector3.new(20, 2, 20) }) -- top 0, edges at 10
+		table.insert(t.here.walls, { CFrame = CFrame.new(40, -10, 0), Size = Vector3.new(60, 2, 40) }) -- top -9
+		local told, worst = {}, 0
+		for _, kit in { "Player", "Brute" } do
+			local f = arena:spawn({ kit = Kit.get(kit), frame = CFrame.new(2, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0), weapon = "Longsword" })
+			local c = f.character
+			Legs.new(c, { falls = true, exclude = arena.walls })
+			arena:step(DT)
+			CombatState.interrupt(f.machine, { kind = "Thrown", yaw = math.pi }, arena.clock)
+			local last, steps, before, seen, label = nil, nil, nil, {}, {} -- label: what it did in the frames before this one
+			local most, at_ = 0, ""
+			for _ = 1, 150 do
+				arena:step(DT)
+				local state = c.now
+				local corner, poses = Pose.solve(c.kit, c.rig, c.center, state)
+				local feet = Falling.feet(state) + Vector3.yAxis * (if doing(f) == "Falling" then 0 else math.max(0, state.air))
+				local now, step = {}, {}
+				for i, bone in c.rig.bones do now[i] = corner * poses[i] * bone.pivot - feet end
+				if last then for i, p in now do step[i] = (p - last[i]).Magnitude end end
+				if steps and before then
+					for i, d in steps do
+						local jump = d - math.max(before[i] or d, step[i])
+						if jump > most and label[1] ~= label[3] then most, at_ = jump, `{c.rig.bones[i].name} in {label[1]} > {label[3]}` end
+					end
+				end
+				before, steps, last = steps, if last then step else nil, now
+				label = { label[2], label[3], doing(f) or "free" }
+				seen[doing(f) or "free"] = true
+			end
+			expect.truthy(seen.Thrown and seen.Falling and seen.Knockdown, kit); expect.near(c.now.frame.Y, -9, 1e-3)
+			table.insert(told, string.format("%s %.2f (%s)", kit, most, at_))
+			worst = math.max(worst, most)
+			arena:remove(f)
+		end
+		table.clear(t.here.walls); arena:clear(); folder:Destroy()
+		expect.truthy(worst < 0.2, table.concat(told, "; "))
 		return table.concat(told, "; ")
 	end)
 
