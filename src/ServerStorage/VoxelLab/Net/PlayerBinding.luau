@@ -297,10 +297,9 @@ function PlayerBinding.step(self: PlayerBinding, now: number)
 		if dead or lost then
 			local fellAt = b.fellAt or now
 			b.fellAt = fellAt
-			local returns = self.options.returns or function(fallen: number): boolean
-				return fallen >= PlayerBinding.RESPAWN
-			end
-			if returns(now - fellAt) then
+			local returns = self.options.returns
+			-- who only lost the capsule has not been beaten and does not wait for the others
+			if if dead and returns then returns(now - fellAt) else now - fellAt >= PlayerBinding.RESPAWN then
 				despawn(self, b)
 				spawnFighter(self, b)
 			end

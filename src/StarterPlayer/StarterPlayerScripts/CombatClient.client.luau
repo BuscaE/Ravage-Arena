@@ -20,6 +20,7 @@ local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
 local CombatHud = require(script.Parent.CombatHud)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
+local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
 local CombatWaves = require(script.Parent.CombatWaves)
 local Mover = require(script.Parent.Mover)
@@ -167,14 +168,33 @@ helloRemote:FireServer(Protocol.encodeHello())
 
 local level, tilted = CFrame.identity, CFrame.identity
 
+-- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
+local eye = Instance.new("Part")
+eye.Name, eye.Size, eye.Transparency = "Eye", Vector3.one, 1
+eye.Anchored, eye.CanCollide, eye.CanQuery, eye.CanTouch = true, false, false, false
+eye.Parent = particles
+local watched: number? = nil
+local fell: number? = nil
+local function watch(turn: number, now: number): BasePart?
+	local own = world.fighters[world.yourId]
+	fell = if own and not own.alive then fell or now else nil
+	watched = if fell and now - fell > Spectate.AFTER then Spectate.choose(world.fighters, world.yourId, watched, turn) else nil
+	if not watched then
+		return nil
+	end
+	eye.CFrame = CFrame.new(world.fighters[watched].state.frame.Position + Vector3.new(0, 4.5, 0))
+	return eye
+end
+
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
 RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 	local now = workspace:GetServerTimeNow()
 	local humanoid = ownHumanoid()
 	local camera = workspace.CurrentCamera
 	if humanoid and camera then
-		if camera.CameraSubject ~= humanoid then
-			camera.CameraSubject = humanoid
+		local subject = watch(0, now) or humanoid
+		if camera.CameraSubject ~= subject then
+			camera.CameraSubject = subject
 		end
 		humanoid.CameraOffset = Vector3.new(0, 1.5, 0)
 		humanoid.AutoRotate = false
@@ -191,7 +211,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	if hud then
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
-			loadout = loadout, weapons = Weapons.all, now = now,
+			loadout = loadout, weapons = Weapons.all, now = now, course = HudModel.course(net:GetAttributes()),
 		}, dt)
 	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
@@ -271,6 +291,10 @@ local actions = {
 	-- An attack button names a move of whatever is in hand; during a swing, one that can follow it.
 	strike = function(slot: string)
 		local own = world.fighters[world.yourId]
+		if own and not own.alive then
+			watch(if slot == "Secondary" then -1 else 1, workspace:GetServerTimeNow())
+			return
+		end
 		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
 		if not weapon then
 			return

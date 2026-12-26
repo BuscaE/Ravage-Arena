@@ -11,8 +11,17 @@ export type Part = {
 }
 export type Slot = { weapon: string?, held: boolean, meter: number, ready: boolean, ultimate: boolean }
 export type Foe = { id: number, title: string, parts: { Part } }
+-- How the game stands, as the server says it (Protocol: attributes of the folder).
+export type Course = {
+	phase: string, title: string, wave: number, waves: number, left: number, kinds: { string }, boss: boolean, ends: number, returns: number,
+}
+export type Word = { title: string, below: string, strength: number, grave: boolean }
 type Known = { rev: number, missing: any, alive: boolean, parts: { Part } }
-type Fields = { known: { [number]: Known }, foe: number? }
+type Fields = {
+	known: { [number]: Known }, foe: number?,
+	phase: string, since: number, -- of the course, and when this screen saw it begin
+	fell: number?, -- when the own fighter was first seen dead
+}
 
 local HudModel = {}
 HudModel.__index = HudModel
@@ -26,7 +35,7 @@ HudModel.TITLES = table.freeze({
 local FOE_RANGE, FOE_LEAD = 80, 12 -- studs; how much nearer another must be to take the line over
 
 function HudModel.new(): HudModel
-	return setmetatable({ known = {}, foe = nil } :: Fields, HudModel)
+	return setmetatable({ known = {}, foe = nil, phase = "", since = 0, fell = nil } :: Fields, HudModel)
 end
 
 -- The parts of a fighter as ClientWorld keeps it, worked out again only when its body has changed.
@@ -82,6 +91,73 @@ function HudModel.foeOf(self: HudModel, fighters: { [number]: any }, from: Vecto
 	end
 	self.foe = if best then best.id else nil
 	return if best then { id = best.id, title = HudModel.TITLES[best.kit.name], parts = self:parts(best) } else nil
+end
+
+function HudModel.course(attributes: { [string]: any }): Course?
+	local a = attributes
+	local kinds: string = a.Kinds or ""
+	if not a.Phase or a.Phase == "Empty" then
+		return nil
+	end
+	return {
+		phase = a.Phase, title = a.Title or "", wave = a.Wave or 0, waves = a.Waves or 0, left = a.Left or 0,
+		kinds = if kinds ~= "" then string.split(kinds, ",") else {}, boss = a.Boss == true, ends = a.Until or 0, returns = a.Return or 0,
+	}
+end
+
+-- { "Raider", "Gladiator", "Raider" } -> "Raider x2, Gladiator".
+function HudModel.names(kinds: { string }): string
+	local count: { [string]: number }, order: { string } = {}, {}
+	for _, kind in kinds do
+		if not count[kind] then
+			table.insert(order, kind)
+		end
+		count[kind] = (count[kind] or 0) + 1
+	end
+	for i, kind in order do
+		local name = HudModel.TITLES[kind] or kind
+		order[i] = if count[kind] > 1 then `{name} x{count[kind]}` else name
+	end
+	return table.concat(order, ", ")
+end
+
+local SHOWN, FADE = 1.6, 0.6 -- seconds a word stands that has no time of its own, and takes to go
+local FALLEN = 2.5 -- seconds after which a fallen player is told how it goes on
+
+-- The words in the middle of the screen, if there are any now, and the line that counts the wave. alive: the own fighter,
+-- nil when there is none.
+function HudModel.word(self: HudModel, course: Course?, alive: boolean?, now: number): (Word?, string?)
+	self.fell = if alive == false then self.fell or now else nil
+	if not course then
+		self.phase = ""
+		return nil, nil
+	end
+	if course.phase ~= self.phase then
+		self.phase, self.since = course.phase, now
+	end
+	local shown = now - self.since
+	local great = if course.boss and course.kinds[1] then HudModel.names({ course.kinds[1] }) else nil
+	local rest = math.max(0, math.ceil(course.ends - now))
+	local rising = math.clamp(shown / 0.25, 0, 1)
+	if course.phase == "Breath" then
+		local title = if great then great elseif course.wave == 1 then course.title else `Wave {course.wave} of {course.waves}`
+		return { title = string.upper(title), below = `{HudModel.names(course.kinds)} in {rest}`, strength = rising, grave = false }, nil
+	elseif course.phase == "Won" then
+		return { title = string.upper(if great then `{great} has fallen` else "Wave cleared"), below = "", strength = rising, grave = false }, nil
+	elseif course.phase == "Lost" then
+		return { title = "DEFEATED", below = "The wave begins again", strength = rising, grave = true }, nil
+	end
+	local counter = `WAVE {course.wave} / {course.waves}   {course.left} LEFT`
+	local fell = self.fell
+	if fell then
+		if now - fell < FALLEN then
+			return nil, counter
+		end
+		local back = math.max(0, math.ceil(course.returns - (now - fell)))
+		return { title = "FALLEN", below = `Back in {back}, or with the next wave`, strength = 1, grave = true }, counter
+	end
+	local strength = math.min(rising, 1 - math.clamp((shown - SHOWN) / FADE, 0, 1))
+	return if strength > 0 then { title = "FIGHT", below = "", strength = strength, grave = false } else nil, counter
 end
 
 -- Forgets fighters that are gone.

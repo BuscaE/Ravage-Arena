@@ -229,7 +229,7 @@ if not testing then
 			local fight = state.fight
 			for name, value in {
 				Phase = state.phase, Title = fight.title, Wave = fight.wave, Waves = fight.waves, Left = state.left, Kinds = table.concat(state.kinds, ","),
-				Boss = fight.boss, Until = if state.seconds then workspace:GetServerTimeNow() + state.seconds else 0,
+				Boss = fight.boss, Return = Encounters.RETURN, Until = if state.seconds then workspace:GetServerTimeNow() + state.seconds else 0,
 			} :: { [string]: any } do
 				net:SetAttribute(name, value)
 			end
