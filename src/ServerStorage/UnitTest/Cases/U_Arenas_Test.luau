@@ -141,6 +141,25 @@ return function(t)
 		for n = 1, plain.count do expect.equal(plain.cost[n], 0) end
 	end)
 
+	t.test("guide: turns a wish towards the way and keeps its length; whoever does not go there is left alone; asks seldom", function()
+		local Guide = require(Lab.Arenas.Guide)
+		local asked, corner = 0, Vector3.new(10, 0, 0) -- the way goes to the right, the goal is straight on
+		local guide = Guide.new(function() asked += 1; return corner, true end)
+		local function who(at) return { character = { now = { frame = CFrame.new(at) }, kit = { radius = 1.1, weight = 1 } } } end
+		local man, goal = who(Vector3.zero), Vector3.new(0, 0, -20)
+		local out = guide:turn(man, Vector3.new(0, 0, -0.6), goal, 0)
+		expect.near(out.X, 0.6, 1e-5); expect.near(out.Z, 0, 1e-5)
+		out = guide:turn(man, Vector3.new(-0.5, 0, -0.5), goal, 0) -- a step to the left on the way stays one
+		expect.near(out.Magnitude, math.sqrt(0.5), 1e-5); expect.near(out.X, 0.5, 1e-5); expect.near(out.Z, -0.5, 1e-5)
+		for _, wish in { Vector3.new(0, 0, 1), Vector3.new(1, 0, 0), Vector3.new(-1, 0, -0.2), Vector3.zero } do expect.equal(guide:turn(man, wish, goal, 0), wish) end
+		asked = 0
+		for i = 1, 60 do guide:turn(man, Vector3.new(0, 0, -1), goal, i / 20) end
+		expect.truthy(asked >= 8 and asked <= 11, `asked {asked} times in 3 seconds`)
+		corner = nil
+		out = guide:turn(who(Vector3.zero), Vector3.new(0, 0, -1), goal, 0)
+		expect.near(out.Z, -1, 1e-6, "straight on is free")
+	end)
+
 	-- Check -----------------------------------------------------------------------------------------------------------
 	t.test("check: a plain hall is right, also with a trap, for two, and for giants", function()
 		passes(hall()); passes(hall(), { duel = true }); passes(hall({ traps = { spikes("One", 18, 0) } }))
@@ -373,9 +392,34 @@ return function(t)
 			if report.plain then plain += 1; expect.equal(report.attempts, 20) end
 			expect.truthy(#report.faults > 0 or report.attempts == 1)
 		end
-		layout.traps = { layout.traps[1], layout.traps[1] }
-		local c, report = Configure.pick(d, 1, {}, { danger = 0, entrances = 1, largest = 3 }, { kind = kind })
-		expect.equal(report.plain, true, "nothing is as harmless as wished"); expect.equal(c.trapSet, "Plain")
+		-- not even that one: no traps
+		layout.traps = { { name = "Plain", of = { far }, least = 1, most = 1, danger = 0.1 } }
+		local c, report = Configure.pick(d, 1, {}, { danger = 1, entrances = 1, largest = 3 }, { kind = kind })
+		expect.equal(report.plain, true); expect.equal(#c.traps, 0)
+	end)
+
+	t.test("configure: no danger wished: no traps, and what closes their pits is ground", function()
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local wish = { danger = 0, entrances = 2, largest = 1.1, layout = layout.name, duel = layout.duel ~= nil or nil }
+				local c, report = Configure.pick(d, 3, {}, wish, { kind = kind })
+				expect.equal(#c.traps, if layout.traps[1].danger == 0 then #layout.traps[1].of else 0, layout.name); expect.equal(report.plain, false); expect.equal(c.danger, 0)
+				local plugs, seen = 0, {}
+				for _, set in layout.traps do for _, trap in set.of do if trap.plug and not seen[trap.id] then seen[trap.id] = true; plugs += 1 end end end
+				expect.equal(#(c.ground or {}), #(layout.ground or d.ground or {}) + plugs)
+				for _, f in Check.faults(c, wish, { kind = kind }) do error(`{layout.name}: {f.rule}: {f.what}`) end
+			end
+		end
+	end)
+
+	t.test("configure: what it does in one go is short", function()
+		if not t.here then return "see Studio" end
+		local last, longest, all = os.clock(), 0, 0
+		local start = last
+		local function breathe() local now = os.clock(); longest = math.max(longest, now - last); last = now; all += 1 end
+		for _, layout in Colosseum.layouts do Configure.pick(table.clone(Colosseum), 5, {}, { danger = 1, entrances = 1, largest = 3, layout = layout.name }, { kind = kind, breathe = breathe }) end
+		breathe()
+		return string.format("%d pieces, the longest %.0f of %.0f ms", all, longest * 1000, (last - start) * 1000)
 	end)
 
 	t.test("rotation: never the same arena twice, all of them in turn, the same seed the same", function()

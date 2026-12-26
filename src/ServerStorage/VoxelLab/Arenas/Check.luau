@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- May this configuration be played? Every fault has the name of its rule and says what and where, for whoever draws. No fault: it is
 -- fair, everybody gets everywhere, and there is always somewhere to go. Pure.
 --

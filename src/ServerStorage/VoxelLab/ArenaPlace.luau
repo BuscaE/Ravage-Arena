@@ -584,9 +584,10 @@ function ArenaPlace.clear(self: Place, budget: number?)
 	for _, slab in self.ground do
 		slab:Destroy()
 	end
-	for _, list in { self.ground, self.solids, self.barricades, self.splinters, self.gates, self.thresholds, self.named, self.starts, self.last, self.bodies } :: { { [any]: any } } do
+	for _, list in { self.ground, self.solids, self.barricades, self.splinters, self.gates, self.thresholds, self.named, self.starts, self.last } :: { { [any]: any } } do
 		table.clear(list)
 	end
+	self.bodies = {} -- the list itself is the arena's, and whoever is in it fights on in the next place
 	if self.restore then
 		self.restore()
 		self.restore = nil
