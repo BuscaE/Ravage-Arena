@@ -50,7 +50,7 @@ function Pages.each(here, screens, touched, each, pad)
 	-- seconds: how long the phase has lasted
 	local function hud(name, state, change, seconds)
 		on(`hud-{name}`, function(key)
-			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end })
+			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end, ready = function() end })
 			local input = S.input(state, change)
 			for _ = 1, 120 do input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60) end
 			return h

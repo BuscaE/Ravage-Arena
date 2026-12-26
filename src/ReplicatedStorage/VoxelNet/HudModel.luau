@@ -229,6 +229,24 @@ function HudModel.word(self: HudModel, state: State?, me: number, alive: boolean
 	return word("Fight", "", passing)
 end
 
+-- Under the words of a breath: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
+function HudModel.ready(state: State?, me: number, now: number): { offer: boolean, note: string }?
+	local course = state and state.course
+	if not state or not course or course.phase ~= "Breath" then
+		return nil
+	end
+	local offer = SessionModel.hurries(state, me, now)
+	local all, said = 0, 0
+	for _, p in state.people do
+		if p.role == "In" then
+			all += 1
+			said += if p.ready then 1 else 0
+		end
+	end
+	local note = if all > 1 and said > 0 then `{said} of {all} are ready` else ""
+	return if offer or note ~= "" then { offer = offer, note = note } else nil
+end
+
 function HudModel.header(state: State?, now: number): Header?
 	local course, match = state and state.course, state and state.match
 	if not state or not course or not match or state.stage ~= "Match" or course.phase == "Move" then
