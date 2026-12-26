@@ -25,6 +25,8 @@ export type Probe = {
 	-- enough: stop looking once something is this deep (for a search that only wants to know whether it is too deep)
 	-- collect: every body cell (with its region) and weapon sample (region 0) of the pose, for a picture
 	measure: (line: string, pitch: number, hand: string, raised: number, enough: number?, collect: Collect?) -> Depths,
+	-- From now on it walks: studs/s as the body sees it (X right, -Z forward), at this gait phase (radians). Zero: it stands.
+	walk: (vel: Vector3, phase: number) -> (),
 }
 
 -- Points in one frame, three numbers each (Vector3 arithmetic is slow outside the engine and this runs millions of
@@ -268,6 +270,9 @@ function GuardClearance.new(kitName: string, weapon: string): Probe
 	local clouds = samples(weapon)
 	local idle = Pose.rest(CFrame.identity, body.rig.supports)
 	idle.time, idle.weapon = 0.5, weapon
+	local function walk(vel: Vector3, phase: number)
+		idle.vel, idle.phase, idle.walk = vel, phase, math.min(vel.Magnitude / 6, 1) -- as Pose.advance has it in the end
+	end
 	local REGION = VoxelGrid.Region :: { [string]: number }
 
 	local function measure(line: string, pitch: number, hand: string, raised: number, enough: number?, collect: Collect?): Depths
@@ -375,7 +380,7 @@ function GuardClearance.new(kitName: string, weapon: string): Probe
 		return { core = worstCore, arm = worstArm, behind = behind, offhand = offhand }
 	end
 
-	return { measure = measure }
+	return { measure = measure, walk = walk }
 end
 
 return GuardClearance
