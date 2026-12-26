@@ -66,6 +66,7 @@ local services: { [string]: any } = {
 		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
 	},
 	Players = { GetPlayers = function() return {} end },
+	StudioTestService = { GetTestArgs = function() return nil end },
 	HttpService = {}, AssetService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = function() end }, CollectionService = {},
 }
 for _, name in SERVICES do
@@ -215,7 +216,12 @@ function Random_:NextNumber(a, b) local u = self:next(); return if a then a + (b
 function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next() * (b - a + 1))) end
 
 local debug_ = setmetatable({ profilebegin = function() end, profileend = function() end }, { __index = debug })
+local virtual = false -- while the server script runs (t.here.serve): os.clock is the simulation's too
+local os_ = setmetatable({ clock = function() return if virtual then clock else os.clock() end }, { __index = os })
 local task_ = { wait = function(t) clock += t or 1 / 60; return taskLib.wait() end, spawn = taskLib.spawn, defer = taskLib.defer, delay = taskLib.delay, cancel = taskLib.cancel }
+
+-- Newer than this Lune.
+local Enum_ = setmetatable({ PlayerPresence = { Connected = "Connected", Disconnected = "Disconnected" } }, { __index = function(_, name) return roblox.Enum[name] end })
 
 local load
 local function requireNode(n)
@@ -227,12 +233,13 @@ local function requireNode(n)
 	end
 	return rawget(n, "value")
 end
-function load(n)
+function load(n, change: ((string) -> string)?)
 	local env = {
-		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, Random = Random_,
+		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, os = os_, Random = Random_,
 		warn = function(...) print("[warn]", ...) end, time = function() return clock end,
 	}
 	for _, t in { "Vector3", "Vector2", "CFrame", "Color3", "Enum", "UDim", "UDim2", "Ray", "Region3", "NumberRange", "NumberSequence", "NumberSequenceKeypoint", "ColorSequence", "ColorSequenceKeypoint", "Font", "BrickColor", "PhysicalProperties" } do env[t] = roblox[t] end
+	env.Enum = Enum_
 	env.Instance = instanceLib
 	env.RaycastParams = { new = function() return {} end }
 	env.OverlapParams = { new = function() return {} end }
@@ -241,8 +248,60 @@ function load(n)
 		local name = a .. b
 		return if name == "AssemblyRootPart" or name == "AssemblyMass" or name == "AssemblyCenterOfMass" then `:Read{name}()` else nil
 	end)
+	if change then source = change(source) end
 	local chunk = luau.load(source, { debugName = rawget(n, "path"), environment = env, injectGlobals = true, codegenEnabled = true })
 	return chunk()
+end
+
+-- The server script itself, for a test that plays the whole game. Its remotes lead to `sent` and `game.fire` in place of
+-- the engine. Returns { players, fire(remote, player, payload), join(player), leave(player), step(dt), probe(...), net, stop() }.
+local function serve(sent: (remote: string, player: any, payload: any) -> ())
+	local function wire()
+		local list = {}
+		return {
+			Connect = function(_, fn) list[fn] = true; return { Disconnect = function() list[fn] = nil end } end,
+			Wait = heartbeat.Wait, fire = function(...) for fn in table.clone(list) do fn(...) end end,
+		}
+	end
+	local remotes, run, players = {}, services.RunService, {}
+	local function heard(remote) remotes[remote.Name] = remotes[remote.Name] or wire(); return remotes[remote.Name] end
+	for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
+		roblox.implementMethod(class, "FireClient", function(remote, player, payload) sent(remote.Name, player, payload) end)
+		roblox.implementProperty(class, "OnServerEvent", heard, function() end)
+	end
+	local G: any = { players = players }
+	roblox.implementProperty("BindableFunction", "OnInvoke", function() return G.probe end, function(_, fn) G.probe = fn end)
+	roblox.implementMethod("Humanoid", "SetStateEnabled", function() end)
+	local before = { Players = services.Players, Heartbeat = run.Heartbeat, CollectionService = services.CollectionService }
+	local added, removing, beat = wire(), wire(), wire()
+	services.Players = { PlayerAdded = added, PlayerRemoving = removing, GetPlayers = function() return players end }
+	services.CollectionService = { GetTagged = function() return {} end }
+	run.Heartbeat, virtual = beat, true
+	local n = node("CombatServer", nil)
+	rawset(n, "source", fs.readFile(`{ROOT}/ServerScriptService/CombatServer.server.luau`)); rawset(n, "path", "CombatServer")
+	-- the services are no instances here, so nothing can be put into them
+	load(n, function(source)
+		for _, line in { "net.Parent = ReplicatedStorage", "probe.Parent = ServerStorage" } do
+			local count
+			source, count = source:gsub(line:gsub("%p", "%%%0"), "")
+			assert(count == 1, line)
+		end
+		return source:gsub("net%.Name = Protocol%.FOLDER", "%0; game:GetService('StudioTestService').net = net")
+	end)
+	G.net = services.StudioTestService.net
+	function G.join(player) table.insert(players, player); added.fire(player) end
+	function G.leave(player) table.remove(players, table.find(players, player)); removing.fire(player) end
+	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
+	function G.step(dt) clock += dt; beat.fire(dt) end
+	function G.now() return clock end
+	function G.stop()
+		services.Players, run.Heartbeat, services.CollectionService, virtual = before.Players, before.Heartbeat, before.CollectionService, false
+		for _, name in { "Combat", "ServerBodies" } do
+			local left = workspaceInstance:FindFirstChild(name)
+			if left then left:Destroy() end
+		end
+	end
+	return G
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
@@ -262,7 +321,7 @@ local cases = services.ServerStorage.UnitTest.Cases:GetChildren()
 table.sort(cases, function(a, b) return a.Name < b.Name end)
 for _, case in cases do
 	if case.Name:find(moduleFilter, 1, true) then
-		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps } }
+		local t = { expect = expect, here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve } }
 		function t.test(name, fn)
 			if not name:find(nameFilter, 1, true) then return end
 			seen += 1

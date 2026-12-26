@@ -171,7 +171,7 @@ local function spawnFighter(self: PlayerBinding, b: Bound)
 	model.Parent = workspace
 	root:SetNetworkOwner(b.player)
 
-	local guard = MovementGuard.new(root.Position, os.clock())
+	local guard = MovementGuard.new(root.CFrame.Position, os.clock())
 	b.model, b.humanoid, b.guard = model, humanoid, guard
 	b.bornAt, b.awakeAt = os.clock(), nil
 	embody(self, b, root, guard, frame, self.options.loadout[1])
