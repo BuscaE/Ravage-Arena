@@ -35,6 +35,7 @@ type Fields = {
 	venue: Venue.Venue, source: Encounters.Source?, -- who comes in the run that is played
 	used: boolean, -- the arena that stands has seen a match
 	changing: boolean, -- another one is being built
+	coming: Schema.Configuration?, -- it, as soon as it is chosen
 }
 
 local Host = {}
@@ -81,9 +82,11 @@ end
 local function change(self: Host, match: SessionModel.Match, wave: number, arena: string?)
 	local scene, fixed = self.options.scene, self.options.fixed
 	if scene.place then -- else there is only a floor
-		self.changing = true
+		self.changing, self.coming = true, nil
 		scene:prepare(function(breathe: () -> ()): Schema.Configuration
-			return fixed or self.venue:pick(match, wave, self.source, arena, breathe)
+			local chosen = fixed or self.venue:pick(match, wave, self.source, arena, breathe)
+			self.coming = chosen
+			return chosen
 		end)
 	end
 end
@@ -192,7 +195,7 @@ end
 
 function Host.new(options: Options): Host
 	local self: Host = setmetatable({
-		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, venue = Venue.new(Random.new():NextInteger(1, 1e6)), source = nil, used = false, changing = false,
+		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, venue = Venue.new(Random.new():NextInteger(1, 1e6)), source = nil, used = false, changing = false, coming = nil,
 	} :: Fields, Host)
 	self.session = Session.new({
 		now = function(): number
@@ -219,7 +222,8 @@ function Host.new(options: Options): Host
 		end,
 		arena = function(): (string, string)
 			local place = options.scene.place
-			return if place then self.venue:titled(place.configuration.arena) else "", if place then place.configuration.title else ""
+			local shown = if self.changing then self.coming elseif place then place.configuration else nil
+			return if shown then self.venue:titled(shown.arena) else "", if shown then shown.title else ""
 		end,
 		course = function(match: SessionModel.Match, io: Course.Io): Course.Course
 			return if match.mode == "Endless" then endless(self, match, io) else versus(self, match, io)
