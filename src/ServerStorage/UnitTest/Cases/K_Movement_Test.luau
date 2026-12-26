@@ -452,6 +452,14 @@ return function(t)
 			expect.truthy(frame < 90 or math.abs(distance - before) < 0.005, `still moving at frame {frame}`)
 		end
 		expect.equal(separate(Vector3.zero, Vector3.zero, { FORWARD }, 1 / 60, false, back), Vector3.zero, "a planted foot stays")
+		-- next to a giant and a man, each at its own distance
+		local there, gaps = { FORWARD * 10, Vector3.new(6, 0, 0) }, { 4.1, APART }
+		local walked = Vector3.zero
+		for _ = 1, 200 do walked += separate(walked, FORWARD * 0.2, there, 1 / 60, true, back, gaps) end
+		expect.near((there[1] - walked).Magnitude, 4.1, 1e-3, "a large body keeps one off by its own radius")
+		walked = Vector3.zero
+		for _ = 1, 200 do walked += separate(walked, Vector3.new(0.2, 0, 0), there, 1 / 60, true, back, gaps) end
+		expect.near((there[2] - walked).Magnitude, APART, 1e-3)
 		expect.equal(separate(Vector3.zero, FORWARD, { Vector3.new(0, 9, -1) }, 1 / 60, true, back), FORWARD, "another floor")
 	end)
 

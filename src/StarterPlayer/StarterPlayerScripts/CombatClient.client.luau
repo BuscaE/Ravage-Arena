@@ -12,6 +12,7 @@ local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
 local Vitals = require(Core.Vitals)
+local Locomotion = require(Core.Locomotion)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local CombatInput = require(script.Parent.CombatInput)
@@ -120,15 +121,16 @@ mover = Mover.new(function(): Mover.Self?
 	-- not s.actionT: that hangs for a moment in what the weapon struck, the feet do not
 	local since = math.max(0, workspace:GetServerTimeNow() - own.startTime)
 	return { kit = own.kit.name, missing = s.missing, action = s.action, actionT = since }
-end, { root }, function(): { Vector3 }
-	local at: { Vector3 } = {}
+end, { root }, function(): ({ Vector3 }, { number })
+	local at: { Vector3 }, gaps: { number } = {}, {}
 	for id, f in world.fighters do
 		local action = f.state.action
 		if id ~= world.yourId and f.alive and not (action and action.kind == "Death") then
 			table.insert(at, f.state.frame.Position)
+			table.insert(gaps, Locomotion.RADIUS + (f.kit.radius or Locomotion.RADIUS))
 		end
 	end
-	return at
+	return at, gaps
 end)
 
 worldRemote.OnClientEvent:Connect(function(payload: unknown)
@@ -138,7 +140,7 @@ worldRemote.OnClientEvent:Connect(function(payload: unknown)
 		return
 	end
 	if message.type == "vitals" then
-		vitals:receive(message, workspace:GetServerTimeNow())
+		vitals:receive(message, Protocol.unstamp(message.stamp, workspace:GetServerTimeNow()))
 		return
 	elseif message.type == "refused" then
 		vitals:refused(message.seq)
@@ -252,7 +254,7 @@ local RAISE_AGAIN = 0.25 -- seconds between requests, so that a slow answer does
 local guarding, raisedAt = false, 0
 local function keepGuard()
 	local own = world.fighters[world.yourId]
-	if guarding and own and own.alive and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
+	if guarding and own and own.alive and own.state.hand and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
 		raisedAt = os.clock()
 		send("GuardUp", 0)
 	end
