@@ -27,7 +27,8 @@ ground, front to -Z, which is into the arena.
 - **Named points** are lit by `ArenaLight.points`: `Flame`, `Lamp...`, `Glow...`, `Smoke...`, `Shine`. The hazards use `Mouth`, `Leak` and `Nozzle`.
 - **Spikes and stakes** stand where `HazardMotion.SPIKE` and `STAKE` say, because the server harms there. After a change of those numbers build `Spikes` and
   `SpikePit` again.
-- **What is painted on the ground** ends below 0.1: the sign of danger lies at 0.13 (`P_Sign_Test`).
+- **Everything flat has its own height**, or it flickers (`P_Sign_Test`): paint on the ground up to 0.055, plates of the traps from 0.06 to 0.115, the
+  teeth of the sign of danger at 0.13.
 
 ## Colours that mean something
 
