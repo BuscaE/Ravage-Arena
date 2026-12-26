@@ -29,6 +29,11 @@ function Draw.round(list: { CFrame }, times: number): { CFrame }
 	return out
 end
 
+-- A place so many degrees round (0 is +Z, on towards +X) and so far from the middle. turn: degrees; 0 looks at the middle.
+function Draw.polar(degrees: number, radius: number, turn: number?): CFrame
+	return CFrame.Angles(0, math.rad(degrees), 0) * CFrame.new(0, 0, radius) * CFrame.Angles(0, math.rad(turn or 0), 0)
+end
+
 -- Corners of a regular ground plan, for `within`. radius: from the middle to a corner.
 function Draw.ring(corners: number, radius: number): { Vector3 }
 	local out = {}
