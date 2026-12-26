@@ -253,6 +253,21 @@ function load(n, change: ((string) -> string)?)
 	return chunk()
 end
 
+-- The runner takes each of these once; a second game replaces what the first one put behind them.
+local behind: { [string]: any } = {}
+local function method(class, name, fn)
+	local key = `{class}.{name}`
+	if not behind[key] then roblox.implementMethod(class, name, function(...) return behind[key](...) end) end
+	behind[key] = fn
+end
+local function property(class, name, get, set: any?)
+	local key = `{class}.{name}`
+	if not behind[key] then
+		roblox.implementProperty(class, name, function(...) return behind[key](...) end, function(...) behind[`{key}=`](...) end)
+	end
+	behind[key], behind[`{key}=`] = get, set or function() end
+end
+
 -- The server script itself, for a test that plays the whole game. Its remotes lead to `sent` and `game.fire` in place of
 -- the engine. Returns { players, fire(remote, player, payload), join(player), leave(player), step(dt), probe(...), net, stop() }.
 local function serve(sent: (remote: string, player: any, payload: any) -> ())
@@ -275,12 +290,12 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	end
 	local function heard(remote) remotes[remote.Name] = remotes[remote.Name] or wire(); return remotes[remote.Name] end
 	for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
-		roblox.implementMethod(class, "FireClient", function(remote, player, payload) sent(remote.Name, player, payload) end)
-		roblox.implementProperty(class, "OnServerEvent", heard, function() end)
+		method(class, "FireClient", function(remote, player, payload) sent(remote.Name, player, payload) end)
+		property(class, "OnServerEvent", heard)
 	end
 	local G: any = { players = players }
-	roblox.implementProperty("BindableFunction", "OnInvoke", function() return G.probe end, function(_, fn) G.probe = fn end)
-	roblox.implementMethod("Humanoid", "SetStateEnabled", function() end)
+	property("BindableFunction", "OnInvoke", function() return G.probe end, function(_, fn) G.probe = fn end)
+	method("Humanoid", "SetStateEnabled", function() end)
 	local before = { GetPlayers = services.Players.GetPlayers, Heartbeat = run.Heartbeat }
 	local added, removing, beat = wire(), wire(), wire()
 	services.Players.PlayerAdded, services.Players.PlayerRemoving = added, removing
@@ -305,19 +320,19 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		local gui, presses, releases, received = roblox.Instance.new("Folder"), {}, {}, {}
 		services.Players.LocalPlayer = player
 		player.WaitForChild = function() return gui end
-		for _, name in { "ChildAdded", "DescendantAdded" } do roblox.implementProperty("Instance", name, signal, function() end) end
+		for _, name in { "ChildAdded", "DescendantAdded" } do property("Instance", name, signal) end
 		local changed = wire()
-		roblox.implementProperty("Instance", "AttributeChanged", function() return changed end, function() end)
-		roblox.implementMethod("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
+		property("Instance", "AttributeChanged", function() return changed end)
+		method("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
 		for name, list in { Pressed = presses, Released = releases } do
-			roblox.implementProperty("InputAction", name, function(a) list[a.Name] = list[a.Name] or wire(); return list[a.Name] end, function() end)
+			property("InputAction", name, function(a) list[a.Name] = list[a.Name] or wire(); return list[a.Name] end)
 		end
 		for _, class in { "RemoteEvent", "UnreliableRemoteEvent" } do
-			roblox.implementMethod(class, "FireServer", function(remote, payload) G.fire(remote.Name, player, payload) end)
-			roblox.implementProperty(class, "OnClientEvent", function(remote) received[remote.Name] = received[remote.Name] or wire(); return received[remote.Name] end, function() end)
+			method(class, "FireServer", function(remote, payload) G.fire(remote.Name, player, payload) end)
+			property(class, "OnClientEvent", function(remote) received[remote.Name] = received[remote.Name] or wire(); return received[remote.Name] end)
 		end
 		local walk, pace = roblox.Vector3.zero, 0
-		roblox.implementMethod("Humanoid", "Move", function(_, way) walk = way end)
+		method("Humanoid", "Move", function(_, way) walk = way end)
 		run.UnbindFromRenderStep = function(_, name) steps[name] = nil end
 		local scripts = services.StarterPlayer.StarterPlayerScripts
 		local input = scripts.CombatInput
