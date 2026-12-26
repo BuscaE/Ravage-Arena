@@ -9,8 +9,8 @@ local S = require(script.Parent.Sessions)
 local Pages = {}
 
 Pages.PHONE, Pages.DESK = Vector2.new(844, 390), Vector2.new(1280, 720)
-local KEYS = { Menu = "M", WatchNext = "E", WatchBefore = "Q", Ultimate = "T", Draw1 = "1", Draw2 = "2", Draw3 = "3" }
-local PADS = { Menu = "Select", WatchNext = "R1", WatchBefore = "L1", Ultimate = "L3 + R3", Draw1 = "DPadLeft", Draw2 = "DPadRight", Draw3 = "DPadDown" }
+local KEYS = { Ready = "N", Menu = "M", WatchNext = "E", WatchBefore = "Q", Ultimate = "T", Draw1 = "1", Draw2 = "2", Draw3 = "3" }
+local PADS = { Ready = "L1", Menu = "Select", WatchNext = "R1", WatchBefore = "L1", Ultimate = "L3 + R3", Draw1 = "DPadLeft", Draw2 = "DPadRight", Draw3 = "DPadDown" }
 
 -- screens: { [name] = list of sizes } or a list for all. touched(size): whether fingers use it. each(name, size, gui, view).
 function Pages.each(here, screens, touched, each, pad)
@@ -50,7 +50,7 @@ function Pages.each(here, screens, touched, each, pad)
 	-- seconds: how long the phase has lasted
 	local function hud(name, state, change, seconds)
 		on(`hud-{name}`, function(key)
-			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end })
+			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end, ready = function() end })
 			local input = S.input(state, change)
 			for _ = 1, 120 do input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60) end
 			return h
@@ -58,6 +58,9 @@ function Pages.each(here, screens, touched, each, pad)
 	end
 	local HURT = { [4] = { alive = false }, [5] = { role = "Hall", fighter = 0 } }
 	hud("breath", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 6 }, each = HURT }))
+	hud("breath-ready", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 6 }, me = { role = "In", ready = true }, each = { [2] = { role = "In", ready = true }, [4] = { alive = false } } }))
+	hud("breath-others", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 12 }, each = { [2] = { role = "In", ready = true }, [4] = { alive = false } } }))
+	hud("breath-new", S.endless(1, { course = { phase = "Breath", ends = S.NOW + 12, title = "The Brute", kinds = { "Brute" }, wave = 1 } }))
 	hud("breath-foe", S.endless(1, { course = { phase = "Breath", ends = S.NOW + 6, boss = true, kinds = { "Colossus", "Gladiator", "Gladiator" } } }), { foe = "Colossus" })
 	hud("fight", S.endless(4, { each = HURT }), nil, 4)
 	hud("foe", S.endless(2, { course = { boss = true, kinds = { "Colossus" } } }), { foe = "Colossus", input = { gates = { Vector3.new(20, 0, -40) } } }, 4)

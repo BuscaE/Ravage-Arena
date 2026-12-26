@@ -1,6 +1,6 @@
 --!strict
--- Lets the player see through what stands between the lens and the fight: pieces of the arena (Veil says which), and the own
--- body when the lens has no room and comes too near to it. Only on this screen.
+-- Lets the player see through what stands between the lens and the fight: pieces of the arena (Veil says which), the part of
+-- another body that covers the own one, and the own body when the lens has no room and comes too near to it. Only on this screen.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,9 +11,15 @@ local LOOK = 0.5 -- seconds between two looks for pieces: barricades break and s
 local GLOWING = 0.95 / Veil.CLEAR
 local HALF = 0.5 -- transparency of the own body when it is in the way
 local STEP = 0.05 -- a smaller change of it is not worth hundreds of parts
+local SIZE = 48 -- studs: larger than any body, as long as it has not been looked at
+local SPEED = 6 -- per second: how fast a part of a body clears and becomes solid again
 
 type Piece = { box: Veil.Box, veil: Veil.Veil, count: number, parts: { BasePart }, glowing: { Instance }, shown: number } -- count: of all that is in the model
+-- A part of a body, where it is in its bone, and how see-through it is now; -1: nobody has said yet.
+type Cell = { part: BasePart, bone: number, at: Vector3, size: Vector3, amount: number }
+type Body = { view: any, count: number, cells: { Cell }, size: number, busy: boolean }
 type Fields = {
+	bodies: { [any]: Body },
 	find: () -> { any }, pieces: { [any]: Piece }, looked: number,
 	body: Instance?, bodyShown: number,
 	models: { Instance }, -- all pieces: no ray of the camera stops at them
@@ -25,7 +31,7 @@ export type CombatVeil = typeof(setmetatable({} :: Fields, CombatVeil))
 
 function CombatVeil.new(find: (() -> { any })?): CombatVeil
 	return setmetatable({
-		find = find or function(): { any }
+		bodies = {}, find = find or function(): { any }
 			return CollectionService:GetTagged(Veil.TAG)
 		end, pieces = {}, looked = math.huge, body = nil, bodyShown = 0, models = {},
 	} :: Fields, CombatVeil)
@@ -129,6 +135,96 @@ function CombatVeil.frame(self: CombatVeil, lens: Vector3, body: Vector3?, foe: 
 		elseif amount ~= piece.shown then
 			piece.shown = amount
 			clear(piece, amount)
+		end
+	end
+end
+
+local function forget(body: Body)
+	for _, cell in body.cells do
+		if cell.amount ~= 0 and cell.part.Parent then
+			cell.part.LocalTransparencyModifier = 0
+		end
+	end
+end
+
+-- The parts of a fighter as ClientWorld draws it. before: what was known of the same body until a wound changed it.
+local function bodyOf(f: any, before: Body?): Body
+	local known: { [BasePart]: number } = {}
+	if before then
+		for _, cell in before.cells do
+			known[cell.part] = cell.amount
+		end
+	end
+	local grid, size = f.grid, f.grid.voxelSize
+	local cells: { Cell }, seen: { [any]: boolean } = {}, {}
+	for _, b in f.view.owner do
+		if not seen[b] then
+			seen[b] = true
+			local whole = Vector3.new(b.sx, b.sy, b.sz) * size
+			table.insert(cells, {
+				part = b.part, bone = b.bone, at = Vector3.new(b.x, b.y, b.z) * size + whole / 2, size = whole, amount = known[b.part] or -1,
+			})
+		end
+	end
+	return {
+		view = f.view, count = f.view.boxCount, cells = cells, busy = true,
+		size = Vector3.new(grid.sx, grid.sy, grid.sz).Magnitude * size * 2, -- however it is turned
+	}
+end
+
+-- Each frame. fighters: as ClientWorld keeps them; seen: the one that the camera is with; striking: the bones that a fighter
+-- strikes with now. What strikes never clears as far as the rest.
+function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters: { [any]: any }, striking: (f: any) -> { [number]: boolean }?, dt: number)
+	for f, body in self.bodies do
+		if f.view ~= body.view or f == seen or fighters[f.id] ~= f then
+			forget(body) -- what is left of it lies about, and that is solid
+			self.bodies[f] = nil
+		end
+	end
+	local window = if seen and seen.alive then Veil.window(lens, seen.state.frame.Position) else nil
+	for _, f in fighters do
+		if not f.view or f == seen then
+			continue
+		end
+		local body = self.bodies[f]
+		local close = window ~= nil and Veil.through(window, f.state.frame.Position, Vector3.one * (if body then body.size else SIZE)) > 0 -- from the ground, so with room for all of it
+		if not close and (not body or not body.busy) then
+			continue
+		end
+		if not body or body.count ~= f.view.boxCount or body.view ~= f.view then
+			body = bodyOf(f, body)
+			self.bodies[f] = body
+		end
+		local bones = if close then striking(f) else nil
+		local corner, poses = f.corner, f.poses
+		local windows: { [number]: Veil.Window } = {} -- of each bone
+		body.busy = false
+		for _, cell in body.cells do
+			local goal = 0
+			if window and close then
+				local own = windows[cell.bone]
+				if not own then
+					local pose = poses[cell.bone]
+					own = Veil.into(window, if pose then corner * pose else corner)
+					windows[cell.bone] = own
+				end
+				goal = Veil.through(own, cell.at, cell.size)
+				if bones and bones[cell.bone] then
+					goal = math.min(goal, Veil.RIM)
+				end
+			end
+			local amount = cell.amount
+			if amount < 0 then
+				amount = goal -- new: where it was cut there was a clear part a moment ago
+			elseif amount ~= goal then
+				local most = SPEED * dt
+				amount += math.clamp(goal - amount, -most, most)
+			end
+			if amount ~= cell.amount then
+				cell.amount = amount
+				cell.part.LocalTransparencyModifier = amount
+			end
+			body.busy = body.busy or amount ~= 0
 		end
 	end
 end

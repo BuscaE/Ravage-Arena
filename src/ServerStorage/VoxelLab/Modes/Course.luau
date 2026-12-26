@@ -25,6 +25,7 @@ export type Course = {
 	struck: (self: Course, id: number) -> (), -- this one has struck, or tried to
 	fell: (self: Course, fall: Fall) -> (), -- counted already
 	left: (self: Course, id: number) -> (), -- has gone for good
+	hurry: ((self: Course) -> ())?, -- everybody is ready before the rest is over: it need not last as long
 }
 export type Io = {
 	players: () -> { Player }, -- those who take part

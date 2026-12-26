@@ -480,7 +480,7 @@ return function(t)
 		local Vitals = require(ReplicatedStorage.VoxelCore.Vitals)
 		local world = scene()
 		local glowing = {}
-		local hud = require(Client.CombatHud).new(Instance.new("Folder"), { key = function(name) return if name == "Ultimate" then "T" else "1" end, glow = function(name, amount) glowing[name] = amount end, menu = function() end, watch = function() end })
+		local hud = require(Client.CombatHud).new(Instance.new("Folder"), { key = function(name) return if name == "Ultimate" then "T" else "1" end, glow = function(name, amount) glowing[name] = amount end, menu = function() end, watch = function() end, ready = function() end })
 		local vitals = OwnVitals.new(Vitals)
 		vitals:receive({ stamina = 20, rest = 5, meters = { Longsword = 1 } }, 10)
 		local own, other = world.fighters[1], world.fighters[2]

@@ -34,7 +34,7 @@ type Seat = { role: SessionModel.Role, ready: boolean, vote: string, since: numb
 type Fields = {
 	io: Io, auto: SessionModel.Ask?, stage: SessionModel.Stage, ends: number, since: number,
 	people: { Someone }, seats: { [number]: Seat }, joined: number, -- counts who joins, for the order
-	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, tally: Tally.Tally,
+	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, phase: string, tally: Tally.Tally,
 	done: { [number]: { best: number, record: boolean, wave: number } }, -- for whom the match has ended
 	results: SessionModel.Results?, dirty: boolean, nextTell: number,
 }
@@ -53,7 +53,7 @@ local RETURN = 1.5 -- seconds a fallen body lies there when no match says otherw
 -- auto: there is no menu yet: this match is opened for whoever is there, everybody joins it, and it begins again by itself.
 function Session.new(io: Io, auto: SessionModel.Ask?): Session
 	return setmetatable({
-		io = io, auto = auto, stage = "Hall", ends = 0, since = 0, people = {}, seats = {}, joined = 0, match = nil, course = nil, courseEnds = 0,
+		io = io, auto = auto, stage = "Hall", ends = 0, since = 0, people = {}, seats = {}, joined = 0, match = nil, course = nil, courseEnds = 0, phase = "",
 		tally = Tally.new(), done = {}, results = nil, dirty = true, nextTell = 0,
 	} :: Fields, Session)
 end
@@ -173,7 +173,7 @@ local function begin(self: Session)
 	for _, p in those(self, "In") do
 		self.tally:enter(p.id, p.name)
 	end
-	self.since, self.courseEnds = self.io.now(), 0
+	self.since, self.courseEnds, self.phase = self.io.now(), 0, ""
 	local course: Course.Course
 	course = self.io.course(match, {
 		tally = self.tally,
@@ -266,6 +266,28 @@ local function toResults(self: Session, outcome: Course.Outcome)
 	go(self, "Results", self.io.now() + (if self.auto then Session.AUTO elseif #those(self, "Queue") > 0 then Session.HURRIED else SessionModel.RESULTS))
 end
 
+-- Whoever is ready says so once for every breath; when all have, it is cut short.
+local function hurry(self: Session, course: Course.Course)
+	if course.state.phase ~= self.phase then
+		self.phase = course.state.phase
+		for _, s in self.seats do
+			s.ready = false
+		end
+	end
+	if self.phase ~= SessionModel.REST or not course.hurry then
+		return
+	end
+	local list = those(self, "In")
+	for _, p in list do
+		if not self.seats[p.id].ready then
+			return
+		end
+	end
+	if #list > 0 then
+		course:hurry()
+	end
+end
+
 local function play(self: Session, dt: number)
 	local course = self.course :: Course.Course
 	for _, p in those(self, "Next") do
@@ -276,6 +298,7 @@ local function play(self: Session, dt: number)
 		end
 	end
 	course:step(dt)
+	hurry(self, course)
 	if course.outcome then
 		toResults(self, course.outcome)
 	end
@@ -385,6 +408,9 @@ function Session.ask(self: Session, id: number, ask: SessionModel.Ask): (boolean
 		load(self)
 	elseif kind == "ready" then
 		own.ready = ask.yes ~= false
+		if self.stage == "Match" then
+			return true, nil -- see hurry
+		end
 		local all = true
 		for _, p in those(self, "In") do
 			all = all and self.seats[p.id].ready
