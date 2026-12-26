@@ -578,7 +578,8 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		keep(scene, out, 0.6)
 	end
 	-- the blow moves the trunk at once, arms and feet are pulled along
-	local into = math.min(if why == "LegLost" then 0.13 elseif name then 0.09 else 0.065, 0.3 * action.duration)
+	local slow = why == "Draw" and (Weapons.get(state.weapon or action.weapon).heft or 0) > 0.9 -- nobody whips out a great weapon
+	local into = math.min(if why == "LegLost" or slow then 0.13 elseif name then 0.09 else 0.065, 0.3 * action.duration)
 	local from = action.from
 	if not name and from and from.kind == "Attack" then
 		-- after its own blow the body is turned far away: thrown back as fast as a standing one, the weapon would whip around

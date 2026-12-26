@@ -142,7 +142,7 @@ return function(t)
 	local function run(self, length, script, watch)
 		table.sort(script, function(a, b) return a[1] < b[1] end)
 		local worst, where = 0, ""
-		local last, before, older, label, older2
+		local last, before, older, label, older2, held
 		local nextEvent = 1
 		self:sync()
 		for i = 0, math.ceil(length / self.dt) do
@@ -157,9 +157,11 @@ return function(t)
 			local steps = {}
 			if last then
 				for k, p in now do
-					if last[k] then steps[k] = (p - last[k]).Magnitude end
+					-- another weapon has its middle somewhere else on the same grip
+					if last[k] and (k ~= "tip" or held == self.state.weapon) then steps[k] = (p - last[k]).Magnitude end
 				end
 			end
+			held = self.state.weapon
 			if before and older then
 				for k, d in before do
 					local jump = d - math.max(older[k] or d, steps[k] or d)
