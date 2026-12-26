@@ -51,6 +51,9 @@ function Approach.read(self: Mind.Mind, view: Mind.View, now: number): boolean
 		return Defence.brace(self, view, now)
 	elseif roll < temper.brace + temper.backstep then
 		self.retreatUntil = now + self.rng:NextNumber(0.35, 0.6)
+	elseif roll < temper.brace + temper.backstep + temper.roll and Defence.fresh(self) then
+		-- lets them come, and is somewhere else when they arrive
+		self.rollAt, self.rollFrom = now + math.max(time, 0), view.target
 	end
 	return false
 end

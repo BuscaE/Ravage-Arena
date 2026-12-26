@@ -118,9 +118,9 @@ return function(t)
 	-- The same blow, answered a few hundred times: by somebody who has seen it often, never, or expects another one.
 	t.test("adaptation: the blow it expects meets the right guard more often, another one less often", function()
 		local share: { [string]: number } = {}
-		Bouts.fight({ kind = "Raider", style = "Still", seed = 1, seconds = 0.6, distance = 5, sparring = true, spawn = { adapts = {} }, each = function(clock, opponent, person)
-			if share.expected or clock < 0.5 then
-				return
+		Bouts.fight({ kind = "Raider", style = "Still", seed = 1, seconds = 4, distance = 5, sparring = true, spawn = { adapts = {} }, each = function(clock, opponent, person)
+			if share.expected or clock < 0.5 or opponent.fighter.machine.action then
+				return -- (whoever has a guard up already is asked for the line only)
 			end
 			local brain, of = opponent.brain, person.fighter
 			local seen = Perception.look(of, clock)

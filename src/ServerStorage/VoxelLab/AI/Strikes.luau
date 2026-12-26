@@ -43,7 +43,7 @@ local Strikes: { [string]: { Strike } } = {
 	},
 	Hammer = { -- gaps at the start of the windup: the step into the blow is in them
 		strike("Swing", -0.2, -20, 2.8, 3.4, 8), -- an arm
-		strike("Swing", -0.6, -20, 3.2, 3.6, 3), -- a leg
+		strike("Swing", -0.6, -20, 3.2, 3.6, 2, true), -- both legs of whoever is not standing still
 		strike("Swing", -0.4, -20, 7, 8, 2), -- an arm, with the far end
 		strike("Swing", -0.2, 20, 7, 8, 2),
 		strike("Smash", -0.6, 14, 4, 6, 2), -- the rare, slow one: an arm
@@ -51,11 +51,11 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Smash", 0, 0, 4.5, 6, 2, true),
 	},
 	Gladius = {
-		strike("Cut", -0.6, 0, 4.8, 5.6, 3), -- a leg
-		strike("Cut", -0.6, -35, 5.4, 6.2, 2), -- a leg
+		shin("Cut", -0.6, 0, 4.8, 5.6, 2), -- a leg
+		shin("Cut", -0.6, -35, 5.4, 6.2, 2), -- a leg
 		strike("Cut", -0.2, -20, 5.4, 6.2, 3), -- an arm
 		strike("Cut", 0, 0, 2.6, 3.2, 2), -- an arm
-		strike("Cleave", -0.6, 0, 4.4, 5.6, 3), -- a leg
+		shin("Cleave", -0.6, 0, 4.4, 5.6, 2), -- a leg
 		strike("Cleave", -0.6, -20, 5.2, 6.2, 2), -- an arm
 		strike("Stab", -0.4, 0, 2.8, 4.4, 2), -- an arm
 		strike("Stab", -0.6, 0, 4.4, 5.6, 2), -- a leg

@@ -44,7 +44,11 @@ function Senses.feel(self: Mind.Mind, now: number)
 		self.face = state.frame:VectorToWorldSpace(Vector3.new(math.sin(flinch.yaw), 0, -math.cos(flinch.yaw)))
 		self.idle, self.waitUntil, self.spot = true, now + 2, nil
 	end
-	if self.rng:NextNumber() < self.temper.flinch then
+	if self.rng:NextNumber() < self.archetype.rage then
+		-- struck: whoever stays to do it again gets the answer
+		self.nextAttack, self.breathUntil, self.stillUntil = now, now, now
+		self.punishUntil = now + 1
+	elseif self.rng:NextNumber() < self.temper.flinch then
 		self.retreatUntil = now + Mind.draw(self.rng, self.temper.shaken)
 	end
 end

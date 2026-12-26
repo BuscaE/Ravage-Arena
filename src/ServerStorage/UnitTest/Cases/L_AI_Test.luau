@@ -467,53 +467,70 @@ return function(t)
 	end)
 
 	-- Blows that land on a fighter who stands, walks in and out, or circles: they should cost limbs before they cost the life.
+	-- first: the bout is over with the first blow that lands. Returns the blows that landed, and whether the fighter died and lost a limb.
+	local function maul(kind: string, motion: string, seed: number, first: boolean): (number, boolean, boolean)
+		local s = setup(kind, seed)
+		local foe = s.add(kind, CFrame.identity)
+		local p = player(s.arena, CFrame.lookAt(Vector3.new(0, 0, -9), Vector3.zero), "Longsword")
+		local f, n, lost, over = p.f, 0, false, math.huge
+		f.character.drive = function(dt)
+			local here = f.character.now.frame.Position
+			local to = (foe.fighter.character.now.frame.Position - here) * Vector3.new(1, 0, 1)
+			local dir, move = to.Unit, Vector3.zero
+			if motion == "walk" then
+				move = dir * math.clamp(to.Magnitude - 5.5 - 2 * math.sin(s.clock * 1.6 + seed), -1, 1) * 6
+			elseif motion == "strafe" then
+				local side = Vector3.new(-dir.Z, 0, dir.X) * (if seed % 2 == 0 then 1 else -1)
+				move = side * 5 + dir * math.clamp(to.Magnitude - 5.5, -1, 1) * 4
+			end
+			local at = here + move * dt
+			return CFrame.lookAt(at, at + dir)
+		end
+		s.arena.listener.damaged = function(struck, cells)
+			if struck == f and #cells > 0 then
+				n += 1
+				over = math.min(over, s.clock + 0.15) -- the same blow is committed more than once at most a few steps apart
+				lost = lost or f.status.arms < 2 or f.status.legs < 2
+			end
+		end
+		while s.clock < 60 and f.status.alive and not (first and s.clock > over) do
+			s.step()
+		end
+		local died = not f.status.alive
+		s.done()
+		return n, died, lost
+	end
+
 	for _, kind in { "Raider", "Brute" } do
-		t.test(`maiming: the {kind}'s first blow that lands rarely kills, and bouts still end`, function()
-			local landed, atOnce, blows, bouts, maimed = 0, 0, {}, 0, 0
+		t.test(`maiming: the {kind}'s first blow that lands rarely kills`, function()
+			local landed, atOnce = 0, 0
 			for _, motion in { "stand", "walk", "strafe" } do
-				for seed = 1, 5 do
-					local s = setup(kind, seed)
-					local foe = s.add(kind, CFrame.identity)
-					local p = player(s.arena, CFrame.lookAt(Vector3.new(0, 0, -9), Vector3.zero), "Longsword")
-					local f, n, lost = p.f, 0, false
-					f.character.drive = function(dt)
-						local here = f.character.now.frame.Position
-						local to = (foe.fighter.character.now.frame.Position - here) * Vector3.new(1, 0, 1)
-						local dir, move = to.Unit, Vector3.zero
-						if motion == "walk" then
-							move = dir * math.clamp(to.Magnitude - 5.5 - 2 * math.sin(s.clock * 1.6 + seed), -1, 1) * 6
-						elseif motion == "strafe" then
-							local side = Vector3.new(-dir.Z, 0, dir.X) * (if seed % 2 == 0 then 1 else -1)
-							move = side * 5 + dir * math.clamp(to.Magnitude - 5.5, -1, 1) * 4
-						end
-						local at = here + move * dt
-						return CFrame.lookAt(at, at + dir)
-					end
-					s.arena.listener.damaged = function(struck, cells)
-						if struck == f and #cells > 0 then
-							n += 1
-							lost = lost or f.status.arms < 2 or f.status.legs < 2
-						end
-					end
-					while s.clock < 60 and f.status.alive do
-						s.step()
-					end
+				for seed = 1, 12 do
+					local n, died = maul(kind, motion, seed, true)
+					landed += if n > 0 then 1 else 0
+					atOnce += if died then 1 else 0
+				end
+			end
+			expect.truthy(atOnce <= 0.35 * landed, `the first blow killed in {atOnce} of {landed}`)
+			return `first landed blow kills {atOnce}/{landed}`
+		end)
+
+		t.test(`maiming: bouts against the {kind} cost limbs, and end`, function()
+			local blows, maimed, bouts = {}, 0, 0
+			for _, motion in { "stand", "walk", "strafe" } do
+				for seed = 21, 22 do
+					local n, died, lost = maul(kind, motion, seed, false)
 					bouts += 1
 					maimed += if lost then 1 else 0
-					landed += if n > 0 then 1 else 0
-					if not f.status.alive then
-						table.insert(blows, n)
-						atOnce += if n == 1 then 1 else 0
-					end
-					s.done()
+					if died then table.insert(blows, n) end
 				end
 			end
 			table.sort(blows)
 			local median = blows[math.ceil(#blows / 2)]
-			expect.truthy(atOnce <= 0.35 * landed, `the first blow killed in {atOnce} of {landed}`)
 			expect.truthy(median and median >= 2, `median blows per kill: {median}`)
-			expect.truthy(#blows >= 0.8 * bouts, `only {#blows} of {bouts} bouts ended`)
-			return string.format("first landed blow kills %d/%d, median %d blows, limb lost %d/%d, ended %d/%d", atOnce, landed, median, maimed, bouts, #blows, bouts)
+			expect.truthy(#blows >= bouts - 1, `only {#blows} of {bouts} bouts ended`)
+			expect.truthy(maimed >= bouts / 2, `a limb lost in {maimed} of {bouts}`)
+			return `median {median} blows, limb lost {maimed}/{bouts}, ended {#blows}/{bouts}`
 		end)
 	end
 

@@ -1,7 +1,11 @@
 --!strict
 -- The opponents of one arena: puts them in, thinks for them, steps them, takes turns for them and takes their bodies
 -- away again. Server only. Call step(dt) once per frame, before Arena:step(dt).
--- Thinking is spread out: each opponent decides THINK times a second in its own phase, steering runs every step.
+-- Thinking is spread out: each opponent decides THINK times a second in its own phase, less often when nobody is near;
+-- steering runs every step.
+-- Several on one target take turns: one goes in, the others spread out in front of it where they can be seen, out of reach.
+-- Between two of them there is time for an answer. Whose turn it is goes by who has waited longest, and to whom the target
+-- is not looking if that is what they live by. A turn that leads to nothing is lost.
 
 local Obstacles = require(script.Parent.Parent.Obstacles)
 local Legs = require(script.Parent.Parent.Legs)
@@ -27,20 +31,28 @@ export type Spawn = {
 export type Opponent = {
 	spawn: Spawn, fighter: any?, brain: Brain.Brain?, legs: Legs.Legs?,
 	nextThink: number, again: number?, -- respawn due, or removal of the body
+	turnAt: number, -- when it last had a turn, or lost one
+	struckAt: number, -- when it last was seen striking during its turn
 }
 export type Stats = { thinks: number, thinkTime: number, steps: number, stepTime: number, worstStep: number }
 
 local Director = {}
 Director.__index = Director
 
-local THINK = 1 / 20
-local GAP = 0.8 -- seconds between one opponent leaving a fighter alone and the next going for them
+local THINK, IDLE = 1 / 20, 1 / 5
+local NEAR = 24 -- studs from which on it thinks quickly
+local GAP = 0.4 -- seconds between the end of one opponent's last blow and the next one going in
+local HOLD = 3.5 -- seconds a turn lasts without a blow
+local FRESH = 0.12 -- so long somebody who asked for the turn counts as asking
+local WAITED, UNSEEN = 8, 3 -- most seconds of waiting that count, and what a flanker's blind side is worth in them
+local ARC, APART = math.rad(150), math.rad(70) -- the part of the circle in front of a target that is shared, and the most that one takes
 local LINGER = 8 -- a dead body stays this long when nothing respawns
 
 type Fields = {
 	arena: any, options: Options, seed: number, clock: number, opponents: { Opponent }, spawned: number,
 	turns: { [any]: { [any]: boolean } }, -- target -> who is going for it
 	freed: { [any]: number }, -- target -> when somebody last gave up its turn
+	wants: { [any]: { [any]: number } }, -- target -> who asked for a turn, and when
 	sweepAt: number,
 	stats: Stats,
 }
@@ -49,7 +61,7 @@ export type Director = typeof(setmetatable({} :: Fields, Director))
 function Director.new(arena: any, options: Options?): Director
 	local o: Options = options or {}
 	return setmetatable({
-		arena = arena, options = o, seed = o.seed or 1, clock = 0, opponents = {}, spawned = 0, turns = {}, freed = {}, sweepAt = 0,
+		arena = arena, options = o, seed = o.seed or 1, clock = 0, opponents = {}, spawned = 0, turns = {}, freed = {}, wants = {}, sweepAt = 0,
 		stats = { thinks = 0, thinkTime = 0, steps = 0, stepTime = 0, worstStep = 0 },
 	} :: Fields, Director)
 end
@@ -63,11 +75,24 @@ function Director.owns(self: Director, fighter: any): boolean
 	return false
 end
 
+local function placeOf(self: Director, fighter: any): Opponent?
+	for _, o in self.opponents do
+		if o.fighter == fighter then
+			return o
+		end
+	end
+	return nil
+end
+
 local function release(self: Director, fighter: any)
 	for target, holders in self.turns do
 		if holders[fighter] then
 			holders[fighter] = nil :: any
 			self.freed[target] = self.clock
+			local o = placeOf(self, fighter)
+			if o then
+				o.turnAt = self.clock
+			end
 		end
 	end
 end
@@ -89,14 +114,48 @@ local function behind(fighter: any, target: any): boolean
 	return to.Magnitude > 1e-3 and frame.LookVector:Dot(to.Unit) < 0
 end
 
+-- How much it is this one's turn.
+local function due(self: Director, o: Opponent, target: any): number
+	local score = math.min(self.clock - o.turnAt, WAITED)
+	if o.brain and o.brain.archetype.flank then
+		local frame = target.character.now.frame
+		local to = (o.fighter.character.now.frame.Position - frame.Position) * Vector3.new(1, 0, 1)
+		if to.Magnitude > 1e-3 and frame.LookVector:Dot(to.Unit) < 0.7 then
+			score += UNSEEN
+		end
+	end
+	return score
+end
+
 local function claim(self: Director, fighter: any, target: any): boolean
 	local holders = self.turns[target] or {}
 	self.turns[target] = holders
+	local o = placeOf(self, fighter) :: Opponent
 	if crowded(self, fighter, target) then
 		if behind(fighter, target) then
 			return false
-		elseif not holders[fighter] and self.clock - (self.freed[target] or -GAP) < GAP then
+		elseif holders[fighter] then
+			local action = fighter.machine.action
+			if action and action.kind == "Attack" then
+				o.struckAt = self.clock
+			elseif self.clock - o.struckAt > HOLD then
+				release(self, fighter)
+				return false
+			end
+			return true
+		end
+		local wants = self.wants[target] or {}
+		self.wants[target] = wants
+		wants[fighter] = self.clock
+		if self.clock - (self.freed[target] or -GAP) < GAP then
 			return false
+		end
+		local own = due(self, o, target)
+		for other, at in wants do
+			local rival = if other ~= fighter and self.clock - at < FRESH and other.status.alive then placeOf(self, other) else nil
+			if rival and due(self, rival, target) > own then
+				return false
+			end
 		end
 	end
 	if holders[fighter] then
@@ -115,7 +174,33 @@ local function claim(self: Director, fighter: any, target: any): boolean
 	end
 	release(self, fighter)
 	holders[fighter] = true
+	o.struckAt = self.clock
 	return true
+end
+
+-- Which way round the target it should go to stand clear of the others there: 1 or -1 (Footwork's side) and how much, 0..1.
+local function spread(self: Director, fighter: any, target: any): (number, number)
+	local middle = target.character.now.frame.Position
+	local function bearing(f: any): number
+		local to = f.character.now.frame.Position - middle
+		return math.atan2(to.X, to.Z)
+	end
+	local own = bearing(fighter)
+	local count, nearest = 1, math.pi :: number
+	for _, o in self.opponents do
+		if o.fighter and o.fighter ~= fighter and o.fighter.status.alive and o.brain and o.brain.target == target then
+			local apart = (bearing(o.fighter) - own + math.pi) % (2 * math.pi) - math.pi
+			count += 1
+			if math.abs(apart) < math.abs(nearest) then
+				nearest = apart
+			end
+		end
+	end
+	if count == 1 then
+		return 1, 0
+	end
+	local wanted = math.min(ARC / (count - 1), APART)
+	return if nearest > 0 then -1 else 1, math.clamp(1 - math.abs(nearest) / wanted, 0, 1)
 end
 
 local function legsFor(self: Director, fighter: any): Legs.Legs
@@ -147,6 +232,7 @@ local function enter(self: Director, o: Opponent)
 	o.legs = legsFor(self, fighter)
 	o.again = nil
 	o.nextThink = self.clock + (self.spawned % 4) * THINK / 4
+	o.turnAt, o.struckAt = self.clock, self.clock
 	o.brain = Brain.new(fighter, archetype, Random.new(self.seed * 7919 + self.spawned), {
 		request = function(intent: any): (boolean, string?)
 			local ok, why = arena:request(fighter, intent)
@@ -169,6 +255,9 @@ local function enter(self: Director, o: Opponent)
 		end,
 		crowded = function(target: any): boolean
 			return crowded(self, fighter, target)
+		end,
+		spread = function(target: any): (number, number)
+			return spread(self, fighter, target)
 		end,
 		targets = function(): { any }
 			local list = {}
@@ -201,14 +290,14 @@ local function leave(self: Director, o: Opponent)
 		return
 	end
 	release(self, fighter)
-	self.turns[fighter] = nil
+	self.turns[fighter], self.wants[fighter] = nil, nil
 	self.arena:remove(fighter)
 	o.fighter, o.brain, o.legs = nil, nil, nil
 end
 
 -- A lasting place for one opponent; it is there at once and, with `respawn`, comes back after dying.
 function Director.add(self: Director, spawn: Spawn): Opponent
-	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil }
+	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0 }
 	table.insert(self.opponents, o)
 	enter(self, o)
 	return o
@@ -227,6 +316,7 @@ function Director.clear(self: Director)
 		self:remove(self.opponents[i])
 	end
 	table.clear(self.turns)
+	table.clear(self.wants)
 	table.clear(self.freed)
 end
 
@@ -238,14 +328,16 @@ local function forget(self: Director)
 			living[f] = true
 		end
 	end
-	for target, holders in self.turns do
-		for holder in holders do
-			if not living[holder] then
-				holders[holder] = nil
+	for _, map in { self.turns, self.wants } :: { { [any]: { [any]: any } } } do
+		for target, list in map do
+			for fighter in list do
+				if not living[fighter] then
+					list[fighter] = nil
+				end
 			end
-		end
-		if not living[target] then
-			self.turns[target] = nil
+			if not living[target] then
+				map[target] = nil
+			end
 		end
 	end
 	for target in self.freed do
@@ -258,6 +350,23 @@ local function forget(self: Director)
 			o.brain:forget(living)
 		end
 	end
+end
+
+-- Seconds until its next decision: nobody can tell how often somebody thinks who is far from everybody.
+local function pause(self: Director, fighter: any, brain: Brain.Brain): number
+	local at = fighter.character.now.frame.Position
+	if fighter.machine.action or brain.target then
+		local target = brain.target
+		if not target or (target.character.now.frame.Position - at).Magnitude < NEAR then
+			return THINK
+		end
+	end
+	for _, f in self.arena.fighters do
+		if f ~= fighter and f.status.alive and (f.character.now.frame.Position - at).Magnitude < NEAR and not self:owns(f) then
+			return THINK
+		end
+	end
+	return IDLE
 end
 
 function Director.step(self: Director, dt: number)
@@ -293,7 +402,7 @@ function Director.step(self: Director, dt: number)
 			continue
 		end
 		if now >= o.nextThink then
-			o.nextThink = math.max(o.nextThink + THINK, now)
+			o.nextThink = math.max(o.nextThink + pause(self, fighter, brain), now)
 			local before = os.clock()
 			brain:think(now)
 			self.stats.thinks += 1

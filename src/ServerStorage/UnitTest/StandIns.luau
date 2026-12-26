@@ -17,6 +17,7 @@ export type Skill = {
 	rest: { number }, -- between two own attacks
 	aim: number, -- radians the height of a blow scatters by
 	depth: number, -- studs the distance is misjudged by, at most
+	timing: number, -- seconds a roll comes too early or too late, at most
 	reads: number, -- chance to use an opening at once, and to see which side a raised guard leaves open and strike there
 }
 export type StandIn = {
@@ -27,16 +28,18 @@ export type StandIn = {
 	used: number, -- the last action of the other that was weighed as an opening
 	riposte: number, combo: number, height: number, turn: number,
 	rolls: number, -- how often it rolled
+	rollAt: number?, rollWay: Vector3, -- a roll that is due, and where to in the world
 }
 
 local StandIns = {}
 
 local FLAT = Vector3.new(1, 0, 1)
+local EVADED, ARRIVES = 0.17, 0.05 -- seconds: the middle of what nothing can hit in a roll; from a blow being live to its touch
 
 StandIns.skills = {
-	Novice = { reaction = { 0.36, 0.5 }, slip = 0.4, rest = { 0.5, 1.1 }, aim = 0.22, depth = 1, reads = 0.1 },
-	Average = { reaction = { 0.27, 0.36 }, slip = 0.2, rest = { 0.25, 0.7 }, aim = 0.14, depth = 0.6, reads = 0.4 },
-	Good = { reaction = { 0.2, 0.27 }, slip = 0.08, rest = { 0.1, 0.4 }, aim = 0.08, depth = 0.3, reads = 0.75 },
+	Novice = { reaction = { 0.36, 0.5 }, slip = 0.4, rest = { 0.5, 1.1 }, aim = 0.22, depth = 1, timing = 0.2, reads = 0.1 },
+	Average = { reaction = { 0.27, 0.36 }, slip = 0.2, rest = { 0.25, 0.7 }, aim = 0.14, depth = 0.6, timing = 0.13, reads = 0.4 },
+	Good = { reaction = { 0.2, 0.27 }, slip = 0.08, rest = { 0.1, 0.4 }, aim = 0.08, depth = 0.3, timing = 0.07, reads = 0.75 },
 } :: { [string]: Skill }
 
 -- How a style answers a swing it has seen: shares of guarding, rolling (or running out of it) and trading blows.
@@ -81,7 +84,7 @@ function StandIns.new(arena: any, fighter: any, style: string, skill: string, se
 			return list
 		end }),
 		history = {}, reaction = draw(rng, s.reaction), nextAttack = 0, side = 1, sideAt = 0, depth = 0,
-		used = 0, judged = 0, answer = nil, answerUntil = 0, riposte = 0, combo = 0, height = 0, turn = 0, rolls = 0,
+		used = 0, judged = 0, answer = nil, answerUntil = 0, riposte = 0, combo = 0, height = 0, turn = 0, rolls = 0, rollAt = nil, rollWay = Vector3.xAxis,
 	}
 end
 
@@ -221,18 +224,28 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 			self.answer = if answers.guard + answers.roll == 0 then nil elseif roll < answers.guard then "Guard" else "Roll"
 			self.answerUntil = now + 0.75
 			if self.answer == "Roll" then
-				-- through or past the blade, out to the side it does not come from: forward and across
-				local way = if rng:NextNumber() < 0.5 then across else -direction
-				if not action and arena:request(fighter, { kind = "Roll", yaw = math.atan2(-way.X, -way.Z) }) then
-					self.rolls += 1
-				end
+				-- aside, away, or past the other; and not at once if the blow is slow
+				local way = rng:NextNumber()
+				self.rollWay = if way < 0.4 then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
+				local remaining = seen.startup - seen.t - (now - seen.at)
+				self.rollAt = now + math.max(remaining + ARRIVES - EVADED + rng:NextNumber(-1, 1) * self.skill.timing, 0)
+				self.answerUntil = math.max(self.answerUntil, self.rollAt :: number + 0.3)
 			end
 		end
-	elseif not coming and now > self.answerUntil - 0.55 then
+	elseif not coming and not self.rollAt and now > self.answerUntil - 0.55 then
 		if self.answer then
 			self.riposte = now + 0.9
 		end
 		self.answer = nil
+	end
+	if self.rollAt and now >= self.rollAt then
+		local yaw = Locomotion.bearing(Locomotion.yawOf(fighter.character.now.frame.LookVector, 0), self.rollWay)
+		if not action and arena:request(fighter, { kind = "Roll", yaw = yaw }) then
+			self.rolls += 1
+			self.rollAt = nil
+		elseif now > self.rollAt + 0.25 then
+			self.rollAt = nil -- its hands were full, or it has no breath left
+		end
 	end
 	local guarding = action ~= nil and action.kind == "Guard" and not action.releasedAt
 	if self.answer == "Guard" and held then

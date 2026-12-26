@@ -27,6 +27,9 @@ export type Archetype = {
 	guardError: number, -- chance that the guard takes the wrong line
 	guardDelay: Range,
 	crowd: number, -- closer than this it kicks or backs off
+	care: number?, -- chance not to begin a slow blow where a quick one would be there first; drawn for every attack
+	insight: number, -- how well it deals with somebody who strikes and strikes, and always the same way
+	rage: number, -- chance to strike back at once when it is struck
 	keep: number?, -- closer than this its weapon is no use: it makes room
 	past: number?, -- share of its rolls that go past the other, into their back; the rest go aside or away
 	whiff: Range, -- stands still this long after a swing that hit nothing
@@ -50,10 +53,11 @@ local Archetypes: { [string]: Archetype } = {
 	Gladiator = {
 		kit = "Gladiator", tempo = 1.9, tells = { light = 0.55, heavy = 0.65, chain = 0.38 }, weapon = "Gladius", loadout = { "Gladius" }, personality = "Balanced",
 		reaction = { 0.3, 0.44 }, reflex = { 0.24, 0.32 }, sight = 60, fov = 1.6, hearing = 10, memory = 5, turnRate = 3.6,
-		guardError = 0.3, guardDelay = { 0, 0.05 }, crowd = 2.3, whiff = { 0.7, 1.1 }, recover = { 0.5, 0.9 }, blows = 2, bow = { 0.9, 1.4 },
+		guardError = 0.35, guardDelay = { 0.02, 0.12 }, crowd = 2.3, whiff = { 0.7, 1.1 }, recover = { 0.5, 0.9 }, blows = 2, bow = { 0.9, 1.4 },
+		insight = 0.35, rage = 0.1,
 		temper = {
-			bold = 1, aggression = 0.25, cooldown = { 2.2, 3.8 }, patience = 3.5, greet = { 1, 2 }, meet = 0.1, punish = 0.2, chain = 0.4,
-			feint = 0.05, heavy = 0.03, mistake = 0.4, kick = 0.2, guard = 0.45, ward = 0.6, brace = 0.35, backstep = 0.1, roll = 0.08, wary = 0.2, leave = 0.3,
+			bold = 1, aggression = 0.25, cooldown = { 2.2, 3.8 }, patience = 3.5, greet = { 1, 2 }, meet = 0.05, punish = 0.15, chain = 0.4,
+			feint = 0.05, heavy = 0.03, mistake = 0.4, kick = 0.2, guard = 0.4, ward = 0.45, brace = 0.2, backstep = 0.1, roll = 0.08, wary = 0.2, leave = 0.3,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.6, yield = 0.7, walk = 0.85, circle = 0.5, probe = 0.4,
 		},
 		strikes = Strikes, respite = { 3, 4.5 },
@@ -62,7 +66,8 @@ local Archetypes: { [string]: Archetype } = {
 	Raider = {
 		kit = "Raider", tempo = 1.6, tells = TELLS, weapon = "Longsword", loadout = { "Longsword", "Katana" }, personality = "Balanced",
 		reaction = { 0.2, 0.34 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.75, hearing = 10, memory = 5, turnRate = 4.5,
-		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2,
+		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2, care = 0.5,
+		insight = 0.7, rage = 0.25,
 		temper = {
 			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, meet = 0.6, punish = 0.6, chain = 0.55,
 			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.6, leave = 0.1,
@@ -74,20 +79,22 @@ local Archetypes: { [string]: Archetype } = {
 	Assassin = {
 		kit = "Assassin", tempo = 1.6, tells = { light = 0.46, heavy = 0.65, chain = 0.3 }, weapon = "TwinBlades", loadout = { "TwinBlades" }, personality = "Balanced",
 		reaction = { 0.2, 0.3 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.9, hearing = 14, memory = 6, turnRate = 6,
-		guardError = 0.3, guardDelay = { 0, 0.03 }, crowd = 2.2, whiff = { 0.15, 0.4 }, recover = { 0, 0.1 }, blows = 3, past = 0.5, flank = 0.8,
+		guardError = 0.3, guardDelay = { 0, 0.03 }, crowd = 2.2, whiff = { 0.15, 0.4 }, recover = { 0, 0.1 }, blows = 3, care = 0.9, past = 0.7, flank = 0.8,
+		insight = 0.8, rage = 0,
 		temper = {
-			bold = 1, aggression = 0.35, cooldown = { 1.6, 3 }, patience = 2.5, greet = { 0.4, 1.2 }, meet = 0.05, punish = 0.45, chain = 0.6,
-			feint = 0.2, heavy = 0.08, mistake = 0.1, kick = 0.1, guard = 0.12, ward = 0, brace = 0.1, backstep = 0.35, roll = 0.55, wary = 1, leave = 0.9,
+			bold = 1, aggression = 0.35, cooldown = { 1.6, 3 }, patience = 2.5, greet = { 0.4, 1.2 }, meet = 0.05, punish = 0.65, chain = 0.85,
+			feint = 0.2, heavy = 0.08, mistake = 0.1, kick = 0.35, guard = 0.12, ward = 0, brace = 0.1, backstep = 0.35, roll = 0.55, wary = 1, leave = 0.9,
 			flinch = 0.8, shaken = { 0.5, 1 }, preferred = 4.5, yield = 1, walk = 1, circle = 1, probe = 0.6,
 		},
 		strikes = Strikes, respite = { 2.5, 4 },
 	},
 	Brute = {
-		kit = "Brute", tempo = 1.45, tells = TELLS, steady = 1.5, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
+		kit = "Brute", tempo = 1.7, tells = TELLS, steady = 1.5, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7, turnRate = 2.6,
 		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 }, blows = 2,
+		insight = 0.2, rage = 0.6,
 		temper = {
-			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 0.6, punish = 0.3, chain = 0.6,
+			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 0.4, punish = 0.3, chain = 0.45,
 			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, brace = 0.05, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, yield = 0.7, walk = 0.6, circle = 0.3, probe = 0,
 		},
@@ -97,7 +104,8 @@ local Archetypes: { [string]: Archetype } = {
 	Sentinel = {
 		kit = "Sentinel", tempo = 1.45, tells = TELLS, weapon = "Spear", loadout = { "Spear" }, personality = "Balanced",
 		reaction = { 0.22, 0.34 }, reflex = { 0.2, 0.28 }, sight = 60, fov = 1.6, hearing = 10, memory = 6, turnRate = 3.4,
-		guardError = 0.15, guardDelay = { 0, 0.03 }, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2,
+		guardError = 0.15, guardDelay = { 0, 0.03 }, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2, care = 0.5,
+		insight = 0.8, rage = 0.2,
 		temper = {
 			bold = 1, aggression = 0.35, cooldown = { 1.2, 2.4 }, patience = 3, greet = { 0.8, 1.6 }, meet = 0.8, punish = 0.6, chain = 0.45,
 			feint = 0.15, heavy = 0.1, mistake = 0.08, kick = 0.75, guard = 0.8, ward = 0.75, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.5, leave = 0.4,
@@ -110,6 +118,7 @@ local Archetypes: { [string]: Archetype } = {
 		kit = "Executioner", tempo = 1.2, tells = { light = 0.8, heavy = 0.8, chain = 0.55 }, steady = 1.5, weapon = "Cleaver", loadout = { "Cleaver" }, personality = "Balanced",
 		reaction = { 0.26, 0.38 }, reflex = { 0.3, 0.4 }, sight = 60, fov = 1.5, hearing = 9, memory = 9, turnRate = 2.4,
 		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.4, whiff = { 0.4, 0.8 }, recover = { 0.2, 0.5 }, blows = 2, relentless = true,
+		insight = 0, rage = 0.9,
 		temper = {
 			bold = 1, aggression = 0.5, cooldown = { 0.9, 1.8 }, patience = 1.5, greet = { 0.4, 0.9 }, meet = 0.8, punish = 0.5, chain = 0.5,
 			feint = 0.04, heavy = 0.35, mistake = 0.1, kick = 0.35, guard = 0.05, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
@@ -119,10 +128,11 @@ local Archetypes: { [string]: Archetype } = {
 	},
 	-- Everything the others can do, and he learns. He turns away what he has seen too often and earns his ultimates.
 	Champion = {
-		kit = "Champion", tempo = 1.5, tells = TELLS, weapon = "Longsword", loadout = { "Longsword", "Katana", "Hammer" }, personality = "Balanced",
+		kit = "Champion", tempo = 1.5, tells = TELLS, steady = 0.5, weapon = "Longsword", loadout = { "Longsword", "Katana", "Hammer" }, personality = "Balanced",
 		adapts = { strength = 1 },
 		reaction = { 0.18, 0.28 }, reflex = { 0.17, 0.22 }, sight = 70, fov = 1.8, hearing = 12, memory = 8, turnRate = 5,
-		guardError = 0.1, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.15 }, recover = { 0, 0 }, blows = 3, past = 0.25, master = true, parry = 0.6,
+		guardError = 0.1, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.15 }, recover = { 0, 0 }, blows = 3, care = 0.8, past = 0.25, master = true, parry = 0.6,
+		insight = 0.9, rage = 0.4,
 		temper = {
 			bold = 1, aggression = 0.4, cooldown = { 1, 2.2 }, patience = 2.5, greet = { 1, 1.8 }, meet = 0.65, punish = 0.9, chain = 0.7,
 			feint = 0.25, heavy = 0.15, mistake = 0.05, kick = 0.4, guard = 0.65, ward = 0.6, brace = 0.7, backstep = 0.05, roll = 0.25, wary = 0.7, leave = 0.2,

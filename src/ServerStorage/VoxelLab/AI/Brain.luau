@@ -90,12 +90,12 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	local ready = rested(self, target, now)
 	local turn = ready and self.io.claim(target)
 	Offence.intend(self, view, turn, now)
-	local wanted = Footwork.wanted(self, view, turn, ready, now)
+	local wanted = Footwork.wanted(self, view, turn, now)
 	if not (punishing and turn) and Defence.ward(self, view, now) then
 		self.state = "Guard"
 		return
 	end
-	if turn and not self.guardAt then
+	if turn and not self.guardAt and not self.rollAt then
 		if Offence.strike(self, view, punishing, now) then
 			return
 		end

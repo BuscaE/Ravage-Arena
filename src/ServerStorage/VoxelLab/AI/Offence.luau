@@ -16,6 +16,8 @@ local Offence = {}
 local FLAT = Mind.FLAT
 local AIMED = 0.45 -- rad off the target within which a blow is started
 local EXACT = 0.2 -- the same for a blow that is meant for one limb; one that has to be quick is turned during its windup
+local UNAWARE = 0.3 -- cosine of the angle between somebody's look and it from which they do not see it coming
+local TOO_NEAR = 4 -- studs within which nothing is feinted
 local STRIDE = 0.6 -- share of its walk that is left while it draws a weapon back, all in all
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
@@ -26,6 +28,7 @@ function Offence.finish(self: Mind.Mind, now: number)
 		return
 	end
 	self.swing, self.daring = nil, false
+	self.careful = self.rng:NextNumber() < (self.archetype.care or 0)
 	if self.memory then
 		Adaptation.learn(self.memory, swing.target, "Answer", swing.met, now)
 	end
@@ -35,6 +38,13 @@ function Offence.finish(self: Mind.Mind, now: number)
 	local landed = flinch ~= nil and flinch.at > swing.flinch
 	self.nextAttack = now + Mind.draw(self.rng, temper.cooldown)
 	self.breathUntil = now + temper.cooldown[1] * 0.5 -- no opening cuts this short
+	local owed = self.fighter.machine.owed
+	if owed and now < owed and self.rng:NextNumber() < temper.punish then
+		-- its blow has been broken, and the next one cannot be: it strikes straight back
+		self.nextAttack, self.breathUntil, self.stillUntil, self.retreatUntil = now, now, now, now
+		self.punishUntil = now + 1.2
+		return
+	end
 	if swing.stopped and self.rng:NextNumber() < temper.flinch then
 		self.retreatUntil = now + self.rng:NextNumber(0.3, 0.7) -- a weapon knocked back: give ground
 	end
@@ -78,12 +88,15 @@ local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: numb
 end
 
 -- Breaks a started blow off while it still can, and comes again.
-local function feint(self: Mind.Mind, now: number): boolean
+local function feint(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local swing = self.swing
 	if not swing or not swing.feintAt or now < swing.feintAt then
 		return false
 	end
 	swing.feintAt = nil
+	if view.distance < TOO_NEAR then
+		return false -- whoever stands empty-handed here is struck
+	end
 	if not self.io.request({ kind = "Feint" }) then
 		return false
 	end
@@ -143,7 +156,7 @@ end
 
 -- While its own blow is under way.
 function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
-	if feint(self, now) then
+	if feint(self, view, now) then
 		self.state, self.move = "Recover", Vector3.zero
 		return
 	end
@@ -165,6 +178,10 @@ function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
 	-- it sees at once what its own blow has just cut off, and does not go on into the rest
 	if view.target.status.arms + view.target.status.legs >= view.whole then
 		followUp(self, view, Tactics.finishable(view.seen), now)
+	end
+	local move = Weapons.get(action.weapon).moves[action.move]
+	if move and now - self.fighter.machine.since > action.startup + move.active + (if swing and swing.plan[swing.step + 1] and not action.stopAt then move.chainAt + 0.1 else 0) then
+		self.io.release() -- nothing more comes of it: the next one may get ready while it recovers
 	end
 end
 
@@ -188,6 +205,9 @@ function Offence.chances(self: Mind.Mind, view: Mind.View, now: number)
 	local seen, distance = view.seen, view.distance
 	local quickest = if view.weapon then Offence.windup(self, view.weapon, Weapons.get(view.weapon).openers[1]) else math.huge
 	local opening = Tactics.opening(seen, quickest, now - seen.at)
+	if not opening and self.archetype.flank and seen.look:Dot(-view.direction) < UNAWARE then
+		opening = "unaware" -- it is looking elsewhere
+	end
 	if opening and now >= self.punishUntil and distance < view.reach + 2.5 then
 		local key = `{seen.actionId}:{opening}`
 		if self.opened[view.target] ~= key then
@@ -295,10 +315,20 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 		self.heldBack = now
 	end
 	local impatient = self.heldBack ~= nil and now - self.heldBack > temper.patience
-	local urgent = punishing or impatient
+	local ready = not seen.action and seen.weapon ~= nil
+	local urgent = (punishing and not (self.careful and ready)) or impatient
 	local aimed = self.heading:Dot(line) >= math.cos(if intent and not urgent then EXACT else AIMED)
 	if not aimed or not clear or inTheWay(self, view.direction, range) then
 		return false
+	end
+	if self.careful and not urgent then
+		if now < self.threatAt then
+			return false -- something is coming, and would be there first
+		elseif ready and distance < select(2, Weapons.reach(Weapons.get(seen.weapon :: string), 2.5)) - 0.4 then
+			self.retreatUntil = now + rng:NextNumber(0.25, 0.45)
+			self.nextAttack = self.retreatUntil
+			return false
+		end
 	end
 	local eager = temper.aggression * (if view.hopping then 0.6 else 1)
 	local kicks = if guarded then Adaptation.towards(temper.kick, Adaptation.expects(self.memory, view.target, "Answer", "Guard", now)) else temper.kick
