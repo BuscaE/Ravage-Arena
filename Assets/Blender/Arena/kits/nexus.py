@@ -98,17 +98,26 @@ def shaft_ends():
 
 
 def blast_door():
-    p = Piece("BlastDoor", "A gate 16 wide, 19 high in a side of the shaft: two leaves that go sideways into it.")
+    p = Piece("BlastDoor", "A gate 16 wide, 19 high in a side of the shaft: jaws. The upper half goes up into the wall and the "
+                           "lower one down into it; to the sides there is no room, because the small doors are there.")
     for side in (-1, 1):
         p.box("Jamb" + ("Left" if side < 0 else "Right"), (1.6, 20.2, 1.8), (side * 8.6, 0, -0.4), PLATE, "Metal")
     p.box("Head", (18.8, 1.8, 2), (0, 19, -0.4), PLATE, "Metal")
     p.box("Lamp", (6, 0.4, 0.4), (0, 18.6, -1.2), LAMP, "Neon")
     p.box("Sill", (16, 0.2, 4), (0, -0.14, 2), PANEL, "Metal", **FLAT)
-    for leaf, side in (("LeafA", -1), ("LeafB", 1)):
-        p.box(leaf + "Plate", (8, 19, 1), (side * 4, 0, 1.4), PANEL, "Metal", group=leaf)
-        p.box(leaf + "Edge", (1, 19, 1.5), (side * 0.6, 0, 1.4), EDGE, "Metal", group=leaf)
-        p.box(leaf + "Brace", (1.2, 14, 1.4), (side * 4.4, 9.5, 1.4), PLATE, "Metal", rotation=turn("Z", side * 28), group=leaf)
-        p.moves[leaf] = {"by": (side * 7.8, 0, 0)}
+    # The upper half has a tooth that stands in a gap of the lower one.
+    p.box("UpperPlate", (16, 8.5, 1), (0, 10.5, 1.4), PANEL, "Metal", group="Upper")
+    p.box("UpperTooth", (5, 2.1, 1), (0, 8.5, 1.4), PANEL, "Metal", group="Upper")
+    p.box("UpperEdge", (5, 0.7, 1.5), (0, 8.5, 1.4), EDGE, "Metal", group="Upper")
+    p.box("LowerPlate", (16, 8.5, 1), (0, 0, 1.4), PANEL, "Metal", group="Lower")
+    for name, side in (("Left", -1), ("Right", 1)):
+        p.box("LowerJaw" + name, (5.5, 2.1, 1), (side * 5.25, 8.4, 1.4), PANEL, "Metal", group="Lower")
+        p.box("LowerEdge" + name, (5.5, 0.7, 1.5), (side * 5.25, 9.8, 1.4), EDGE, "Metal", group="Lower")
+        # The braces lie wholly inside the outline of their half: whatever sticks out of it comes out of the wall as well.
+        p.box("UpperBrace" + name, (1.2, 8.2, 1.4), (side * 4.6, 14.7, 1.4), PLATE, "Metal", rotation=turn("Z", side * -30), group="Upper")
+        p.box("LowerBrace" + name, (1.2, 8.2, 1.4), (side * 4.6, 4.7, 1.4), PLATE, "Metal", rotation=turn("Z", side * 30), group="Lower")
+    p.moves["Upper"] = {"by": (0, 10.5, 0)}
+    p.moves["Lower"] = {"by": (0, -10.6, 0)}
     p.finish()
 
 

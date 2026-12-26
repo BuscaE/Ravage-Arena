@@ -96,20 +96,25 @@ def hall_furnace():
 
 
 def hall_dock():
-    p = Piece("HallDock", "A sliding door 16 wide, 19 high: room for the Colossus. LeafA and LeafB go sideways into the wall.")
+    p = Piece("HallDock", "A sliding door 16 wide, 19 high: room for the Colossus. Each side is two leaves that slide behind one "
+                          "another: the module is only 12 wide to each side, and beside it there may be a window.")
     for side, x in (("Left", -10), ("Right", 10)):
         p.box("Body" + side, (4, 19, DEPTH), (x, 0, DEPTH / 2), RAW, "Concrete", solid=True)
-        p.box("Jamb" + side, (1.4, 20, 1.4), (x * 0.87, 0, -0.3), STEEL, "Metal")
+        p.box("Jamb" + side, (1.4, 20, 1.4), (x * 0.86, 0, -0.3), STEEL, "Metal")
     p.box("Lintel", (WIDE, 7, DEPTH), (0, 19, DEPTH / 2), RAW, "Concrete", solid=True)
     p.box("Rail", (WIDE, 1.6, 1.6), (0, 19.2, -0.3), STEEL, "Metal")
     p.box("Housing", (6, 3, 2.4), (0, 21, -0.4), EDGE, "Metal")
     p.box("Sill", (16, 0.2, 5), (0, -0.14, 1.8), STEEL, "Metal", **FLAT)
-    for leaf, side in (("LeafA", -1), ("LeafB", 1)):
-        p.box(leaf + "Plate", (8, 19, 0.9), (side * 4, 0, 1.4), PAINT, "Metal", group=leaf)
+    for name, side in (("A", -1), ("B", 1)):
+        inner, outer = "Leaf" + name, "Wing" + name  # the inner one has twice as far to go and gets there with the outer one
+        p.box(inner + "Plate", (4, 19, 0.9), (side * 2, 0, 1.1), PAINT, "Metal", group=inner)
+        p.box(outer + "Plate", (4.1, 19, 0.9), (side * 5.95, 0, 2.3), PAINT, "Metal", group=outer)
         for k, y in enumerate((2.4, 9, 15.6)):
-            p.box(f"{leaf}Rib{k + 1}", (7.6, 1.2, 1.4), (side * 4, y, 1.4), STEEL, "Metal", group=leaf)
-        p.box(leaf + "Edge", (0.7, 19, 1.5), (side * 0.4, 0, 1.4), EDGE, "Metal", group=leaf)
-        p.moves[leaf] = {"by": (side * 7.8, 0, 0)}
+            p.box(f"{inner}Rib{k + 1}", (3.8, 1.2, 1.2), (side * 2, y, 1.1), STEEL, "Metal", group=inner)
+            p.box(f"{outer}Rib{k + 1}", (3.7, 1.2, 1.1), (side * 5.95, y, 2.3), STEEL, "Metal", group=outer)
+        p.box(inner + "Edge", (0.7, 19, 1.3), (side * 0.36, 0, 1.1), EDGE, "Metal", group=inner)
+        p.moves[inner] = {"by": (side * 7.9, 0, 0)}
+        p.moves[outer] = {"by": (side * 3.95, 0, 0)}
     _pilaster(p)
     p.finish()
 
