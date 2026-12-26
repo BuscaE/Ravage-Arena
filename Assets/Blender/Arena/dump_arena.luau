@@ -1,6 +1,6 @@
 -- For view_arena.py: writes every visible part of a layout as ArenaPlace builds it, with its traps and their signs, in the format of the
 -- set pieces. view.sh puts a line before this file: local WHAT = { arena = "Colosseum", layout = "OldRing", set = 1, share = 0 }.
--- set: which of the trap sets, all of whose traps are drawn; share: how far these have moved, lit once it is above 0.
+-- without: a piece to leave out, such as a ceiling. set: which of the trap sets, all of whose traps are drawn; share: how far these have moved, lit once it is above 0.
 local Lab = game:GetService("ServerStorage").VoxelLab
 local VoxelNet = game:GetService("ReplicatedStorage").VoxelNet
 local ArenaPiece, ArenaPlace = require(Lab.ArenaPiece), require(Lab.ArenaPlace)
@@ -17,6 +17,9 @@ for _, e in definition.entrances do
 end
 local traps, ground, items = layout.traps[WHAT.set].of, table.clone(layout.ground or definition.ground), table.clone(definition.items)
 for _, item in layout.items or {} do table.insert(items, item) end
+for i = #items, 1, -1 do
+	if items[i].piece == WHAT.without then table.remove(items, i) end
+end
 for _, set in layout.traps do -- where a pit is not taken the ground is shut
 	for _, trap in set.of do
 		if trap.plug and not table.find(traps, trap) and not table.find(ground, trap.plug) then table.insert(ground, trap.plug) end
