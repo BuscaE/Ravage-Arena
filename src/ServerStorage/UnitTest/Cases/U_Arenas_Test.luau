@@ -200,7 +200,7 @@ return function(t)
 		breaks("Entrance", hall({ entrances = { small } })); passes(hall({ entrances = { small } }), { largest = 1.1 })
 		local full = table.clone(e[1]); full.waiting = { { at = CFrame.new(8, 0, 14), large = true } }
 		breaks("Entrance", hall({ entrances = { full } }), { largest = 1.1 })
-		breaks("Entrance", hall({ entrances = { e[1] }, ground = floor({ wall(0, 29, 20, 1.4), wall(0, 27, 20, 1.4), wall(0, 25, 20, 1.4) }) }))
+		breaks("Entrance", hall({ entrances = { e[1] }, ground = floor({ wall(0, 29, 20, 1.4), wall(0, 27, 20, 1.4), wall(0, 25, 20, 1.4), wall(0, 23, 20, 1.4) }) }))
 	end)
 
 	t.test("check: ground nobody gets to, or nobody gets away from", function()
@@ -239,10 +239,11 @@ return function(t)
 	t.test("check: more danger than wished; too little safe ground; nowhere to go", function()
 		breaks("Danger", hall(), { danger = 0.4 }); passes(hall(), { danger = 0.5 })
 		local strips = {} -- narrow enough that everybody gets out of them
-		for i, x in { -25, -15, 15, 25 } do
+		for i, x in { -24, -14, 14, 24 } do
 			strips[i] = { id = `Strip{i}`, kind = "Spikes", at = CFrame.new(x, 0, 0), size = Vector3.new(6, 3, 48), turn = i % 2 * 0.5 }
 		end
-		breaks("Safe", hall({ traps = strips })); passes(hall({ traps = { strips[1], strips[2], strips[3] } }))
+		local starts = Draw.round({ CFrame.new(-3, 0, 5), CFrame.new(-6, 0, 1) }, 4)
+		breaks("Safe", hall({ traps = strips, starts = starts })); passes(hall({ traps = { strips[1], strips[2], strips[3] }, starts = starts }))
 		breaks("Escape", hall({ traps = { { id = "Wide", kind = "Spikes", at = CFrame.new(20, 0, 0), size = Vector3.new(16, 3, 16) } } }))
 	end)
 

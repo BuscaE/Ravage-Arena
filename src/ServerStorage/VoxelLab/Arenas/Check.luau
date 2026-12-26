@@ -33,6 +33,7 @@ local ROLL = 6 -- studs to a safe spot
 local BESIDE = 1 -- studs from a danger from which on a place is safe
 local NEXT, TURN = 6, 0.1 -- traps nearer to each other than so many studs begin so much of a round apart
 local ARM = 8 -- studs that a monster strikes beyond the place it stands on
+local BLADE: Grid.Body = { radius = 0.5, heavy = false } -- what has to have a free way for that
 local POCKET = 3 -- cells; fewer than that are a corner and no ground
 local HALL = 12 -- cells that make a place of their own to a large body
 local STARTS, APART, FAR, DUEL = 8, 3, 12, 12 -- how many; studs from each other, from an open entrance, of two duellists
@@ -382,8 +383,11 @@ function Check.faults(c: Schema.Configuration, wish: Schema.Wish, options: Optio
 			end
 		end
 	end
+	local function spot(n: number): Vector3
+		return Vector3.new(grid.x[n], grid.y[n], grid.z[n])
+	end
 	local function where(n: number): string
-		return place(Vector3.new(grid.x[n], grid.y[n], grid.z[n]))
+		return place(spot(n))
 	end
 
 	local first = { mouths[1][1] }
@@ -424,8 +428,11 @@ function Check.faults(c: Schema.Configuration, wish: Schema.Wish, options: Optio
 			for k = math.max(0, row - far), math.min(grid.rows - 1, row + far) do
 				for q = math.max(0, column - far), math.min(grid.columns - 1, column + far) do
 					for _, m in grid.stack[k * grid.columns + q + 1] do
-						if there[m] and (grid.x[m] - grid.x[n]) ^ 2 + (grid.z[m] - grid.z[n]) ^ 2 <= ARM * ARM and math.abs(grid.y[m] - grid.y[n]) <= ARM then
-							return false
+						if there[m] and (grid.x[m] - grid.x[n]) ^ 2 + (grid.z[m] - grid.z[n]) ^ 2 <= ARM * ARM then
+							local up = math.abs(grid.y[m] - grid.y[n]) -- onto a platform it strikes over the edge
+							if up <= ARM and (up > Grid.UP or grid:straight(spot(m), spot(n), BLADE)) then
+								return false
+							end
 						end
 					end
 				end
