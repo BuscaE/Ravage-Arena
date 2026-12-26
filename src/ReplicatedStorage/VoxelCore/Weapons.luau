@@ -22,6 +22,7 @@ export type Impact = {
 	reach: number, -- cracked, less and less, out to this distance
 	cost: number, -- energy (0.5 * mass * speed^2) per cubic stud crushed; it bounds the whole blow
 	most: number, -- cubic studs crushed at most: a head cannot displace more than its own volume
+	limit: number?, -- cubic studs the whole blow is worth at most, cracks included; nil: whatever its energy pays for
 }
 export type Arc = {
 	roll: number, -- swing plane: 0 = level (constant elevation), pi/2 = vertical
@@ -41,8 +42,9 @@ export type Grab = { hold: number, throw: number, lift: number } -- seconds, stu
 export type Wave = { kind: "Wave", speed: number, range: number, size: Vector3, targets: number }
 export type Dash = { kind: "Dash", distance: number } -- covered in the active window; untouchable exactly that long
 -- rise, time, sink: seconds to grow, at full size, to shrink. aim: added to the pitch of its blows, because an arc that rises
--- a little passes over everybody's head at ten times the length.
-export type Grow = { kind: "Grow", scale: number, rise: number, time: number, sink: number, aim: number }
+-- a little passes over everybody's head at ten times the length. scale is the size of the head (the first box) and the length
+-- of the rest; `shaft` how many times as thick the rest becomes: in full it would hide its own wielder.
+export type Grow = { kind: "Grow", scale: number, shaft: number, rise: number, time: number, sink: number, aim: number }
 export type Ultimate = Wave | Dash | Grow
 export type Move = {
 	id: string,
@@ -86,6 +88,7 @@ export type Weapon = {
 	slots: { Primary: string, Secondary: string, Heavy: string }?, -- the move each attack input starts
 	offhand: number?, -- studs behind the main grip where a free second hand holds the handle
 	dual: boolean?, -- one in each hand: a lost arm takes its own blade with it and the other fights on
+	strapped: CFrame?, -- fixed to the limb: its grip in the rest space of the limb's lower bone, whatever the wrist does
 	needs: string?, -- a plate of the body (Integrity.Status.plates) it is made of: a shield that has fallen off strikes nobody
 	ultimate: string?, -- the move a full meter allows
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
@@ -309,9 +312,11 @@ local HAMMER_SWING: DamageProfile = {
 	id = "HammerSwing", kind = "Blunt", damage = 100, minSpeed = 10, mass = 9, impulse = 1, stagger = 0.6, shove = 18,
 	impact = { window = 0.03, core = 0.45, reach = 1.15, cost = 9500, most = HAMMER_HEAD }, stops = true,
 }
+-- It comes down on the head early in its arc and, on anybody near, with the haft: at 27 studs/s, where the Swing has 40. So it
+-- has to crush more for the same energy, or the slower blow would be the weaker one; what it does at full speed was enough.
 local HAMMER_SMASH: DamageProfile = {
 	id = "HammerSmash", kind = "Blunt", damage = 100, minSpeed = 10, mass = 10, impulse = 1, stagger = 0.8, shove = 8,
-	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 6400, most = HAMMER_HEAD }, stops = true,
+	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 2700, most = HAMMER_HEAD, limit = 2 }, stops = true,
 }
 
 local GLADIUS_CUT: DamageProfile = { id = "GladiusCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.75, stagger = 0, shove = 0 }
@@ -535,7 +540,10 @@ end
 -- The arm behind a shield pushes with it. The box is a stand-in until the shield is modelled.
 Weapons.all.Shield = {
 	id = "Shield", version = 1, hands = 0, limbs = { "LeftArm" }, bend = 0.6, needs = "Shield",
+	-- A stand-in until there is a clip that turns the outer side of the arm to the front. The Sentinel's shield is then
+	-- { size = Vector3.new(1.8, 2.4, 0.6), offset = CFrame.new(0, 0.7, -0.6) }.
 	boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } },
+	strapped = CFrame.fromMatrix(Vector3.zero, -Vector3.zAxis, Vector3.yAxis, Vector3.xAxis), -- -Z: the outer side of the arm, +Y: the elbow
 	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
 	openers = { "Bash" },
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
@@ -577,7 +585,7 @@ ultimate(Weapons.all.Katana, styled(move("FlashDash", 0.34, 0.18, 0.46, 0.25, 0.
 Weapons.all.Katana.moves.FlashDash.boxes = { { size = Vector3.new(3.6, 0.14, 1), offset = CFrame.new(0, 0, -0.6) } }
 -- The hammer grows as it is raised, and the ground throws everybody near back. What it then does is up to its other moves.
 ultimate(Weapons.all.Hammer, styled(move("Titan", 0.55, 0.1, 0.35, 0.2, 0.4, {}, arc(math.pi / 2, 60, 85, 0, nil, nil, 15), TITAN_BLOW), 0, 1, 20, 0, 0), 0.16,
-	{ kind = "Grow", scale = 10, rise = 0.35, time = 4, sink = 0.4, aim = -0.22 })
+	{ kind = "Grow", scale = 10, shaft = 3, rise = 0.35, time = 4, sink = 0.4, aim = -0.3 })
 Weapons.all.Hammer.moves.Titan.quake = { radius = 8, stagger = 0.35, shove = 14 }
 
 -- How far a weapon has grown, 0..1, t seconds after it began to.
@@ -586,6 +594,11 @@ function Weapons.grown(what: Ultimate?, t: number): number
 		return 0
 	end
 	return math.clamp(math.min(t / what.rise, (what.rise + what.time + what.sink - t) / what.sink), 0, 1)
+end
+
+-- How many times as thick everything but the head is when it has grown so far. For whoever draws it and whoever it strikes.
+function Weapons.shaft(what: Ultimate?, grown: number?): number
+	return if what and what.kind == "Grow" then 1 + (what.shaft - 1) * (grown or 0) else 1
 end
 
 -- Its size then, as a multiple of its own; it grows away from the grip.
@@ -741,7 +754,7 @@ function Weapons.validate(w: Weapon)
 		assert((m.windup or 0) >= 0 and (m.follow or 0) >= 0, `{name}: windup or follow`)
 		local impact = m.profile.impact
 		if impact then
-			positive(impact.window, name); positive(impact.core, name); positive(impact.cost, name)
+			positive(impact.window, name); positive(impact.core, name); positive(impact.cost, name); positive(impact.limit or 1, name)
 			assert(impact.reach >= impact.core, `{name}: the cracked zone must reach beyond the crushed one`)
 		end
 		for _, follow in m.next do
