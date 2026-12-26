@@ -104,14 +104,16 @@ return function(t)
 
 	t.test("Sentinel: keeps the distance of his spear, and shoves with the shield whoever gets past it", function()
 		local far, n, bashes = 0, 0, 0
-		local r = Bouts.fight({ kind = "Sentinel", style = "Masher", seed = 1, seconds = 25, distance = 12, sparring = true, each = function(_, opponent, person)
+		for seed = 1, 3 do
+		local r = Bouts.fight({ kind = "Sentinel", style = "Masher", seed = seed, seconds = 14, distance = 12, sparring = true, each = function(_, opponent, person)
 			n += 1
 			local gap = ((opponent.fighter.character.now.frame.Position - person.fighter.character.now.frame.Position) * FLAT).Magnitude
 			far += if gap > 4.2 then 1 else 0
 		end })
 		for _, b in r.blows do bashes += if b.own and b.move == "Bash" then 1 else 0 end
+		end
 		local report = string.format("%d%% of the time beyond 4.2 studs, %d bashes", 100 * far / n, bashes)
-		expect.truthy(far / n > 0.6 and bashes >= 1, report)
+		expect.truthy(far / n > 0.6 and bashes >= 2, report)
 		return report
 	end)
 
@@ -159,17 +161,22 @@ return function(t)
 	end
 
 	t.test("Champion: uses an ultimate he has earned, and shows somebody who repeats himself that he has read him", function()
-		local used, nodded = nil :: string?, nil :: number?
+		local used, nodded, shown = nil :: string?, 0, 0
 		Bouts.fight({ kind = "Champion", style = "Still", seed = 1, seconds = 8, distance = 13, sparring = true, each = function(clock, opponent)
 			if clock < 0.05 then opponent.fighter.vitals.meters.Longsword = 1 end
 			local action = opponent.fighter.machine.action
 			if action and action.move == "AirSlash" then used = used or string.format("%.1f s", clock) end
 		end })
 		expect.truthy(used, "never used it")
-		Bouts.fight({ kind = "Champion", style = "Repeater", seed = 2, seconds = 25, distance = 10, sparring = true, each = function(clock, opponent, person)
-			if opponent.brain.nodded[person.fighter] then nodded = nodded or clock end
-		end })
-		expect.truthy(nodded, "never showed it")
-		return string.format("AirSlash after %s, the nod after %.0f s", used :: string, nodded :: number)
+		for seed = 1, 4 do
+			local at = nil :: number?
+			Bouts.fight({ kind = "Champion", style = "Repeater", seed = seed, seconds = 20, distance = 10, sparring = true, each = function(clock, opponent, person)
+				if opponent.brain.nodded[person.fighter] then at = at or clock end
+			end })
+			if at then nodded, shown = nodded + 1, shown + at end
+		end
+		local report = string.format("AirSlash after %s, the nod in %d of 4 bouts, after %.0f s", used :: string, nodded, shown / math.max(nodded, 1))
+		expect.truthy(nodded >= 2, report)
+		return report
 	end)
 end

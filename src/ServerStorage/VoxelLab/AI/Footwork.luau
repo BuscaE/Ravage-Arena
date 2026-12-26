@@ -9,8 +9,9 @@ local FLAT = Mind.FLAT
 local CALM_TURN = 1.6 -- rad/s, with nobody about
 local RUSHED = 6 -- studs/s towards it
 local WAITING = 2.5 -- studs beyond its own reach at which it waits for its turn
+local USED = 4 -- studs beyond its reach from which its pause can still be used
 local STALK = 5 -- studs beyond its reach up to which it does not run
-local WALKING = 0.6 -- share of its speed
+local WALKING, HURRIED = 0.6, 0.8 -- shares of its speed; the second when others wait for their turn
 
 -- The gap it wants to the target now.
 function Footwork.wanted(self: Mind.Mind, view: Mind.View, turn: boolean, now: number): number
@@ -52,7 +53,8 @@ end
 function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: boolean, punishing: boolean, now: number)
 	local temper = self.temper
 	local direction = view.direction
-	if now < self.stillUntil and not self.archetype.relentless then
+	-- the pause after a blow is there to be used: with nobody near enough for that it walks on
+	if now < self.stillUntil and not self.archetype.relentless and view.distance < view.reach + USED then
 		self.state, self.move = "Recover", Vector3.zero
 		return
 	end
@@ -78,7 +80,7 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 	end
 	-- it stalks up to somebody, goes in at a walk, and breaks into a run only if that is its way
 	local pace = if view.distance > view.reach + STALK or (turn and self.charging) then temper.walk
-		elseif turn then math.min(temper.walk, WALKING)
+		elseif turn then math.min(temper.walk, if self.io.crowded(view.target) then HURRIED else WALKING)
 		else temper.walk * 0.6
 	local radial = direction * (if off > 0 then math.min(off / 1.2, 1) * pace else math.max(off / 1.2, -temper.yield) * temper.walk)
 	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * math.max(temper.circle, if near > 0 then 0.35 + near else 0) * math.clamp(1.6 - math.abs(off) / 1.5, if near > 0 then 0.4 else 0, 1)

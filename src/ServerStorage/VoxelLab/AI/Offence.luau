@@ -352,7 +352,7 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 	if self.careful and not impatient then
 		if now < self.threatAt then
 			return false -- something is coming, and would be there first
-		elseif ready and distance < select(2, Weapons.reach(Weapons.get(seen.weapon :: string), 2.5)) - 0.4 then
+		elseif ready and not (kicking and a.keep) and distance < select(2, Weapons.reach(Weapons.get(seen.weapon :: string), 2.5)) - 0.4 then
 			self.retreatUntil = now + rng:NextNumber(0.25, 0.45)
 			self.nextAttack = self.retreatUntil
 			return false

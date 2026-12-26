@@ -56,7 +56,7 @@ local ANSWERS: { [string]: { guard: number, roll: number } } = {
 }
 
 -- Where it strikes, and where next once iron has stopped a blow: the middle, the legs, the head.
-local AIMS = { -0.15, -0.5, 0.12 }
+local AIMS = { -0.15, -0.6, 0.02 }
 
 local function draw(rng: Random, range: { number }): number
 	return rng:NextNumber(range[1], range[2])
