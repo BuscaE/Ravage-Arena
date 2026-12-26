@@ -94,6 +94,10 @@ scene("walk_hammer", "Hammer", [(0, "Move", None, {"z": 5})], 1.0, 1.9, 7)
 for weapon in ("Longsword", "Katana", "Hammer"):
     scene("guard_" + weapon.lower(), weapon, [(0.1, "GuardUp", "Left"), (0.6, "GuardUp", "High"), (1.1, "GuardUp", "Right"), (1.6, "GuardDown")],
           0.1, 1.9, 14)
+    scene("lines_" + weapon.lower(), weapon, [(0.1, "GuardUp", "Left"), (0.6, "GuardUp", "Diagonal"), (1.1, "GuardUp", "High"), (1.6, "GuardUp", "Right")],
+          0.5, 2.0, 4)
+    scene("guard_walk_" + weapon.lower(), weapon, [(0, "Move", None, {"z": 6}), (0.3, "GuardUp", "Left"), (1.2, "GuardUp", "High"), (2.1, "GuardUp", "Right")],
+          0.8, 2.7, 12)
 scene("clash", W, [(0.1, "Attack", "Slash"), (0.44, "Clash", None, {"duration": 0.42})], 0.36, 0.90, 14)
 scene("parried", W, [(0.1, "Attack", "Slash"), (0.44, "Parried", None, {"duration": 0.75})], 0.40, 1.2, 14)
 scene("feint", W, [(0.1, "Attack", "Slash"), (0.24, "Feint")], 0.1, 0.45, 7)
