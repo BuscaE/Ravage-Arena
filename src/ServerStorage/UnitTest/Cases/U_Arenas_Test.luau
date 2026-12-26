@@ -9,7 +9,7 @@ return function(t)
 	local Rotation = require(Lab.Arenas.Rotation)
 	local Colosseum = require(Lab.Arenas.Colosseum)
 	local expect = t.expect
-	local DEFINITIONS = { Colosseum } -- every arena there is
+	local DEFINITIONS = { Colosseum, require(Lab.Arenas.Underground) } -- every arena there is
 	local SEEDS = 200
 	local MAN, STALKER, GIANT = { radius = 1.1, heavy = false }, { radius = 2.6, heavy = false }, { radius = 3, heavy = true }
 	local HALF = CFrame.Angles(0, math.pi, 0)
