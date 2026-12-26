@@ -6,11 +6,11 @@ return {
 	},
 	body = { size = { 14, 3.7, 2.4 }, offset = { 0, 1.85, 0 } },
 	parts = {
-		{ name = "PipeLow", shape = "Cylinder", size = { 14, 1.9, 1.9 }, cf = { 0, 1.4, 0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 96, 110, 104 }, material = "Metal" },
+		{ name = "PipeLow", shape = "Cylinder", size = { 14, 1.9, 1.9 }, cf = { 0, 1.4, 0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 112, 104 }, material = "Metal" },
 		{ name = "PipeHigh", shape = "Cylinder", size = { 14, 1.4, 1.4 }, cf = { 0, 2.9, -0.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "Foot1", shape = "Block", size = { 1, 3.5, 2.6 }, cf = { -5.4, 1.75, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "Concrete" },
 		{ name = "Foot2", shape = "Block", size = { 1, 3.5, 2.6 }, cf = { 0, 1.75, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "Concrete" },
 		{ name = "Foot3", shape = "Block", size = { 1, 3.5, 2.6 }, cf = { 5.4, 1.75, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "Concrete" },
-		{ name = "Valve", shape = "Cylinder", size = { 0.4, 2, 2 }, cf = { 2.8, 3.2, -1.5, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 92, 76, 68 }, material = "Metal" },
+		{ name = "Valve", shape = "Cylinder", size = { 0.4, 2, 2 }, cf = { 2.8, 3.2, -1.5, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 126, 74, 66 }, material = "Metal" },
 	},
 }
