@@ -358,6 +358,64 @@ return function(t)
 		return report
 	end)
 
+	t.test("Stalker: runs round whoever it hunts, out of their reach, leaps, strikes, and is gone again", function()
+		local out, n, fastest, moves, first = 0, 0, 0, {}, math.huge
+		for seed = 1, 2 do
+			local r = Bouts.fight({ kind = "Stalker", style = "Wanderer", seed = seed, seconds = 24, distance = 16, sparring = true, each = function(_, opponent, person)
+				n += 1
+				out += if ((opponent.fighter.character.now.frame.Position - person.fighter.character.now.frame.Position) * FLAT).Magnitude > 7.5 then 1 else 0
+				fastest = math.max(fastest, (opponent.legs.state.velocity * FLAT).Magnitude)
+			end })
+			for _, b in r.blows do
+				if b.own then
+					moves[b.move] = (moves[b.move] or 0) + 1
+					if b.move == "Pounce" then first = math.min(first, b.at) end
+				end
+			end
+		end
+		local claws = (moves.Claw or 0) + (moves.Bite or 0)
+		local report = string.format("%d leaps, the first after %.1f s, %d times claws and teeth; %.0f%% of the time out of reach, up to %.0f studs/s", moves.Pounce or 0, first, claws, 100 * out / n, fastest)
+		expect.truthy((moves.Pounce or 0) >= 2 and claws >= 2 and first > 3, report)
+		expect.truthy(out / n > 0.45 and fastest > 12, report)
+		return report
+	end)
+
+	-- Somebody at its feet, somebody before it, and somebody who keeps behind it.
+	t.test("Colossus: its foot for whoever is at its feet, its fists for whoever is before it, and time for whoever is behind it", function()
+		local rows = {}
+		for _, case in { { gap = 3.4, turn = 0 }, { gap = 6.8, turn = 0 }, { gap = 5, turn = 1.9 } } do
+			local folder = Instance.new("Folder")
+			folder.Parent = workspace
+			local arena: any = Arena.new(folder, {})
+			local clock, row = 0, { Stomp = 0, fists = 0, behind = 0, n = 0 }
+			local director: any = Director.new(arena, { seed = 4, visible = function() return true end, onRequest = function(_, intent, ok)
+				if ok and intent.kind == "Attack" then row[if intent.move == "Stomp" then "Stomp" else "fists"] += 1 end
+			end })
+			local foe = director:add({ kind = "Colossus", frame = CFrame.identity })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.new(0, 0, -case.gap), weapon = "Longsword" })
+			local angle = 0
+			target.character.drive = function(dt)
+				angle += case.turn * dt
+				local middle = foe.fighter.character.now.frame.Position * FLAT
+				return CFrame.lookAt(middle + Vector3.new(math.sin(angle), 0, -math.cos(angle)) * case.gap, middle)
+			end
+			while clock < 24 do
+				clock += 1 / 60
+				director:step(1 / 60)
+				arena:step(1 / 60)
+				row.n += 1
+				row.behind += if foe.brain.heading:Dot(towards(foe.fighter, target)) < 0.3 then 1 else 0
+			end
+			table.insert(rows, row)
+			director:clear(); arena:clear(); folder:Destroy()
+		end
+		local feet, before, round = rows[1], rows[2], rows[3]
+		local report = string.format("at its feet %d Stomps and %d fists, before it %d and %d, running round it %d and %d, and %.0f%% of the time out of its sight",
+			feet.Stomp, feet.fists, before.Stomp, before.fists, round.Stomp, round.fists, 100 * round.behind / round.n)
+		expect.truthy(feet.Stomp > feet.fists and before.fists >= 3 and before.fists >= before.Stomp and round.behind / round.n > 0.4, report)
+		return report
+	end)
+
 	for _, kind in { "Gladiator", "Raider" } do
 		t.test(`{kind}: takes the measure of a newcomer from a few steps away, and does not strike out of a run`, function()
 			local soonest, fastest, struck, guarded = math.huge, 0, 0, 0

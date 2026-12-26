@@ -128,8 +128,13 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	if turn and Offence.rush(self, view, now) then
 		return
 	end
+	local gathers = turn and Offence.gathers(self, view, now)
+	turn = turn and not gathers
 	Offence.intend(self, view, turn, now)
 	local wanted = Footwork.wanted(self, view, turn, now)
+	if gathers then
+		wanted = (self.archetype.rush :: any).near + 2
+	end
 	if not (punishing and turn) and Defence.ward(self, view, now) then
 		self.state = "Guard"
 		return
@@ -138,7 +143,7 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 		if Offence.strike(self, view, punishing, now) then
 			return
 		end
-	elseif not turn then
+	elseif not turn and not gathers then
 		self.io.release(true)
 	end
 	Footwork.place(self, view, wanted, turn, punishing, now)
