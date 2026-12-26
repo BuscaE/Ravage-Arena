@@ -20,7 +20,7 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Chop", -0.3, 20, 2.8, 4.6, 6), -- an arm, or a deep cut
 		strike("Chop", -0.1, -20, 3.8, 6.2, 2), -- the other arm of whoever comes
 		strike("Backslash", -0.2, -20, 5.8, 6.7, 2), -- an arm
-		strike("Slash", -0.2, 0, 2.6, 3.4, 3), -- an arm, chest to chest: quick enough for an answer
+		strike("Slash", -0.2, 0, 2.4, 3.2, 3), -- an arm, chest to chest: quick enough for an answer
 		strike("Slash", -0.4, 0, 6.2, 7, 3), -- an arm, or a cut
 		strike("Slash", -0.2, 20, 6.7, 7.4, 3), -- an arm
 		strike("Backslash", -0.2, 20, 6.3, 7.2, 2), -- an arm
@@ -70,16 +70,16 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Cross", -0.2, 0, 3, 4.4, 2, true),
 		strike("Dart", -0.4, 0, 3.6, 5.4, 2, true),
 	},
-	Spear = { -- nothing nearer than its head
-		strike("Thrust", -0.6, 0, 4.6, 6.8, 3), -- a leg
-		strike("Thrust", -0.4, 0, 5.6, 6.8, 2), -- a leg, sometimes the hand before it
-		strike("Thrust", -0.2, 0, 5.2, 7.2, 3), -- a hole in the trunk
-		strike("Thrust", -0.2, 20, 3.8, 4.4, 1), -- an arm
-		strike("Sweep", -0.6, 0, 5.6, 7.4, 2), -- a leg
-		strike("Sweep", -0.2, 20, 7.2, 8, 2), -- an arm
-		strike("Sweep", -0.2, 0, 5.6, 6.2, 1), -- the other arm
-		strike("Sweep", -0.4, 10, 6.2, 6.8, 2, true),
-		strike("Thrust", 0, 0, 7, 7.6, 1, true),
+	Spear = { -- the point wounds, the sweep takes a limb or kills; nothing nearer than its head
+		strike("Thrust", -0.2, 0, 4.6, 7.8, 5), -- a hole in the trunk
+		strike("Thrust", -0.6, 0, 4.2, 6.4, 4), -- a leg
+		strike("Thrust", -0.2, 20, 2.8, 3.6, 1), -- an arm
+		strike("Sweep", -0.2, -35, 6.2, 7.4, 3), -- an arm
+		strike("Sweep", -0.2, -20, 3.8, 4.4, 2), -- the other arm
+		strike("Sweep", -0.6, 0, 4.4, 6.2, 2), -- a leg
+		strike("Sweep", -0.2, 0, 5, 5.6, 2, true),
+		strike("Sweep", -0.4, 20, 5, 5.6, 2, true),
+		strike("Thrust", -0.2, 0, 5.6, 6.8, 1, true), -- into a hole that is there
 	},
 	-- Whatever these touch they crush. Which one comes tells where one stands: the arm goes all the way round, the fists come
 	-- down in front.
@@ -88,14 +88,14 @@ local Strikes: { [string]: { Strike } } = {
 		{ move = "Maul", pitch = -0.4, yaw = 0, near = 3.4, far = 7.2, weight = 1, beside = true },
 	},
 	Cleaver = { -- between the two rims everything it meets is cut in half
-		strike("Execute", -0.2, 20, 3.2, 5, 3), -- an arm
-		strike("Reap", -0.6, 35, 7.4, 8, 2), -- a leg, with the far end
-		strike("Reap", -0.2, 35, 8, 8.6, 2), -- an arm
-		strike("Cleave", -0.6, -10, 7.4, 8.6, 2), -- a leg
-		strike("Cleave", -0.6, -20, 3.2, 4.2, 1), -- a leg, from close up
-		strike("Execute", -0.1, 0, 4.6, 7.8, 3, true),
-		strike("Reap", -0.2, 0, 4.6, 7.4, 2, true),
-		strike("Cleave", -0.3, 0, 4.6, 7.4, 2, true),
+		strike("Execute", -0.6, 20, 3.2, 5.6, 4), -- an arm
+		strike("Execute", -0.6, -20, 3.2, 7.4, 4), -- a leg
+		strike("Cleave", -0.6, -35, 3.8, 4.6, 2), -- a leg, from close up
+		strike("Cleave", -0.2, 20, 3.2, 4.4, 2), -- an arm, from close up
+		strike("Reap", -0.4, 0, 7.4, 8, 2), -- an arm, with the far end
+		strike("Execute", -0.2, 0, 4, 6.2, 3, true),
+		strike("Reap", -0.2, 0, 3.8, 6.4, 3, true),
+		strike("Cleave", -0.2, 0, 5.2, 7.2, 2, true),
 	},
 }
 

@@ -204,8 +204,8 @@ return function(t)
 				return string.format(
 					"first attack %.1f s, %.1f attacks/min (swinging %.0f%% of the time), %.0f%% of swings at it blocked (%d/%d), %.2f hits per attack, kills %d/%d, dies %d/%d, mean %.1f s, requests %.2f/s refused %d [%s], think %.3f ms, director step %.3f ms",
 					first / engaged, perMinute, 100 * share, 100 * total.blocked / math.max(total.swingsAt, 1), total.blocked, total.swingsAt,
-					total.hits / math.max(total.attacks, 1), wins, SEEDS, deaths, SEEDS, total.time / SEEDS,
-					total.requests / total.time, total.refused, table.concat(why, " "), think / SEEDS, step / SEEDS)
+					total.hits / math.max(total.attacks, 1), wins, seeds, deaths, seeds, total.time / seeds,
+					total.requests / total.time, total.refused, table.concat(why, " "), think / seeds, step / seeds)
 			end)
 		end
 	end
