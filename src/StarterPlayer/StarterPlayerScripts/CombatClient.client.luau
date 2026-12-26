@@ -171,6 +171,16 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
+-- Tells the server once that a new own body is in sight: opponents wait for that.
+local seen = 0
+local function tellSeen(camera: Camera?)
+	local own = world.fighters[world.yourId]
+	if own and own.id ~= seen and own.view and own.alive and camera and game:IsLoaded() then
+		seen = own.id
+		helloRemote:FireServer(Protocol.encodeSeen(own.id))
+	end
+end
+
 local level, tilted = CFrame.identity, CFrame.identity
 
 -- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
@@ -211,6 +221,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		world:moveOwn(frame, dt, air)
 	end
 	world:render(now)
+	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
 	waves:frame(now)
 	if hud then

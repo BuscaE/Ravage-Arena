@@ -154,6 +154,51 @@ return function(t)
 		expect.truthy(Places.choose(places, {}, {}, true), "somewhere, if there is no gate for it")
 	end)
 
+	t.test("places: with the arena's own circles nobody enters within 25 studs of an enemy, wherever those stand", function()
+		-- as CombatServer sets them up: players on 30 studs, opponents on 24
+		local players, opponents = Places.ring(CFrame.new(), 30, 12), Places.ring(CFrame.new(), 24, 8, 0.4)
+		local random, nearest = Random.new(5), math.huge
+		local function anywhere() return Vector3.new(random:NextNumber(-30, 30), 0, random:NextNumber(-30, 30)) end
+		for _ = 1, 400 do
+			local enemy = anywhere()
+			nearest = math.min(nearest, (Places.choose(players, { enemy }, {}).Position - enemy).Magnitude, (Places.choose(opponents, { enemy }, {}).Position - enemy).Magnitude)
+		end
+		expect.truthy(nearest >= 24, `{nearest} studs`)
+		-- a whole wave stands together where the fight is
+		local worst = math.huge
+		for _ = 1, 200 do
+			local middle, group = anywhere(), {}
+			for i = 1, 5 do group[i] = middle + Vector3.new(random:NextNumber(-8, 8), 0, random:NextNumber(-8, 8)) end
+			local at = Places.choose(players, group, {}).Position
+			for _, one in group do worst = math.min(worst, (at - one).Magnitude) end
+		end
+		return string.format("one enemy: never nearer than %.1f studs; five together: %.1f", nearest, worst)
+	end)
+
+	t.test("binding: opponents leave a player alone until the body has been seen for three seconds, or strikes", function()
+		local PlayerBinding = require(Lab.Net.PlayerBinding)
+		local player, other = { Name = "A" }, { Name = "B" }
+		local binding = PlayerBinding.new({})
+		local function body(who, id, bornAt)
+			local b = { player = who, fighter = { id = id, status = { alive = true } }, bornAt = bornAt, awakeAt = nil, known = false }
+			binding.bound[who], binding.byId[id] = b, b
+			return b.fighter
+		end
+		local now = os.clock()
+		local f = body(player, 1, now)
+		expect.equal(binding:awake(f, now + 10), false, "its client is still loading")
+		expect.equal(select(1, binding:count()), 0, "and no wave begins")
+		binding:seen(player, 7, now + 4); expect.equal(binding:awake(f, now + 8), false, "that was another body")
+		binding:seen(player, 1, now + 4)
+		expect.equal(binding:awake(f, now + 4 + PlayerBinding.GRACE - 0.1), false); expect.equal(binding:awake(f, now + 4 + PlayerBinding.GRACE), true)
+		binding:seen(player, 1, now + 6); expect.equal(binding:awake(f, now + 7.1), true, "saying it again does not help")
+		local all, alive = binding:count(); expect.equal(all, 1); expect.equal(alive, 1)
+		local g = body(other, 2, now)
+		binding:seen(other, 2, now); binding:struck(other, now + 0.5); expect.equal(binding:awake(g, now + 0.5), true, "who strikes is in the fight")
+		local mute = body(other, 3, now); expect.equal(binding:awake(mute, now + PlayerBinding.UNSEEN), true, "a client that never says so gains nothing")
+		expect.equal(binding:awake({ id = 99 }, now), false, "nobody's body")
+	end)
+
 	t.test("encounters: a real wave in a real arena, from the first step to a clean floor", function()
 		local Arena = require(Lab.Arena)
 		local Director = require(Lab.AI.Director)

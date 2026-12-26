@@ -316,6 +316,21 @@ function Protocol.decodeHello(value: unknown): number?
 	return buffer.readu8(value, 1)
 end
 
+-- "This body is on my screen now": told once for each body a player gets. Goes the way of the hello.
+function Protocol.encodeSeen(id: number): buffer
+	local b = buffer.create(3)
+	buffer.writeu8(b, 0, 2)
+	buffer.writeu16(b, 1, id)
+	return b
+end
+
+function Protocol.decodeSeen(value: unknown): number?
+	if type(value) ~= "buffer" or buffer.len(value) ~= 3 or buffer.readu8(value, 0) ~= 2 then
+		return nil
+	end
+	return buffer.readu16(value, 1)
+end
+
 -- Motion -------------------------------------------------------------------------------------------------------
 local function writeMotion(w: Writer, m: Motion)
 	u16(w, m.id)

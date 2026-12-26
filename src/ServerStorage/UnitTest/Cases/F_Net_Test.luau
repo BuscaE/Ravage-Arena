@@ -197,7 +197,7 @@ return function(t)
 	end)
 
 	t.test("protocol: malformed input decodes to nil and never errors", function()
-		local decoders = { Protocol.decode, Protocol.decodeIntent, Protocol.decodeMotion, Protocol.decodeHello }
+		local decoders = { Protocol.decode, Protocol.decodeIntent, Protocol.decodeMotion, Protocol.decodeHello, Protocol.decodeSeen }
 		for _, decode in decoders do
 			for _, value in { nil, 0, "text", {}, true, buffer.create(0), buffer.create(3), buffer.create(2000) } :: { any } do
 				expect.equal(decode(value), nil, "junk")

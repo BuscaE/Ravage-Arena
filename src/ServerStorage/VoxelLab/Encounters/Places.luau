@@ -7,7 +7,7 @@ Places.OPPONENT, Places.PLAYER = "OpponentSpawn", "PlayerSpawn" -- CollectionSer
 Places.LARGE = "Large" -- attribute of an OpponentSpawn: a monster fits through
 
 local FLAT = Vector3.new(1, 0, 1)
-local FAR = 30 -- studs from a player beyond which farther is no better: the fight should come to them
+local FAR = 30 -- studs beyond which farther is no better: the fight should come to them. Never less than 25 where there is a choice
 local ROOM = 6 -- studs to somebody who has just entered
 
 export type Place = { frame: CFrame, large: boolean }

@@ -23,6 +23,8 @@ PlayerBinding.HEARD = 0.25 -- seconds after which a client has surely heard that
 PlayerBinding.ROOT_SIZE = Vector3.new(2, 2, 1)
 PlayerBinding.CAPSULE_GROUP = "Capsule"
 PlayerBinding.VOXEL_GROUP = "Voxel" -- World puts every voxel part, fragment and dropped weapon in it
+PlayerBinding.GRACE = 3 -- seconds after a player first sees the own body in which no opponent goes for it
+PlayerBinding.UNSEEN = 20 -- seconds after which it is fair game although its client has never said that it sees it
 local PING_SAMPLES = 9
 
 export type Options = {
@@ -38,6 +40,8 @@ type Bound = {
 	player: Player, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
 	pings: { number }, rtt: number, fellAt: number?,
 	voxels: number, -- of the whole body
+	bornAt: number, awakeAt: number?, -- when it was put in, and from when on opponents may go for it
+	known: boolean, -- this player's client has shown a body before
 }
 type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
 export type PlayerBinding = typeof(setmetatable({} :: Fields, PlayerBinding))
@@ -169,6 +173,7 @@ local function spawnFighter(self: PlayerBinding, b: Bound)
 
 	local guard = MovementGuard.new(root.Position, os.clock())
 	b.model, b.humanoid, b.guard = model, humanoid, guard
+	b.bornAt, b.awakeAt = os.clock(), nil
 	embody(self, b, root, guard, frame, self.options.loadout[1])
 end
 
@@ -219,11 +224,34 @@ function PlayerBinding.mend(self: PlayerBinding)
 	end
 end
 
--- Players in the game, and how many of them stand.
+-- The player's client shows this body.
+function PlayerBinding.seen(self: PlayerBinding, player: Player, id: number, now: number)
+	local b = self.bound[player]
+	if b and b.fighter and b.fighter.id == id then
+		b.known = true
+		b.awakeAt = b.awakeAt or now + PlayerBinding.GRACE
+	end
+end
+
+-- Who strikes needs no protection any more.
+function PlayerBinding.struck(self: PlayerBinding, player: Player, now: number)
+	local b = self.bound[player]
+	if b then
+		b.awakeAt = math.min(b.awakeAt or now, now)
+	end
+end
+
+-- Whether this is the body of a player and opponents may go for it.
+function PlayerBinding.awake(self: PlayerBinding, fighter: any, now: number): boolean
+	local b = self.byId[fighter.id]
+	return b ~= nil and now >= (b.awakeAt or b.bornAt + PlayerBinding.UNSEEN)
+end
+
+-- Players in the game, and how many of them stand. Whose client is still loading is not in it yet.
 function PlayerBinding.count(self: PlayerBinding): (number, number)
 	local all, alive = 0, 0
 	for _, b in self.bound do
-		if b.fighter then
+		if b.fighter and (b.known or self:awake(b.fighter, os.clock())) then
 			all += 1
 			alive += if b.fighter.status.alive then 1 else 0
 		end
@@ -235,7 +263,7 @@ function PlayerBinding.add(self: PlayerBinding, player: Player)
 	if self.bound[player] then
 		return
 	end
-	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0 }
+	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false }
 	self.bound[player] = b
 	local function connected()
 		if self.bound[player] == b and not b.fighter then

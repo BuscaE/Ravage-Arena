@@ -144,7 +144,7 @@ end
 binding = PlayerBinding.new({
 	arena = arena, replicator = replicator, kit = "Player", loadout = LOADOUT, groundAt = groundAt,
 	spawnFrame = function()
-		return Places.choose(placesOf(Places.PLAYER, 14, 6, 0), standing(isOpponent), standing(isPlayer))
+		return Places.choose(placesOf(Places.PLAYER, 30, 12, 0), standing(isOpponent), standing(isPlayer))
 	end,
 	returns = function(fallen: number): boolean
 		return if encounters then encounters:returns(fallen) else fallen >= PlayerBinding.RESPAWN
@@ -181,7 +181,9 @@ if RunService:IsStudio() then
 	local args: any = (game:GetService("StudioTestService") :: any):GetTestArgs()
 	testing = type(args) == "table" and args.combat ~= nil and not args.opponents
 end
-local director = Director.new(arena, { isTarget = isPlayer })
+local director = Director.new(arena, { isTarget = function(f: any): boolean
+	return binding:awake(f, os.clock())
+end })
 type Dummy = { fighter: any, make: () -> any, respawnAt: number? }
 local dummies: { Dummy } = {}
 local walked, waited = 0, 0
@@ -296,6 +298,9 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 		return
 	end
 	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	if ok and intent.kind == "Attack" then
+		binding:struck(player, os.clock())
+	end
 	-- Only what a client shows before it is told needs a no.
 	if not ok and (intent.kind == "Attack" or intent.kind == "Roll") then
 		replicator:refused(player, intent.seq, why or "")
@@ -304,6 +309,10 @@ end)
 helloRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if Protocol.decodeHello(payload) == Protocol.VERSION then
 		replicator:ready(player)
+	end
+	local id = Protocol.decodeSeen(payload)
+	if id then
+		binding:seen(player, id, os.clock())
 	end
 end)
 Players.PlayerRemoving:Connect(function(player)
