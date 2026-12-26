@@ -171,6 +171,12 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
+-- How the game stands, as the server last said.
+local course = HudModel.course(net:GetAttributes())
+net.AttributeChanged:Connect(function()
+	course = HudModel.course(net:GetAttributes())
+end)
+
 -- Tells the server once that a new own body is in sight: opponents wait for that.
 local seen = 0
 local function tellSeen(camera: Camera?)
@@ -237,7 +243,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	if hud then
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
-			loadout = loadout, weapons = Weapons.all, now = now, course = HudModel.course(net:GetAttributes()),
+			loadout = loadout, weapons = Weapons.all, now = now, course = course,
 		}, dt)
 	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
