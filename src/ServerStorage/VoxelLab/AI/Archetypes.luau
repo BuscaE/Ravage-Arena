@@ -59,7 +59,7 @@ local Archetypes: { [string]: Archetype } = {
 		insight = 0.35, rage = 0.1,
 		temper = {
 			bold = 1, aggression = 0.25, cooldown = { 2.6, 4.2 }, patience = 3.5, greet = { 1.8, 2.8 }, charge = 0, meet = 0.05, punish = 0.15, chain = 0.4,
-			feint = 0.05, heavy = 0.03, mistake = 0.4, kick = 0.2, guard = 0.4, ward = 0.45, brace = 0.2, backstep = 0.1, roll = 0.08, wary = 0.2, leave = 0.3,
+			feint = 0.05, heavy = 0.03, mistake = 0.2, kick = 0.2, guard = 0.4, ward = 0.45, brace = 0.2, backstep = 0.1, roll = 0.08, wary = 0.2, leave = 0.3,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.6, yield = 0.7, walk = 0.85, circle = 0.5, probe = 0.4,
 		},
 		strikes = Strikes, respite = { 3, 4.5 },

@@ -190,7 +190,7 @@ export type Group = {
 }
 
 -- Several opponents against one stand-in. sparring: bodies that cannot be cut.
-function Bouts.group(o: { kinds: { string }, style: string, skill: string?, seed: number, seconds: number?, sparring: boolean?, each: ((clock: number, opponents: { any }, person: any) -> ())? }): Group
+function Bouts.group(o: { kinds: { string }, style: string, skill: string?, seed: number, seconds: number?, sparring: boolean?, each: ((clock: number, opponents: { any }, person: any, director: any) -> ())? }): Group
 	local arena: any = Arena.new(folder(), { hidden = folder() })
 	local director: any = Director.new(arena, { seed = o.seed, visible = function() return true end })
 	local opponents = {}
@@ -261,7 +261,7 @@ function Bouts.group(o: { kinds: { string }, style: string, skill: string?, seed
 		arena:step(DT)
 		r.time += DT
 		if o.each then
-			o.each(r.time, opponents, person)
+			o.each(r.time, opponents, person, director)
 		end
 	end
 	for _, foe in opponents do r.left += if foe.fighter and foe.fighter.status.alive then 1 else 0 end

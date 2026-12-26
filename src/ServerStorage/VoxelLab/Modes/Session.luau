@@ -13,6 +13,7 @@ export type Someone = {
 	id: number, name: string, -- UserId, DisplayName
 	loaded: boolean, -- its game has loaded and answers
 	fighter: number, alive: boolean, -- 0, false: no body
+	whole: number, -- share of the body that is left
 }
 export type Io = {
 	now: () -> number, -- server time
@@ -24,8 +25,8 @@ export type Io = {
 	arena: () -> (string, string), -- titles of the arena that stands and of its layout
 	course: (match: SessionModel.Match, io: Course.Io) -> Course.Course,
 	clean: () -> (), -- the match is over, and what it has left goes
-	-- Writes down how far somebody got, once, when the match ends for them. Returns their best wave and whether this is it.
-	record: ((match: SessionModel.Match, entry: Tally.Entry, wave: number) -> (number, boolean))?,
+	-- Writes down what somebody has done, once, when the match ends for them. Returns their best wave and whether this is it.
+	record: ((match: SessionModel.Match, entry: Tally.Entry, wave: number, won: boolean) -> (number, boolean))?,
 	warn: ((text: string) -> ())?,
 }
 type Seat = { role: SessionModel.Role, ready: boolean, vote: string, since: number, again: boolean }
@@ -33,7 +34,7 @@ type Fields = {
 	io: Io, auto: SessionModel.Ask?, stage: SessionModel.Stage, ends: number, since: number,
 	people: { Someone }, seats: { [number]: Seat }, joined: number, -- counts who joins, for the order
 	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, tally: Tally.Tally,
-	done: { [number]: { best: number, record: boolean } }, -- for whom the match has ended
+	done: { [number]: { best: number, record: boolean, wave: number } }, -- for whom the match has ended
 	results: SessionModel.Results?, dirty: boolean, nextTell: number,
 }
 
@@ -179,7 +180,7 @@ local function begin(self: Session)
 			local out: { Course.Player } = {}
 			for _, p in self.people do
 				if self.seats[p.id].role == "In" then
-					table.insert(out, { id = p.id, alive = p.alive, fighter = p.fighter })
+					table.insert(out, { id = p.id, alive = p.alive, fighter = p.fighter, whole = p.whole })
 				end
 			end
 			return out
@@ -216,23 +217,24 @@ end
 
 -- Match --------------------------------------------------------------------------------------------------------------
 -- The match is over for this one.
-local function finish(self: Session, id: number)
+local function finish(self: Session, id: number, won: boolean)
 	local match, entry, course = self.match, self.tally.entries[id], self.course
 	if match and entry and course and not self.done[id] then
 		local best, record = 0, false
 		if self.io.record then
-			best, record = self.io.record(match, entry, course.state.wave)
+			best, record = self.io.record(match, entry, course.state.counts or course.state.wave, won)
 		end
-		self.done[id] = { best = best, record = record }
+		self.done[id] = { best = best, record = record, wave = course.state.wave }
 	end
 end
 
 local function linesOf(self: Session, winner: number): { SessionModel.Line }
 	local lines: { SessionModel.Line } = {}
 	for _, id in self.tally.order do
-		local e, d = self.tally.entries[id], self.done[id] or { best = 0, record = false }
+		local e, d = self.tally.entries[id], self.done[id] or { best = 0, record = false, wave = 0 }
 		table.insert(lines, {
 			id = id, name = e.name, kills = e.kills, monsters = e.monsters, helped = e.helped, falls = e.falls, rounds = e.rounds, best = d.best, record = d.record,
+			limbs = e.limbs, parries = e.parries, wave = d.wave,
 		})
 	end
 	table.sort(lines, function(a: SessionModel.Line, b: SessionModel.Line): boolean
@@ -252,7 +254,7 @@ end
 
 local function toResults(self: Session, outcome: Course.Outcome)
 	for _, id in self.tally.order do
-		finish(self, id)
+		finish(self, id, id == outcome.winner)
 	end
 	self.results = {
 		why = outcome.why, wave = outcome.wave, winner = outcome.winner, seconds = self.io.now() - self.since, lines = linesOf(self, outcome.winner),
@@ -325,7 +327,7 @@ end
 local function leave(self: Session, id: number)
 	local was = self.seats[id]
 	if was and was.role == "In" and self.stage == "Match" then
-		finish(self, id)
+		finish(self, id, false)
 	end
 	local course = self.course
 	if self.seats[id] then
@@ -420,6 +422,15 @@ local function automatic(self: Session, ask: SessionModel.Ask)
 	end
 end
 
+-- The server closes: what has been done so far counts.
+function Session.close(self: Session)
+	if self.stage == "Match" then
+		for _, id in self.tally.order do
+			finish(self, id, false)
+		end
+	end
+end
+
 -- Once per frame.
 function Session.step(self: Session, dt: number)
 	local now = self.io.now()
@@ -488,6 +499,16 @@ function Session.body(self: Session, id: number): boolean
 	return self.stage == "Hall" or self.stage == "Gather" or s.role == "In"
 end
 
+-- The how manieth of those who take part this one is.
+function Session.seat(self: Session, id: number): number?
+	for i, p in those(self, "In") do
+		if p.id == id then
+			return i
+		end
+	end
+	return nil
+end
+
 -- Whether somebody stands up again who fell so many seconds ago.
 function Session.returns(self: Session, id: number, fallen: number): boolean
 	if self.stage == "Match" then
@@ -496,12 +517,15 @@ function Session.returns(self: Session, id: number, fallen: number): boolean
 	return (self.stage == "Hall" or self.stage == "Gather") and fallen >= RETURN
 end
 
--- Side and safety of a body (Arena.spares). Outside a match nobody can be harmed.
-function Session.stance(self: Session, id: number): (string?, boolean)
+-- Side and safety of a body (Arena.spares), and whether it has to stay where it is (SessionModel.still). Outside a match
+-- nobody can be harmed.
+function Session.stance(self: Session, id: number): (string?, boolean, boolean)
 	if self.stage == "Match" then
-		return (self.course :: Course.Course):stance(id)
+		local course = self.course :: Course.Course
+		local side, safe = course:stance(id)
+		return side, safe, course.state.phase == SessionModel.STILL
 	end
-	return nil, true
+	return nil, true, false
 end
 
 -- This one has struck.
@@ -515,6 +539,16 @@ end
 function Session.wounded(self: Session, body: any, by: number)
 	if self.stage == "Match" then
 		self.tally:wounded(body, by)
+	end
+end
+function Session.maimed(self: Session, by: number, limbs: number)
+	if self.stage == "Match" then
+		self.tally:maimed(by, limbs)
+	end
+end
+function Session.parried(self: Session, by: number)
+	if self.stage == "Match" then
+		self.tally:parried(by)
 	end
 end
 function Session.fell(self: Session, body: any, fall: Course.Fall)

@@ -45,7 +45,7 @@ Grid.UP, Grid.DOWN = 1.5, 2.5 -- studs, as in Legs
 Grid.ROOM = 8 -- studs beyond which room is room enough
 local TIGHT = 0.3 -- studs of its radius that a body may lack: the cells do not lie where the gaps are
 local MAN, GIANT = 7, 17 -- studs of height that have to be free above the ground
-local BRINK = 0.8 -- studs all round a node that have to be ground
+local BRINK = 0.8 -- studs all round a node that have to be ground, and not so much lower that one could not step back up
 local AROUND = { { BRINK, 0 }, { -BRINK, 0 }, { 0, BRINK }, { 0, -BRINK } }
 local STEEP = 0.7 -- Y of the normal of ground that can be stood on
 local SLOPE = 0.8 -- rise of a ramp by which it is not taken for a wall
@@ -55,6 +55,7 @@ local SAME = 3 -- studs between two targets that are the same to whoever is stil
 local FAR = 12 -- nodes ahead on the way that are looked at for a straight line
 local STRAIGHT, SLANT, SNUG, ACTIVE = 10, 14, 6, 70 -- cost of a step, of one along a wall, of one through something dangerous
 local TURNS = { { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 } }
+local EVEN = 0.05 -- studs of rise that are no step
 local BUCKETS = 128 -- more than the dearest step
 
 local function flatAxis(v: Vector3): (number, number)
@@ -159,6 +160,35 @@ local function heights(ground: { Plain }, x: number, z: number): { Layer }
 	return out
 end
 
+-- Can one step from a node to its neighbour, wherever in the cell one crosses? The side of a ramp is a step that grows: low at one end of
+-- the cell, it may be too high at the other.
+local function gentle(floors: { Plain }, self: Grid, n: number, m: number): boolean
+	local dx, dz = self.x[m] - self.x[n], self.z[m] - self.z[n]
+	for side = -1, 1 do
+		local x, z = self.x[n] - dz / 2 * side, self.z[n] + dx / 2 * side
+		local y = self.y[n]
+		for i = 0, 4 do
+			local top: number? = nil
+			for _, h in heights(floors, x + dx * i / 4, z + dz * i / 4) do
+				if h.top < y + MAN then
+					top = h.top
+					break
+				end
+			end
+			if not top then
+				break -- beside the ground; the brink sees to that
+			elseif top > y + Grid.UP then
+				if i == 0 then
+					break -- a wall runs beside them; the room sees to that
+				end
+				return false
+			end
+			y = top
+		end
+	end
+	return true
+end
+
 -- What a wall leaves of the room of every node round it.
 local function press(self: Grid, w: Wall)
 	local CELL, ROOM, UP = Grid.CELL, Grid.ROOM, Grid.UP
@@ -242,7 +272,7 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 		for _, off in AROUND do
 			local held = false
 			for _, h in heights(floors, x + off[1], z + off[2]) do
-				held = held or h.top > y - Grid.DOWN and h.under < y + MAN
+				held = held or h.top >= y - Grid.UP and h.under < y + MAN
 			end
 			self.edge[n] = self.edge[n] or not held
 		end
@@ -265,7 +295,7 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 			end
 			for _, m in self.stack[k * columns + i + 1] do
 				local rise = self.y[m] - self.y[n]
-				if rise <= Grid.UP and rise >= -Grid.DOWN and not self.edge[m] then
+				if rise <= Grid.UP and rise >= -Grid.DOWN and not self.edge[m] and (math.abs(rise) < EVEN or gentle(floors, self, n, m)) then
 					self.to[(n - 1) * 8 + turn] = m
 					self.from[(m - 1) * 8 + (turn + 3) % 8 + 1] = n
 					break
@@ -336,12 +366,27 @@ function Grid.nearest(self: Grid, at: Vector3, body: Body, within: number, set: 
 	return best
 end
 
+local function linked(self: Grid, n: number, m: number): boolean
+	local base = (n - 1) * 8
+	for turn = 1, 8 do
+		if self.to[base + turn] == m then
+			return true
+		end
+	end
+	return false
+end
+
 local function open(self: Grid, x0: number, y: number, z0: number, x1: number, y1: number, z1: number, body: Body): boolean
 	local dx, dz = x1 - x0, z1 - z0
 	local steps = math.ceil(math.sqrt(dx * dx + dz * dz))
 	local room, least = if body.heavy then self.wide else self.room, body.radius - TIGHT
+	local last = below(self, x0, y, z0)
 	for i = 1, steps - 1 do
 		local n = below(self, x0 + dx * i / steps, y, z0 + dz * i / steps)
+		if n and last and n ~= last and math.abs(self.y[n] - self.y[last]) >= EVEN and not linked(self, last, n) then
+			return false -- over the side of a ramp
+		end
+		last = n
 		if not n or self.y[n] < y - Grid.DOWN or self.cost[n] > 0 or self.edge[n] or (room[n] < least and i > body.radius and i < steps - body.radius) then
 			return false
 		end
@@ -355,8 +400,9 @@ function Grid.straight(self: Grid, from: Vector3, to: Vector3, body: Body): bool
 	return open(self, from.X, from.Y, from.Z, to.X, to.Y, to.Z, body)
 end
 
--- Every node that this body can come to from any of these.
-function Grid.reach(self: Grid, starts: { number }, body: Body): ({ [number]: boolean }, number)
+-- Every node that this body can come to from any of these; back: from which it can come to one of these.
+function Grid.reach(self: Grid, starts: { number }, body: Body, back: boolean?): ({ [number]: boolean }, number)
+	local steps = if back then self.from else self.to
 	local seen: { [number]: boolean }, queue: { number } = {}, {}
 	for _, n in starts do
 		if not seen[n] and self:free(n, body) then
@@ -368,7 +414,7 @@ function Grid.reach(self: Grid, starts: { number }, body: Body): ({ [number]: bo
 	while queue[i] do
 		local base = (queue[i] - 1) * 8
 		for turn = 1, 8 do
-			local m = self.to[base + turn]
+			local m = steps[base + turn]
 			if m ~= 0 and not seen[m] and self:free(m, body) then
 				seen[m] = true
 				table.insert(queue, m)
@@ -523,14 +569,19 @@ end
 
 -- The nodes in a box (at: the middle of its lower face), and those less than `more` studs beside it.
 function Grid.inside(self: Grid, at: CFrame, size: Vector3, more: number?): { number }
-	local out = {}
-	local x, z, far = size.X / 2 + (more or 0), size.Z / 2 + (more or 0), size.Magnitude + (more or 0)
-	local p = at.Position
-	for n = 1, self.count do
-		if math.abs(self.x[n] - p.X) < far and math.abs(self.z[n] - p.Z) < far then
-			local q = at:PointToObjectSpace(Vector3.new(self.x[n], self.y[n], self.z[n]))
-			if math.abs(q.X) <= x and math.abs(q.Z) <= z and q.Y <= size.Y and q.Y >= -Grid.DOWN then
-				table.insert(out, n)
+	local out: { number } = {}
+	local x, z, high = size.X / 2 + (more or 0), size.Z / 2 + (more or 0), size.Y
+	local p, r, u, l = at.Position, at.RightVector, at.UpVector, at.LookVector
+	local px, py, pz, rx, ry, rz, ux, uy, uz, lx, ly, lz = p.X, p.Y, p.Z, r.X, r.Y, r.Z, u.X, u.Y, u.Z, l.X, l.Y, l.Z
+	local CELL, far = Grid.CELL, math.sqrt(x * x + z * z) + high
+	for row = math.max(0, (pz - far - self.near) // CELL), math.min(self.rows - 1, (pz + far - self.near) // CELL) do
+		for column = math.max(0, (px - far - self.left) // CELL), math.min(self.columns - 1, (px + far - self.left) // CELL) do
+			for _, n in self.stack[row * self.columns + column + 1] do
+				local dx, dy, dz = self.x[n] - px, self.y[n] - py, self.z[n] - pz
+				local up = dx * ux + dy * uy + dz * uz
+				if up <= high and up >= -Grid.DOWN and math.abs(dx * rx + dy * ry + dz * rz) <= x and math.abs(dx * lx + dy * ly + dz * lz) <= z then
+					table.insert(out, n)
+				end
 			end
 		end
 	end

@@ -235,6 +235,16 @@ return function(t)
 		return string.format("%d instances, at most %.0f ms to build", built, slowest * 1000)
 	end)
 
+	t.test("place: taken down while the next one is played in, it leaves the arena its fighters", function()
+		local folder = Instance.new("Folder")
+		local place = ArenaPlace.build(OLD, CENTER, folder, { light = false })
+		local fighters = { body(CENTER.Position) } -- the arena's own list, and not a copy
+		place:step(DT, fighters)
+		place:clear()
+		expect.equal(#fighters, 1)
+		folder:Destroy()
+	end)
+
 	t.test("place: an entrance that is not in the game is there and stays shut", function()
 		local some = table.clone(OLD)
 		some.entrances, some.closed = { OLD.entrances[2], OLD.entrances[4] }, { OLD.entrances[1], OLD.entrances[3] }
@@ -253,6 +263,23 @@ return function(t)
 	end)
 
 	-- Entrances are for opponents.
+	t.test("place: behind an entrance that stays shut there is a room only if one sees it", function()
+		for name, want in { Colosseum = { Chamber = 4, Cell = 0 }, Underground = { DockRoom = 1, ServiceRoom = 0 } } do
+			local c = table.clone(Configure.of(require(Lab.Arenas[name])))
+			c.closed = table.clone(c.closed)
+			for i = #c.entrances, 2, -1 do table.insert(c.closed, c.entrances[i]) end -- only the first one opens
+			c.entrances = { c.entrances[1] }
+			with(function(place)
+				for room, count in want do
+					local n = 0
+					for _, m in place.model:GetChildren() do if m.Name == room then n += 1 end end
+					expect.equal(n, count, room)
+				end
+				expect.equal(#place.thresholds, #c.closed + 1, "nobody gets in anyway")
+			end, nil, c)
+		end
+	end)
+
 	t.test("fence: it stops the capsule of a player at every threshold and no ray of anybody else; the numbers say the same", function()
 		if not t.here then return "groups are the server's; see Studio" end
 		local PlayerBinding = require(Lab.Net.PlayerBinding)
@@ -333,6 +360,46 @@ return function(t)
 			t.here.look(Instance.new("Folder"))
 			return string.format("stops %.1f studs before the edge", 10 - stood)
 		end, CFrame.new(0, 300, 900), high)
+	end)
+
+	t.test("way: on real legs round the column and up the ramp to who stands on a platform; without the map it does not get there", function()
+		if not t.here then return "see Studio" end
+		local Arena, Legs, Guide = require(Lab.Arena), require(Lab.Legs), require(Lab.Arenas.Guide)
+		local said = {}
+		with(function(place, folder)
+			t.here.look(folder)
+			local function walk(kit, from, to, guided)
+				local bodies = Instance.new("Folder"); bodies.Parent = workspace
+				local arena = Arena.new(bodies, { looseCubes = false })
+				local f = arena:spawn({ kit = Kit.get(kit), frame = place.center * CFrame.new(from), weapon = if kit == "Player" then "Longsword" else nil })
+				local legs = Legs.new(f.character, { exclude = arena.walls, group = arena.group, within = function(at) return place:within(at) end })
+				local guide = Guide.new(function(...) return place:way(...) end)
+				local goal, now, near = place.center:PointToWorldSpace(to), 0, math.huge
+				while now < 25 do
+					local way = (goal - f.character.now.frame.Position) * Vector3.new(1, 0, 1)
+					near = (goal - f.character.now.frame.Position).Magnitude
+					if near < 3 then break end
+					local wish = way.Unit
+					if guided then wish = guide:turn(f, wish, goal, now) end
+					legs:steer(wish, nil, way.Magnitude)
+					arena:step(DT); place:step(DT, arena.fighters)
+					now += DT
+				end
+				arena:clear(); bodies:Destroy()
+				return near, now
+			end
+			local up, below = Vector3.new(-27, 5, 6), Vector3.new(-36, 0, 6)
+			local near, took = walk("Player", below, up, true)
+			expect.truthy(near < 3, `ends {near} studs away`)
+			table.insert(said, string.format("a man from the platform's back up onto it in %.1f s", took))
+			local lost = walk("Player", below, up, false)
+			expect.truthy(lost > 4, "it gets there without the map: the test proves nothing")
+			near, took = walk("Player", place.configuration.starts[1].Position, Vector3.new(26, 5, -4), true)
+			expect.truthy(near < 3, `ends {near} studs away`)
+			table.insert(said, string.format("across the arena onto the other one in %.1f s", took))
+			t.here.look(Instance.new("Folder"))
+		end, CFrame.new(0, 300, 900) * CFrame.Angles(0, 0.7, 0), Configure.of(Colosseum, "FallenArena"))
+		return table.concat(said, "; ")
 	end)
 
 	t.test("ground: a ledge is a step or a wall, whatever its height: nobody ends up inside it", function()
@@ -479,6 +546,62 @@ return function(t)
 		expect.equal(GateMotion.height(true, 0), 0); expect.near(before, GateMotion.LIFT, 1e-6)
 		expect.equal(GateMotion.height(false, 0), GateMotion.LIFT); expect.equal(GateMotion.height(false, 99), 0)
 		expect.truthy(GateMotion.height(true, GateMotion.PASS) >= 10, "a man in a helmet passes when bodies do")
+	end)
+
+	t.test("way: opponents of every build get at a player on a platform, with the ramp on its far side", function()
+		if not t.here then return "see Studio" end
+		local Arena, Guide, Director = require(Lab.Arena), require(Lab.Arenas.Guide), require(Lab.AI.Director)
+		local said = {}
+		with(function(place, folder)
+			t.here.look(folder)
+			for _, kind in { "Gladiator", "Assassin", "Ravager" } do
+				local bodies = Instance.new("Folder"); bodies.Parent = workspace
+				local arena = Arena.new(bodies, { looseCubes = false })
+				table.insert(arena.walls, place.loose)
+				local up = place.center:PointToWorldSpace(Vector3.new(27, 5, -6))
+				local player = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(up), weapon = "Longsword" })
+				local guide = Guide.new(function(...) return place:way(...) end)
+				local director = Director.new(arena, {
+					seed = 1, rouse = true, isTarget = function(f) return f == player end, within = function(at) return place:within(at) end,
+					guide = function(...) return guide:turn(...) end,
+				})
+				local from = place.center * CFrame.new(38, 0, -6) -- behind the platform, 11 studs from the player and 5 below
+				local foe = director:add({ kind = kind, frame = from }).fighter
+				local now, near = 0, math.huge
+				while now < 25 and near > 6 and player.status.alive do
+					director:step(DT); arena:step(DT); place:step(DT, arena.fighters)
+					now += DT
+					local away = foe.character.now.frame.Position - player.character.now.frame.Position
+					near = if math.abs(away.Y) < 1.5 then math.min(near, (away * Vector3.new(1, 0, 1)).Magnitude) else near
+				end
+				table.insert(said, string.format("%s %.1f s", kind, now))
+				expect.truthy(near <= 6 or not player.status.alive, `the {kind} is at {place.center:PointToObjectSpace(foe.character.now.frame.Position)} after {now} s`)
+				director:clear(); arena:clear(); bodies:Destroy()
+			end
+			t.here.look(Instance.new("Folder"))
+		end, CFrame.new(0, 300, 900) * CFrame.Angles(0, 0.7, 0), Configure.of(Colosseum, "FallenArena"))
+		return table.concat(said, ", ")
+	end)
+
+	t.test("way: through where a barricade stood; round a danger; the map of the place is seen from the world", function()
+		with(function(place)
+			local b = place.barricades[1]
+			local before, behind = (b.solid.box.at * CFrame.new(0, 0, -4)).Position, (b.solid.box.at * CFrame.new(0, 0, 4)).Position
+			local flat = Vector3.new(1, 0, 1)
+			before = before * flat + Vector3.yAxis * CENTER.Y; behind = behind * flat + Vector3.yAxis * CENTER.Y
+			expect.truthy(place:way(before, behind, 1.1, false), "straight through a barricade"); expect.equal(place:way(before, behind, 3, true), nil)
+			for _ = 1, 2 do place:struck({ kind = "Wall", point = b.solid.box.at.Position, direction = b.at.LookVector, power = 1 }) end
+			expect.equal(b.model, nil); expect.equal(place:way(before, behind, 1.1, false), nil)
+			place:mend(); place:step(DT, {})
+			expect.truthy(b.model); expect.truthy(place:way(before, behind, 1.1, false), "it stands again")
+			local from, to = (CENTER * CFrame.new(0, 0, 8)).Position, (CENTER * CFrame.new(0, 0, -8)).Position
+			expect.equal(place:way(from, to, 1.1, false), nil)
+			place:danger("One", { { at = CENTER, size = Vector3.new(8, 3, 6) } })
+			local round = place:way(from, to, 1.1, false)
+			expect.truthy(round and math.abs(CENTER:PointToObjectSpace(round).X) > 3, `goes by {round and CENTER:PointToObjectSpace(round)}`)
+			place:danger("One", nil); expect.equal(place:way(from, to, 1.1, false), nil)
+			expect.truthy(place.model:GetAttribute("BuildMs") > 0)
+		end)
 	end)
 
 	t.test("barricade: light blows wear it down, a heavy one breaks it; its splinters go and mend raises it again", function()

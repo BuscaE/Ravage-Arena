@@ -22,7 +22,8 @@ export type Trap = { id: string, kind: string, at: CFrame, size: Vector3, turn: 
 -- Where opponents come in. at: the threshold on the ground, looking into the arena. waiting: where they stand before, seen from it;
 -- large: there is room for a monster. width, height: what fits through.
 -- piece: what is built there; its groups that move (`moves` in its data) are what opens. Shut, one box of width x height x 1.2 stands for them, its middle
--- 1.4 studs behind the threshold. room: the piece behind it, with the same origin. behind: what is free there: width, height,
+-- 1.4 studs behind the threshold. room: the piece behind it, with the same origin; where the entrance stays shut and is not made of
+-- bars (a group Grille), nobody sees it and it is left out. behind: what is free there: width, height,
 -- and studs from the threshold to the back wall; it does not shut while somebody is in it. Entrances are for opponents only: across
 -- every threshold stands an unseen fence that stops players and nothing else (ArenaPlace), so nobody has to draw it.
 export type Entrance = {
@@ -32,7 +33,7 @@ export type Entrance = {
 }
 
 -- One choice of traps for a layout. of: those that may be active. least, most: how many of them are taken. danger: 0..1, how much
--- it asks of a player with all of them.
+-- it asks of a player with `most` of them; with fewer it is less in proportion.
 export type TrapSet = { name: string, of: { Trap }, least: number, most: number, danger: number }
 
 -- Made by hand and tried out.
@@ -65,8 +66,9 @@ export type Configuration = {
 	starts: { CFrame }, duel: { CFrame }?, within: { Vector3 }, edge: Edge,
 }
 
--- What is asked of the choice. largest: radius (Kit.radius) of the largest body that has to get about.
-export type Wish = { danger: number, entrances: number, largest: number, duel: boolean? }
+-- What is asked of the choice. danger: at most so much. entrances: so many or more, if the layout has them. largest: radius (Kit.radius)
+-- of the largest body that has to get about. duel: fair for two. layout: only this one, to try it out.
+export type Wish = { danger: number, entrances: number, largest: number, duel: boolean?, layout: string? }
 
 -- What was played lately, newest last.
 export type Played = { arena: string, layout: string, trapSet: string, entrances: { string } }

@@ -272,7 +272,7 @@ roblox.implementMethod("Model", "ScaleTo", function() end)
 roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
 roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 
-local game_ = setmetatable({ IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
+local game_ = setmetatable({ BindToClose = function() end, IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
 
 local Random_ = {}
@@ -288,9 +288,16 @@ function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next()
 
 local debug_ = setmetatable({ profilebegin = function() end, profileend = function() end }, { __index = debug })
 local virtual = false -- while the server script runs (t.here.serve): os.clock is the simulation's too
-local os_ = setmetatable({ clock = function() return if virtual then clock else os.clock() end }, { __index = os })
+local spawned = setmetatable({}, { __mode = "k" }) :: any -- threads of the server script -> seconds of work they have done
+local WORK = 0.001 -- what a spawned thread has done between two looks at the clock, so that work with a budget is spread over frames as in the engine
+local os_ = setmetatable({ clock = function()
+	if not virtual then return os.clock() end
+	local co = coroutine.running()
+	if spawned[co] then spawned[co] += WORK end
+	return clock + (spawned[co] or 0)
+end }, { __index = os })
 -- While the server script runs, a thread that waits does so in the simulation's time, and G.step wakes it.
-local sleepers: { { at: number, thread: thread } }, spawned = {}, setmetatable({}, { __mode = "k" }) :: any
+local sleepers: { { at: number, thread: thread } } = {}
 local function resume(co: thread, ...)
 	local ok, why = coroutine.resume(co, ...)
 	if not ok then error(debug.traceback(co, tostring(why)), 0) end
@@ -305,7 +312,7 @@ local task_ = {
 	spawn = function(fn, ...)
 		if not virtual or type(fn) ~= "function" then return taskLib.spawn(fn, ...) end
 		local co = coroutine.create(fn)
-		spawned[co] = true
+		spawned[co] = 0
 		resume(co, ...)
 		return co
 	end,

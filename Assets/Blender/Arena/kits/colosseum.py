@@ -1,11 +1,13 @@
 """The Colosseum: warm stone held together by cold iron."""
+import math
+
 from .kit import FRONT, SPIKE, Piece, axes, turn, v
 
 STONE, PALE, DARK, SHADE = (190, 162, 124), (212, 186, 146), (142, 118, 92), (52, 44, 46)
 FACE = (170, 143, 110)  # the lower wall, behind the bodies: quieter than what lies above it
 BASALT, ASH, SOOT = (108, 101, 101), (148, 138, 130), (76, 70, 73)  # the pillars: darker than sand and wall, to be found at a glance
 IRON, EDGE = (66, 72, 88), (116, 124, 142)
-WOOD, SPLIT, ROPE = (104, 70, 46), (142, 102, 66), (158, 142, 112)
+WOOD, SPLIT = (104, 70, 46), (142, 102, 66)
 DRUM, PLATE, NIGHT = (134, 126, 120), (86, 82, 86), (34, 29, 32)  # every second drum of a column; iron let into the ground; rooms behind doors
 CLOTH, FOLD, IVORY = (132, 30, 36), (96, 22, 30), (228, 214, 182)
 COAL, EMBER, FLAME = (40, 34, 36), (255, 190, 84), (255, 222, 138)  # golden: orange is the colour of wounds, and only theirs
@@ -35,11 +37,52 @@ def wall():
     p.box("Plinth", (20, 2.6, 1), (0, 0, -0.3), DARK, solid=True)
     p.box("Ledge", (20, 1.2, 7), (0, 14, 2.6), PALE, solid=True)
     p.box("Band", (20, 0.7, 0.4), (0, 11.8, -0.1), IRON, "Metal")
-    # A few stones stand out of the face; enough to give it a scale, too few to flicker.
-    for k, (x, y, w, c) in enumerate(((-5.4, 8.6, 3.4, PALE), (3.6, 9.4, 2.6, DARK), (-1.2, 4.6, 3, DARK), (6.6, 5.4, 3.2, PALE))):
-        p.box(f"Stone{k + 1}", (w, 1.5, 0.3), (x, y, -0.05), c)
+    # Two stones stand out of the face; enough to give it a scale, too few to flicker.
+    for k, (x, y, w, c) in enumerate(((-4.6, 8.4, 4, PALE), (2.6, 4.8, 3.6, DARK))):
+        p.box(f"Stone{k + 1}", (w, 1.7, 0.3), (x, y, -0.05), c)
     _upper(p)
     p.finish()
+
+
+def _torn_wall(name, note, whole, tone):
+    """The solid boxes of Wall, to the stud; what stands above the ledge is broken. whole: the left arch still stands. tone: darker by soot."""
+    def paint(c, by=tone):
+        return tuple(round(v * by) for v in c)
+
+    p = Piece(name, note)
+    p.box("Body", (20, 14, 6), (0, 0, 3), paint(FACE), solid=True)
+    p.box("Plinth", (20, 2.6, 1), (0, 0, -0.3), paint(DARK), solid=True)
+    p.box("Ledge", (20, 1.2, 7), (0, 14, 2.6), paint(PALE), solid=True)
+    p.box("Band", (12, 0.7, 0.4), (-4, 11.8, -0.1), IRON, "Metal")
+    p.box("BandLoose", (7.4, 0.7, 0.4), (5.2, 11.1, -0.3), IRON, "Metal", rotation=turn("Z", -14))
+    p.box("Buttress", (3.4, 14.4, 2.4), (10, 0, 0), paint(PALE), solid=True)
+    p.box("ButtressFoot", (4.4, 2.8, 3.2), (10, 0, 0), paint(DARK), solid=True)
+    p.box("Clamp", (3.8, 1, 2.8), (10, 11.6, 0), IRON, "Metal")
+    for k, (x, y, w, h, tilt) in enumerate(((-3.2, 13.1, 5, 3.4, 9), (4.4, 12.6, 4, 4, -16), (0.8, 7.6, 3, 2, 24))):  # where the face has come off
+        p.box(f"Scar{k + 1}", (w, h, 0.3), (x, y - 1, -0.06), paint(DARK, tone * 0.8), rotation=turn("Z", tilt))
+    if whole:
+        p.box("Shade", (11.4, 9, 1), (-5.8, 15.2, 5.5), SHADE)
+        p.box("PierLeft", (2, 9, 3), (-9, 15.2, 3.6), paint(STONE))
+        p.box("PierMiddle", (3, 7.6, 3), (0, 15.2, 3.6), paint(STONE))
+        p.slope("ArchA", (2.6, 2.4, 2.4), (-6.8, 23, 3.6), paint(STONE), rotation=axes(right=(0, 0, -1), up=(0, -1, 0)))
+        p.box("Cornice", (9.4, 1.8, 4.6), (-6.4, 24.2, 3.4), paint(PALE))
+        p.box("Slab", (5.6, 1.8, 4), (1, 22.6, 3.4), paint(PALE), rotation=turn("Z", -23))
+    else:
+        p.box("StubLeft", (2, 3.4, 3), (-9, 15.2, 3.6), paint(STONE))
+        p.box("StubMiddle", (3, 5.4, 3), (0, 15.2, 3.6), paint(STONE))
+        p.box("Slab", (6, 1.8, 3.6), (-4.8, 16.6, 3.4), paint(PALE), rotation=turn("Z", 21))
+    p.box("StubRight", (3.6, 2.6, 3.2), (9.6, 15.2, 3.6), paint(STONE))
+    p.box("BlockA", (2.6, 1.8, 2.4), (4.6, 16.1, 2.6), paint(STONE), rotation=turn("Y", 28) @ turn("Z", 8))
+    p.box("BlockB", (1.8, 1.4, 1.8), (6.6, 15.9, 0.8), paint(PALE), rotation=turn("Y", -20))
+    p.finish()
+
+
+def wall_broken():
+    _torn_wall("WallBroken", "A Wall whose right arch has come down: sky behind it. The solid boxes are those of Wall.", True, 1)
+
+
+def wall_gap():
+    _torn_wall("WallGap", "A Wall with nothing left above the ledge, and dark with soot. The solid boxes are those of Wall.", False, 0.74)
 
 
 def gate():
@@ -47,8 +90,7 @@ def gate():
     for side, x in (("Left", -10), ("Right", 10)):
         p.box("Pylon" + side, (5, 24, 9), (x, 0, 2.5), STONE, solid=True)
         p.box("Foot" + side, (6, 3, 10), (x, 0, 2.5), DARK, solid=True)
-        p.box("BandLow" + side, (5.4, 0.9, 9.4), (x, 9, 2.5), IRON, "Metal")
-        p.box("BandHigh" + side, (5.4, 0.9, 9.4), (x, 17, 2.5), IRON, "Metal")
+        p.box("Band" + side, (5.4, 1.2, 9.4), (x, 11.8, 2.5), IRON, "Metal")  # as high as the one on the walls: it runs round the ring
         p.box("Crown" + side, (5, 3.4, 9), (x, 26.4, 2.5), STONE)
     p.box("Lintel", (15, 5, 7), (0, 19, 3), STONE, solid=True)
     p.box("Cornice", (26, 2.4, 10.4), (0, 24, 2.5), PALE)
@@ -85,22 +127,17 @@ def barricade():
     p = Piece("Barricade", "10 wide, 5 high. Every part is a piece of its own that can fly when it breaks (group Breaks).")
     kw = dict(group="Breaks")
     for k, (x, h) in enumerate(((-4, 5.4), (0.2, 4.8), (4.1, 5.7))):
-        p.post(f"Post{k + 1}", (0.9, h), (x, 0, 0.4), WOOD, "Wood", solid=True, **kw)
+        p.post(f"Post{k + 1}", (0.9, h), (x, 0, 0.4), WOOD, "Wood", **kw)
     for k, (y, w, tilt, c) in enumerate(((0.9, 10, 1.5, WOOD), (2.2, 9.4, -2, SPLIT), (3.5, 9.8, 2.5, WOOD), (4.6, 7.4, -3, SPLIT))):
-        p.box(f"Plank{k + 1}", (w, 1.05, 0.4), ((-0.4, 0.3, 0, -0.8)[k], y, -0.2), c, "Wood", rotation=turn("Z", tilt), solid=True, **kw)
+        p.box(f"Plank{k + 1}", (w, 1.05, 0.4), ((-0.4, 0.3, 0, -0.8)[k], y, -0.2), c, "Wood", rotation=turn("Z", tilt), **kw)
     for k, x in enumerate((-3, 3.2)):
         p.box(f"Brace{k + 1}", (0.7, 4.4, 0.6), (x, 1.93, 1.8), WOOD, "Wood", rotation=turn("X", -38), **kw)
     # Stakes that point at whoever comes running.
-    for k, x in enumerate((-2.6, 1.7, 3.0)):
+    for k, x in enumerate((-2.6, 2.4)):
         lean = turn("X", -52)
         p.box(f"Stake{k + 1}", (0.55, 3.4, 0.55), (x, 1.75, -1.5), SPLIT, "Wood", rotation=lean, **kw)
         p.slope(f"Point{k + 1}", (0.55, 1.1, 0.55), (x, 3.13, -3.27), IVORY, "Wood", rotation=lean, **kw)
-    for k, x in enumerate((-4, 4.1)):
-        p.box(f"Strap{k + 1}", (1.1, 3.6, 0.2), (x, 1, -0.5), IRON, "Metal", **kw)
-    # Its back is what the players see from where they begin: lashed posts, two boards across, and the shield of somebody
-    # who stood here before.
-    for k, (x, y) in enumerate(((-4, 4), (0.2, 3.5), (4.1, 4.3))):
-        p.post(f"Rope{k + 1}", (1.12, 0.55), (x, y, 0.4), ROPE, "Fabric", **kw)
+    # Its back is what the players see from where they begin: two boards across, and the shield of somebody who stood here before.
     for k, (x, tilt) in enumerate(((-1.9, 34), (2.2, -34))):
         p.box(f"Cross{k + 1}", (0.6, 4.6, 0.24), (x, 2.5, 0.98 + 0.02 * k), SPLIT, "Wood", rotation=turn("Z", tilt), **kw)
     lean = turn("X", -16)
@@ -108,38 +145,33 @@ def barricade():
     p.cylinder("Shield", 0.3, 2.9, (0.1, 1.6, 1.75), CLOTH, "Wood", facing)["group"] = "Breaks"
     p.cylinder("ShieldRim", 0.2, 3.2, tuple(v(0.1, 1.6, 1.75) + lean @ v(0, 0, -0.1)), IRON, "Metal", facing)["group"] = "Breaks"
     p.cylinder("ShieldBoss", 0.5, 0.9, tuple(v(0.1, 1.6, 1.75) + lean @ v(0, 0, 0.12)), EDGE, "Metal", facing)["group"] = "Breaks"
+    p.body = ((9.6, 5, 1.6), (0, 2.5, 0.1))
     p.finish()
 
 
 def brazier():
     p = Piece("Brazier", "5 high. The point Flame is where fire and light belong; ArenaLight says how.")
-    p.post("Foot", (2.8, 0.4), (0, 0, 0), IRON, "Metal", solid=True)
-    p.post("Stem", (0.8, 3), (0, 0.4, 0), IRON, "Metal", solid=True)
+    p.post("Stem", (0.8, 3.3), (0, 0, 0), IRON, "Metal")
     for k in range(3):
         around = turn("Y", 120 * k)
         x, _, z = around @ v(0, 0, -0.85)
         p.box(f"Leg{k + 1}", (0.35, 2.4, 0.5), (x, 1.35, z), EDGE, "Metal", rotation=around @ turn("X", 32))
-    p.post("Neck", (1.3, 0.4), (0, 3.2, 0), EDGE, "Metal")
-    p.post("Bowl", (2.6, 0.7), (0, 3.5, 0), IRON, "Metal", solid=True)
-    p.post("Rim", (3.4, 0.6), (0, 4.1, 0), EDGE, "Metal", solid=True)
+    p.post("Bowl", (2.6, 1), (0, 3.2, 0), IRON, "Metal")
+    p.post("Rim", (3.4, 0.6), (0, 4.1, 0), EDGE, "Metal")
     p.post("Coal", (2.8, 0.3), (0, 4.55, 0), COAL, "Slate")
-    for k, (x, z, s, a) in enumerate(((-0.5, -0.3, 1, 20), (0.6, 0.1, 0.8, 50), (0, 0.6, 0.7, 5))):
+    for k, (x, z, s, a) in enumerate(((-0.45, -0.3, 1.1, 20), (0.5, 0.3, 0.9, 50))):
         p.box(f"Ember{k + 1}", (s, 0.5, s), (x, 4.95, z), FLAME if k == 0 else EMBER, "Neon", rotation=turn("Y", a))
     p.points["Flame"] = (0, 5.2, 0)
+    p.body = ((2.4, 4.8, 2.4), (0, 2.4, 0))
     p.finish()
 
 
 def banner():
     p = Piece("Banner", "6 wide, 13 long. Origin at the wall behind the rod, which is 0 high: hang it by that point.")
     p.cylinder("Rod", 6.4, 0.4, (0, 0, -0.8), IRON, "Metal")
-    for side, x in (("Left", -3.3), ("Right", 3.3)):
-        p.cylinder("Knob" + side, 0.5, 0.9, (x, 0, -0.8), EDGE, "Metal")
-    for side, x in (("Left", -2.2), ("Right", 2.2)):
-        p.box("Hook" + side, (0.4, 0.5, 1), (x, 0.1, -0.4), IRON, "Metal")
     p.box("Cloth", (5, 9.4, 0.16), (0, -9.5, -0.8), CLOTH, "Fabric")
+    p.box("Edge", (5.5, 8.9, 0.1), (0, -9.2, -0.78), FOLD, "Fabric")  # its darker borders
     p.box("Hem", (5, 0.8, 0.24), (0, -1.1, -0.8), IVORY, "Fabric")
-    for side, x in (("Left", -2.2), ("Right", 2.2)):
-        p.box("Fold" + side, (0.6, 9.4, 0.22), (x, -9.5, -0.8), FOLD, "Fabric")
     # Three torn tails of unequal length.
     for k, (x, w, h) in enumerate(((-1.7, 1.6, 2.8), (0, 1.8, 1.4), (1.7, 1.6, 3.6))):
         p.slope(f"Tail{k + 1}", (0.16, w, h), (x, -9.5 - h / 2, -0.8), CLOTH, "Fabric",
@@ -148,8 +180,20 @@ def banner():
     front = axes(right=(0, 0, 1), up=(0, 1, 0))
     p.cylinder("Disc", 0.1, 3.6, (0, -5, -0.93), IVORY, "Fabric", front)
     p.cylinder("Hole", 0.1, 2.0, (0, -5, -0.99), CLOTH, "Fabric", front)
-    p.box("Cut", (0.6, 5, 0.1), (0, -5, -1.05), CLOTH, "Fabric", rotation=turn("Z", -32))
-    p.box("Blade", (0.22, 5.4, 0.1), (0, -5, -1.1), IVORY, "Fabric", rotation=turn("Z", -32))
+    p.box("Cut", (0.7, 5, 0.1), (0, -5, -1.05), CLOTH, "Fabric", rotation=turn("Z", -32))
+    p.finish()
+
+
+def banner_torn():
+    p = Piece("BannerTorn", "What is left of a Banner, on a rod that hangs by one end.")
+    tilt = turn("Z", -13)
+    p.box("Rod", (6.4, 0.4, 0.4), (0, -0.7, -0.8), IRON, "Metal", rotation=tilt)
+    p.box("Hem", (4.6, 0.8, 0.24), (-0.3, -1.3, -0.8), IVORY, "Fabric", rotation=tilt)
+    p.box("Cloth", (3.2, 5.2, 0.16), (-0.9, -3.9, -0.8), CLOTH, "Fabric", rotation=turn("Z", -5))
+    p.box("Fold", (0.6, 5.2, 0.22), (-2.3, -3.8, -0.8), FOLD, "Fabric", rotation=turn("Z", -5))
+    for k, (x, y, w, h) in enumerate(((-1.7, -7.4, 1.6, 2.6), (0, -6.9, 1.4, 1.8))):
+        p.slope(f"Tail{k + 1}", (0.16, w, h), (x, y, -0.8), CLOTH, "Fabric", rotation=axes(right=(0, 0, 1), up=(-1 if k == 0 else 1, 0, 0)))
+    p.box("Rag", (1, 2.4, 0.16), (1.9, -3.1, -0.8), CLOTH, "Fabric", rotation=turn("Z", 9))
     p.finish()
 
 
@@ -167,10 +211,19 @@ def side_door():
     p.box("Band", (20, 0.7, 0.4), (0, 11.8, -0.1), IRON, "Metal")
     for leaf, side in (("LeafA", -1), ("LeafB", 1)):
         p.box(leaf + "Wood", (2.95, 8.9, 0.5), (side * 1.5, 0.1, 1.4), WOOD, "Wood", group=leaf)
-        for k, y in enumerate((1.6, 6.4)):
-            p.box(f"{leaf}Iron{k + 1}", (2.95, 0.7, 0.7), (side * 1.5, y, 1.4), IRON, "Metal", group=leaf)
+        p.box(leaf + "Iron", (2.95, 1, 0.7), (side * 1.5, 4.4, 1.4), IRON, "Metal", group=leaf)
         p.moves[leaf] = {"about": (side * 3, 0, 1.4), "axis": (0, 1, 0), "turn": side * 88}
     _upper(p)
+    p.finish()
+
+
+def chamber():
+    p = Piece("Chamber", "What lies behind a gate: dark, 17 wide, 20 high, 18 long behind a wall 7 deep. Origin: the threshold of the gate.")
+    for side in (-1, 1):
+        p.box("Side", (1, 20, 18), (side * 9, 0, 16), NIGHT, solid=True)
+    p.box("Back", (19, 20, 1), (0, 0, 25.5), NIGHT, solid=True)
+    p.box("Roof", (19, 1, 19), (0, 20, 16.5), NIGHT)
+    p.box("Ground", (17, 0.2, 25), (0, -0.16, 12.5), NIGHT, shadow=False)
     p.finish()
 
 
@@ -191,8 +244,8 @@ def _drum(p, name, d, h, y, color, **kw):
 def falling_pillar():
     p = Piece("FallingPillar", "A column 16 high that can be brought down. Falls turns about the front edge of the foot; Cracks show after the first "
                                "heavy blow; Rubble lies where it came down, low enough to walk over.")
-    p.box("Plinth", (5.4, 1.2, 5.4), (0, 0, 0), SOOT)
-    p.post("Stub", (4.3, 0.5), (0, 1.2, 0), DRUM)
+    p.box("Plinth", (5.4, 1, 5.4), (0, 0, 0), SOOT)
+    p.post("Stub", (4.3, 0.2), (0, 1, 0), DRUM)  # what stays is 1.2 high: feet step on it
     kw = dict(group="Falls")
     p.post("Base", (5, 0.8), (0, 1.2, 0), ASH, **kw)
     for k, (h, y) in enumerate(((4.2, 2), (4.2, 6.2), (3.8, 10.4))):
@@ -268,8 +321,8 @@ def spike_pit():
     for name, size, at in (("Front", (13.6, 0.2, 0.9), (0, -0.12, -4.9)), ("Rear", (13.6, 0.2, 0.9), (0, -0.12, 4.9)),
                            ("Left", (0.9, 0.2, 9), (-6.4, -0.12, 0)), ("Right", (0.9, 0.2, 9), (6.4, -0.12, 0))):
         p.box("Rim" + name, size, at, IRON, "Metal", shadow=False)
-    for k in range(12):
-        p.slope(f"Spike{k + 1}", (0.8, 3.4, 0.8), (3 * (k % 4) - 4.5, -5.3, 3 * (k // 4) - 3), EDGE, "Metal", rotation=turn("Y", 90 * (k % 4)))
+    for k in range(8):
+        p.slope(f"Spike{k + 1}", (1.1, 3.6, 1.1), (3 * (k % 4) - 4.5 + (0.8 if k > 3 else -0.8), -5.2, 4 * (k // 4) - 2), EDGE, "Metal", rotation=turn("Y", 90 * (k % 4)))
     for leaf, side in (("LeafA", -1), ("LeafB", 1)):
         p.box(leaf + "Wood", (11.9, 0.45, 4.45), (0, -0.45, side * 2.24), WOOD, "Wood", group=leaf)
         for k, x in enumerate((-3.6, 3.6)):
@@ -309,7 +362,7 @@ def low_wall():
     p.box("Foot", (12.2, 1, 2.5), (0, 0, 0), SOOT)
     p.box("Course1", (12, 1.6, 1.8), (0, 1, 0), BASALT)
     p.box("Course2", (11.6, 1, 1.7), (-0.1, 2.6, 0), DRUM)
-    for k, (x, w, h, c) in enumerate(((-4.2, 3.2, 0.7, ASH), (-0.6, 3.6, 0.6, BASALT), (3.2, 3.4, 0.7, ASH))):
+    for k, (x, w, h, c) in enumerate(((-3.2, 5.2, 0.7, ASH), (2, 4.8, 0.6, BASALT))):
         p.box(f"Cap{k + 1}", (w, h, 2.1), (x, 3.6, 0), c)
     p.slope("Broken", (1.9, 1.2, 1.2), (5.4, 4, 0), DRUM, rotation=turn("Y", 90))
     for k, x in enumerate((-2.4, 2.4)):
@@ -325,10 +378,65 @@ def execution_post():
     p.box("Head", (1.5, 0.8, 1.5), (0, 7.8, 0), IRON, "Metal")
     p.box("Beam", (4.6, 0.8, 0.8), (0, 6.3, 0), SPLIT, "Wood")
     for k, x in enumerate((-1.9, 1.9)):
-        p.box(f"Chain{k + 1}", (0.18, 1.7, 0.18), (x, 4.6, -0.1), EDGE, "Metal", rotation=None)
-        p.box(f"Shackle{k + 1}", (0.75, 0.5, 0.55), (x, 4.2, -0.1), IRON, "Metal")
+        p.box(f"Chain{k + 1}", (0.26, 1.9, 0.26), (x, 4.4, -0.1), EDGE, "Metal", rotation=None)
     p.box("Cloth", (1.3, 1.6, 1.3), (0, 2.5, 0), CLOTH, "Fabric")
     p.body = ((1.6, 8.4, 1.6), (0, 4.2, 0))
+    p.finish()
+
+
+def scaffold():
+    p = Piece("Scaffold", "The irons along the edges of a scaffold in two steps of 1.3: 15 x 15 below, 10 x 10 above. Looks only: the ground has the slabs.")
+    for half, y in ((7.5, 1.3), (5, 2.6)):
+        for k in range(4):
+            around = turn("Y", 90 * k)
+            p.box(f"Edge{k + 1}", (2 * half + 0.2, 0.5, 0.5), tuple(around @ v(0, y - 0.2, half - 0.14)), IRON, "Metal", rotation=around)
+    for k in range(4):
+        around = turn("Y", 90 * k + 45)
+        p.box(f"Stain{k + 1}", (0.5, 0.2, 3.6), tuple(around @ v(0, 2.53, 4.2)), SOOT, rotation=around, **FLAT)
+    p.finish()
+
+
+def headsman_block():
+    p = Piece("HeadsmanBlock", "The block: 3.4 wide, 2.4 high.")
+    p.box("Foot", (3.8, 0.6, 2.8), (0, 0, 0), SOOT)
+    p.box("BodyLeft", (1.2, 1.8, 2), (-1.1, 0.6, 0), BASALT)
+    p.box("BodyRight", (1.2, 1.8, 2), (1.1, 0.6, 0), BASALT)
+    p.box("BodyMiddle", (1.2, 1.2, 1.9), (0, 0.6, 0), SOOT)
+    p.box("Clamp", (3.6, 0.4, 2.2), (0, 0.9, 0), IRON, "Metal")
+    p.body = ((3.6, 2.4, 2.4), (0, 1.2, 0))
+    p.finish()
+
+
+def great_wheel():
+    p = Piece("GreatWheel", "An iron wheel 15 across that hangs over the middle by eight chains from the walls, 22.4 above the ground: over the "
+                            "head of the Colossus. Origin on the ground.")
+    for k in range(8):
+        around = turn("Y", 45 * k + 22.5)
+        p.box(f"Rim{k + 1}", (6.5, 1.5, 1.3), tuple(around @ v(0, 23.2, 7)), IRON, "Metal", rotation=around)
+        # from the rim up to the cornices, always over the piers between two segments
+        low, high = v(0, 23.4, 7.6), v(0, 25.2, 50.6)
+        way = high - low
+        p.box(f"Chain{k + 1}", (0.32, 0.32, way.length), tuple(around @ ((low + high) / 2)), EDGE, "Metal",
+              rotation=around @ turn("X", -math.degrees(math.atan2(way.y, way.z))))
+    p.box("SpokeA", (13.4, 0.9, 1), (0, 22.7, 0), WOOD, "Wood")
+    p.box("SpokeB", (1, 0.86, 13.4), (0, 22.72, 0), WOOD, "Wood")
+    p.post("Hub", (3, 1.9), (0, 22.2, 0), IRON, "Metal")
+    p.finish()
+
+
+def gibbet():
+    p = Piece("Gibbet", "A gibbet 13 high; its cage hangs towards -Z.")
+    p.box("Stone", (3.6, 0.8, 3.6), (0, 0, 0), SOOT)
+    p.box("Post", (1.4, 12.6, 1.4), (0, 0.6, 0), WOOD, "Wood")
+    p.box("Arm", (1.1, 1.1, 6), (0, 12, -2.2), WOOD, "Wood")
+    p.box("Brace", (0.8, 0.8, 4.2), (0, 10.6, -1.7), SPLIT, "Wood", rotation=turn("X", 45))
+    p.box("Chain", (0.22, 2, 0.22), (0, 10.1, -4.4), EDGE, "Metal")
+    p.box("CageTop", (2.2, 0.5, 2.2), (0, 9.6, -4.4), IRON, "Metal")
+    p.box("CageFloor", (2.4, 0.5, 2.4), (0, 5.2, -4.4), IRON, "Metal")
+    for k, (x, z) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        p.box(f"CageBar{k + 1}", (0.3, 4, 0.3), (x, 5.7, -4.4 + z), IRON, "Metal")
+    p.box("CageBand", (2.3, 0.3, 2.3), (0, 7.6, -4.4), IRON, "Metal")
+    p.body = ((1.8, 12, 1.8), (0, 6, 0))
     p.finish()
 
 
@@ -385,13 +493,23 @@ def _disc(p, name, radius, lift, color, material="SmoothPlastic"):
     p.post(name, (radius * 2, 0.2), (0, lift - 0.2, 0), color, material, **FLAT)
 
 
-def _way(p, gates, far, near=8.96):
+def _way(p, gates, far, near):
     """Paved ways from the gates (0 is towards +Z, on to the left) to `near` studs from the middle, each between two kerbs:
     without them the bare edge is a hair of shadow that breaks up at a flat angle."""
     for g in gates:
         around, long = turn("Y", 90 * g), far - near
         for name, x, wide, lift in (("Way", 0, 14, 0.06), ("WayKerb", -7 - KERB / 2, KERB, 0.07), ("WayKerb", 7 + KERB / 2, KERB, 0.07)):
             p.box(name, (wide, 0.2, long), tuple(around @ v(x, lift - 0.1, near + long / 2)), PAVING if wide > 1 else SEAM, rotation=around, **FLAT)
+
+
+def ring_floor():
+    p = Piece("RingFloor", "The Old Ring: sand inside a kerb, paved ways from the four gates to a ring round the middle. Looks only; the floor itself is a slab.")
+    _disc(p, "Kerb", 43.5, 0.02, SEAM)
+    _disc(p, "Sand", 42.5, 0.04, SAND, "Sand")
+    _way(p, (0, 1, 2, 3), 50.27339, 9)
+    _disc(p, "Ring", 12, 0.08, SEAM)
+    _disc(p, "Middle", 11.2, 0.1, PAVING)
+    p.finish()
 
 
 def broken_floor():
@@ -424,5 +542,5 @@ def fallen_floor():
     p.finish()
 
 
-PIECES = (broken_floor, execution_floor, fallen_floor, wall, gate, pillar, barricade, brazier, banner, side_door, cell, falling_pillar, falling_stone, spikes, ring_gate, spike_pit, stump,
+PIECES = (ring_floor, broken_floor, execution_floor, fallen_floor, chamber, wall, wall_broken, wall_gap, banner_torn, scaffold, headsman_block, great_wheel, gibbet, gate, pillar, barricade, brazier, banner, side_door, cell, falling_pillar, falling_stone, spikes, ring_gate, spike_pit, stump,
           lying_column, low_wall, execution_post, rubble, collapse, dais)

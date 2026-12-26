@@ -10,10 +10,12 @@
 local Protocol = require(script.Parent.Protocol)
 local Remains = require(script.Parent.Remains)
 local Giant = require(script.Parent.Giant)
+local Contact = require(script.Parent.Contact)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
 local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
 local Locomotion = require(script.Parent.Parent.VoxelCore.Locomotion)
 local CombatState = require(script.Parent.Parent.VoxelCore.CombatState)
+local Config = require(script.Parent.Parent.VoxelCore.Config)
 
 local ClientWorld = {}
 ClientWorld.__index = ClientWorld
@@ -63,7 +65,9 @@ type Fighter = {
 	ownClock: boolean, -- the current action runs on this client's own start time
 	elite: boolean?, -- one of the better ones of its kind
 	side: string?, safe: boolean?, -- whom blows go past, see CombatState.spares
-	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
+	held: { start: number, at: number, length: number, since: number, pace: number }?, -- see hold: of the action that began at `start`
+	beyond: { id: number, at: number, since: number }?, -- how far your swing `id` was drawn when it turned out to have been stopped
+	trace: { start: number, limb: string, render: number, from: CFrame?, to: CFrame }?, -- of its grip, see path
 	freed: Protocol.Freed?, loose: Loose?, -- it has been let go of: as the server said it, and as this screen has it, until somebody asked
 	hang: { off: Vector3, turn: number, since: number }?, -- your own body went into a hand: how far it was from there on this screen
 	weaponId: string?, weapon: Model?,
@@ -81,11 +85,12 @@ type Fields = {
 	wanted: { yaw: number, seq: number?, untilTime: number }?, -- a roll asked for just before the current action ends
 	remains: Remains.Remains, -- what came off, until its pieces are here
 	renders: number, -- calls of render, for diagnosis
+	trip: number, -- seconds from a key to the server's answer, on the average
 }
 export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
 
 function ClientWorld.new(options: Options): ClientWorld
-	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, remains = Remains.new(), renders = 0 } :: Fields, ClientWorld)
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, remains = Remains.new(), renders = 0, trip = 0.05 } :: Fields, ClientWorld)
 end
 
 local function set(list: { string }): { [string]: boolean }
@@ -141,8 +146,34 @@ function ClientWorld.clear(self: ClientWorld)
 	self.remains:clear()
 end
 
+-- A swing of yours that was stopped has gone on here until the word of it came. It is thrown back from where it was drawn to
+-- where it really ended: the recoil begins at the first, and the difference goes in so many seconds, unseen in it.
+local THROWN = 0.2
+local function shownState(self: ClientWorld, f: Fighter): any
+	local s, b = f.state, f.beyond
+	if not b then
+		return s
+	end
+	local a, now = s.action, self.now or 0
+	local swing = if a and a.kind == "Attack" then a elseif a then a.from else nil
+	local left = 1 - (now - b.since) / THROWN
+	if not swing or swing.id ~= b.id or not swing.stopAt or left <= 0 then
+		f.beyond = nil
+		return s
+	end
+	local drawn = table.clone(swing)
+	drawn.stopAt = math.max(swing.stopAt, swing.stopAt + (b.at - swing.stopAt) * left)
+	local out, shown = table.clone(s), drawn
+	if swing ~= a then
+		shown = table.clone(a)
+		shown.from = drawn
+	end
+	out.action = shown
+	return out
+end
+
 local function solve(self: ClientWorld, f: Fighter)
-	f.corner, f.poses, f.grips = self.options.pose.solve(f.kit, f.rig, f.center, f.state)
+	f.corner, f.poses, f.grips = self.options.pose.solve(f.kit, f.rig, f.center, shownState(self, f))
 end
 
 local function spawn(self: ClientWorld, m: any)
@@ -150,6 +181,7 @@ local function spawn(self: ClientWorld, m: any)
 	local options = self.options
 	local kit = options.kit(m.kit)
 	local grid, rig = kit.build(m.resolution, options.baseVoxelSize, options.durability)
+	Contact.measure(kit, grid)
 	if not Protocol.applyOccupancy(grid, m.occupancy) then
 		warn(`fighter {m.id}: occupancy does not fit kit {m.kit}; is the client out of date?`)
 		return
@@ -351,6 +383,7 @@ local function suffered(a: any): boolean
 	return a ~= nil and a.kind == "Stagger" and not OWN_AFFAIR[a.move or ""]
 end
 
+local TRIP = 0.3 -- weight of the newest round trip in their mean
 local function actionChange(self: ClientWorld, m: any)
 	local f = self.fighters[m.id]
 	if not f then
@@ -362,10 +395,16 @@ local function actionChange(self: ClientWorld, m: any)
 	end
 	local p = f.predicted
 	local a = m.action
+	local was = f.state.action
+	local swing = if a and a.kind == "Attack" then a elseif a then a.from else nil
+	if was and was.kind == "Attack" and not was.stopAt and swing and swing.stopAt and (swing.id == was.id or (p and p.action.move == swing.move)) then
+		f.beyond = { id = swing.id, at = f.state.actionT, since = self.now or m.time }
+	end
 	if p and not a then
 		return -- the previous action ending; the swing just started on screen stays
 	end
 	if p and a and a.kind == p.action.kind and a.move == p.action.move then
+		self.trip = self.trip + TRIP * ((self.now or m.time) - p.startTime - self.trip)
 		-- The swing already on screen keeps its own start, so confirmation does not make it jump.
 		if p.lowered and not a.releasedAt then
 			a = table.clone(a)
@@ -722,13 +761,37 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 	end
 end
 
+local GIANT = 2 -- times its own size from which on a weapon is larger than what it strikes
+
 -- Lets a fighter's weapon hang where it is for a moment and then catch up. On screen only.
-local CATCH_UP = 1.5
+local CATCH_UP, RECOIL = 1.5, 1.2 -- times its own pace; what was thrown back does not hurry, or it would be thrown harder
+local function caught(f: Fighter): boolean
+	local h = f.held
+	return h ~= nil and h.start == f.startTime and f.state.actionT <= h.at
+end
 function ClientWorld.hold(self: ClientWorld, id: number, seconds: number)
 	local f = self.fighters[id]
-	if f and f.state.action then
-		f.held = { start = f.startTime, at = f.state.actionT, length = seconds }
+	if not f or not f.state.action then
+		return
 	end
+	local h, now = f.held, self.now or 0
+	if h and caught(f) then
+		h.length = math.max(h.length, now - h.since + seconds)
+	else
+		f.held = { start = f.startTime, at = f.state.actionT, length = seconds, since = now, pace = CATCH_UP }
+	end
+end
+
+-- A weapon that still hangs does so for this long altogether, counted from when it began to; at once over if that is past.
+function ClientWorld.settle(self: ClientWorld, id: number, seconds: number): boolean
+	local f = self.fighters[id]
+	local h = f and f.held
+	if not f or not h or not caught(f) then
+		return false
+	end
+	h.length = math.max(seconds, (self.now or h.since) - h.since)
+	h.pace = if f.state.action.stopAt then RECOIL else CATCH_UP
+	return true
 end
 
 local function shownTime(f: Fighter, t: number): number
@@ -737,82 +800,60 @@ local function shownTime(f: Fighter, t: number): number
 		return t
 	end
 	local since = t - h.at
-	if h.start ~= f.startTime or since < 0 or since >= h.length * CATCH_UP / (CATCH_UP - 1) then
+	if h.start ~= f.startTime or since < 0 or since >= h.length * h.pace / (h.pace - 1) then
 		f.held = nil
 		return t
 	end
-	return h.at + math.max(0, since - h.length) * CATCH_UP
+	return h.at + math.max(0, since - h.length) * h.pace
 end
 
--- Where the weapon a fighter is swinging is inside somebody else, in the poses on screen. The server's sweep decides
--- what is hit; this is only for showing it in the instant it is seen. skip: ids of bodies that do not count any more.
--- The third result: whether it met armour.
-local WIDE = 0.6 -- studs
-local CONTACT_REACH, CONTACT_STEP = 4, 0.3 -- studs from a man's axis; between tested points along a weapon
-local LIMBS = 2.5 -- studs an outstretched limb reaches beyond the standing body
-local GIANT = 2 -- times its own size from which on a weapon is larger than what it strikes
-
-local function reachOf(f: Fighter): number
-	return math.max(CONTACT_REACH, math.max(f.grid.sx, f.grid.sz) * f.grid.voxelSize / 2 + LIMBS)
-end
-
--- The same for a giant weapon: whom it runs over is told by the axis of the body, as on the server.
-local function overrun(self: ClientWorld, f: Fighter, grip: CFrame, boxes: { any }, skip: { [number]: any }?): (Vector3?, Fighter?, boolean)
-	for id, other in self.fighters do
-		if other == f or not other.view or (skip and skip[id]) or CombatState.spares(f, other) then
-			continue
-		end
-		local foot, height, radius = other.state.frame.Position, other.grid.sy * other.grid.voxelSize, other.kit.radius or Locomotion.RADIUS
-		for _, box in boxes do
-			local frame, half = grip * box.offset, box.size / 2
-			for y = radius, height, radius do
-				local p = foot + Vector3.yAxis * y
-				local at = frame:PointToObjectSpace(p)
-				if (at - at:Max(-half):Min(half)).Magnitude <= radius then
-					return p, other, false
-				end
-			end
-		end
+-- A body gives way under a blow that took nothing off it: on a guard, on iron. On screen only; what the server says about a
+-- body that was really hurt is stronger and stays.
+local AGAIN = 0.15 -- seconds in which a second one adds nothing
+function ClientWorld.sway(self: ClientWorld, id: number, direction: Vector3, power: number)
+	local f = self.fighters[id]
+	if not f or not f.view or power <= 0 then
+		return
 	end
-	return nil, nil, false
+	local s, before = f.state, f.state.flinch
+	if before and s.time - before.at < AGAIN and before.power >= power then
+		return
+	end
+	local v = s.frame:VectorToObjectSpace(direction)
+	if (v * Vector3.new(1, 0, 1)).Magnitude > 1e-3 then
+		s.flinch = { at = s.time, yaw = math.atan2(-v.X, v.Z), power = power }
+	end
 end
 
-function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: any }?): (Vector3?, Fighter?, boolean)
+-- Where a grip has gone since the frame before, within one action.
+local function path(self: ClientWorld, f: Fighter, limb: string): Contact.Path
+	local to = self:gripOf(f, limb)
+	local t = f.trace
+	if t and t.render == self.renders and t.limb == limb then
+		return { from = t.from, to = to }
+	end
+	local from = if t and t.start == f.startTime and t.limb == limb and t.render == self.renders - 1 then t.to else nil
+	f.trace = { start = f.startTime, limb = limb, render = self.renders, from = from, to = to }
+	return { from = from, to = to }
+end
+
+-- What the weapon a fighter is swinging meets in this frame, see Contact. skip: ids of fighters that do not count any more.
+-- Ask in every frame of the swing: it goes on from where the weapon was when it was last asked.
+function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: any }?): Contact.Meeting?
 	local a = f.state.action
 	local weapon = a and self.options.weapons and self.options.weapons.all[a.weapon]
 	if not weapon or not f.grips or not f.grips[a.limb] then
-		return nil, nil, false
+		return nil
 	end
-	local grip = self:gripOf(f, a.limb)
 	if f.scale > GIANT then
-		return overrun(self, f, grip, Giant.boxes(weapon.boxes, f.scale, f.shaft), skip)
+		return Contact.overrun(f, self.fighters, self:gripOf(f, a.limb), Giant.boxes(weapon.boxes, f.scale, f.shaft), skip)
 	end
-	local flat = Vector3.new(1, 0, 1)
-	for _, box in weapon.boxes do
-		local count = math.ceil(box.size.Z / CONTACT_STEP)
-		local rows = if box.size.X > WIDE then 3 else 1 -- a hammer's head strikes with its ends, a blade is a line
-		for n = 0, (count + 1) * rows - 1 do
-			local i, side = n // rows, if rows == 1 then 0 else n % rows / 2 - 0.5
-			local p = grip * (box.offset * Vector3.new(side * box.size.X, 0, (i / count - 0.5) * box.size.Z))
-			for _, other in self.fighters do
-				if other == f or not other.view or (skip and skip[other.id]) or CombatState.spares(f, other) or ((other.state.frame.Position - p) * flat).Magnitude > reachOf(other) then
-					continue
-				end
-				local grid = other.grid
-				for bone, pose in other.poses do
-					local q = (other.corner * pose):PointToObjectSpace(p) / grid.voxelSize
-					local x, y, z = math.floor(q.X), math.floor(q.Y), math.floor(q.Z)
-					if grid:inBounds(x, y, z) then
-						local idx = grid:index(x, y, z)
-						if grid:isOccupied(idx) and buffer.readu8(grid.bone, idx) == bone then
-							return p, other, grid:armored(idx)
-						end
-					end
-				end
-			end
-		end
-	end
-	return nil, nil, false
+	-- When your blow is judged, the others are further than you see them: by what they are shown late, and by the way there and
+	-- back without the start the server gives your swing.
+	local ahead = if f.id == self.yourId then ClientWorld.DELAY + self.trip - math.min(self.trip / 2, Config.MaxAdvance) else 0
+	return Contact.find(f, self.fighters, function(other: Fighter, limb: string): Contact.Path
+		return path(self, other, limb)
+	end, skip, ahead)
 end
 
 -- The size of a weapon now. Your own grows as your blow lands on the ground, without waiting for the server's word.

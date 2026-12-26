@@ -1,29 +1,12 @@
 --!strict
 -- The Colosseum: a ring of sixteen segments, each 20 wide, with a gate on every axis and three walls between two gates.
 
+local ColosseumRing = require(script.Parent.ColosseumRing)
 local Draw = require(script.Parent.Draw)
 local Schema = require(script.Parent.Schema)
 
-local SEGMENTS = 16
-local INSIDE = 10 / math.tan(math.pi / SEGMENTS) -- studs from the middle to the face of a wall: 50.3
+local segment, INSIDE = ColosseumRing.segment, ColosseumRing.INSIDE
 local REACH = 47 -- so far from the middle opponents may go: a man's width off the walls
-local BANNER = 22.6 -- studs above the ground at which a banner hangs, on the pier between a wall's two arches
-
--- Segment k of the ring: on the ground, looking to the middle. Z runs outwards, X to the left of whoever looks out. The gates
--- are 0, 4, 8 and 12.
-local function segment(k: number): CFrame
-	return CFrame.Angles(0, k * 2 * math.pi / SEGMENTS, 0) * CFrame.new(0, 0, INSIDE)
-end
-
-local walls: { Schema.Item } = {}
-for k = 0, SEGMENTS - 1 do
-	if k % 4 ~= 0 then
-		if k % 4 ~= 2 then -- there a side door is its own wall
-			table.insert(walls, { piece = "Wall", at = segment(k) })
-		end
-		table.insert(walls, { piece = "Banner", at = segment(k) * CFrame.new(0, BANNER, 0) })
-	end
-end
 
 -- Behind each gate, as seen from it: four men or one monster.
 local WAITING = {
@@ -64,12 +47,28 @@ local QUARTER: { Schema.Obstacle } = {
 	{ piece = "Brazier", at = CFrame.new(-10.5, 0, INSIDE - 5.2) },
 	{ piece = "Brazier", at = CFrame.new(10.5, 0, INSIDE - 5.2) },
 }
+-- Beds of spikes on the ways from the gates to the middle and beside them; around every one there is room to go.
+local TEETH = Vector3.new(8, 2.6, 8)
+local ways: { Schema.Trap } = Draw.turned({ { id = "Way", kind = "Spikes", at = CFrame.new(0, 0, 26), size = TEETH } } :: { Schema.Trap }, 4)
+local asides: { Schema.Trap } = Draw.turned({ { id = "Aside", kind = "Spikes", at = CFrame.new(12.5, 0, 29.5), size = TEETH } } :: { Schema.Trap }, 4)
+local teeth: { Schema.Trap } = {}
+for i = 1, 4 do
+	ways[i].turn, asides[i].turn = (i - 1) / 4, (i * 0.25 + 0.375) % 1 -- they go round the ring, and never two neighbours at once
+	table.insert(teeth, ways[i])
+	table.insert(teeth, asides[i])
+end
 local AWAY = CFrame.Angles(0, math.pi, 0)
+local ring = ColosseumRing.items()
+table.insert(ring, { piece = "RingFloor", at = CFrame.identity })
 local oldRing: Schema.Layout = {
 	name = "OldRing", title = "The Old Ring",
-	items = { { piece = "RingFloor", at = CFrame.identity } },
+	items = ring,
 	obstacles = Draw.turned(QUARTER, 4),
-	traps = { { name = "Plain", of = {}, least = 0, most = 0, danger = 0 } },
+	traps = {
+		{ name = "Plain", of = {}, least = 0, most = 0, danger = 0 },
+		{ name = "Teeth in the Ways", of = ways, least = 2, most = 4, danger = 0.35 },
+		{ name = "Old Iron", of = teeth, least = 4, most = 6, danger = 0.6 },
+	},
 	entrances = {
 		{ "South", "East", "North", "West" }, { "South", "North" }, { "East", "West" }, { "South", "East", "West" }, { "North", "East", "West" },
 	},
@@ -80,7 +79,8 @@ local oldRing: Schema.Layout = {
 
 local definition: Schema.Definition = {
 	name = "Colosseum", title = "The Colosseum", light = "Afternoon",
-	items = walls, entrances = gates, layouts = {
+	items = {}, -- the ring is the layouts' own: it stands, or has suffered
+	entrances = gates, layouts = {
 		oldRing, require(script.Parent.Layouts.BrokenColosseum), require(script.Parent.Layouts.ExecutionGrounds), require(script.Parent.Layouts.FallenArena),
 	},
 	ground = { { at = CFrame.identity, size = Vector3.new(154, 20, 154), look = "Paving" } }, -- reaches under the chambers

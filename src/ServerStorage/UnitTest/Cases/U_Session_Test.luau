@@ -8,7 +8,7 @@ return function(t)
 	local Endless, Session, Tally = require(Modes.Endless), require(Modes.Session), require(Modes.Tally)
 	local DT = 1 / 20
 
-	-- auto: as Session.new takes it. W.last: the wave after which the arena changes.
+	-- W.lost: nobody finds the way to the players any more. auto: as Session.new takes it. W.last: the wave after which the arena changes.
 	local function world(auto)
 		local W = { clock = 1000, people = {}, there = {}, built = true, builds = 0, cleans = 0, saved = {}, warnings = {}, choices = {}, bodies = 0, moves = 0, ground = {} }
 		local S
@@ -21,7 +21,7 @@ return function(t)
 			enter = function(comer) local o = { kind = comer.kind, stands = true }; table.insert(W.there, o); return o end,
 			stands = function(o) return o.stands end,
 			leave = function(o) o.stands = false; local i = table.find(W.there, o); if i then table.remove(W.there, i) end end,
-			mend = function() end, clean = function() end,
+			mend = function() end, clean = function() end, mood = function() return if W.lost then "Lost" else "Busy" end,
 			move = function() W.moves += 1 end, moved = function() return W.built end,
 		}
 		S = Session.new({
@@ -37,7 +37,7 @@ return function(t)
 		}, auto)
 		W.session = S
 		function W.join(id, loading)
-			local p = { id = id, name = `P{id}`, loaded = not loading, fighter = 0, alive = false, fellAt = nil }
+			local p = { id = id, name = `P{id}`, loaded = not loading, fighter = 0, alive = false, whole = 1, fellAt = nil }
 			table.insert(W.people, p)
 			return p
 		end
@@ -293,12 +293,26 @@ return function(t)
 		for _, stage in { "Hall", "Gather", "Loading", "Match", "Results" } do expect.truthy((stages[stage] or 0) > 5, stage) end
 	end)
 
+	t.test("session: a wave that ended because somebody was taken out is played on from, but is nobody's best; each line says how far that one came", function()
+		local W = world()
+		local a, b = W.join(1), W.join(2); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.run(0.1); W.ask(b, { kind = "join" }); W.run(0.1); W.ask(a, { kind = "start" })
+		W.win(1); W.phase("Fight"); W.lost = true
+		expect.truthy(W.till(function() return W.state.course.wave == 4 end)); W.lost = false; W.phase("Fight"); W.ask(b, { kind = "leave" })
+		expect.equal(table.concat(W.saved, " "), "2:2", "the second wave is as far as they came")
+		W.win(1); W.phase("Fight"); W.fall(a); expect.truthy(W.stage("Results"))
+		expect.equal(table.concat(W.saved, " "), "2:2 1:3"); local r = W.state.results; expect.equal(r.wave, 5)
+		for _, line in r.lines do expect.equal(line.wave, if line.id == 1 then 5 else 4); expect.equal(line.best, if line.id == 1 then 3 else 2) end
+	end)
+
 	t.test("tally: who fells, who helps, who falls; a monster is one, and nobody gains by their own fall", function()
 		local tally = Tally.new()
 		for i = 1, 3 do tally:enter(i, `P{i}`) end
 		local foe, beast = {}, {}
 		tally:wounded(foe, 1); tally:wounded(foe, 2); tally:wounded(foe, 2); tally:fell(foe, nil, "Raider", 1)
 		tally:wounded(beast, 1); tally:fell(beast, nil, "Colossus", 3)
+		tally:maimed(1, 2); tally:maimed(1, 0); tally:maimed(1, 1); tally:maimed(99, 1); tally:parried(2); tally:parried(99)
+		expect.equal(tally.entries[1].limbs, 3); expect.equal(tally.entries[2].parries, 1); expect.equal(tally.entries[1].parries, 0)
 		tally:fell({}, 1, nil, 1); tally:fell({}, 2, nil, nil); tally:fell({}, nil, "Raider", 99)
 		local e = tally.entries
 		expect.equal(e[1].kills, 1); expect.equal(e[1].monsters, 0); expect.equal(e[1].helped, 1); expect.equal(e[1].falls, 1)

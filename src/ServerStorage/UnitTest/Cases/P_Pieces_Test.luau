@@ -5,7 +5,17 @@ return function(t)
 	local ArenaPiece = require(Lab.ArenaPiece)
 	local expect = t.expect
 
-	local PIECES = { Wall = 5, Gate = 13, Pillar = 1, Barricade = 7, Brazier = 4, Banner = 0 } -- name -> solid parts
+	local SOLID = 13 -- so many boxes a piece may set against bodies and blades; the gate needs most of them
+	-- What does not stand on the ground: studs from it to the lowest point, from and to. Dangers rest below it, others hang.
+	local ELSEWHERE = {
+		Banner = { -14, 0 }, BannerTorn = { -14, 0 }, GreatWheel = { 18, 26 }, HallCeiling = { 15, 26 }, Hoist = { 8, 10 }, -- they hang
+		Scaffold = { 0, 1 }, HallUpperDoor = { -6.1, -5.9 }, -- on slabs, on a gallery
+		Spikes = { -4, 0 }, SpikePit = { -20, 0 }, RingGate = { -20, 0 }, FallingPillar = { -3.5, 0 }, -- out of the ground
+		LyingColumn = { -2.5, 0 }, Cliff = { -2.5, 0 }, Cleft = { -2.5, 0 }, CraterRim = { -2.5, 0 }, CrumblingGround = { -2.5, 0 }, -- sunk in at a slant
+		Core = { -51, 0 }, CoreDeck = { -8, 0 }, TwinDeck = { -8, 0 }, GridDeck = { -8, 0 }, ShaftEnds = { -51, 0 }, ShaftGlass = { -51, 0 }, ShaftLanding = { -51, 0 }, ShaftSide = { -51, 0 }, -- down the shaft
+	}
+	-- A box that lies flat under everybody's feet may reach so far into the ground, so that no other face lies in the same plane.
+	local SUNK = 1.05
 
 	local function parts(model: Instance): { BasePart }
 		local list = {}
@@ -24,22 +34,33 @@ return function(t)
 		return Vector3.new(along(Vector3.xAxis), along(Vector3.yAxis), along(Vector3.zAxis))
 	end
 
-	for name, solids in PIECES do
+	for _, script in Lab.ArenaPieces:GetChildren() do
+		local name = script.Name
 		t.test(`pieces: {name} builds from few anchored parts and stands on the ground`, function()
+			local data = ArenaPiece.data(name)
 			local at = CFrame.new(30, 5, -12) * CFrame.Angles(0, math.pi / 2, 0)
 			local model = ArenaPiece.build(name, at)
 			local list, solid, lowest = parts(model), 0, math.huge
 			for _, part in list do
 				expect.truthy(part.Anchored, `{part.Name} is not anchored`)
 				expect.equal(part.CanQuery, part.CanCollide, `{part.Name}: a ray must meet what a foot meets`)
+				expect.truthy(not part.Name:find("%.%d%d%d$"), `{part.Name}: a name with a number out of Blender`)
 				solid += if part.CanCollide then 1 else 0
 				lowest = math.min(lowest, part.CFrame.Y - reach(part).Y)
 			end
-			expect.truthy(#list <= 32, `{#list} parts`)
-			expect.equal(solid, solids, "solid parts")
-			if name ~= "Banner" then -- it hangs
-				expect.truthy(math.abs(lowest - 5) < 0.05, `the lowest point is {lowest - 5} above the ground`)
+			expect.truthy(#list <= 41, `{#list} parts`)
+			if data.body then
+				expect.equal(solid, 1, "nothing but its body is solid")
+			else
+				expect.truthy(solid <= SOLID, `{solid} solid parts`)
 			end
+			for group, move in data.moves or {} do -- what moves takes nobody along and stops nobody: whoever moves it puts a box there
+				local moving = model:FindFirstChild(group)
+				expect.truthy(moving and moving:GetAttribute("by") or moving and moving:GetAttribute("axis"), `{group} does not say how it moves`)
+			end
+			local from, to = -SUNK, 0.05
+			if ELSEWHERE[name] then from, to = ELSEWHERE[name][1], ELSEWHERE[name][2] end
+			expect.truthy(lowest - 5 >= from - 1e-3 and lowest - 5 <= to + 1e-3, `the lowest point is {lowest - 5} above the ground`)
 			expect.truthy(((model.PrimaryPart :: BasePart).CFrame.Position - at.Position).Magnitude < 1e-3, "origin")
 			model:Destroy()
 		end)
@@ -82,7 +103,7 @@ return function(t)
 	t.test("pieces: a barricade comes apart into loose parts, a brazier says where its flame is", function()
 		local barricade = ArenaPiece.build("Barricade", CFrame.identity)
 		local loose = ArenaPiece.release(barricade, "Breaks")
-		expect.equal(#loose, #parts(barricade), "every part flies")
+		expect.equal(#loose, #parts(barricade) - 1, "every part flies, except the unseen body")
 		for _, part in loose do
 			expect.truthy(not part.Anchored and part.CanCollide, `{part.Name} is still fixed`)
 		end

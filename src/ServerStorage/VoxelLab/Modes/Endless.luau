@@ -11,7 +11,7 @@ export type Ground = {
 	next: Encounters.Source,
 	enter: (comer: Encounters.Comer) -> any, stands: (opponent: any) -> boolean, leave: (opponent: any) -> (),
 	mend: () -> (), clean: () -> (),
-	call: ((fight: Encounters.Fight) -> ())?, begin: ((fight: Encounters.Fight) -> ())?,
+	call: ((fight: Encounters.Fight) -> ())?, begin: ((fight: Encounters.Fight) -> ())?, ended: (() -> ())?,
 	mood: ((opponent: any) -> Encounters.Mood)?, bring: ((opponent: any) -> any)?, report: ((opponent: any, what: string) -> ())?,
 	move: ((wave: number) -> ())?, moved: (() -> boolean)?,
 }
@@ -54,7 +54,7 @@ function Endless.new(io: Course.Io, ground: Ground, breath: number?): Endless
 		local fight = s.fight
 		self.state = {
 			phase = s.phase, seconds = s.seconds, title = fight.title, wave = fight.wave, left = s.left, kinds = kindsOf(fight), boss = fight.boss,
-			returns = 0, round = 0, goal = 0, won = 0,
+			returns = 0, round = 0, goal = 0, won = 0, counts = self.run:counted(),
 		}
 		io.told()
 	end

@@ -17,7 +17,7 @@ export type Temper = {
 	chain: number, -- chance to go on with a combo at each link
 	feint: number, -- share of attacks broken off early to draw an answer
 	heavy: number, -- chance to bring a finishing blow against somebody still whole
-	mistake: number, -- share of attacks started from too far off
+	mistake: number, -- share of attacks started from too far off: they fall short
 	kick: number, -- chance to kick when crowded or facing a guard
 	-- defence
 	guard: number, -- chance to answer a swing it noticed with a guard

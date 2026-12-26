@@ -14,7 +14,7 @@ local STANCE: { [string]: number } = {
 
 return {
 	-- Draws the open hand back low beside the hip, then it shoots forward and up at a man's waist.
-	RavagerFists_Seize = Keys.blow({ 0.75, 0.26, 0.8 }, STANCE, {
+	RavagerFists_Seize = Keys.blow({ 0.95, 0.26, 0.8 }, STANCE, {
 		PelvisYaw = { 0.6, -0.35, 0.9, -0.3, 2, 0.3, 2.3, 0.25 }, PelvisZ = { 0.6, 0.2, 1.1, 0.05, 2, -0.12, 2.3, -0.08 },
 		PelvisY = { 0.6, -0.2, 1.5, -0.24, 2, -0.24, 2.3, -0.2 },
 		TorsoYaw = { 0.65, -0.45, 0.9, -0.4, 2, 0.35, 2.3, 0.3 }, TorsoPitch = { 0.6, -0.4, 2, -0.42, 2.3, -0.38 },

@@ -14,9 +14,7 @@ local Protocol = {}
 
 Protocol.VERSION = 7
 Protocol.FOLDER = "CombatNet"
--- How the game stands, as attributes of the folder: Phase (Encounters.Phase), Title, Wave, Waves, Left, Kinds (comma separated),
--- Boss, Until (server time at which the phase ends, 0: when it is decided), Return (seconds after which the fallen come back
--- into a running fight).
+-- How the game stands is written in attributes of the folder (SessionModel), and Gate1 to Gate4: where the gates are that are called.
 Protocol.PIECES = { "Combat", "Structures" } -- where in workspace severed parts, corpses and dropped weapons lie
 Protocol.PIECE = table.freeze({ stamp = "Stamp", of = "Of", by = "By", parts = "Parts" }) -- attributes of each, see Replicator.mark
 -- Move names by wire index. Fixed, so it does not depend on which weapon is held; append only.
