@@ -22,10 +22,10 @@ export type Intent = {
 	advance: number?, -- latency compensation: the action starts this far in
 }
 export type Event = {
-	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost",
+	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown",
 	at: number?, -- action time of the stop (Attack.stoppedAt)
 	duration: number?, -- recoil or stagger length
-	yaw: number?, -- Hit: where the blow pushes, as Action.yaw
+	yaw: number?, -- Hit, Knockdown: where the blow pushes, as Action.yaw
 }
 export type Phase = "Idle" | "Windup" | "Active" | "Recovery" | "Recoil" | "Guard" | "Stagger" | "Roll" | "Dead"
 export type Machine = {
@@ -36,6 +36,8 @@ export type Machine = {
 	limbs: { [string]: boolean }, -- what worked at the last update
 	held: string?, -- and the hand that held the weapon then
 	weapon: string?, -- and which weapon that was
+	riposte: number?, -- until then the next attack is a riposte
+	steady: number?, -- until then it cannot be knocked down (again)
 }
 
 -- An attacker as the defender could see them: pass their frame and action from that moment, not the newest.
@@ -52,6 +54,9 @@ local ROLL_BLEND = 0.15 -- seconds after which a rolling body no longer shows wh
 local FEINT_TIME = 0.15
 local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
+local RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
+local STEADY = 1 -- seconds on its feet before a body can be knocked down again
+local STAGGERS = 0.4 -- what a knockdown is to a body that is steady
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
 local ARMS = { "RightArm", "LeftArm" }
@@ -60,6 +65,8 @@ local LOSABLE = { "LeftLeg", "RightLeg", "LeftArm", "RightArm" } -- a leg names 
 local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to tell whether a swing can arrive
 
 local CombatState = {}
+CombatState.RIPOSTE = 0.6 -- seconds after a parry in which an attack is a riposte
+CombatState.KNOCKDOWN = 1.3 -- seconds from falling to standing again
 
 function CombatState.new(): Machine
 	return { action = nil, since = 0, nextId = 1, dead = false, advance = 0, buffered = nil, readyAt = {}, limbs = {}, held = nil, weapon = nil }
@@ -219,6 +226,11 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 		from = frozen(m.action, fromT :: number)
 	end
 	local startup = move.startup * (caps.tempo or 1)
+	if m.riposte and now <= m.riposte then
+		startup *= RIPOSTE_WINDUP
+		advance = math.min(advance, startup * 0.5)
+	end
+	m.riposte = nil
 	attack(m, now, w, move, limb, intent.pitch or 0, startup, math.clamp(advance, 0, startup * 0.5), from, fromT)
 	return nil
 end
@@ -253,7 +265,7 @@ local function stagger(m: Machine, now: number, duration: number, label: string?
 		fromT = now - m.since
 		from = frozen(a, fromT :: number)
 	end
-	m.buffered = nil
+	m.buffered, m.riposte = nil, nil
 	set(m, {
 		id = m.nextId, kind = "Stagger", weapon = weapon or (if from then from.weapon else ""), move = label,
 		limb = limb or (if from then from.limb else ""), pitch = if from then from.pitch else 0,
@@ -306,7 +318,13 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 	local weapon, hand = m.weapon or "", m.held -- as they were before this update
 	local label, duration, lost = losses(m, caps)
 	local a = m.action
-	if label then
+	if label and a and a.move == "Knockdown" and now - m.since < a.duration then
+		-- it lies there already, and gets up as what it is by then
+		local longer = table.clone(a)
+		longer.duration = math.max(a.duration, now - m.since + duration)
+		m.action = longer
+		return
+	elseif label then
 		-- never ends a longer stagger early
 		if a and a.kind == "Stagger" then
 			duration = math.max(duration, a.duration - (now - m.since))
@@ -506,6 +524,11 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	return true, nil
 end
 
+-- It has just parried a blow: for a moment it strikes back faster than anybody could without having read the other.
+function CombatState.parried(m: Machine, now: number)
+	m.riposte = now + CombatState.RIPOSTE
+end
+
 -- Something done to the fighter. Call between steps.
 function CombatState.interrupt(m: Machine, event: Event, now: number)
 	local a = m.action
@@ -513,8 +536,21 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 		return
 	end
 	local kind = event.kind
+	local given = event.duration
+	if kind == "Knockdown" then
+		if not m.steady or now >= m.steady then
+			local duration = given or CombatState.KNOCKDOWN
+			m.steady = now + duration + STEADY
+			stagger(m, now, duration, "Knockdown", nil, nil, event.yaw)
+			return
+		end
+		kind, given = "Hit", STAGGERS
+	end
 	if kind == "Hit" or kind == "WeaponLost" then
-		local duration = event.duration or (if kind == "WeaponLost" then LOST_TIME else 0)
+		local duration = given or (if kind == "WeaponLost" then LOST_TIME else 0)
+		if a and a.move == "Knockdown" and a.duration - (now - m.since) >= duration then
+			return -- a body on the ground is not brought to its feet by the next blow
+		end
 		if duration > 0 then
 			local lost = kind == "WeaponLost"
 			stagger(m, now, duration, if lost then "WeaponLost" else nil, nil, nil, event.yaw, if lost then m.weapon else nil, if lost then m.held else nil)
@@ -524,7 +560,7 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 		local at: number = event.at or (now - m.since)
 		stopped.stopAt = at
 		if kind == "Parried" then
-			stagger(m, now, event.duration or PARRIED_TIME, nil, frozen(stopped, now - m.since), now - m.since)
+			stagger(m, now, event.duration or PARRIED_TIME, "Parried", frozen(stopped, now - m.since), now - m.since)
 		else
 			stopped.duration = at + (event.duration or Weapons.all[a.weapon].clashRecoil)
 			m.action = stopped

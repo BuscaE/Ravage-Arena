@@ -23,7 +23,12 @@ export type Blade = {
 -- hits maps cell index -> blade velocity at first contact (studs/s, grid-local axes). at holds the attack time of that
 -- contact when the caller passes `time`, so "first contacted" can be decided across bones and boxes.
 -- due: World asks again at this attack time whether the weapon has left the body.
-export type Hits = { map: { [number]: Vector3 }, at: { [number]: number }, order: { number }, duplicates: number, due: number? }
+-- pressed: armour that the weapon touched too slowly to harm it, and when. It is no hit, but iron stops an edge that only
+-- leans on it as well: without this the slow part of a blade near the hand would pass through a plate.
+export type Hits = {
+	map: { [number]: Vector3 }, at: { [number]: number }, order: { number }, duplicates: number, due: number?,
+	pressed: { [number]: number }?,
+}
 export type Stats = { substeps: number, candidates: number, tests: number, capped: boolean }
 
 local BladeSweep = {}
@@ -83,7 +88,7 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 		stats.capped = true
 	end
 
-	local state, bones = grid.state, grid.bone
+	local state, bones, tough = grid.state, grid.bone, grid.tough
 	local px, pxy = grid.px, grid.px * grid.py
 	local map, order = hits.map, hits.order
 	local eps = Config.ContactEpsilon
@@ -187,12 +192,17 @@ function BladeSweep.sweep(grid: VoxelGrid.VoxelGrid, blade: Blade, from: CFrame,
 							else
 								local studs = p / inv
 								local velocity = (nextPose * prev:PointToObjectSpace(studs) - studs) * (steps / dt)
+								local at = (time or 0) + (step - 1 + t0) / steps * dt
 								if not minSpeed or velocity.Magnitude >= minSpeed then
 									map[idx] = velocity
 									if time then
-										hits.at[idx] = time + (step - 1 + t0) / steps * dt
+										hits.at[idx] = at
 									end
 									table.insert(order, idx)
+								elseif buffer.readu8(tough, idx) > VoxelGrid.ARMOR then
+									local pressed: { [number]: number } = hits.pressed or {}
+									hits.pressed = pressed
+									pressed[idx] = pressed[idx] or at
 								end
 							end
 						end

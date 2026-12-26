@@ -49,7 +49,7 @@ type Fields = {
 	stoppedAt: number?, -- attack time at which a clash, block or wall ended the swing
 	stepStart: number, stepDt: number, -- attack time at the start of the last advance, and its length
 	weapon: string?, -- what it is made with
-	ultimate: Weapons.Ultimate?, -- of its move
+	ultimate: Weapons.Ultimate?, quake: Weapons.Quake?, -- of its move
 	told: { [number]: { [string]: boolean } }, -- kinds of impact already told, by body
 }
 export type Attack = typeof(setmetatable({} :: Fields, Attack))
@@ -84,7 +84,7 @@ function Attack.held(spec: Held): Attack
 	self.startup, self.active, self.recovery = startup, spec.move.active, spec.move.recovery
 	self.boxes, self.profile = spec.boxes, spec.move.profile
 	self.gripAt, self.owner, self.rewind, self.visible = spec.gripAt, spec.owner, spec.rewind, spec.visible
-	self.elapsed, self.weapon, self.ultimate = elapsed, spec.weapon, spec.move.ultimate
+	self.elapsed, self.weapon, self.ultimate, self.quake = elapsed, spec.weapon, spec.move.ultimate, spec.move.quake
 	return self
 end
 
