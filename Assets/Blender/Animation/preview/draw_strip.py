@@ -15,7 +15,9 @@ from mathutils import Matrix, Vector  # noqa: E402
 import animkit as kit  # noqa: E402
 
 STEP, HIGH = 7.0, 7.6  # studs between figures and between rows
-VIEWS = (("front", 35), ("side", 90))
+# Name: (turn about the vertical, further tilt from above), degrees. player: roughly the camera of the game.
+ANGLES = {"front": (35, 0), "side": (90, 0), "player": (172, 14), "left": (-90, 0)}
+VIEWS = [ANGLES[name] for name in os.environ.get("VIEWS", "front,side").split(",") if name in ANGLES]
 PER_LINE = 7
 
 
@@ -156,9 +158,10 @@ def strip(dump, kit_name, out):
         # tiles stay with the world: sliding feet show against them
         snap = Vector((here.x % 2, 0, here.z % 2))
         line, column = i // PER_LINE, i % PER_LINE
-        for view, (_, azimuth) in enumerate(VIEWS):
+        for view, (azimuth, tilted) in enumerate(VIEWS):
             row = line * len(VIEWS) + view
-            place = Matrix.Translation((column * STEP, 0, -row * high)) @ Matrix.Rotation(math.radians(azimuth), 4, "Z") @ B4 \
+            place = Matrix.Translation((column * STEP, 0, -row * high)) @ Matrix.Rotation(math.radians(tilted), 4, "X") \
+                @ Matrix.Rotation(math.radians(azimuth), 4, "Z") @ B4 \
                 @ Matrix.Translation(-here)
             for number, m in s["bones"].items():
                 add(meshes[number], place @ m)
@@ -172,13 +175,7 @@ def strip(dump, kit_name, out):
         text.size = 0.75
         add(text, Matrix.Translation((column * STEP - 2.6, -4, high - 1.6 - line * len(VIEWS) * high)) @ Matrix.Rotation(math.radians(90), 4, "X"))
 
-    scene.render.engine = "BLENDER_WORKBENCH"
-    shade = scene.display.shading
-    shade.light, shade.color_type, shade.show_shadows = "STUDIO", "VERTEX", False
-    shade.show_cavity, shade.cavity_type = True, "BOTH"
-    shade.background_type, shade.background_color = "VIEWPORT", (0.23, 0.25, 0.29)
-    scene.display.render_aa = "5"
-    scene.view_settings.view_transform = "Standard"
+    shade(scene)
     n, rows = min(PER_LINE, len(shots)), len(VIEWS) * math.ceil(len(shots) / PER_LINE)
     wide, tall = n * STEP, rows * high + 0.4
     camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
@@ -193,7 +190,139 @@ def strip(dump, kit_name, out):
     scale = min(1900 / wide, 1500 / tall)
     scene.render.resolution_x, scene.render.resolution_y = int(wide * scale), int(tall * scale)
     scene.render.filepath = out
+    bpy.ops.render.render(write_still=True)
+    print("STRIP", out)
+
+
+def shade(scene):
+    scene.render.engine = "BLENDER_WORKBENCH"
+    look = scene.display.shading
+    look.light, look.color_type, look.show_shadows = "STUDIO", "VERTEX", False
+    look.show_cavity, look.cavity_type = True, "BOTH"
+    look.background_type, look.background_color = "VIEWPORT", (0.23, 0.25, 0.29)
+    scene.display.render_aa = "5"
+    scene.view_settings.view_transform = "Standard"
     scene.render.image_settings.file_format = "PNG"
+
+
+# The camera of the game: behind the player, a little above, looking slightly down.
+BEHIND, ABOVE, DOWN, FOV = 11.0, 6.2, math.radians(12), math.radians(70)
+WIDE, TALL = 0.50, 0.56  # of a moment: cut out of the middle of a screen that is 1 high
+LOW = 0.10  # how far below the middle of the screen that cut lies
+COLUMNS = 6
+LIGHT = Vector((-0.35, 0.85, 0.40)).normalized()
+
+
+def triangles(mesh):
+    import numpy as np
+    mesh.calc_loop_triangles()
+    n = len(mesh.loop_triangles)
+    corners, loops, polygons = (np.empty(k, dtype=np.int32) for k in (n * 3, n * 3, n))
+    mesh.loop_triangles.foreach_get("vertices", corners)
+    mesh.loop_triangles.foreach_get("loops", loops)
+    mesh.loop_triangles.foreach_get("polygon_index", polygons)
+    at = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", at)
+    colour = np.empty(len(mesh.loops) * 4, dtype=np.float32)
+    mesh.color_attributes["Col"].data.foreach_get("color_srgb", colour)
+    return at.reshape(-1, 3)[corners].reshape(-1, 3, 3), colour.reshape(-1, 4)[loops].reshape(-1, 3, 4)
+
+
+def compare(dumps, kit_name, out):
+    """What the player sees: a row of moments per dump, the same moments below each other. All of it is projected here and
+    drawn flat in one picture."""
+    import numpy as np
+    for ob in list(bpy.data.objects):
+        bpy.data.objects.remove(ob)
+    scene = bpy.context.scene
+    data = kit.read_kit(kit_name)
+    cache, meshes, weapons = {}, bones(data), {}
+    tiles = coloured("tiles", [(Matrix.Translation((x * 1.0, -0.02, z * 1.0)), (1, 0.02, 1), "Block",
+                                (150, 156, 164) if (x + z) % 2 else (122, 128, 137)) for x in range(-24, 25) for z in range(-40, 7)])
+    loaded = [read(dump) for dump in dumps]
+    count = min(len(shots) for _, shots in loaded)
+    columns = min(COLUMNS, count)
+    blocks = math.ceil(count / columns)
+    everything, paint = [], []
+    focal = 0.5 / math.tan(FOV / 2)
+
+    def draw(mesh, m, camera, centre, cut=False):
+        if mesh.name not in cache:
+            cache[mesh.name] = triangles(mesh)
+        at, colour = cache[mesh.name]
+        m = np.array(m, dtype=np.float64)
+        world = at @ m[:3, :3].T + m[:3, 3]
+        normal = np.cross(world[:, 1] - world[:, 0], world[:, 2] - world[:, 0])
+        normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=1, keepdims=True))
+        light = 0.62 + 0.38 * np.clip(normal @ np.array(LIGHT), -0.6, 1)
+        c = np.array(camera.inverted(), dtype=np.float64)
+        seen = world @ c[:3, :3].T + c[:3, 3]
+        keep = (seen[:, :, 2] < -0.5).all(axis=1)
+        depth = -seen[:, :, 2:3]
+        flat = np.concatenate([seen[:, :, :2] * focal / depth, -4 / depth], axis=2)
+        flat[:, :, 1] += LOW
+        if cut:
+            middle = flat.mean(axis=1)
+            keep &= (abs(middle[:, 0]) < WIDE / 2) & (abs(middle[:, 1]) < TALL / 2)
+        flat[:, :, 0] += centre[0]
+        flat[:, :, 1] += centre[1]
+        flat[:, :, 2] *= -1
+        shaded = colour.copy()
+        shaded[:, :, :3] *= light[:, None, None]
+        everything.append(flat[keep])
+        paint.append(shaded[keep])
+
+    for row, (trail, shots) in enumerate(loaded):
+        for i, s in enumerate(shots[:count]):
+            centre = ((i % columns) * WIDE, -((i // columns) * (len(dumps) * TALL + 0.03) + row * TALL))
+            camera = s["ground"] @ Matrix.Translation((0, ABOVE, 0)) @ Matrix.Rotation(-DOWN, 4, "X") @ Matrix.Translation((0, 0, BEHIND))
+            here = s["ground"].translation
+            draw(tiles, Matrix.Translation(Vector((round(here.x / 2) * 2, 0, round(here.z / 2) * 2))), camera, centre, True)
+            for number, m in s["bones"].items():
+                draw(meshes[number], m, camera, centre)
+            if s["weapon"] != "-":
+                if s["weapon"] not in weapons:
+                    weapons[s["weapon"]] = weapon_mesh(s["weapon"])
+                    weapons[s["weapon"]].name = "weapon " + s["weapon"]
+                draw(weapons[s["weapon"]], s["grip"], camera, centre)
+            ribbon = []
+            points = [(p, live) for t, p, live, armed in trail if s["t"] - 0.10 <= t <= s["t"] + 1e-6]
+            for (a, la), (b, lb) in zip(points, points[1:]):
+                if (la or lb) and (b - a).length > 1e-4:
+                    m = Matrix.Translation((a + b) / 2) @ (b - a).to_track_quat("Z", "Y").to_matrix().to_4x4()
+                    ribbon.append((m, (0.09, 0.09, (b - a).length * 1.05), "Block", (250, 235, 160)))
+            if ribbon:
+                draw(coloured(f"path{row}.{i}", ribbon), Matrix(), camera, centre)
+            text = bpy.data.curves.new("t", "FONT")
+            text.body, text.size = f"{s['t']:.2f} {s['label']}{' *' if s['live'] else ''}", 0.034
+            label = bpy.data.objects.new("t", text)
+            label.location = (centre[0] - WIDE / 2 + 0.015, centre[1] + TALL / 2 - 0.045, 8)
+            scene.collection.objects.link(label)
+    at = np.concatenate(everything).reshape(-1, 3).astype(np.float32)
+    colour = np.concatenate(paint).reshape(-1, 4)
+    n = len(at) // 3
+    mesh = bpy.data.meshes.new("all")
+    mesh.vertices.add(n * 3)
+    mesh.vertices.foreach_set("co", at.ravel())
+    mesh.loops.add(n * 3)
+    mesh.loops.foreach_set("vertex_index", np.arange(n * 3, dtype=np.int32))
+    mesh.polygons.add(n)
+    mesh.polygons.foreach_set("loop_start", np.arange(0, n * 3, 3, dtype=np.int32))
+    mesh.update()
+    layer = mesh.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
+    layer.data.foreach_set("color_srgb", np.clip(colour, 0, 1).astype(np.float32).ravel())
+    scene.collection.objects.link(bpy.data.objects.new("all", mesh))
+    shade(scene)
+    scene.display.shading.light, scene.display.shading.show_cavity = "FLAT", False
+    wide, tall = columns * WIDE, blocks * (len(dumps) * TALL + 0.03)
+    camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    camera.data.type, camera.data.ortho_scale = "ORTHO", max(wide, tall)
+    camera.location = ((columns - 1) * WIDE / 2, TALL / 2 - tall / 2, 50)
+    scale = min(1900 / wide, 1700 / tall)
+    scene.render.resolution_x, scene.render.resolution_y = int(wide * scale), int(tall * scale)
+    scene.render.filepath = out
     bpy.ops.render.render(write_still=True)
     print("STRIP", out)
 
@@ -201,4 +330,7 @@ def strip(dump, kit_name, out):
 args = sys.argv[sys.argv.index("--") + 1:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 for at in range(0, len(args), 3):
-    strip(*args[at:at + 3])
+    if "|" in args[at] or os.environ.get("VIEWS") == "camera":
+        compare(args[at].split("|"), *args[at + 1:at + 3])
+    else:
+        strip(*args[at:at + 3])

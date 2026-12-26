@@ -57,7 +57,7 @@ function Biped.new(spec: Spec): Animator
 		local action = s.action
 		local vel = s.vel
 		if action then
-			vel += Vector3.new(0, 0, Moves.lunge(action, accel, s.actionT))
+			vel -= Moves.carried(action, accel, s.actionT)
 		end
 		local pace = Gait.pace(k.leg, vel, s.turn)
 		Strain.of(s, pace, strain)

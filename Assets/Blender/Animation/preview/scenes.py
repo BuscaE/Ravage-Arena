@@ -90,3 +90,12 @@ scene("hop_none", None, [(0.0, "Lose", "LeftLeg")], 0.5, 2.3, 4)
 scene("kick_one", None, NO_ARMS[:1] + [(0.6, "Attack", "Kick")], 0.6, 1.4, 14)
 scene("kick_armless", None, NO_ARMS + [(0.6, "Attack", "Kick")], 0.6, 1.4, 14)
 scene("kick_none", None, [(0.1, "Attack", "Kick")], 0.10, 0.90, 14)
+for name, yaw in (("ahead", 3.14159), ("back", 0), ("left", 1.5708), ("right", -1.5708)):
+    scene("roll_" + name, W, [(0.1, "Roll", None, {"yaw": yaw})], 0.1, 0.75, 14)
+scene("roll_katana", "Katana", [(0.1, "Roll", None, {"yaw": 3.14159})], 0.1, 0.75, 14)
+scene("roll_hammer", "Hammer", [(0.1, "Roll", None, {"yaw": 3.14159})], 0.1, 0.75, 14)
+scene("roll_run", W, [(0, "Move", None, {"z": 12}), (0.6, "Roll")], 0.55, 1.4, 14)
+# the way back alone, close together
+for name in ("Slash", "Backslash", "Chop"):
+    start = 0.48 if name == "Chop" else 0.42
+    scene(f"back_{name.lower()}", W, [(0, "Attack", name)], start, start + (0.46 if name == "Chop" else 0.39), 14)

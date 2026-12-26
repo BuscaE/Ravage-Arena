@@ -345,7 +345,6 @@ return function(t)
 						end
 					end
 				end
-				probe.close()
 			end
 		end
 		expect.truthy(#bad == 0, `{#bad} of {count} poses (inside head or torso/behind the back/free hand off the haft): {table.concat(bad, "; ", 1, math.min(#bad, 12))}`)
