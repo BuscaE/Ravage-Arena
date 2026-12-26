@@ -41,9 +41,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return ok
 	end
 
-	local errors: { string } = {}
+	local errors: { string }, stored = {}, 0
 	LogService.MessageOut:Connect(function(message, kind)
-		if kind == Enum.MessageType.MessageError then
+		if string.find(message, "StudioAccessToApisNotAllowed", 1, true) then
+			stored += 1 -- the engine's own complaint: this place does not let Studio at its data stores
+		elseif kind == Enum.MessageType.MessageError then
 			table.insert(errors, message)
 		end
 	end)
@@ -263,6 +265,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	local function left(): boolean
 		if state().stage == "Results" then
+			table.clear(refused)
 			ask(a, { kind = "again" })
 			ask(b, { kind = "again" })
 			if not check("both go again", wait(30, function() return state().stage == "Match" end), `stage {state().stage}, refused: {refused[a]} {refused[b]}`) then
@@ -404,6 +407,9 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	end
 	check("capsule and body stay together", longest < APART_FOR, string.format("longest apart: %s; farthest %.0f studs", if #late > 0 then table.concat(late, ", ") else "never", farthest))
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
+	if stored > 0 then
+		note(`the data store was asked {stored} times for nothing; nothing is saved here`)
+	end
 	note("way: " .. table.concat(path, " > "))
 end
 
