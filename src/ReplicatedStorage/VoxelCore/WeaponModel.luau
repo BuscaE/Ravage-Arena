@@ -24,7 +24,8 @@ local function plain(id: string): { { part: BasePart, offset: CFrame } }
 	return list
 end
 
-local function modelled(specs: { PartSpec }): { { part: BasePart, offset: CFrame } }
+-- Loose parts, each with its place in the space of the model. Also used by the arena's set pieces.
+function WeaponModel.parts(specs: { PartSpec }): { { part: BasePart, offset: CFrame } }
 	local list = {}
 	for _, spec in specs do
 		local p: BasePart
@@ -52,7 +53,7 @@ function WeaponModel.build(id: string, collisionGroup: string?): Model
 	local handle = Instance.new("Part")
 	handle.Name, handle.Size, handle.Transparency = "Handle", Vector3.one * 0.1, 1
 	handle.Anchored = true
-	for _, item in if module then modelled((require :: any)(module).parts) else plain(id) do
+	for _, item in if module then WeaponModel.parts((require :: any)(module).parts) else plain(id) do
 		local p = item.part
 		p.Name = "Part"
 		p.CFrame = item.offset
