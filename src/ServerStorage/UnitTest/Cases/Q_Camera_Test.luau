@@ -34,29 +34,32 @@ return function(t)
 		local focus = at + UP * 1.5 + offset
 		local back = look.LookVector * -a.zoom
 		local pulled = look.Rotation + (focus + back * cast(focus, back)) -- the camera script comes nearer by itself
-		return Shoulder.lens(a.shoulder, pulled, focus, cast, cast, DT), pulled, focus
+		local lens, field = Shoulder.lens(a.shoulder, pulled, focus, cast, cast, DT)
+		return lens, pulled, field
 	end
 	local function settled(at, look, zoom)
 		local a = { shoulder = Shoulder.new(), zoom = zoom or 13 }
 		frame(a, Vector3.new(0, STANDS, 0), look) -- the distance is known from the open
-		local lens, pulled, focus
-		for _ = 1, 90 do lens, pulled, focus = frame(a, at, look) end
-		return lens, pulled, focus
+		local lens, pulled, field
+		for _ = 1, 90 do lens, pulled, field = frame(a, at, look) end
+		return lens, pulled, field
 	end
-	-- Share of the way from the middle of the picture to its edge: below 1 is inside. 16:9, 70 degrees high.
-	local function edge(lens, point)
+	-- Where in a picture of 16:9 a point is, -1..1 to the right and down.
+	local function seen(lens, field, point)
 		local p = lens:PointToObjectSpace(point)
-		if p.Z > -0.3 then return math.huge end
-		local high = math.tan(math.rad(35))
-		return math.max(math.abs(p.Y / -p.Z) / high, math.abs(p.X / -p.Z) / (high * 16 / 9))
+		if p.Z > -0.3 then return math.huge, math.huge end
+		local high = math.tan(math.rad(field / 2))
+		return p.X / -p.Z / (high * 16 / 9), p.Y / p.Z / high
 	end
+	local BAR = 1 - 2 * 70 / 720 -- the upper edge of the bar with the weapons
 
 	t.test("camera: in the open the lens is where the camera script has it, however the player looks and zooms", function()
 		ring()
 		for _, zoom in { 8, 13, 20 } do
 			for _, down in { -30, -5, 20, 45, 70 } do
 				if down < 0 and zoom > 8 then continue end -- the ground is in the way there
-				local lens, pulled = settled(Vector3.new(3, STANDS, -4), looking(40, down), zoom)
+				local lens, pulled, field = settled(Vector3.new(3, STANDS, -4), looking(40, down), zoom)
+				expect.equal(field, 70)
 				expect.near((lens.Position - pulled.Position).Magnitude, 0, 0.02, `{zoom} studs, {down} down`)
 				expect.truthy(lens.LookVector:Dot(pulled.LookVector) > 0.99999, "and looks the same way")
 			end
@@ -65,26 +68,28 @@ return function(t)
 
 	t.test("camera: with the back to a wall the own body, the blade and whoever is in reach stay in the picture, and the aim stays level", function()
 		ring()
-		local worst, nearest, script, looks = 0, math.huge, math.huge, looking(0, Shoulder.TILT)
+		local lowest, nearest, script = 0, math.huge, math.huge
 		for _, room in { 1.1, 1.8, 3, 5, 7, 9 } do -- studs from the middle of the body to the wall
 			for turn = 0, 67.5, 22.5 do -- the ring is the same four times
 				for _, off in { -50, 0, 50 } do -- does not look straight to the middle
 					local out = CFrame.Angles(0, math.rad(turn), 0)
 					local at = out * Vector3.new(0, STANDS, ArenaPlan.INSIDE - room)
 					local look = looking(turn + off, Shoulder.TILT)
-					local lens, pulled = settled(at, look)
+					local lens, pulled, field = settled(at, look)
 					local label = `{room} studs from the wall, {off} degrees off`
 					expect.equal(Shoulder.aim(look.LookVector), 0)
 					expect.truthy((lens.LookVector * FLAT).Unit:Dot((look.LookVector * FLAT).Unit) > 0.99999, "never turned")
 					local ahead, right = (look.LookVector * FLAT).Unit, look.RightVector
 					for name, point in {
-						head = at + UP * 2, hand = at + ahead * 1.5 + right * 1.2, point = at + ahead * 5 + right, feet = at - UP * 2.4,
+						head = at + UP * 2, hand = at + ahead * 1.5 + right * 1.2, point = at + ahead * 5 + right,
 						["their feet"] = at + ahead * 6 - UP * 2.4, ["their head"] = at + ahead * 6 + UP * 2,
 						["left of it"] = at + (ahead - right).Unit * 6, ["right of it"] = at + (ahead + right).Unit * 6,
+						["somebody far away"] = at + ahead * 40,
 					} do
-						local e = edge(lens, point)
-						worst = math.max(worst, e)
-						expect.truthy(e < 1, `{label}: {name} is out of the picture ({e})`)
+						local x, y = seen(lens, field, point)
+						lowest = math.max(lowest, y)
+						expect.truthy(math.abs(x) < 1 and y > -1, `{label}: {name} is out of the picture ({x}, {y})`)
+						expect.truthy(y < BAR, `{label}: {name} is behind the bar with the weapons ({y})`)
 					end
 					nearest = math.min(nearest, (lens.Position - at - UP * 2).Magnitude)
 					script = math.min(script, (pulled.Position - at - UP * 2).Magnitude)
@@ -93,7 +98,7 @@ return function(t)
 			end
 		end
 		expect.truthy(nearest > Shoulder.NEAR, `the lens comes as near as {nearest}`)
-		return string.format("nearest to the head %.1f studs (the camera script: %.1f), farthest out in the picture %.2f of the way to its edge", nearest, script, worst)
+		return string.format("nearest to the head %.1f studs (the camera script: %.1f), lowest in the picture at %.2f, the bar begins at %.2f", nearest, script, lowest, BAR)
 	end)
 
 	t.test("camera: it goes up and comes down again without a jerk, and somebody who looks up at a giant still sees the sky", function()
