@@ -66,6 +66,7 @@ scene("feint", W, [(0.1, "Attack", "Slash"), (0.24, "Feint")], 0.1, 0.45, 7)
 for name, yaw in (("back", 0), ("front", 3.14159), ("left", 1.5708), ("right", -1.5708)):
     scene("hit_" + name, W, [(0.1, "Hit", None, {"duration": 0.6}), (0.1, "Turn", None, {"yaw": yaw})], 0.1, 0.72, 14)
     scene("death_" + name, None, [(0.1, "Action", None, {"action": "Death", "yaw": yaw})], 0.1, 0.70, 7)
+    scene("down_" + name, W, [(0.1, "Stagger", "Knockdown", {"duration": 1.3, "yaw": yaw})], 0.1, 1.45, 21)
     scene("flinch_" + name, W, [(0.1, "Flinch", None, {"yaw": yaw, "power": 0.8})], 0.1, 0.5, 7)
 scene("hop", W, [(0.0, "Lose", "LeftLeg"), (0.1, "Move", None, {"z": 12})], 1.0, 1.62, 14)
 scene("hop_stop", W, [(0.0, "Lose", "RightLeg"), (0.1, "Move", None, {"z": 12}), (0.9, "Move", None, {})], 0.6, 1.7, 14)

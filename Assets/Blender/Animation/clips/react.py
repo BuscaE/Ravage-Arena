@@ -41,16 +41,57 @@ SIDE = [
     (0.51, dict(LF=READY["LF"])),
     (T, READY),
 ]
-# The weapon is knocked wide and takes the arm, the shoulder and the balance with it.
+# The blade is slapped away and takes everything with it: the arm flies up and behind, the chest lies open, one foot goes far
+# back to save the balance. There it hangs, which is the moment to strike it, and only then gathers itself.
 PARRIED = [
     (0.00, merged(READY, dict(R=(0.40, 0.0, 0.70), RB=(-30, 40, "B")))),
-    (0.08, dict(chest=(-34, -14, 8), hips=(0.03, -0.09, -0.08), hips_r=(-28, -6, 2), head=(2, 4, 0), R=(0.80, 0.38, 0.10), RE=40, RB=(-104, 58, "B"), L=(0.40, -0.10, 0.60))),
-    (0.12, dict(RF=(0.10, -0.40, 40, 0, 0.05), LF=(0.05, 0.24, 6, -14, 0))),
-    (0.18, dict(chest=(-44, -18, 10), hips=(0.05, -0.12, -0.17), hips_r=(-34, -8, 3), R=(0.78, 0.44, -0.16), RE=44, RB=(-140, 56, "B"), L=(0.62, 0.0, 0.40), LE=44, RF=(0.12, -0.60, 46, 0, 0))),
-    (0.32, dict(chest=(-34, 4, 6), hips=(0.05, -0.24, -0.20), hips_r=(-34, 6, 2), head=(2, 8, 0), R=(0.72, -0.10, -0.12), RB=(-130, 14, "B"), L=(0.56, -0.30, 0.36), LF=(0.05, 0.22, 6, 0, 0))),
-    (0.44, dict(chest=(-16, 14, 2), hips=(0.02, -0.18, -0.12), hips_r=(-26, 8, 0), R=(0.34, -0.48, 0.30), RB=(-60, 14, "D"), L=(0.20, -0.44, 0.44), RF=(0.10, -0.42, 40, 0, 0.03))),
-    (0.52, dict(RF=READY["RF"])),
-    (T, merged(READY, dict(R=(0.02, -0.52, 0.48), RB=(8, 40)))),
+    (0.06, dict(chest=(-38, -18, 10), hips=(0.03, -0.07, -0.08), hips_r=(-30, -8, 3), head=(4, 16, 0), R=(0.84, 0.44, 0.10), RE=40, RB=(-104, 62, "B"), L=(0.50, 0.0, 0.62))),
+    (0.10, dict(RF=(0.12, -0.46, 40, 0, 0.09), LF=(0.05, 0.24, 6, -20, 0))),
+    (0.16, dict(chest=(-54, -30, 14), hips=(0.06, -0.10, -0.24), hips_r=(-42, -14, 4), head=(2, -10, 4), R=(0.76, 0.58, -0.22), RE=46, RB=(-146, 52, "B"), L=(0.86, 0.12, 0.30), LE=50, RF=(0.15, -0.76, 50, 10, 0))),
+    (0.30, dict(chest=(-50, -20, 12), hips=(0.07, -0.24, -0.30), hips_r=(-42, -4, 3), head=(2, 14, 4), R=(0.84, 0.30, -0.28), RB=(-140, 24, "B"), L=(0.84, -0.12, 0.30), LF=(0.05, 0.22, 6, 0, 0))),
+    (0.42, dict(chest=(-42, 0, 8), hips=(0.06, -0.26, -0.24), R=(0.78, -0.10, -0.16), RB=(-130, 0, "B"), L=(0.62, -0.32, 0.36))),
+    (0.53, dict(chest=(-22, 14, 2), hips=(0.02, -0.18, -0.10), hips_r=(-34, 8, 0), R=(0.42, -0.48, 0.24), RB=(-70, 8, "D"), L=(0.20, -0.44, 0.44), RF=(0.12, -0.46, 44, 0, 0.05))),
+    (0.61, dict(RF=READY["RF"])),
+    (0.65, merged(READY, dict(R=(0.02, -0.52, 0.48), RB=(8, 40)))),
+]
+# Knocked off its feet. The runtime turns the body over in the direction it is pushed, from FALL to the ground and from RISE
+# up again (Moves.knockdown), so that it always lands on its back or its face, and lies it on whatever is lowest; these are the
+# limbs meanwhile. "Forward" is up while it lies on its back. The weapon is laid beside it by the runtime. Between LIE and RISE
+# it can lie for as long as it has to.
+LYING = 1.3
+# Backwards: the hips go first, head and hands trail, the legs fly up; down on the shoulder blades, the heels follow.
+DOWN_BACK = [
+    (0.00, READY),
+    (0.06, dict(chest=(4, 24, 2), hips=(0, -0.02, -0.10), hips_r=(-10, 12, 0), head=(0, 36, 0), R=(0.38, 0.0, 0.86), L=(0.42, 0.06, 0.86), RF=(0.10, -0.06, 20, 10, 0.08), LF=(0.08, 0.34, 6, -24, 0.12))),
+    (0.17, dict(chest=(2, 20, 0), hips=(0, -0.04, 0), hips_r=(0, 0, 0), head=(0, 34, 0), R=(0.72, 0.42, 0.50), L=(0.76, 0.48, 0.46), RF=(0.15, 0.50, 10, -20, 0.26), LF=(0.13, 0.72, 6, -30, 0.36))),
+    (0.28, dict(chest=(0, 4, 0), head=(0, -4, 0), R=(0.86, 0.36, 0.06), L=(0.88, 0.40, 0.04), RF=(0.17, 0.62, 10, -10, 0.22), LF=(0.15, 0.56, 8, -10, 0.26))),
+    (0.35, dict(chest=(0, -16, 0), hips_r=(0, -8, 0), head=(0, -14, 0), R=(0.90, 0.24, 0.12), L=(0.92, 0.28, 0.12), RF=(0.18, 0.26, 12, 16, 0.04))),
+    (0.44, dict(chest=(2, 2, 0), hips_r=(0, 0, 0), head=(0, 10, 0), R=(0.90, 0.16, -0.04), L=(0.92, 0.14, -0.04), RF=(0.20, -0.08, 20, 24, 0.0), LF=(0.16, -0.06, 14, 20, 0.0))),
+    (0.52, dict(chest=(3, 0, 0), head=(4, 4, 0), LF=(0.14, 0.0, 12, 40, 0.12))),
+    (0.62, dict(chest=(4, 6, 2), head=(0, 18, 0), R=(0.84, -0.06, -0.02), L=(0.78, -0.30, -0.06), LF=(0.12, 0.05, 10, 56, 0.34))),
+    (0.76, dict(chest=(10, 22, 4), hips_r=(0, 6, 0), head=(0, 34, 0), R=(0.70, -0.20, 0.20), L=(0.66, -0.52, -0.16), RF=(0.14, 0.18, 14, 20, 0.24), LF=(0.10, 0.16, 8, 30, 0.40))),
+    # up over the feet, one hand behind it on the ground
+    (0.90, dict(hips=(0, -0.40, -0.02), hips_r=(-6, 20, 0), chest=(18, 40, 6), head=(0, 26, 0), R=(0.52, -0.26, 0.46), L=(0.62, -0.72, -0.22), LE=30, RF=(0.10, 0.02, 16, 24, 0.10), LF=(0.07, 0.26, 6, 0, 0.10))),
+    (1.03, dict(hips=(0, -0.43, 0.02), hips_r=(-14, 20, 0), chest=(14, 40, 6), head=(0, 12, 0), R=(0.42, -0.50, 0.44), L=(0.40, -0.76, 0.20), RF=(0.10, -0.24, 30, 40, 0), LF=(0.06, 0.29, 4, 0, 0))),
+    (1.14, dict(hips=(0, -0.32, 0.03), chest=(4, 30, 2), L=(0.26, -0.50, 0.46))),
+    (1.24, dict(RF=READY["RF"], LF=READY["LF"])),
+    (LYING, READY),
+]
+# On its face: the hands go ahead to break the fall, the heels fly up behind; it pushes itself off the ground, one knee under it.
+DOWN_FRONT = [
+    (0.00, READY),
+    (0.06, dict(chest=(-2, -22, 0), hips=(0, -0.04, 0.12), hips_r=(-8, -10, 0), head=(0, -30, 0), R=(0.46, 0.10, -0.30), L=(0.46, 0.10, -0.30), RF=(0.10, -0.36, 24, 50, 0.06), LF=(0.08, 0.10, 6, 30, 0.04))),
+    (0.17, dict(chest=(0, -8, 0), hips=(0, -0.03, 0), hips_r=(0, 0, 0), head=(0, -36, 0), R=(0.40, 0.44, 0.66), L=(0.36, 0.50, 0.68), RF=(0.12, -0.34, 10, 60, 0.18), LF=(0.12, -0.20, 6, 60, 0.10))),
+    (0.28, dict(chest=(0, -4, 0), head=(0, -30, 0), R=(0.56, 0.36, 0.34), RE=70, L=(0.54, 0.40, 0.34), LE=70, RF=(0.14, -0.56, 10, 60, 0.30), LF=(0.13, -0.44, 6, 60, 0.24))),
+    (0.35, dict(chest=(0, -16, 0), hips_r=(0, -6, 0), head=(6, -34, 0), R=(0.72, 0.34, 0.16), L=(0.68, 0.40, 0.16), RF=(0.15, -0.34, 14, 62, 0.02))),
+    (0.44, dict(chest=(0, 2, 0), hips_r=(0, 0, 0), head=(24, -34, 0), R=(0.80, 0.30, 0.08), L=(0.76, 0.36, 0.08), RF=(0.16, -0.10, 20, 62, -0.12), LF=(0.15, -0.14, 14, 62, -0.12))),
+    (0.60, dict(head=(20, -36, 0), L=(0.52, 0.10, 0.16), LE=80, LF=(0.19, -0.06, 24, 58, -0.02))),
+    (0.76, dict(chest=(0, -14, 0), head=(6, -34, 0), R=(0.48, 0.04, 0.42), RE=70, L=(0.40, 0.04, 0.44), LF=(0.16, 0.20, 20, 40, 0.36), RF=(0.12, 0.0, 16, 56, 0.10))),
+    (0.90, dict(hips=(0, -0.36, 0.06), hips_r=(-4, 6, 0), chest=(8, 24, 4), head=(0, -10, 0), R=(0.42, -0.36, 0.60), RE=40, L=(0.34, -0.30, 0.80), LE=40, LF=(0.08, 0.28, 10, 10, 0.12), RF=(0.10, -0.14, 20, 50, 0.08))),
+    (1.03, dict(hips=(0, -0.43, 0.06), hips_r=(-12, 20, 0), chest=(12, 42, 4), head=(0, 10, 0), R=(0.40, -0.52, 0.48), L=(0.30, -0.66, 0.50), RF=(0.10, -0.30, 30, 46, 0), LF=(0.06, 0.29, 4, 0, 0))),
+    (1.14, dict(hips=(0, -0.32, 0.03), chest=(2, 30, 2), L=(0.22, -0.48, 0.50))),
+    (1.24, dict(RF=READY["RF"], LF=READY["LF"])),
+    (LYING, READY),
 ]
 # The right arm is gone: the shoulder is thrown back, the other hand goes to where it was.
 ARM = [
@@ -105,6 +146,6 @@ REFUSED = [
     (T, READY),
 ]
 
-CLIPS = [Clip("React_" + name, (T,), keys) for name, keys in dict(
-    Back=BACK, Front=FRONT, Side=SIDE, Parried=PARRIED, ArmLost=ARM, LegLost=LEG, WeaponLost=DISARMED, Draw=DRAW,
+CLIPS = [Clip("React_" + name, (keys[-1][0],), keys) for name, keys in dict(
+    DownBack=DOWN_BACK, DownFront=DOWN_FRONT, Back=BACK, Front=FRONT, Side=SIDE, Parried=PARRIED, ArmLost=ARM, LegLost=LEG, WeaponLost=DISARMED, Draw=DRAW,
     Refused=REFUSED).items()]

@@ -34,6 +34,10 @@ local SMOOTHING = 12 -- 1/s, of Pose.State.vel
 
 local Moves = {}
 
+local function wrapped(angle: number): number
+	return (angle + math.pi) % (2 * math.pi) - math.pi
+end
+
 local function smooth(x: number): number
 	x = math.clamp(x, 0, 1)
 	return x * x * (3 - 2 * x)
@@ -444,10 +448,84 @@ local REACTIONS: { [string]: string } = {
 	Draw = "React_Draw", Refused = "React_Refused",
 }
 
+-- Knocked off its feet: turned over in the direction it is pushed until it lies on whatever is lowest, and up again. A push
+-- from the side turns the body on the way down, so that it lands on its back or its face, and it turns back while it gets
+-- up. The seconds are those of the React_Down clips; who stays down longer lies there between LIE and RISE.
+local DOWN, FALL, SETTLED, LIE, RISE, UP = 1.3, 0.28, 0.5, 0.62, 0.78, 1.04
+local tucked = Posture.new()
+-- Where v goes when the direction a is turned to b the shortest way.
+local function between(a: Vector3, b: Vector3, v: Vector3): Vector3
+	local axis = a:Cross(b)
+	local sin = axis.Magnitude
+	return if sin < 1e-6 then v else CFrame.fromAxisAngle(axis / sin, math.atan2(sin, a:Dot(b))) * v
+end
+local function knockdown(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
+	local way = wrapped(action.yaw or 0)
+	local fallen = if math.abs(way) < 1.75 then 0 else math.sign(way) * math.pi -- the way it falls as the turned body sees it
+	local clip = Library.get(if fallen == 0 then "React_DownBack" else "React_DownFront", scene.state.hand == "LeftArm")
+	local u = if action.duration < DOWN then t * DOWN / action.duration else math.max(math.min(t, LIE), DOWN - (action.duration - t))
+	Clip.sample(clip, u / DOWN, out)
+	out[38] = 0
+	local over = if u < FALL then (math.max(0, u - 0.02) / (FALL - 0.02)) ^ 1.5 else 1 - smooth((u - RISE) / (UP - RISE))
+	over *= QUARTER
+	out[39], out[40] = math.cos(way) * over, math.sin(way) * over
+	out[41] = (fallen - way) * smooth(u / 0.24) * (1 - smooth((u - RISE) / 0.4))
+	local arm = scene.k.arms[if scene.state.hand == "LeftArm" then 2 else 1]
+	-- The weapon lies flat on the ground beside it, away from the head, and swings round to where it is held then while the
+	-- body gets up. Blended by the angles of the wrist it would pass straight below the hand, where there is no room for it.
+	local flat, lies = CFrame.identity, CFrame.identity
+	if scene.state.weapon then
+		local up = Vector3.new(math.sin(fallen), 0, -math.cos(fallen))
+		local want = Vector3.new(0.7 * arm.side, 0.5, -0.4)
+		local dir = (want - up * (want:Dot(up) - 0.06)).Unit
+		flat = SwingPose.frame(dir, dir:Cross(up))
+		-- on that side of the blade which is up when it is carried, so that it need not turn over on the way
+		local stance = Library.get(`{scene.state.weapon}_Idle`, scene.state.hand == "LeftArm")
+		Clip.sample(stance, 0, tucked)
+		local carried = Skeleton.holding(arm, tucked, Skeleton.trunk(scene.k, tucked))
+		tucked[39], tucked[40], tucked[41] = math.cos(way) * QUARTER, math.sin(way) * QUARTER, fallen - way
+		lies = Skeleton.turned(tucked) * flat
+		if between(lies.LookVector, carried.LookVector, lies.RightVector):Dot(carried.RightVector) < 0 then
+			flat *= CFrame.Angles(0, 0, math.pi)
+			lies *= CFrame.Angles(0, 0, math.pi)
+		end
+		if u < SETTLED then
+			local lying = scratch(depth + 8)
+			Clip.sample(clip, LIE / DOWN, lying)
+			Skeleton.point(arm, lying, Skeleton.trunk(scene.k, lying), 1, function(): CFrame
+				return flat
+			end)
+			local c = arm.first + 4
+			lying[c] = tucked[c] + wrapped(lying[c] - tucked[c]) -- the shorter way round
+			Posture.blend(scene.base, lying, smooth(u / 0.2), out, c, c + 2)
+		end
+	end
+	if t < 0.16 then
+		pass(scene, origin(scene, action, t, depth), out, t / 0.09, out, t / 0.16)
+	end
+	if u > UP - 0.08 then
+		pass(scene, out, scene.base, (u - UP + 0.08) / (DOWN - UP + 0.08), out)
+	end
+	if scene.state.weapon and u > FALL then
+		local held = flat
+		if u > RISE then
+			local ready = Skeleton.holding(arm, scene.base, Skeleton.trunk(scene.k, scene.base))
+			held = Skeleton.turned(out):Inverse() * lies:Lerp(ready, smooth((u - RISE) / 0.32))
+		end
+		Skeleton.point(arm, out, Skeleton.trunk(scene.k, out), smooth((u - FALL) / (SETTLED - FALL)), function(): CFrame
+			return held
+		end, true)
+	end
+end
+
 local function stagger(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local why = action.move
 	if why == "Feint" then
 		pass(scene, origin(scene, action, t, depth), scene.base, math.min(1, t / action.duration), out)
+		return
+	end
+	if why == "Knockdown" then
+		knockdown(scene, action, t, out, depth)
 		return
 	end
 	local missing, state = scene.state.missing, scene.state
@@ -497,13 +575,8 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 end
 
 local LANDED = 0.78 -- share of a roll after which the body is on its feet again
-local function wrapped(angle: number): number
-	return (angle + math.pi) % (2 * math.pi) - math.pi
-end
-
 -- Once over the shoulder, whichever way it goes: half turned towards it, or half away from it when that is behind, so that
 -- the eyes come back to the opponent. The frame is carried by Locomotion; the feet stay where they come down.
-local tucked = Posture.new()
 local function roll(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local s = t / action.duration
 	local clip = Library.get("Move_Roll", scene.state.hand == "LeftArm")
