@@ -21,6 +21,7 @@ export type Route = typeof(setmetatable({} :: Fields, Route))
 Route.AHEAD = 7 -- studs it looks ahead; a barricade is 9.6 wide
 local EVERY = 0.12 -- seconds between two looks
 local KEEP = 0.8 -- seconds the side holds after the way was last blocked, so that it does not dither in front of the middle
+local HOLD = 2 -- steps by which the other side must be better meanwhile: behind a pillar there may stand a barricade
 local TURN, MOST = math.rad(18), 7 -- a step to the side, and how many of them it tries
 local ELBOW = 0.92 -- share of the radius that has to pass as well, left and right
 
@@ -38,27 +39,27 @@ local function passes(self: Route, from: Vector3, way: Vector3, far: number): bo
 	return free(from, from + way * far) and free(from + elbow, from + elbow + way * far) and free(from - elbow, from - elbow + way * far)
 end
 
+-- Steps by which it has to turn to pass on that side, or nil.
+local function least(self: Route, from: Vector3, way: Vector3, far: number, side: number): number?
+	for i = 1, MOST do
+		if passes(self, from, rotated(way, i * TURN * side), far) then
+			return i
+		end
+	end
+	return nil
+end
+
 local function look(self: Route, from: Vector3, way: Vector3, far: number): number
 	if passes(self, from, way, far) then
 		return 0
 	end
-	local kept = self.clock < self.keep
+	local own, other = least(self, from, way, far, self.side), least(self, from, way, far, -self.side)
+	local held = if self.clock < self.keep then HOLD else 0
 	self.keep = self.clock + KEEP
-	for i = 1, MOST do
-		if passes(self, from, rotated(way, i * TURN * self.side), far) then
-			return i * TURN * self.side
-		elseif not kept and passes(self, from, rotated(way, -i * TURN * self.side), far) then
-			self.side = -self.side
-			return i * TURN * self.side
-		end
+	if other and (not own or other < own - held) then
+		self.side, own = -self.side, other
 	end
-	for i = 1, if kept then MOST else 0 do -- that side was no good after all
-		if passes(self, from, rotated(way, -i * TURN * self.side), far) then
-			self.side = -self.side
-			return i * TURN * self.side
-		end
-	end
-	return 0
+	return if own then own * TURN * self.side else 0
 end
 
 -- from: the middle of the body, at the height at which it feels. wish: where it wants to go, length 0..1. ahead: studs to
