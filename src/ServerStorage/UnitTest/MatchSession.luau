@@ -107,8 +107,12 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local worst: { [string]: number } = {} -- by phase: the longest a capsule was away from its body
 	local farthest = 0
 	local path: { string } = {}
-	RunService.Heartbeat:Connect(function()
+	local frames: { number } = {} -- while a match runs
+	RunService.Heartbeat:Connect(function(dt: number)
 		local now, at = os.clock(), phase()
+		if at == "Fight" then
+			table.insert(frames, dt * 1000)
+		end
 		if at ~= last then
 			table.insert(path, string.format("%s %.1f", at, now - began))
 			last, since = at, now
@@ -119,11 +123,13 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			local fighter = binding:fighterOf(player)
 			local stands = fighter ~= nil and fighter.status.alive
 			if alive[player] and not stands then
-				table.insert(falls, { who = player.Name, at = now, back = nil, hurt = false, distance = nil })
+				-- The server's own time of it: this here sees it a frame later, and the frame after a kill may be a long one.
+				local bound = binding.bound[player]
+				table.insert(falls, { who = player.Name, at = (bound and bound.fellAt) or now, back = nil, hurt = false, distance = nil })
 			elseif stands and alive[player] == false then
 				for _, fall in falls do
 					if fall.who == player.Name and not fall.back then
-						fall.back = now
+						fall.back = binding.bound[player].bornAt
 						for _, other in Players:GetPlayers() do
 							local o = binding:fighterOf(other)
 							if other ~= player and o and o.status.alive then
@@ -497,6 +503,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
 	if stored > 0 then
 		note(`the data store was asked {stored} times for nothing; nothing is saved here`)
+	end
+	table.sort(frames)
+	if #frames > 0 then
+		note(string.format("server frames in Fight, ms: p50 %.0f, p95 %.0f, p99 %.0f, longest %.0f (this computer may be busy with other things)",
+			frames[math.ceil(#frames * 0.5)], frames[math.ceil(#frames * 0.95)], frames[math.ceil(#frames * 0.99)], frames[#frames]))
 	end
 	note("way: " .. table.concat(path, " > "))
 end
