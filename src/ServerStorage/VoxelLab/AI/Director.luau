@@ -7,11 +7,13 @@
 -- Between two of them there is time for an answer. Whose turn it is goes by who has waited longest, and to whom the target
 -- is not looking if that is what they live by. A turn that leads to nothing is lost.
 
+local Locomotion = require(game:GetService("ReplicatedStorage").VoxelCore.Locomotion)
 local Obstacles = require(script.Parent.Parent.Obstacles)
 local Legs = require(script.Parent.Parent.Legs)
 local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Brain = require(script.Parent.Brain)
+local Paths = require(script.Parent.Paths)
 
 export type Options = {
 	seed: number?,
@@ -19,6 +21,8 @@ export type Options = {
 	visible: ((from: Vector3, to: Vector3) -> boolean)?,
 	isTarget: ((fighter: any) -> boolean)?, -- default: anyone this director does not run
 	onRequest: ((fighter: any, intent: any, ok: boolean, why: string?) -> ())?,
+	solids: { Paths.Solid }?, -- what stands in the arena and is gone round (ArenaPlace.solids); may change at any time
+	radius: number?, -- studs from the middle of the world to which its opponents go
 }
 export type Spawn = {
 	kind: string, -- an archetype
@@ -33,6 +37,7 @@ export type Opponent = {
 	nextThink: number, again: number?, -- respawn due, or removal of the body
 	turnAt: number, -- when it last had a turn, or lost one
 	struckAt: number, -- when it last was seen striking during its turn
+	side: number, -- which way it is going round something (Paths)
 }
 export type Stats = { thinks: number, thinkTime: number, steps: number, stepTime: number, worstStep: number }
 
@@ -297,7 +302,7 @@ end
 
 -- A lasting place for one opponent; it is there at once and, with `respawn`, comes back after dying.
 function Director.add(self: Director, spawn: Spawn): Opponent
-	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0 }
+	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, side = 0 }
 	table.insert(self.opponents, o)
 	enter(self, o)
 	return o
@@ -350,6 +355,20 @@ local function forget(self: Director)
 			o.brain:forget(living)
 		end
 	end
+end
+
+-- The way it wants to go, led past what stands there.
+function Director.round(self: Director, o: Opponent, move: Vector3): Vector3
+	local solids, ring = self.options.solids, self.options.radius
+	local fighter, brain = o.fighter, o.brain
+	if not fighter or not brain or not (solids or ring) then
+		return move
+	end
+	local here, target = fighter.character.now.frame.Position, brain.target
+	local goal = if target then ((target.character.now.frame.Position - here) * Vector3.new(1, 0, 1)).Magnitude else nil
+	local led, side = Paths.around(here, move, fighter.character.kit.radius or Locomotion.RADIUS, solids or {}, ring, o.side, goal)
+	o.side = side
+	return led
 end
 
 -- Seconds until its next decision: nobody can tell how often somebody thinks who is far from everybody.
@@ -410,6 +429,7 @@ function Director.step(self: Director, dt: number)
 		end
 		brain:react(now)
 		local move, facing = brain:steer(dt)
+		move = self:round(o, move)
 		legs:steer(move, math.atan2(-facing.X, -facing.Z))
 	end
 	local took = os.clock() - started

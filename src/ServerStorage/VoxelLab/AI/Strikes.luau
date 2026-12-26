@@ -1,36 +1,29 @@
 --!strict
 -- Blows as they are meant: for every weapon what move, how high, how far off the other's middle, and from which gap takes
--- what off a body. Measured with tools/ai/strikes.luau against a standing Player; the opponents that carry a weapon share
--- its table. Data only: when and which of them is chosen is Offence and Tactics.
+-- what off a body. Measured with tools/ai/strikes.luau against a Player who stands and one who comes walking; the
+-- opponents that carry a weapon share its table. Data only: when and which of them is chosen is Offence and Tactics.
 
 -- `pitch` is the aim, `yaw` how far off the other's middle the body is turned (degrees, negative = to its own right;
 -- mirrored when the weapon is in the left hand), near..far the gap at which the outer part of the blade arrives. `finish`
--- blows go through the middle, the rest take an arm or a leg. A `shin` cut takes both legs from close up: it is only
--- opened with, from far enough, against somebody who is not coming in fast.
-export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?, shin: boolean? }
+-- blows go through the middle, the rest cost an arm, a leg or a wound, whether the other stands or comes. Low sweeps
+-- are rare: they take both legs of whoever is just stepping into a blow of their own.
+export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean? }
 
 local function strike(move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?): Strike
 	return { move = move, pitch = pitch, yaw = yaw, near = near, far = far, weight = weight, finish = finish }
 end
 
-local function shin(move: string, pitch: number, yaw: number, near: number, far: number, weight: number): Strike
-	local cut = strike(move, pitch, yaw, near, far, weight)
-	cut.shin = true
-	return cut
-end
-
 local Strikes: { [string]: { Strike } } = {
-	Longsword = { -- deadly from 3.8 to 5.8, whatever the height: limbs are taken with the tip
-		strike("Slash", -0.2, -20, 6.4, 7.4, 4), -- an arm
-		strike("Backslash", -0.2, -20, 6.4, 7.4, 3), -- an arm
-		strike("Backslash", -0.2, 0, 5.9, 6.8, 2), -- an arm
-		strike("Slash", -0.6, -20, 6.3, 6.9, 1), -- a leg
-		strike("Backslash", -0.6, 20, 4.4, 5.6, 2), -- a leg
-		strike("Chop", -0.3, -20, 2.6, 3.8, 3), -- an arm, or a deep cut
-		strike("Chop", -0.2, 0, 6.1, 6.7, 3), -- a deep cut
+	Longsword = { -- deadly from 3.8 to 5.8, whatever the height: limbs are taken with the tip, or by the chop past the head
+		strike("Chop", -0.3, -20, 2.8, 4.6, 6), -- an arm, or a deep cut
+		strike("Chop", -0.1, 20, 3.8, 6.2, 2), -- the other arm of whoever comes
+		strike("Backslash", -0.2, 20, 5.8, 6.7, 2), -- an arm
+		strike("Slash", -0.4, 0, 6.2, 7, 3), -- an arm, or a cut
+		strike("Slash", -0.2, -20, 6.7, 7.4, 3), -- an arm
+		strike("Backslash", -0.2, -20, 6.3, 7.2, 2), -- an arm
 		strike("Slash", -0.2, 0, 3.8, 5.5, 2, true),
 		strike("Backslash", -0.2, 0, 3.6, 5, 1, true),
-		strike("Chop", -0.1, 0, 4.2, 5.2, 2, true),
+		strike("Chop", -0.1, 0, 4.4, 5.4, 2, true),
 	},
 	Katana = { -- deadly from 3.8 to 5.8 like the longsword
 		strike("Kesa", -0.6, -35, 3.4, 6.6, 4), -- an arm, or a deep cut
@@ -44,38 +37,34 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Crosscut", -0.2, 0, 4, 5.5, 2, true),
 	},
 	Hammer = { -- gaps at the start of the windup: the step into the blow is in them
-		strike("Swing", 0, -35, 5.4, 8, 8), -- an arm; nearer it crushes a shoulder
-		strike("Swing", 0, -35, 3.6, 5.4, 4), -- a shoulder
-		strike("Swing", -0.2, 0, 7.8, 8.4, 2), -- an arm, with the far end
-		strike("Smash", -0.2, -20, 2.6, 4.4, 5), -- the slow one, beside the head: an arm
-		strike("Smash", -0.2, 20, 3.8, 5, 5), -- the other arm
+		strike("Swing", 0, -35, 2.8, 6.2, 8), -- an arm, or a crushed shoulder
+		strike("Swing", -0.2, -35, 7.1, 8, 2), -- an arm, with the far end
+		strike("Smash", 0, -20, 2.6, 5, 3), -- the slow one, beside the head: an arm
+		strike("Smash", -0.2, 20, 4, 6, 3), -- the other arm
 		strike("Swing", 0, 0, 4.5, 7, 2, true),
 		strike("Smash", 0, 0, 3.5, 6, 2, true),
 	},
-	Gladius = {
-		strike("Stab", -0.2, 0, 3.6, 6.6, 5), -- an arm
-		strike("Stab", -0.4, 0, 3.4, 5.6, 2), -- an arm or a leg
-		strike("Cut", -0.2, -20, 5.8, 6.8, 3), -- an arm
-		strike("Cut", -0.4, 0, 2.6, 5.2, 2), -- a leg
-		strike("Cut", 0, 0, 5.7, 6.3, 1), -- a cut
-		strike("Cleave", -0.2, 0, 5.8, 6.8, 2), -- an arm
-		strike("Cleave", -0.6, 20, 2.8, 5.6, 2), -- a leg
+	Gladius = { -- the thrusts wound and take an arm; a low cut takes both legs of whoever is just stepping into a blow
+		strike("Stab", -0.2, 0, 3.4, 6.6, 6), -- an arm, or a hole
+		strike("Stab", -0.4, 0, 3.4, 5.8, 2), -- a leg, or a hole
+		strike("Stab", 0, 0, 3.6, 6.2, 2), -- an arm
+		strike("Cut", -0.2, -20, 6, 6.9, 3), -- an arm, with the tip
 		strike("Cut", -0.2, 0, 3.4, 5, 2, true),
 		strike("Cleave", -0.1, 0, 3.8, 5, 2, true),
 	},
 	TwinBlades = { -- turned aside or low they take limbs from any gap
-		strike("RightCut", 0, 0, 2.6, 5.4, 5), -- an arm
-		strike("LeftCut", 0, 0, 2.6, 5.4, 5), -- an arm
-		strike("RightCut", -0.6, 20, 2.6, 5.2, 2), -- a leg
-		strike("LeftCut", -0.6, 0, 2.6, 5.2, 2), -- a leg
-		strike("Cross", -0.6, 0, 2.6, 5.2, 2), -- a leg
-		strike("Cross", -0.4, -35, 2.6, 4.2, 1), -- an arm
-		strike("Dart", 0, 0, 3, 6.2, 2), -- a cut
-		strike("Dart", -0.6, 0, 3.4, 5.2, 1), -- an arm or a leg
+		strike("LeftCut", 0, 0, 2.6, 4, 4), -- an arm
+		strike("RightCut", 0, 0, 2.6, 4, 4), -- an arm
+		strike("Cross", -0.4, -35, 2.6, 4.2, 3), -- an arm
+		strike("Dart", -0.2, -20, 2.8, 5, 3), -- an arm of whoever comes, or a cut
+		strike("LeftCut", -0.2, -20, 5.1, 6, 2), -- an arm, or a cut
+		strike("Dart", -0.6, 0, 3, 5.4, 2), -- a leg
+		strike("LeftCut", -0.6, -20, 2.8, 5.2, 1), -- a leg
+		strike("RightCut", -0.6, 20, 2.8, 5.2, 1), -- a leg
 		strike("RightCut", -0.2, 0, 3, 4.4, 2, true),
 		strike("LeftCut", -0.2, 0, 3, 4.4, 2, true),
 		strike("Cross", -0.2, 0, 3, 4.4, 2, true),
-		strike("Dart", -0.4, 0, 2.6, 5, 2, true),
+		strike("Dart", -0.4, 0, 3.6, 5.4, 2, true),
 	},
 	Spear = { -- nothing nearer than its head
 		strike("Thrust", -0.6, 0, 4.6, 6.8, 3), -- a leg

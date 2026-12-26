@@ -134,7 +134,7 @@ local function followUp(self: Mind.Mind, view: Mind.View, finishing: boolean, no
 		local strikes = self.archetype.strikes[action.weapon]
 		if strikes then
 			local follow = Tactics.strike(strikes, self.rng, finishing, function(s)
-				return not s.shin and s.move == move and distance >= s.near - 0.3 and distance <= s.far + 0.3
+				return s.move == move and distance >= s.near - 0.3 and distance <= s.far + 0.3
 			end)
 			if not follow then
 				return -- no blow of that kind from here that is not through the middle
@@ -307,7 +307,7 @@ local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Str
 		local stride = view.pace * STRIDE * windup
 		-- somebody already close is struck with the close blows, however fast they are still coming
 		local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival
-		if not Body.able(self, view.weapon :: string, s.move) or (s.shin and (closing > 2 or arrival < 5.1)) then
+		if not Body.able(self, view.weapon :: string, s.move) then
 			return false
 		end
 		-- beyond that the same blow goes through the middle
