@@ -184,4 +184,47 @@ return function(t)
 		CombatState.update(m, 0.4, caps(false)); expect.truthy(not m.action or m.action.kind ~= "Guard", "nothing is held up")
 		expect.equal((guard({ alive = true, limbs = LIMBS, weapon = "Longsword", hand = "RightArm" })), "Longsword RightArm Left", "others as ever")
 	end)
+
+	t.test("shield: over a late line the striker sees at once what the server says a moment later", function()
+		if not t.here then
+			return "needs the local runner"
+		end
+		local Net = game:GetService("ReplicatedStorage").VoxelNet
+		local Game = require(game:GetService("ServerStorage").UnitTest.Game)
+		local Seen = getmetatable(require(Net.Feedback).seen()).__index
+		local guess, fact = Seen.guess, Seen.fact
+		local shown, said = nil, {}
+		Seen.guess = function(self, on, kind)
+			local new = guess(self, on, kind)
+			shown = shown or (if new then kind else nil)
+			return new
+		end
+		Seen.fact = function(self, swing, on, kind)
+			if on then said[kind] = true end
+			return fact(self, swing, on, kind)
+		end
+		local ok, why = pcall(function()
+			local P = Game.new(t.here, { up = 0.06, down = 0.06, jitter = 0.01, loss = 0 })
+			for _, case in { { "Attack1", true }, { "Attack2", false } } do
+				for _, beside in { -0.4, 0.4 } do
+					P.place(Vector3.new(0, 0, 6)); P.run(0.3)
+					local foe = P.arena:spawn({ kitName = "Sentinel", weapon = "Spear", frame = CFrame.new(Game.CENTRE + Vector3.new(beside, 0, 2.6)) * CFrame.Angles(0, math.pi, 0) })
+					P.run(0.4)
+					assert(P.arena:request(foe, { kind = "GuardUp" })); P.run(0.4)
+					shown = nil; table.clear(said)
+					P.client.press(case[1]); P.run(0.9)
+					local what = `{case[1]} {beside} beside him: {shown} on the screen`
+					if case[2] then
+						expect.equal(shown, "Shield", what); expect.truthy(said.Shield and not (said.Armor or said.Flesh), what)
+					else
+						expect.truthy(shown and shown ~= "Shield" and shown ~= "Blocked", what); expect.truthy(said.Armor or said.Flesh or said.Heavy, what)
+					end
+					P.arena:remove(foe); P.run(0.4)
+				end
+			end
+			P.stop()
+		end)
+		Seen.guess, Seen.fact = guess, fact
+		assert(ok, why)
+	end)
 end
