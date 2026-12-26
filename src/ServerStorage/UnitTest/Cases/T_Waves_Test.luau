@@ -54,6 +54,7 @@ return function(t: any)
 				for i, c in f.comers do
 					expect.truthy(Archetypes[c.kind], where)
 					expect.truthy(wave >= profile.unlock[c.kind], where)
+					expect.truthy(c.personality ~= "Cowardly" or (wave > 3 and i > 1), where)
 					expect.truthy(c.skill >= 0 and c.skill <= 1, where)
 					expect.truthy(c.personality == nil or Personalities.all[c.personality], where)
 				end

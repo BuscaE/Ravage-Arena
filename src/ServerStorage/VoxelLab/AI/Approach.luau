@@ -23,7 +23,7 @@ local function timely(self: Mind.Mind, view: Mind.View, coming: number, now: num
 	for _, s in self.archetype.strikes[view.weapon :: string] or {} do
 		local windup = Offence.windup(self, view.weapon :: string, s.move)
 		local arrival = view.distance - coming * (windup + 0.06)
-		if windup <= lead and (finishing or not s.finish) and arrival >= s.near - 0.4 and arrival <= s.far then
+		if windup <= lead and not s.wild and (finishing or not s.finish) and arrival >= s.near - 0.4 and arrival <= s.far then
 			return true
 		end
 	end
