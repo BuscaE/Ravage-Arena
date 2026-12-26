@@ -57,7 +57,7 @@ local function both(a: { Schema.Trap }, b: { Schema.Trap }): { Schema.Trap }
 	return table.move(b, 1, #b, #a + 1, table.clone(a))
 end
 
-local items = ColosseumRing.items()
+local items = ColosseumRing.items(nil, { [2] = false, [6] = false, [10] = false, [14] = false }) -- the wheel is what one looks up to
 table.insert(items, { piece = "ExecutionFloor", at = CFrame.identity })
 table.insert(items, { piece = "GreatWheel", at = CFrame.identity })
 table.insert(items, { piece = "Scaffold", at = CFrame.identity })
