@@ -45,6 +45,7 @@ local ANSWERS: { [string]: { guard: number, roll: number } } = {
 	Spacer = { guard = 0.15, roll = 0.85 },
 	Allround = { guard = 0.6, roll = 0.4 },
 	Repeater = { guard = 1, roll = 0 },
+	Spammer = { guard = 0, roll = 0 }, -- the same quick blow without a pause
 	Varied = { guard = 0.5, roll = 0.5 },
 }
 
@@ -105,7 +106,7 @@ local function blow(self: StandIn, seen: Perception.Seen?): (string, number)
 		return "Kick", 0
 	end
 	local openers = Weapons.get(held).openers
-	if self.style == "Repeater" then
+	if self.style == "Repeater" or self.style == "Spammer" then
 		return openers[1], -0.2 + rng:NextNumber(-0.03, 0.03)
 	elseif self.style == "Varied" then
 		self.turn = (self.turn + rng:NextInteger(1, math.max(#openers - 1, 1)) - 1) % #openers + 1
@@ -131,8 +132,8 @@ local function strike(self: StandIn, arena: any, seen: Perception.Seen, distance
 		move, pitch = "Kick", 0
 	end
 	if arena:request(self.fighter, { kind = "Attack", move = move, pitch = pitch }) then
-		self.nextAttack = self.clock + 0.75 + draw(self.rng, self.skill.rest)
-		self.combo = if self.rng:NextNumber() < 0.45 then self.clock + 0.3 else 0
+		self.nextAttack = if self.style == "Spammer" then self.clock else self.clock + 0.75 + draw(self.rng, self.skill.rest)
+		self.combo = if self.style ~= "Spammer" and self.rng:NextNumber() < 0.45 then self.clock + 0.3 else 0
 		return true
 	end
 	return false
@@ -230,7 +231,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	end
 
 	-- where to be
-	local eager = self.style == "Masher" or self.style == "Repeater" or self.style == "Varied" or now >= self.nextAttack
+	local eager = self.style == "Masher" or self.style == "Spammer" or self.style == "Repeater" or self.style == "Varied" or now >= self.nextAttack
 	local chance = open or now < self.riposte
 	local wait = if self.style == "Spacer" then theirs + 1.6 else theirs + 0.4
 	local wanted = if chance or (eager and self.style ~= "Spacer" and self.style ~= "Roller" and self.style ~= "Blocker") then mine - 0.6
@@ -238,7 +239,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		else wait
 	local off = distance - math.max(wanted, 2.6)
 	local wish = direction * math.clamp(off / 0.8, -0.9, 1)
-	if math.abs(off) < 1.5 and self.style ~= "Masher" and self.style ~= "Repeater" then
+	if math.abs(off) < 1.5 and self.style ~= "Masher" and self.style ~= "Spammer" and self.style ~= "Repeater" then
 		wish += across * 0.35
 	end
 	self.legs:steer(wish, face)

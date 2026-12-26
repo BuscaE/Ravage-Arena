@@ -10,6 +10,7 @@ local Archetypes = require(script.Parent.Archetypes)
 local Body = require(script.Parent.Body)
 local Defence = require(script.Parent.Defence)
 local Footwork = require(script.Parent.Footwork)
+local Mastery = require(script.Parent.Mastery)
 local Mind = require(script.Parent.Mind)
 local Offence = require(script.Parent.Offence)
 local Perception = require(script.Parent.Perception)
@@ -76,6 +77,10 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 		return
 	end
 
+	if self.archetype.master and (Mastery.unleash(self, view, now) or Mastery.change(self, view, now) or Mastery.nod(self, view, now)) then
+		self.move = Vector3.zero
+		return
+	end
 	Offence.chances(self, view, now)
 	if Approach.read(self, view, now) then
 		self.state = "Guard"

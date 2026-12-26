@@ -52,8 +52,8 @@ function Tactics.part(rng: Random, hopping: boolean): number
 	return if roll < HEAD then 0.9 elseif roll < HEAD + legs then 0.25 else 0.66 -- high enough on the trunk to meet an arm on the way
 end
 
--- Why this is a good moment to hit it, or nil.
-function Tactics.opening(seen: Perception.Seen): string?
+-- Why this is a good moment to hit it, or nil. windup: seconds its own quickest blow needs, `age` how old the sight is.
+function Tactics.opening(seen: Perception.Seen, windup: number, age: number): string?
 	if not seen.alive then
 		return nil
 	elseif seen.action == "Stagger" then
@@ -66,6 +66,8 @@ function Tactics.opening(seen: Perception.Seen): string?
 		local move = weapon and weapon.moves[seen.move]
 		if move and seen.t > seen.startup + move.active then
 			return "recovering"
+		elseif seen.startup - seen.t - age > windup then
+			return "winding" -- whoever strikes first breaks the other's blow
 		end
 	end
 	if seen.action == "Roll" and seen.t > EVADED then
@@ -132,7 +134,7 @@ end
 function Tactics.combo(weapon: string, first: string?, most: number, chain: number, rng: Random, can: (move: string) -> boolean): { string }
 	local w = Weapons.get(weapon)
 	local function pick(from: { string }): string?
-		local list = {}
+		local list: { string } = {}
 		for _, move in from do
 			if can(move) then
 				table.insert(list, move)

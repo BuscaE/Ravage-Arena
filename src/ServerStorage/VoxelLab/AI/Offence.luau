@@ -186,7 +186,8 @@ end
 function Offence.chances(self: Mind.Mind, view: Mind.View, now: number)
 	local temper, rng = self.temper, self.rng
 	local seen, distance = view.seen, view.distance
-	local opening = Tactics.opening(seen)
+	local quickest = if view.weapon then Offence.windup(self, view.weapon, Weapons.get(view.weapon).openers[1]) else math.huge
+	local opening = Tactics.opening(seen, quickest, now - seen.at)
 	if opening and now >= self.punishUntil and distance < view.reach + 2.5 then
 		local key = `{seen.actionId}:{opening}`
 		if self.opened[view.target] ~= key then

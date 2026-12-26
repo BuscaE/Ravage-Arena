@@ -90,6 +90,16 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Sweep", -0.4, -10, 6.2, 6.8, 2, true),
 		strike("Thrust", 0, 0, 7, 7.6, 1, true),
 	},
+	Cleaver = { -- between the two rims everything it meets is cut in half
+		strike("Execute", -0.2, -20, 3.2, 5, 3), -- an arm
+		strike("Reap", -0.6, -35, 7.4, 8, 2), -- a leg, with the far end
+		strike("Reap", -0.2, -35, 8, 8.6, 2), -- an arm
+		strike("Cleave", -0.6, 10, 7.4, 8.6, 2), -- a leg
+		strike("Cleave", -0.6, 20, 3.2, 4.2, 1), -- a leg, from close up
+		strike("Execute", -0.1, 0, 4.6, 7.8, 3, true),
+		strike("Reap", -0.2, 0, 4.6, 7.4, 2, true),
+		strike("Cleave", -0.3, 0, 4.6, 7.4, 2, true),
+	},
 }
 
 return Strikes

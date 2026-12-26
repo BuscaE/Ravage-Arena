@@ -18,6 +18,7 @@ local GUARD_MOST = 1.8
 local GUARDED = 4.8 -- studs at which a guard covers best
 local CAUGHT = 0.8 -- how surely the wrong expectation misleads
 local EVADED = 0.17 -- seconds into a roll at which a blow should arrive: in the middle of what nothing can hit
+local PARRIED = 0.16 -- seconds a guard should have been up when a blow meets it to turn it away
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
 -- wrong: chance to take another line than the one that meets the blow; blind: that other is the expected blow's
@@ -64,7 +65,11 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 	if weapon and (guarding or roll < guard) then
 		self.guardLine = lineFor(self, weapon, seen, wrong, instead)
 		self.guardPitch = seen.pitch
-		self.guardAt = if self.guardLine then now + Mind.draw(self.rng, self.archetype.guardDelay) else nil
+		local wait = Mind.draw(self.rng, self.archetype.guardDelay)
+		if self.rng:NextNumber() < (self.archetype.parry or 0) then
+			wait = math.max(wait, remaining + ARRIVES * swing.active - PARRIED)
+		end
+		self.guardAt = if self.guardLine then now + wait else nil
 	elseif fresh and roll < guard + temper.roll then
 		self.rollAt, self.rollFrom = now + math.max(remaining + ARRIVES * swing.active - EVADED, 0), by
 	elseif roll < guard + (if fresh then temper.roll else 0) + temper.backstep then
