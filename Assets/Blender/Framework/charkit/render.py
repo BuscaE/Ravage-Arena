@@ -1,8 +1,10 @@
-"""Review renders. Cameras, lights and floor live in the Reference collection and are never exported."""
+"""Review renders. Cameras, lights and floor live in the Reference collection and are never exported.
+REVIEW=fast in the environment takes the software renderer (soft.py) instead of EEVEE."""
 import math
 import os
 import bpy
 from mathutils import Vector
+from . import soft
 
 VIEWS = {"front": 0, "side": 90, "back": 180, "three_quarter": 38}
 
@@ -13,10 +15,7 @@ def setup(cols, height):
     scene.render.engine = "BLENDER_EEVEE"
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "Standard"
-    if os.environ.get("REVIEW") == "fast":  # flat shading without shader compilation, for working passes
-        scene.render.engine = "BLENDER_WORKBENCH"
-        shading = scene.display.shading
-        shading.light, shading.color_type, shading.show_shadows, shading.show_cavity = "STUDIO", "MATERIAL", True, True
+    scene.eevee.taa_render_samples = 16  # the graphics card is shared with Studio
     world = bpy.data.worlds.get("ReviewWorld") or bpy.data.worlds.new("ReviewWorld")
     if not world.node_tree:
         world.use_nodes = True
@@ -47,6 +46,17 @@ def setup(cols, height):
     col.objects.link(bpy.data.objects.new("Review_Floor", mesh))
 
 
+def silhouettes(floor_and_lights):
+    """From here on everything is a black shape on the background."""
+    black = bpy.data.materials.new("Black")
+    if not black.node_tree:
+        black.use_nodes = True
+    next(n for n in black.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (0, 0, 0, 1)
+    bpy.context.view_layer.material_override = black
+    for ob in floor_and_lights.objects:
+        ob.hide_render = ob.type != "CAMERA"
+
+
 def shot(path, azimuth, target, size, elevation=6, res=(700, 900)):
     scene, cam = bpy.context.scene, bpy.context.scene.camera
     a, e = math.radians(azimuth), math.radians(elevation)
@@ -57,7 +67,10 @@ def shot(path, azimuth, target, size, elevation=6, res=(700, 900)):
     cam.data.clip_end = 200
     scene.render.resolution_x, scene.render.resolution_y = res
     scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+    if os.environ.get("REVIEW") == "fast":
+        soft.render(path, *res)
+    else:
+        bpy.ops.render.render(write_still=True)
 
 
 def sheet(paths, out, columns):
