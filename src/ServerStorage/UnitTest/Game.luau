@@ -128,6 +128,9 @@ function Game.new(here, link)
 	-- The own body stands in the middle again, whole and at rest, looking along yaw.
 	function P.place(at, yaw)
 		P.wish, P.yaw = Vector3.zero, yaw or 0
+		-- after a respawn: until the client has the new body as well
+		P.run(5, function() return P.fighter() ~= nil and P.fighter() == P.bound().fighter and P.fighter().status.alive and C.character ~= nil and known == player.Character end)
+		P.run(0.3)
 		part(C.character).CFrame = CFrame.new(Game.CENTRE + (at or Vector3.zero) + Vector3.new(0, 3, 0)) * CFrame.Angles(0, P.yaw, 0)
 		part(C.character).AssemblyLinearVelocity = Vector3.zero
 		table.clear(reports)
@@ -135,7 +138,9 @@ function Game.new(here, link)
 		part(player.Character).CFrame = part(C.character).CFrame
 		set = part(player.Character).CFrame
 		P.bound().guard:reset(set.Position, clock)
-		P.run(0.6)
+		local there = Game.CENTRE + (at or Vector3.zero)
+		P.run(5, function() return (P.fighter().character.now.frame.Position - there).Magnitude < 0.05 end) -- it may have to walk
+		P.run(0.4)
 	end
 	function P.now() return clock end
 	function P.stop() G.stop(); table.clear(here.walls) end
