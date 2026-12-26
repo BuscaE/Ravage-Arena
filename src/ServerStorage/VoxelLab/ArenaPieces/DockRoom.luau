@@ -5,10 +5,10 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Side", shape = "Block", size = { 1, 21, 20 }, cf = { -9.5, 10.5, 14, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic", solid = true },
-		{ name = "Side", shape = "Block", size = { 1, 21, 20 }, cf = { 9.5, 10.5, 14, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic", solid = true },
-		{ name = "Back", shape = "Block", size = { 20, 21, 1 }, cf = { 0, 10.5, 24.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic", solid = true },
-		{ name = "Roof", shape = "Block", size = { 20, 1, 21 }, cf = { 0, 21.5, 14.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic" },
-		{ name = "Ground", shape = "Block", size = { 18, 0.2, 20 }, cf = { 0, -0.06, 14, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic", shadow = false },
+		{ name = "Side", shape = "Block", size = { 1, 21, 20 }, cf = { -9.5, 10.5, 14, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic", solid = true },
+		{ name = "Side", shape = "Block", size = { 1, 21, 20 }, cf = { 9.5, 10.5, 14, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic", solid = true },
+		{ name = "Back", shape = "Block", size = { 20, 21, 1 }, cf = { 0, 10.5, 24.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic", solid = true },
+		{ name = "Roof", shape = "Block", size = { 20, 1, 21 }, cf = { 0, 21.5, 14.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
+		{ name = "Ground", shape = "Block", size = { 18, 0.2, 20 }, cf = { 0, -0.06, 14, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic", shadow = false },
 	},
 }

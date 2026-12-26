@@ -6,12 +6,12 @@ return {
 		Nozzle = { 0, 2.9, 7 },
 	},
 	parts = {
-		{ name = "Plate", shape = "Block", size = { 3.4, 3.4, 0.8 }, cf = { 0, 2.9, 7.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
-		{ name = "Mouth", shape = "Cylinder", size = { 1.2, 2, 2 }, cf = { 0, 2.9, 6.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 150, 154, 160 }, material = "Metal" },
-		{ name = "Hole", shape = "Cylinder", size = { 0.2, 1.4, 1.4 }, cf = { 0, 2.9, 6.3, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 36, 37, 41 }, material = "SmoothPlastic" },
+		{ name = "Plate", shape = "Block", size = { 3.4, 3.4, 0.8 }, cf = { 0, 2.9, 7.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
+		{ name = "Mouth", shape = "Cylinder", size = { 1.2, 2, 2 }, cf = { 0, 2.9, 6.9, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 118, 130 }, material = "Metal" },
+		{ name = "Hole", shape = "Cylinder", size = { 0.2, 1.4, 1.4 }, cf = { 0, 2.9, 6.3, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
 		{ name = "Grate", shape = "Block", size = { 6, 0.2, 14 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 84, 88, 94 }, material = "Metal", shadow = false },
-		{ name = "Slat1", shape = "Block", size = { 5.6, 0.2, 0.7 }, cf = { 0, -0.02, -4.6, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic", shadow = false },
-		{ name = "Slat2", shape = "Block", size = { 5.6, 0.2, 0.7 }, cf = { 0, -0.02, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic", shadow = false },
-		{ name = "Slat3", shape = "Block", size = { 5.6, 0.2, 0.7 }, cf = { 0, -0.02, 4.6, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 36, 37, 41 }, material = "SmoothPlastic", shadow = false },
+		{ name = "Slat1", shape = "Block", size = { 5.6, 0.2, 0.7 }, cf = { 0, -0.02, -4.6, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic", shadow = false },
+		{ name = "Slat2", shape = "Block", size = { 5.6, 0.2, 0.7 }, cf = { 0, -0.02, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic", shadow = false },
+		{ name = "Slat3", shape = "Block", size = { 5.6, 0.2, 0.7 }, cf = { 0, -0.02, 4.6, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic", shadow = false },
 	},
 }

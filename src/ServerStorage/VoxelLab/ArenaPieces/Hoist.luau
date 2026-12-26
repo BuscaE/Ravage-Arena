@@ -5,10 +5,10 @@ return {
 	points = {
 	},
 	parts = {
-		{ name = "Trolley", shape = "Block", size = { 3.4, 1.4, 2.4 }, cf = { 0, 24.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
-		{ name = "Chain", shape = "Block", size = { 0.4, 12, 0.4 }, cf = { 0, 18.2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 150, 154, 160 }, material = "Metal" },
-		{ name = "Block", shape = "Block", size = { 1.6, 2, 1.2 }, cf = { 0, 12, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 68, 128, 110 }, material = "Metal" },
-		{ name = "Hook", shape = "Block", size = { 0.5, 1.6, 0.5 }, cf = { 0.5, 10.4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
-		{ name = "HookTip", shape = "Block", size = { 1.4, 0.5, 0.5 }, cf = { 0, 9.25, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
+		{ name = "Trolley", shape = "Block", size = { 3.4, 1.4, 2.4 }, cf = { 0, 24.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
+		{ name = "Chain", shape = "Block", size = { 0.4, 12, 0.4 }, cf = { 0, 18.2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal" },
+		{ name = "Block", shape = "Block", size = { 1.6, 2, 1.2 }, cf = { 0, 12, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal" },
+		{ name = "Hook", shape = "Block", size = { 0.5, 1.6, 0.5 }, cf = { 0.5, 10.4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
+		{ name = "HookTip", shape = "Block", size = { 1.4, 0.5, 0.5 }, cf = { 0, 9.25, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 	},
 }
