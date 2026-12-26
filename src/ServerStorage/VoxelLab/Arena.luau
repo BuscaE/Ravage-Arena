@@ -38,7 +38,7 @@ export type Intent = {
 }
 export type Listener = {
 	spawned: ((Fighter) -> ())?, removed: ((Fighter) -> ())?,
-	damaged: ((Fighter, cells: { number }, velocity: Vector3) -> ())?, -- once per batch
+	damaged: ((Fighter, cells: { number }, velocity: Vector3, by: number?) -> ())?, -- once per batch; by: whose blow
 	shove: ((Fighter, velocity: Vector3) -> ())?,
 	clash: ((point: Vector3, a: Fighter, b: Fighter?) -> ())?, -- b is nil for a wall
 	dropped: ((Fighter, model: Model) -> ())?,
@@ -396,8 +396,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					continue
 				end
 				local damaged = listener.damaged
-				if damaged and r.destroyed > 0 then
-					damaged(victim, r.cells, r.velocity)
+				local striker = owners[r.attacks[1]]
+				if damaged and r.destroyed + r.cracked > 0 then
+					damaged(victim, r.cells, r.velocity, if striker then striker.id else nil)
 				end
 				local c = victim.character
 				if c:dying() and (not c.now.action or c.now.action.kind ~= "Death") then
@@ -430,6 +431,12 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 
 	-- 1. Time-driven transitions.
 	local early = {}
+	for _, f in self.fighters do
+		local attack = f.character.attack
+		if attack then
+			owners[attack.id], attacks[attack.id] = f, attack -- something may end it before it is swept again
+		end
+	end
 	for _, f in self.fighters do
 		local ended = f.character:refresh() -- something outside the arena may have cut the body
 		f.status = f.character.structure.status or f.status
@@ -507,9 +514,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		local stop = stops[s.fighter.id]
 		local segments = if stop then s.attack:stop(stop.alpha, s.segments) else s.segments
 		world:sweep(s.attack, segments)
-		local spent = if stop then nil else world:spent(s.attack)
-		if spent then
-			s.attack.stoppedAt = spent
+		local spent = world:spent(s.attack)
+		if spent and spent < (s.attack.stoppedAt or math.huge) then
+			s.attack.stoppedAt = spent -- in the body it struck, or on armour: before anything else could stop it
 			stops[s.fighter.id] = { alpha = 1, reason = "Wall" }
 		end
 		if stop or spent or s.done then

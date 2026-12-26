@@ -50,7 +50,18 @@ export type Report = {
 	unresolved: boolean, -- overloaded bridges remain because the snap budget ran out
 	ids: { number },
 	cells: { number }, velocity: Vector3, -- destroyed cells and the mean blade velocity through them, for effects
+	marks: { Mark },
 	ms: { mutate: number, connect: number, bridge: number, view: number, split: number, total: number },
+}
+-- What one attack did to a body, for feedback; at most one per attack and kind. Armor: voxels too tough for a blade, whether
+-- they broke or not; Shield: the same on a plate of that name. ArmorBreak: a plate gave way as a whole. Sever: the largest
+-- piece of the body that came off.
+export type MarkKind = "Flesh" | "Crush" | "Armor" | "Shield" | "ArmorBreak" | "Sever"
+export type Mark = {
+	attack: number, kind: MarkKind,
+	point: Vector3, direction: Vector3, -- world; direction of the blow, a unit vector or zero
+	volume: number, -- cubic studs destroyed (cracked ones count half) or cut off
+	plate: string?, -- ArmorBreak: which one
 }
 type Contacts = { [Structure]: BladeSweep.Hits }
 export type Options = {
@@ -59,6 +70,7 @@ export type Options = {
 	looseCubes: boolean?, -- false: destroyed voxels are shown by the clients
 }
 type Batch = { hits: BladeSweep.Hits, profile: Weapons.DamageProfile, attack: number }
+type Piece = { s: Structure, dx: number, dy: number, dz: number } -- a component on its own, and where its grid was cropped
 export type Drop = { model: Model, weapon: string, at: number }
 
 local FLAT = Vector3.new(1, 0, 1)
@@ -477,7 +489,7 @@ end
 
 -- Contacts of attacks that are still running follow their voxels into the fragments of a split. A weapon that has left
 -- the body has left its pieces too.
-local function followContacts(self: World, s: Structure, labels: buffer, pieces: { [number]: { s: Structure, dx: number, dy: number, dz: number } })
+local function followContacts(self: World, s: Structure, labels: buffer, pieces: { [number]: Piece })
 	for _, left in self.left do
 		if left[s] ~= nil then
 			for _, piece in pieces do
@@ -512,12 +524,19 @@ local function followContacts(self: World, s: Structure, labels: buffer, pieces:
 	end
 end
 
+-- The plate that a component is made of; nil if there is anything else in it.
+local function plateOf(grid: VoxelGrid.VoxelGrid, c: Connectivity.Component): string?
+	local first = c.cells[1]
+	local region = buffer.readu8(grid.region, first)
+	return if region >= VoxelGrid.PLATE and c.regions[region] == c.count then grid:plateAt(first) else nil
+end
+
 -- Resolves one mutation batch on one structure: everything that all attacks ending now did to it.
 function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local grid, view = s.grid, s.view
 	local report: Report = {
 		structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, cracked = 0, snapped = 0, stale = 0,
-		components = 1, detached = 0, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = Vector3.zero,
+		components = 1, detached = 0, largestBridgeLoad = 0, unresolved = false, ids = {}, cells = {}, velocity = Vector3.zero, marks = {},
 		ms = { mutate = 0, connect = 0, bridge = 0, view = 0, split = 0, total = 0 },
 	}
 	local t0 = os.clock()
@@ -526,11 +545,11 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	-- 1. Canonical mutation. Cells destroyed since the contact was recorded are skipped, not re-hit.
 	local destroyed: { number } = report.cells
 	local velocities: { [number]: Vector3 } = {} -- bone rest space, of the blade that destroyed the cell
-	local profiles: { [number]: Weapons.DamageProfile } = {}
+	local source: { [number]: Batch } = {} -- the batch that harmed the cell last
 	local cracked: { number } = {}
-	local function harm(idx: number, amount: number, velocity: Vector3, profile: Weapons.DamageProfile)
+	local function harm(idx: number, amount: number, velocity: Vector3, batch: Batch)
 		table.insert(if grid:damage(idx, amount) then destroyed else cracked, idx)
-		velocities[idx], profiles[idx] = velocity, profile
+		velocities[idx], source[idx] = velocity, batch
 	end
 	for _, batch in batches do
 		local hits, profile = batch.hits, batch.profile
@@ -542,7 +561,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			end
 			for _, blow in Impact.strike(grid, hits, profile) do
 				table.insert(report.ids, grid:voxelId(blow.idx))
-				harm(blow.idx, blow.damage, blow.velocity, profile)
+				harm(blow.idx, blow.damage, blow.velocity, batch)
 			end
 			continue
 		end
@@ -564,7 +583,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 				report.stale += 1
 			elseif left > 0 then
 				left -= 1
-				harm(idx, profile.damage, hits.map[idx], profile)
+				harm(idx, profile.damage, hits.map[idx], batch)
 			end
 		end
 	end
@@ -600,10 +619,25 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local t2 = os.clock()
 	report.ms.connect = (t2 - t1) * 1000
 	local limit = math.floor(Config.BridgeStrength / grid.voxelSize + 1e-6)
+	local core = if s.standing then s.coreRegion else nil
+	local apart: { [number]: boolean }? = nil -- plates that fall off
 	for pass = 1, Config.MaxBridgeSnapsPerCut + 1 do
+		-- A plate of which too little is left on the body lets go of it as it is.
+		while s.body do
+			local held = Connectivity.body(result.components, core)
+			local loose = if held then Integrity.loosePlates(s.body, held.regions) else nil
+			if not loose then
+				break
+			end
+			for region in apart or {} do
+				loose[region] = true
+			end
+			apart = loose
+			result = Connectivity.label(grid, apart)
+		end
 		local worst: number?, worstLoad = nil, 0
 		for _, c in result.components do
-			local idx, load = Connectivity.worstBridge(grid, c, limit)
+			local idx, load = Connectivity.worstBridge(grid, c, limit, if apart then result.labels else nil)
 			if load > worstLoad then
 				worst, worstLoad = idx, load
 			end
@@ -618,7 +652,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 		grid:damage(worst, 255)
 		table.insert(destroyed, worst)
 		report.snapped += 1
-		result = Connectivity.label(grid)
+		result = Connectivity.label(grid, apart)
 	end
 	self.destroyedTotal += #destroyed
 	report.components = #result.components
@@ -644,6 +678,27 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local contactM = table.create(#components, 0) -- striking mass
 	local contactI = table.create(#components, 0) -- share of momentum passed on
 	local contactTotal, struck = 0, 0
+	local cutBy: { [number]: number } = {} -- attack that touched a component last
+	local struckPlates: { [string]: Mark } = {} -- the last blow on each
+	local marks: { [number]: { [string]: Mark } } = {}
+	local function mark(attack: number, kind: MarkKind, point: Vector3, direction: Vector3, volume: number)
+		local own = marks[attack]
+		if not own then
+			own = {}
+			marks[attack] = own
+		end
+		local m = own[kind]
+		if not m then
+			local new: Mark = { attack = attack, kind = kind, point = Vector3.zero, direction = Vector3.zero, volume = 0 }
+			m = new
+			own[kind] = new
+			table.insert(report.marks, new)
+		end
+		m.point += point * volume
+		m.direction += direction * volume
+		m.volume += volume
+	end
+	local cube = grid.voxelSize ^ 3
 	for _, idx in if #cracked > 0 then table.move(cracked, 1, #cracked, #destroyed + 1, table.clone(destroyed)) else destroyed do
 		local velocity = velocities[idx]
 		if velocity then
@@ -652,7 +707,14 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			velocity = at:VectorToWorldSpace(velocity)
 			report.velocity += velocity
 			struck += 1
-			local profile = profiles[idx]
+			local batch = source[idx]
+			local profile = batch.profile
+			local plate = grid:plateAt(idx)
+			if plate then
+				struckPlates[plate] = { attack = batch.attack, kind = "ArmorBreak", point = center, direction = velocity, volume = 0, plate = plate }
+			end
+			mark(batch.attack, if plate == "Shield" then "Shield" elseif plate or grid:armored(idx) then "Armor"
+				elseif profile.kind == "Blunt" then "Crush" else "Flesh", center, velocity, if grid:isOccupied(idx) then cube / 2 else cube)
 			local own = buffer.readu16(result.labels, idx * 2) -- cracked: the blow went straight into its own component
 			for _, off in if own > 0 then { 0 } else grid.offsets do
 				local label = buffer.readu16(result.labels, (idx + off) * 2)
@@ -663,11 +725,16 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 					contactM[label] += profile.mass
 					contactI[label] += profile.impulse
 					contactTotal += 1
+					cutBy[label] = batch.attack
 				end
 			end
 		end
 	end
 	report.velocity /= math.max(1, struck)
+	for _, m in report.marks do
+		m.point /= m.volume
+		m.direction = if m.direction.Magnitude > 1e-6 then m.direction.Unit else Vector3.zero
+	end
 
 	if #components == 0 then
 		self:remove(s)
@@ -677,7 +744,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	end
 
 	-- 5. Every component except the body becomes its own structure and rigid body.
-	local body = Connectivity.body(components, if s.standing then s.coreRegion else nil) :: Connectivity.Component
+	local body = Connectivity.body(components, core) :: Connectivity.Component
 	local corner = view.root.CFrame
 	local function push(root: Part, label: number)
 		if contactN[label] == 0 then
@@ -692,13 +759,24 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local vel, ang = view.root.AssemblyLinearVelocity, view.root.AssemblyAngularVelocity
 	local com = view.root.AssemblyCenterOfMass
 	local wasAnchored = view.root.Anchored
-	local pieces = {}
+	local pieces: { [number]: Piece } = {}
 	local fresh: { [Structure]: boolean } = {}
+	local largest: Connectivity.Component? = nil -- without fallen plates
+	local fallen: { [string]: { count: number, middle: Vector3 } } = {}
 	for _, c in components do
 		if c ~= body then
 			local linear, angular = Vector3.zero, Vector3.zero
 			if wasAnchored then
 				linear, angular = rigidMotion(s, c.cells)
+			end
+			local plate = plateOf(grid, c)
+			if plate then
+				local f = fallen[plate] or { count = 0, middle = Vector3.zero }
+				for _, idx in c.cells do
+					f.middle += World.cellPosition(s, idx)
+				end
+				f.count += c.count
+				fallen[plate] = f
 			end
 			local fragGrid, dx, dy, dz = grid:extract(c.cells)
 			-- The fragment keeps the pose it was cut in. Its frame is rebased onto one of its own bones, so its root
@@ -724,17 +802,57 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			end
 			push(root, c.label)
 			report.detached += 1
+			if c.count > (if largest then largest.count else Config.CrumbVoxels) and not plate then
+				largest = c
+			end
 			pieces[c.label] = { s = frag, dx = dx, dy = dy, dz = dz }
 			fresh[frag] = true
 		end
 	end
 	followContacts(self, s, result.labels, pieces)
+	if largest then
+		local n = contactN[largest.label]
+		local piece = pieces[largest.label].s
+		local direction = if n > 0 then contactV[largest.label] / n else report.velocity
+		local sever: Mark = {
+			attack = cutBy[largest.label] or batches[#batches].attack, kind = "Sever",
+			-- where the blow parted it; a piece that broke off elsewhere is marked by its own place
+			point = if n > 0 then contactP[largest.label] / n else World.cellPosition(piece, piece.grid:occupied()[1]),
+			direction = if direction.Magnitude > 1e-6 then direction.Unit else Vector3.zero,
+			volume = largest.count * cube,
+		}
+		table.insert(report.marks, sever)
+	end
 
 	-- 6. One verdict per batch. A body with a plan stands while it is alive, anything else while it reaches the ground.
 	local stands = body.grounded
 	if s.standing and s.body then
+		local before = s.status
 		local status = Integrity.evaluate(s.body, grid, s.proofs)
 		s.status = status
+		for _, part in s.body.plan.parts do
+			local name = part.name
+			if part.kind ~= "Plate" or status.plates[name] or not before or not before.plates[name] then
+				continue
+			end
+			local f, blow = fallen[name], struckPlates[name]
+			local away = false -- it went with a severed limb and did not break
+			for _, c in components do
+				away = away or (c ~= body and not f and (c.regions[part.region] or 0) > 0)
+			end
+			if away then
+				continue
+			end
+			local m: Mark = blow or {
+				attack = batches[#batches].attack, kind = "ArmorBreak", point = Vector3.zero, direction = report.velocity, volume = 0, plate = name,
+			}
+			m.direction = if m.direction.Magnitude > 1e-6 then m.direction.Unit else Vector3.zero
+			m.volume = if f then f.count * cube else cube
+			if f then
+				m.point = f.middle / f.count
+			end
+			table.insert(report.marks, m)
+		end
 		stands = status.alive or (s.collapses ~= nil and s.collapses(status))
 	end
 	if not stands then
@@ -780,33 +898,125 @@ function World.cut(self: World, s: Structure, hits: BladeSweep.Hits, damage: num
 	return self:resolve(s, { { hits = hits, profile = profile, attack = 0 } })
 end
 
--- When a blow that does not pass through bodies has spent itself on the first one it met (attack time); nil while it
--- has not. Contacts after that moment are dropped.
-function World.spent(self: World, attack: Attack.Attack): number?
-	local impact = attack.profile.impact
-	if not impact or not attack.profile.stops then
-		return nil
-	end
+-- When a blow of a head that does not pass through bodies has spent itself on the first one it met.
+local function blowOver(self: World, attack: Attack.Attack, window: number): number?
 	local first = math.huge
-	for _, hits in self.contacts[attack] or {} do
+	for _, hits in self.contacts[attack] do
 		for _, idx in hits.order do
 			first = math.min(first, hits.at[idx])
 		end
 	end
-	local over = first + impact.window
-	if attack.elapsed < over then
-		return nil
-	end
-	for _, hits in self.contacts[attack] do
-		for i = #hits.order, 1, -1 do
-			local idx = hits.order[i]
-			if hits.at[idx] > over then
-				table.remove(hits.order, i)
-				hits.map[idx], hits.at[idx] = nil :: any, nil :: any
+	local over = first + window
+	return if attack.elapsed < over then nil else over
+end
+
+-- When armour held a blade: the moment it had met as much of what it cannot destroy as holds it, on one standing body.
+-- Loose pieces give way and hold nothing. Second result: that body.
+local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
+	local at, holder = math.huge, nil :: Structure?
+	local damage = attack.profile.damage
+	for s, hits in self.contacts[attack] do
+		local grid = s.grid
+		if not s.standing or grid.hardest <= damage then
+			continue
+		end
+		local times: { number } = {}
+		for _, idx in hits.order do
+			if grid:endures(idx, damage) then
+				table.insert(times, hits.at[idx] or 0)
+			end
+		end
+		local holds = math.max(2, math.ceil(Config.BladeJam / grid.voxelSize ^ 2 - 1e-6))
+		if #times >= holds then
+			table.sort(times)
+			if times[holds] < at then
+				at, holder = times[holds], s
 			end
 		end
 	end
-	return over
+	return if holder then at else nil, holder
+end
+
+local function drop(hits: BladeSweep.Hits, unwanted: (idx: number, at: number) -> boolean)
+	local stay: { number } = {}
+	for _, idx in hits.order do
+		if unwanted(idx, hits.at[idx] or 0) then
+			hits.map[idx], hits.at[idx] = nil :: any, nil :: any
+		else
+			table.insert(stay, idx)
+		end
+	end
+	hits.order = stay
+end
+
+-- What the edge touched between its first armour and the moment it was held lies partly behind that armour, which is still
+-- there: the edge has not been in those voxels. Followed back along the blade's path from voxel to voxel.
+local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, damage: number): { [number]: boolean }
+	local order = table.clone(hits.order)
+	table.sort(order, function(a: number, b: number): boolean
+		local ta, tb = hits.at[a] or 0, hits.at[b] or 0
+		return ta < tb or (ta == tb and a < b)
+	end)
+	local solid: { [number]: boolean }, covered: { [number]: boolean } = {}, {}
+	for _, idx in order do
+		if grid:endures(idx, damage) then
+			solid[idx] = true
+			continue
+		end
+		local v = hits.map[idx]
+		if v.Magnitude > 1e-6 then
+			local x, y, z = grid:coords(idx)
+			local from = Vector3.new(x + 0.5, y + 0.5, z + 0.5) - v.Unit
+			local fx, fy, fz = math.floor(from.X), math.floor(from.Y), math.floor(from.Z)
+			if grid:inBounds(fx, fy, fz) and solid[grid:index(fx, fy, fz)] then
+				solid[idx], covered[idx] = true, true
+			end
+		end
+	end
+	return covered
+end
+
+-- When something ended this attack on its way (attack time), and what: a blow that does not pass through bodies has spent
+-- itself on the first one, or armour held a blade. nil while nothing has. Contacts after that moment are dropped. Ask in
+-- every step, also when the swing ends or is stopped by something else, and before anything it touched is committed.
+function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "Armor")?)
+	local profile = attack.profile
+	if not self.contacts[attack] then
+		return nil, nil
+	end
+	if profile.impact then
+		local over = if profile.stops then blowOver(self, attack, profile.impact.window) else nil
+		if over then
+			for _, hits in self.contacts[attack] do
+				drop(hits, function(_, at) return at > over end)
+			end
+		end
+		return over, if over then "Blow" else nil
+	elseif profile.kind ~= "Cut" then
+		return nil, nil
+	end
+	local at, holder = jammed(self, attack)
+	if not at or not holder then
+		return nil, nil
+	end
+	-- The edge still bites into the armour that holds it for a moment. Whatever happens first ends the wait; a blade that
+	-- seems to have left the body in that time is held all the same.
+	local bite = at + Config.BladeBite
+	local left = self.left[attack]
+	if attack.elapsed < bite and not attack.stoppedAt and attack.elapsed < attack.startup + attack.active and not (left and left[holder] ~= nil) then
+		return nil, nil
+	end
+	for s, hits in self.contacts[attack] do
+		if s ~= holder then
+			drop(hits, function(_, t) return t > at end)
+			continue
+		end
+		local grid = s.grid
+		drop(hits, function(idx, t) return t > at and (t > bite or not grid:endures(idx, profile.damage)) end)
+		local covered = behindArmor(grid, hits, profile.damage)
+		drop(hits, function(idx) return covered[idx] == true end)
+	end
+	return at, "Armor"
 end
 
 -- Forgets everything an attack touched.
