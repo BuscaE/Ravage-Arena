@@ -57,7 +57,7 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 		self.side = -self.side
 	end
 	local off = view.distance - wanted
-	local radial = direction * math.clamp(off / 1.2, -0.7, 1) * temper.walk
+	local radial = direction * math.clamp(off / 1.2, -temper.yield, 1) * temper.walk
 	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * temper.circle * math.clamp(1.6 - math.abs(off) / 1.5, 0, 1)
 	if now < self.retreatUntil then
 		self.state, self.move = "Retreat", -direction * 0.8 + strafe

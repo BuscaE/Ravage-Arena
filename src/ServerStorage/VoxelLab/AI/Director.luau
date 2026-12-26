@@ -5,6 +5,7 @@
 
 local Obstacles = require(script.Parent.Parent.Obstacles)
 local Legs = require(script.Parent.Parent.Legs)
+local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Brain = require(script.Parent.Brain)
 
@@ -18,6 +19,7 @@ export type Options = {
 export type Spawn = {
 	kind: string, -- an archetype
 	personality: string?, -- of Personalities; nil: the archetype's own
+	adapts: Adaptation.Options?, -- learns what its targets do; nil: as the archetype says
 	frame: CFrame,
 	respawn: number?, -- seconds after its death the next one comes; nil: never
 	kit: any?, loadout: { string }?, -- override the archetype's
@@ -190,7 +192,7 @@ local function enter(self: Director, o: Opponent)
 		drops = function(): { any }
 			return arena.world.drops
 		end,
-	}, o.spawn.personality)
+	}, o.spawn.personality, o.spawn.adapts or archetype.adapts)
 end
 
 local function leave(self: Director, o: Opponent)

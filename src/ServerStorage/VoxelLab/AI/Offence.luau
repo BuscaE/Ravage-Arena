@@ -2,6 +2,7 @@
 -- Its own blows: noticing a chance, choosing the blow, starting it, feinting, going on with a combo, and ending it.
 
 local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
+local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Body = require(script.Parent.Body)
 local Mind = require(script.Parent.Mind)
@@ -20,7 +21,10 @@ function Offence.finish(self: Mind.Mind, now: number)
 	if not swing then
 		return
 	end
-	self.swing = nil
+	self.swing, self.daring = nil, false
+	if self.memory then
+		Adaptation.learn(self.memory, swing.target, "Answer", swing.met, now)
+	end
 	self.io.release()
 	local a, temper = self.archetype, self.temper
 	local flinch = swing.target.character.now.flinch
@@ -44,9 +48,12 @@ local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: numb
 		return false
 	end
 	local flinch = target.character.now.flinch
+	-- a feint is for somebody who is known to answer
+	local feints = Adaptation.towards(self.temper.feint, math.max(
+		Adaptation.expects(self.memory, target, "Answer", "Guard", now), Adaptation.expects(self.memory, target, "Answer", "Roll", now)))
 	self.swing = {
-		id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, yaw = yaw or 0, stopped = false,
-		feintAt = if plan[1] ~= "Kick" and self.rng:NextNumber() < self.temper.feint then now + 0.05 else nil,
+		id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, yaw = yaw or 0, stopped = false, met = "Stand",
+		feintAt = if plan[1] ~= "Kick" and self.rng:NextNumber() < feints then now + 0.05 else nil,
 	}
 	self.heldBack, self.intent = nil, nil
 	self.sloppy = if self.rng:NextNumber() < self.temper.mistake then self.rng:NextNumber(0.6, 1.6) else 0
@@ -104,6 +111,19 @@ local function followUp(self: Mind.Mind, view: Mind.View, finishing: boolean, no
 	end
 end
 
+-- How the other is taking the blow, as far as it shows by now. A guard or a roll is remembered over what came later.
+local function answerOf(swing: Mind.Swing, view: Mind.View): Adaptation.Answer
+	local kind = view.seen.action
+	if swing.met == "Guard" or swing.met == "Roll" then
+		return swing.met :: any
+	elseif kind == "Guard" or kind == "Roll" then
+		return kind :: any
+	elseif kind == "Attack" then
+		return "Trade"
+	end
+	return if view.distance > view.reach + 1.5 then "Away" else swing.met
+end
+
 -- While its own blow is under way.
 function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
 	if feint(self, now) then
@@ -113,6 +133,7 @@ function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
 	self.state = "Attack"
 	local swing = self.swing
 	if swing then
+		swing.met = answerOf(swing, view)
 		self.face = Mind.turned(view.mark, swing.yaw)
 	end
 	-- steps in behind the blow, but not into the other body
@@ -161,6 +182,19 @@ function Offence.chances(self: Mind.Mind, view: Mind.View, now: number)
 			self.punishUntil, self.nextAttack = now + 0.8, now
 		end
 	end
+end
+
+-- Rested and with nothing to punish: does it go in of its own accord? It asks itself about once a second.
+function Offence.dares(self: Mind.Mind, now: number): boolean
+	local bold = self.temper.bold
+	if bold >= 1 or self.daring or now < self.punishUntil then
+		return true
+	elseif self.rng:NextNumber() < bold then
+		self.daring = true
+		return true
+	end
+	self.nextAttack = now + self.rng:NextNumber(0.7, 1.3)
+	return false
 end
 
 -- The blow is chosen before the distance is: it decides where to stand.
@@ -238,7 +272,8 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 	end
 	local urgent = punishing or impatient
 	local eager = temper.aggression * (if view.hopping then 0.6 else 1)
-	if kicking and (not weapon or rng:NextNumber() < temper.kick) then
+	local kicks = if guarded then Adaptation.towards(temper.kick, Adaptation.expects(self.memory, view.target, "Answer", "Guard", now)) else temper.kick
+	if kicking and (not weapon or rng:NextNumber() < kicks) then
 		if kick(self, view, now) then
 			self.state = "Attack"
 			return true

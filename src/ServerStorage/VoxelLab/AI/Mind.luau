@@ -3,6 +3,7 @@
 -- modules share it so that each can stay a list of plain functions: Senses, Targeting, Body, Defence, Offence, Footwork,
 -- Watch; Brain puts them in order.
 
+local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Perception = require(script.Parent.Perception)
 local Personalities = require(script.Parent.Personalities)
@@ -19,15 +20,16 @@ export type Io = {
 	allies: () -> { any },
 	drops: () -> { any },
 }
-export type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, yaw: number, stopped: boolean, feintAt: number? }
+export type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, yaw: number, stopped: boolean, feintAt: number?, met: Adaptation.Answer }
 export type Mind = {
 	fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io,
 	personality: string, temper: Personalities.Temper, hurt: number, -- how it chooses now, and the wounds that was drawn up for
+	memory: Adaptation.Memory?, -- nil: it does not learn
 	state: State,
 	-- senses
 	tracks: { [any]: Perception.Track }, target: any?,
 	reaction: number, reactionAt: number,
-	noticed: { { seen: Perception.Seen, due: number } }, -- swings seen starting, understood when due
+	noticed: { { by: any, seen: Perception.Seen, due: number } }, -- swings seen starting, understood when due
 	judged: { [any]: string }, opened: { [any]: string }, -- fighter -> the last swing and opening weighed
 	limbs: { [any]: number }, met: { [any]: boolean }, -- fighter -> the arms and legs it was last seen with; who has been sized up
 	flinchAt: number, attacker: any?, attackerUntil: number,
@@ -37,7 +39,7 @@ export type Mind = {
 	-- attack
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, punishUntil: number, respiteUntil: number, breathUntil: number,
 	sloppy: number, -- extra studs the next attack is started from
-	intent: Archetypes.Strike?, intentUntil: number, meetAt: number,
+	intent: Archetypes.Strike?, intentUntil: number, meetAt: number, daring: boolean, -- has made up its mind to go in
 	-- defence
 	guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number,
 	-- ground
@@ -59,19 +61,20 @@ local Mind = {}
 
 Mind.FLAT = Vector3.new(1, 0, 1)
 
-function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io, personality: string?): Mind
+function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io, personality: string?, learns: Adaptation.Options?): Mind
 	local flinch = fighter.character.now.flinch
 	local character = personality or archetype.personality
 	return {
 		fighter = fighter, archetype = archetype, rng = rng, io = io,
 		personality = character, temper = Personalities.temper(archetype.temper, character, 0), hurt = 0,
+		memory = if learns then Adaptation.new(learns) else nil,
 		state = "Idle", tracks = {}, target = nil,
 		reaction = Mind.draw(rng, archetype.reaction), reactionAt = 0,
 		noticed = {}, judged = {}, opened = {}, limbs = {}, met = {},
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0,
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero, drawAt = 0, pickupAt = 0,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0,
-		sloppy = 0, intent = nil, intentUntil = 0, meetAt = 0,
+		sloppy = 0, intent = nil, intentUntil = 0, meetAt = 0, daring = false,
 		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0, retreatUntil = 0, probeAt = 0, probeUntil = 0,
 		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil,
@@ -94,6 +97,9 @@ function Mind.forget(self: Mind, living: { [any]: boolean })
 				map[fighter] = nil
 			end
 		end
+	end
+	if self.memory then
+		Adaptation.forget(self.memory, living)
 	end
 	if self.attacker and not living[self.attacker] then
 		self.attacker = nil

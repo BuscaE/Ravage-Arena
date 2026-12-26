@@ -1,10 +1,13 @@
 --!strict
 -- What reaches an opponent: whom it sees and hears (Perception), blows on its own body, and swings as they start.
 
+local Adaptation = require(script.Parent.Adaptation)
 local Mind = require(script.Parent.Mind)
 local Perception = require(script.Parent.Perception)
 
 local Senses = {}
+
+local EARLY = 0.6 -- share of the reflex time that a certain expectation would save
 
 function Senses.observe(self: Mind.Mind, now: number)
 	local a = self.archetype
@@ -48,14 +51,17 @@ end
 
 -- Every step: the start of a swing by somebody in sight is noticed at once and understood a reflex later. Waiting for
 -- the next decision would add more than a windup has to spare.
-function Senses.notice(self: Mind.Mind, now: number, understood: (Perception.Seen) -> ())
+function Senses.notice(self: Mind.Mind, now: number, understood: (by: any, seen: Perception.Seen) -> ())
 	for other, track in self.tracks do
 		local action = other.character.now.action
 		if track.visible and action and action.kind == "Attack" then
 			local key = `{action.id}:{action.move}`
 			if self.judged[other] ~= key then
 				self.judged[other] = key
-				table.insert(self.noticed, { seen = Perception.look(other, now), due = now + Mind.draw(self.rng, self.archetype.reflex) })
+				local seen = Perception.look(other, now)
+				-- a blow it was waiting for is read sooner
+				local expected = if self.memory then Adaptation.expects(self.memory, other, "Blow", Adaptation.blow(seen) or "", now) else 0
+				table.insert(self.noticed, { by = other, seen = seen, due = now + Mind.draw(self.rng, self.archetype.reflex) * (1 - EARLY * expected) })
 			end
 		end
 	end
@@ -63,7 +69,10 @@ function Senses.notice(self: Mind.Mind, now: number, understood: (Perception.See
 		local n = self.noticed[i]
 		if now >= n.due then
 			table.remove(self.noticed, i)
-			understood(n.seen)
+			understood(n.by, n.seen)
+			if self.memory then
+				Adaptation.watched(self.memory, n.by, n.seen, now)
+			end
 		end
 	end
 end

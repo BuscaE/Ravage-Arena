@@ -3,6 +3,7 @@
 -- a personality shifts (Personalities). Distances in studs, times in seconds, angles in radians;
 -- chances are per opportunity, not per step. Ranges are { low, high } and are drawn again each time.
 
+local Adaptation = require(script.Parent.Adaptation)
 local Personalities = require(script.Parent.Personalities)
 
 export type Range = Personalities.Range
@@ -21,6 +22,7 @@ export type Archetype = {
 	loadout: { string }, -- all it carries, `weapon` first
 	personality: string, -- unless the spawn names one
 	temper: Personalities.Temper, -- its inclinations before the personality has its say
+	adapts: Adaptation.Options?, -- nil: it learns nothing about anybody
 	reaction: Range, -- everything seen is this old
 	reflex: Range, -- age at which a drawn-back weapon is read for the guard: anticipation is quicker than judgement
 	sight: number, fov: number, -- fov is the half angle
@@ -77,9 +79,9 @@ local Archetypes: { [string]: Archetype } = {
 		reaction = { 0.2, 0.34 }, reflex = { 0.18, 0.24 }, sight = 60, fov = 1.75, hearing = 10, memory = 5, turnRate = 4.5,
 		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 },
 		temper = {
-			aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, meet = 0.6, punish = 0.6, chain = 0.55,
+			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, meet = 0.6, punish = 0.6, chain = 0.55,
 			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, backstep = 0.15,
-			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 1.2, walk = 0.8, circle = 0.45, probe = 0.5,
+			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 1.2, yield = 0.7, walk = 0.8, circle = 0.45, probe = 0.5,
 		},
 		combos = {
 			{ weight = 3, moves = { "Slash", "Backslash" } },
@@ -96,9 +98,9 @@ local Archetypes: { [string]: Archetype } = {
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7, turnRate = 2.6,
 		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, charge = 0.9, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 },
 		temper = {
-			aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 1, punish = 0.3, chain = 0.6,
+			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 1, punish = 0.3, chain = 0.6,
 			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, backstep = 0,
-			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, walk = 0.55, circle = 0.3, probe = 0,
+			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, yield = 0.7, walk = 0.55, circle = 0.3, probe = 0,
 		},
 		combos = {
 			{ weight = 3, moves = { "Swing" } },

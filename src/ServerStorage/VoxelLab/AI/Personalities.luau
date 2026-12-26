@@ -6,6 +6,7 @@
 export type Range = { number }
 export type Temper = {
 	-- attack
+	bold: number, -- chance, once rested, to go for somebody who offers no opening; else it hangs back a while longer
 	aggression: number, -- chance per decision to start an attack that is possible
 	cooldown: Range, -- rest after an attack
 	patience: number, -- seconds of holding back in reach before it attacks anyway
@@ -26,6 +27,7 @@ export type Temper = {
 	shaken: Range, -- and for how long
 	-- ground
 	preferred: number, -- gap kept beyond the own reach while waiting (negative: inside it)
+	yield: number, -- share of its walk at which it gives ground to somebody who comes closer than that
 	walk: number, circle: number, -- share of top speed when closing in and when circling
 	probe: number, -- chance, now and then while waiting, to step to the edge of its reach and back
 }
@@ -39,6 +41,7 @@ export type Personality = {
 local Personalities = {}
 
 local CHANCES: { [string]: boolean } = {
+	bold = true, yield = true,
 	aggression = true, meet = true, punish = true, chain = true, feint = true, heavy = true, mistake = true, kick = true,
 	guard = true, ward = true, backstep = true, flinch = true, probe = true, walk = true, circle = true,
 }
@@ -62,7 +65,7 @@ Personalities.all = {
 		calm = {
 			times = {
 				aggression = 0.4, cooldown = 1.3, patience = 1.8, greet = 1.7, chain = 0.6, feint = 0.6, heavy = 0.5,
-				mistake = 0.6, meet = 0.6, punish = 1.5, walk = 0.85, circle = 0.8, probe = 0.4,
+				mistake = 0.6, meet = 0.6, punish = 1.5, walk = 0.85, circle = 0.8, probe = 0.4, bold = 0.45,
 			},
 			plus = { guard = 0.2, ward = 0.3, backstep = 0.1, preferred = 0.6 },
 		},
@@ -79,9 +82,9 @@ Personalities.all = {
 		calm = {
 			times = {
 				aggression = 0.3, cooldown = 1.5, patience = 2, greet = 2, chain = 0.3, heavy = 0.3, meet = 0.3, probe = 0.5,
-				shaken = 2.5, circle = 1.3,
+				shaken = 2.5, circle = 1.3, bold = 0.12,
 			},
-			plus = { backstep = 0.3, flinch = 0.5, preferred = 2.4, walk = 0.1 },
+			plus = { backstep = 0.3, flinch = 0.5, preferred = 2.8, walk = 0.1, yield = 0.3 },
 		},
 		hurt = { times = { aggression = 0.6, cooldown = 1.3, shaken = 1.4 }, plus = { backstep = 0.2, preferred = 1.5 } },
 	},

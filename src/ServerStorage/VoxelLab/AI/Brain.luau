@@ -4,6 +4,7 @@
 -- same rules as a player. Its own body it knows at once; others only as they looked a reaction ago.
 -- This module is the order in which one decision is made; what is decided is in the modules it calls.
 
+local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
 local Body = require(script.Parent.Body)
 local Defence = require(script.Parent.Defence)
@@ -21,8 +22,8 @@ local Brain = {}
 Brain.__index = Brain
 export type Brain = typeof(setmetatable({} :: Mind.Mind, Brain))
 
-function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Mind.Io, personality: string?): Brain
-	return setmetatable(Mind.new(fighter, archetype, rng, io, personality), Brain)
+function Brain.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Mind.Io, personality: string?, learns: Adaptation.Options?): Brain
+	return setmetatable(Mind.new(fighter, archetype, rng, io, personality, learns), Brain)
 end
 
 -- Somebody has just lost a limb: it watches for a while, so that they can use what is left.
@@ -42,7 +43,7 @@ local function rested(self: Mind.Mind, target: any, now: number): boolean
 		self.nextAttack = math.max(self.nextAttack, now + Mind.draw(self.rng, self.temper.greet))
 		return false
 	end
-	return ready
+	return ready and Offence.dares(self, now)
 end
 
 local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: number)
@@ -92,8 +93,8 @@ function Brain.react(self: Brain, now: number)
 	if not fighter.status.alive or not fighter.character.active then
 		return
 	end
-	Senses.notice(self, now, function(seen)
-		Defence.answer(self, seen, Body.weapon(self), now)
+	Senses.notice(self, now, function(by, seen)
+		Defence.answer(self, by, seen, Body.weapon(self), now)
 	end)
 	Defence.raise(self, now)
 end
