@@ -592,14 +592,14 @@ function Weapons.grown(what: Ultimate?, t: number): number
 	return math.clamp(math.min(t / what.rise, (what.rise + what.time + what.sink - t) / what.sink), 0, 1)
 end
 
+-- How many times as thick everything but the head is when it has grown so far. For whoever draws it and whoever it strikes.
+function Weapons.shaft(what: Ultimate?, grown: number?): number
+	return if what and what.kind == "Grow" then 1 + (what.shaft - 1) * (grown or 0) else 1
+end
+
 -- Its size then, as a multiple of its own; it grows away from the grip.
 function Weapons.scale(what: Ultimate?, grown: number?): number
 	return if what and what.kind == "Grow" then 1 + (what.scale - 1) * (grown or 0) else 1
-end
-
--- How many times as thick everything but the head is then. For whoever draws it and whoever it strikes.
-function Weapons.shaft(what: Ultimate?, grown: number?): number
-	return if what and what.kind == "Grow" then 1 + (what.shaft - 1) * (grown or 0) else 1
 end
 
 -- What a move strikes with.
