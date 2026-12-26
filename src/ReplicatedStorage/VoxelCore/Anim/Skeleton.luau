@@ -25,6 +25,7 @@ export type Arm = {
 	restUpper: CFrame, restLower: CFrame, -- inverse frames of the resting segments
 	hold: CFrame, unhold: CFrame, -- the fist's frame in the forearm's rest space
 	grip: Vector3, -- from the joint of the hand to what it holds
+	corners: { Vector3 }, -- of the flesh of the hand, from its grip
 	under: number, -- how high the grip is when the hand rests on the ground, bent back by BACK, studs
 }
 export type Leg = {
@@ -61,6 +62,7 @@ local REACH = 0.985 -- of a limb's length: never quite straight, so that joints 
 local GENTLE = 0.82 -- of an arm's length: where a hand that is led by the other one begins to fall short
 local BACK = Vector3.new(0, 0, 1)
 local SINK = 0.16 -- leg lengths the pelvis is let down at most for a foot to reach the ground
+local GIVE = 0.08 -- studs over the ground at which the hand of a monster begins to give way to it
 local FLOOR = 0.1 -- studs above the ground a weapon stays
 -- A foot longer than LONG leg lengths rolls over its toes instead of its ball, and only so far that its ankle rises by ROLLED.
 local LONG, ROLLED = 0.42, 0.17
@@ -78,18 +80,28 @@ local function segment(dir: Vector3): CFrame
 	return CFrame.fromMatrix(ZERO, x, y, x:Cross(y)):Inverse()
 end
 
--- How far a hand bent back like this, from how it hangs at rest, reaches below its grip.
-local function under(spec: Spec, side: string, tip: Vector3, back: number): number
-	local turn, low = CFrame.Angles(back, 0, 0), 0
+local function cornersOf(spec: Spec, side: string, tip: Vector3): { Vector3 }
+	local corners = {}
 	for _, part in { "Hand", "Fingers" } do
 		local e = spec.extents[side .. part]
 		if e then
-			for _, y in { e.min.Y, e.max.Y } do
-				for _, z in { e.min.Z, e.max.Z } do
-					low = math.min(low, (turn * (Vector3.new(tip.X, y, z) - tip)).Y)
+			for _, x in { e.min.X, e.max.X } do
+				for _, y in { e.min.Y, e.max.Y } do
+					for _, z in { e.min.Z, e.max.Z } do
+						table.insert(corners, Vector3.new(x, y, z) - tip)
+					end
 				end
 			end
 		end
+	end
+	return corners
+end
+
+-- How far a hand that is turned like this reaches below its grip.
+local function depth(corners: { Vector3 }, turn: CFrame): number
+	local low = 0
+	for _, corner in corners do
+		low = math.min(low, turn:VectorToWorldSpace(corner).Y)
 	end
 	return -low
 end
@@ -106,13 +118,14 @@ function Skeleton.new(spec: Spec): Skeleton
 		local l = spec.limbs[side .. "Arm"]
 		local root, mid, tip = l.root * unit, l.mid * unit, l.tip * unit
 		local restLower = segment(tip - mid)
+		local corners = cornersOf(spec, side, tip)
 		local hold = restLower:Inverse() * CFrame.fromMatrix(ZERO, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis)
 		table.insert(arms, {
 			name = side .. "Arm", side = l.side, first = if side == "Right" then Posture.RightArm else Posture.LeftArm,
 			shoulder = root - torso, a = (mid - root).Magnitude, b = (tip - mid).Magnitude, length = (mid - root).Magnitude + (tip - mid).Magnitude,
 			upper = l.upper, lower = l.lower, hand = l.tail :: number,
 			restUpper = segment(mid - root), restLower = restLower, hold = hold, unhold = hold:Inverse(),
-			grip = tip - rig.bones[l.tail :: number].pivot, under = under(spec, side, tip, Skeleton.BACK),
+			grip = tip - rig.bones[l.tail :: number].pivot, corners = corners, under = depth(corners, CFrame.Angles(Skeleton.BACK, 0, 0)),
 		})
 		local g = spec.limbs[side .. "Leg"]
 		local foot = g.tail :: number
@@ -484,6 +497,11 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: H
 			-- The fist itself is the weapon: the whole hand turns, about its wrist, and the arm gives way so that the point it
 			-- strikes with stays where it was.
 			local whole = forearm * arm.hold * twist * bend * arm.unhold
+			-- the ground stops it
+			local sunk = depth(arm.corners, whole) - hand.Y
+			if sunk > -GIVE then
+				hand += Vector3.new(0, if sunk > GIVE then sunk else (sunk + GIVE) ^ 2 / (4 * GIVE), 0)
+			end
 			local wristAt = hand - whole:VectorToWorldSpace(arm.grip)
 			for _round = 1, 3 do
 				_, _, hinge, upper, upperSide, lower, lowerSide = armOf(arm, p, trunk, wristAt + forearm:VectorToWorldSpace(arm.grip))
