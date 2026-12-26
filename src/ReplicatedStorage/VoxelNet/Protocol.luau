@@ -6,63 +6,130 @@
 --   Intent  RemoteEvent            client -> server   5 B
 --   Hello   RemoteEvent            client -> server   2 B, once: "I am listening, send snapshots"
 --   World   RemoteEvent            server -> client   one message per payload, first byte = kind
---   Motion  UnreliableRemoteEvent  server -> client   header 11 B + 27 B per fighter
+--   Motion  UnreliableRemoteEvent  server -> client   header 11 B + 28 B per fighter
+--
+-- To one client only: welcome, shove, vitals (about 11 B), loadout (6 B), refused (4 B). To everybody: the rest; an impact is 24 B.
 
 local Protocol = {}
 
-Protocol.VERSION = 2
+Protocol.VERSION = 3
 Protocol.FOLDER = "CombatNet"
+Protocol.PIECES = { "Combat", "Structures" } -- where in workspace severed parts, corpses and dropped weapons lie
+Protocol.PIECE = table.freeze({ stamp = "Stamp", of = "Of", by = "By" }) -- attributes of each, see Replicator.mark
 -- Move names by wire index. Fixed, so it does not depend on which weapon is held; append only.
-Protocol.MOVES = table.freeze({ "Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash" })
+Protocol.MOVES = table.freeze({
+	"Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash",
+	"AirSlash", "FlashDash", "Titan", -- ultimates
+	"Cut", "Cleave", "Stab", "LeftCut", "RightCut", "Cross", "Dart", "Thrust", "Sweep", "Bash", "Execute", "Reap",
+	"Maul", "Slam", "Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike",
+})
+-- What a blow did, in the order of the wire; append only. See the plan, "Impact events".
+Protocol.IMPACTS = table.freeze({
+	"Flesh", "Heavy", "Crush", "Armor", "ArmorBreak", "Shield", "Blocked", "Parried", "Clash", "Wall", "Sever", "Evaded",
+	"Quake", "Grab", "Ultimate",
+})
+-- Names that travel as one byte. Any other name still travels, as itself, so a new weapon or limb works before it is
+-- listed here. Append only.
+local WORDS = {
+	-- weapons
+	"Sword", "Greatsword", "Kick", "Longsword", "Katana", "Hammer", "Gladius", "TwinBlades", "Spear", "Shield", "Cleaver",
+	"RavagerFists", "StalkerClaws", "ColossusFists",
+	-- limbs
+	"RightArm", "LeftArm", "RightLeg", "LeftLeg", "Head", "Torso", "FrontLeftLeg", "FrontRightLeg", "BackLeftLeg",
+	"BackRightLeg", "Jaw",
+	-- lines of a guard
+	"Left", "Right", "High", "Diagonal", "LeftOff", "RightOff", "HighOff", "DiagonalOff",
+	-- causes of a stagger
+	"LimbLost", "WeaponLost", "Feint", "Draw", "Held", "Parried", "Knockdown", "ArmorBreak",
+	-- kits
+	"Humanoid", "Player", "Raider", "Brute", "Gladiator", "Assassin", "Sentinel", "Executioner", "Champion", "Ravager",
+	"Stalker", "Colossus",
+	-- why an intent was refused
+	"stamina", "busy", "staggered", "cooldown", "dead", "unarmed", "too late", "meter",
+	-- moves
+	"Slash", "Backslash", "Chop", "Kesa", "Rise", "Crosscut", "Swing", "Smash", "AirSlash", "FlashDash", "Titan", "Cut",
+	"Cleave", "Stab", "LeftCut", "RightCut", "Cross", "Dart", "Thrust", "Sweep", "Bash", "Execute", "Reap", "Maul", "Slam",
+	"Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike",
+}
+Protocol.WORDS = table.freeze(WORDS)
 Protocol.MAX_LOADOUT = 4
 Protocol.MAX_DESTROYED = 48 -- destroyed cells listed for effects
-Protocol.MAX_MOTION = 36 -- records per packet; keeps it under the 1000-byte unreliable limit
+Protocol.MAX_MOTION = 35 -- records per packet; keeps it under the 1000-byte unreliable limit
+Protocol.MAX_METERS = 8 -- weapons with a meter in a vitals message
+Protocol.PLACES = 4 -- weapons a fighter can carry
+Protocol.STAMINA = 100 -- the most a vitals message can say
 
-export type IntentKind = "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip"
--- move: index into MOVES for an attack, place in the loadout for Equip. pitch in whole degrees
-export type Intent = { seq: number, kind: IntentKind, move: number, pitch: number }
+export type IntentKind = "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll"
+-- move: index into MOVES for an attack, place in the loadout for Equip, else 0. pitch in whole degrees. yaw: Roll only,
+-- radians, where to as the body sees it (Pose.Action.yaw).
+export type Intent = { seq: number, kind: IntentKind, move: number, pitch: number, yaw: number? }
 export type Motion = {
 	id: number, pos: Vector3, yaw: number, phase: number, walk: number, time: number,
 	vel: Vector3, turn: number, air: number, -- see Pose.State
 }
 export type Support = { bone: number, point: Vector3 }
 export type Action = {
-	id: number, kind: "Attack" | "Guard" | "Stagger" | "Death",
+	id: number, kind: "Attack" | "Guard" | "Stagger" | "Death" | "Roll" | "Held",
 	weapon: string, move: string?, limb: string, pitch: number,
 	startup: number, duration: number,
-	stopAt: number?, releasedAt: number?, yaw: number?,
+	stopAt: number?, releasedAt: number?, yaw: number?, by: number?,
 	from: Action?, fromT: number?,
 }
 export type Flinch = { at: number, yaw: number, power: number }
+-- The weapon in hand has been made larger by `move` since startTime (server time). Weapons says how much at any moment.
+export type Growth = { startTime: number, weapon: string, move: string }
 
 export type Welcome = { type: "welcome", version: number, yourId: number }
 export type Spawn = {
 	type: "spawn", id: number, rev: number, kit: string, resolution: number,
 	occupancy: buffer, cracks: buffer, supports: { Support }, missing: { string }, alive: boolean,
 	weapon: string?, hand: string?, motion: Motion,
-	time: number, startTime: number, action: Action?,
+	time: number, startTime: number, action: Action?, grown: Growth?,
 }
+-- stamp: when it happened, see Protocol.stamp. by: the fighter whose blow it follows from. A client shows such a change when
+-- that blow arrives on its screen.
 export type Body = {
-	type: "body", id: number, rev: number, occupancy: buffer, cracks: buffer, supports: { Support },
+	type: "body", id: number, stamp: number, by: number?, rev: number, occupancy: buffer, cracks: buffer, supports: { Support },
 	destroyed: { number }, velocity: Vector3, flinch: Flinch?,
 }
 -- time: server time of the change; startTime: server time at which actionT was 0.
 export type ActionChange = { type: "action", id: number, time: number, startTime: number, action: Action? }
 -- alive: the fighter is still a posed body; false once it has been left to physics.
-export type StatusChange = { type: "status", id: number, alive: boolean, missing: { string } }
-export type Equipped = { type: "equipped", id: number, weapon: string?, hand: string? }
+export type StatusChange = { type: "status", id: number, stamp: number, by: number?, alive: boolean, missing: { string } }
+export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string? }
 export type Removed = { type: "removed", id: number }
-export type Shove = { type: "shove", velocity: Vector3 }
-export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove
+export type Shove = { type: "shove", stamp: number, velocity: Vector3 }
+-- What a blow did. by, on: fighters. swing: low byte of the id of the attacker's action,
+-- so that a client recognises the swing whose contact it has already shown.
+export type Impact = {
+	type: "impact", kind: string, stamp: number, point: Vector3, direction: Vector3, power: number,
+	by: number?, on: number?, swing: number, weapon: string?,
+}
+-- Your own stamina and meters. rest: seconds until stamina starts to come back. The client goes on from here by itself.
+-- meters: weapon -> 0..1; exactly 1 means that its ultimate is ready.
+export type Loadout = { type: "loadout", places: { [number]: string } } -- place -> weapon, the one in hand included
+export type Vitals = { type: "vitals", stamina: number, rest: number, meters: { [string]: number } }
+-- What you asked for with this sequence number did not happen.
+export type Refused = { type: "refused", seq: number, reason: string }
+export type Grown = { type: "grown", id: number, growth: Growth? } -- nil: back to its own size
+export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout
 
-local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip" }
-local ACTIONS = { "Attack", "Guard", "Stagger", "Death" }
-local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove" }
+local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip", "Roll" }
+local ACTIONS = { "Attack", "Guard", "Stagger", "Death", "Roll", "Held" }
+local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove", "impact", "vitals", "refused", "grown", "loadout" }
 local MAX_STRING = 32
 local MAX_SUPPORTS = 64
 local MAX_MISSING = 32
 local MAX_OCCUPANCY = 8192 -- bytes: 65536 cells
 local TAU = math.pi * 2
+local SPELLED = 255 -- instead of the number of a word: the name itself follows
+local POINT = 256 -- steps per stud of a point; three bytes reach 32768 studs
+
+local wordIndex: { [string]: number } = {}
+for i, word in WORDS do
+	wordIndex[word] = i
+end
+assert(#WORDS < SPELLED, "too many words for one byte")
 
 local function index(list: { any }, value: any): number
 	local i = table.find(list, value)
@@ -99,12 +166,11 @@ local function u32(w: Writer, v: number) local at = reserve(w, 4); buffer.writeu
 local function f32(w: Writer, v: number) local at = reserve(w, 4); buffer.writef32(w.b, at, v) end
 local function f64(w: Writer, v: number) local at = reserve(w, 8); buffer.writef64(w.b, at, v) end
 local function vec(w: Writer, v: Vector3) f32(w, v.X); f32(w, v.Y); f32(w, v.Z) end
-local function str(w: Writer, s: string?)
-	local v = s or ""
-	assert(#v <= MAX_STRING, "string too long for the wire")
-	u8(w, #v)
-	local at = reserve(w, #v)
-	buffer.writestring(w.b, at, v)
+local function str(w: Writer, s: string)
+	assert(#s <= MAX_STRING, "string too long for the wire")
+	u8(w, #s)
+	local at = reserve(w, #s)
+	buffer.writestring(w.b, at, s)
 end
 local function blob(w: Writer, b: buffer)
 	local len = buffer.len(b)
@@ -113,11 +179,17 @@ local function blob(w: Writer, b: buffer)
 	local at = reserve(w, len)
 	buffer.copy(w.b, at, b, 0, len)
 end
-local function optional(w: Writer, v: number?)
-	u8(w, if v == nil then 0 else 1)
-	if v ~= nil then
-		f32(w, v)
+-- A name, or none: one byte when it is a known word.
+local function word(w: Writer, s: string?)
+	local known = if s == nil or s == "" then 0 else wordIndex[s]
+	u8(w, known or SPELLED)
+	if not known then
+		str(w, s :: string)
 	end
+end
+local function i24(w: Writer, v: number)
+	local n = math.clamp(math.round(v), -8388608, 8388607) % 16777216
+	u8(w, n % 256); u16(w, n // 256)
 end
 
 -- Reader. Any violation raises, and the public decoders turn that into nil.
@@ -149,10 +221,6 @@ local function rstr(r: Reader): string
 	assert(len <= MAX_STRING, "string too long")
 	return buffer.readstring(r.b, take(r, len), len)
 end
-local function rname(r: Reader): string?
-	local s = rstr(r)
-	return if s == "" then nil else s
-end
 local function rblob(r: Reader): buffer
 	local len = ru16(r)
 	assert(len <= MAX_OCCUPANCY, "occupancy too large")
@@ -161,11 +229,27 @@ local function rblob(r: Reader): buffer
 	buffer.copy(out, 0, r.b, at, len)
 	return out
 end
-local function roptional(r: Reader): number?
-	if ru8(r) == 0 then
+local function rword(r: Reader): string?
+	local i = ru8(r)
+	if i == 0 then
 		return nil
+	elseif i == SPELLED then
+		local s = rstr(r)
+		assert(s ~= "" and not wordIndex[s], "a known word spelled out")
+		return s
 	end
-	return rf32(r)
+	return assert(WORDS[i], "unknown word")
+end
+local function ri24(r: Reader): number
+	local low = ru8(r)
+	local n = low + ru16(r) * 256
+	return if n >= 8388608 then n - 16777216 else n
+end
+-- Bits above `most` are not in use.
+local function rflags(r: Reader, most: number): number
+	local flags = ru8(r)
+	assert(flags <= most, "unknown flags")
+	return flags
 end
 
 local function read<T>(value: unknown, body: (Reader) -> T): T?
@@ -181,11 +265,12 @@ local function read<T>(value: unknown, body: (Reader) -> T): T?
 end
 
 -- Client -> server ---------------------------------------------------------------------------------------------
+-- A roll has no move: its direction travels in that byte, in steps of 1.4 degrees.
 function Protocol.encodeIntent(i: Intent): buffer
 	local b = buffer.create(5)
 	buffer.writeu16(b, 0, i.seq % 65536)
 	buffer.writeu8(b, 2, index(INTENTS, i.kind))
-	buffer.writeu8(b, 3, i.move)
+	buffer.writeu8(b, 3, if i.kind == "Roll" then math.round((i.yaw or 0) / TAU * 256) % 256 else i.move)
 	buffer.writei8(b, 4, math.clamp(math.round(i.pitch), -90, 90))
 	return b
 end
@@ -196,6 +281,13 @@ function Protocol.decodeIntent(value: unknown): Intent?
 	end
 	local kind = INTENTS[buffer.readu8(value, 2)]
 	local move, pitch = buffer.readu8(value, 3), buffer.readi8(value, 4)
+	if kind == "Roll" then
+		if pitch ~= 0 then
+			return nil
+		end
+		local yaw = move / 256 * TAU
+		return { seq = buffer.readu16(value, 0), kind = kind, move = 0, pitch = 0, yaw = if yaw > math.pi then yaw - TAU else yaw }
+	end
 	-- An attack names a move and a change of weapon a place in the loadout; nothing else names anything.
 	if not kind or math.abs(pitch) > 90
 		or (if kind == "Attack" then not Protocol.MOVES[move] elseif kind == "Equip" then move < 1 or move > Protocol.MAX_LOADOUT else move ~= 0) then
@@ -228,7 +320,7 @@ local function writeMotion(w: Writer, m: Motion)
 	u8(w, math.round(math.clamp(m.walk, 0, 1) * 255))
 	f32(w, m.time)
 	i8(w, m.vel.X * 8); i8(w, m.vel.Z * 8); i8(w, m.turn * 10)
-	u8(w, math.round(math.clamp((m.air + 0.5) * 64, 0, 255)))
+	u16(w, math.round(math.clamp((m.air + 1) * 128, 0, 65535)))
 end
 
 local function readMotion(r: Reader): Motion
@@ -239,7 +331,7 @@ local function readMotion(r: Reader): Motion
 	local walk = ru8(r) / 255
 	local time = rf32(r)
 	local x, z, turn = ri8(r) / 8, ri8(r) / 8, ri8(r) / 10
-	return { id = id, pos = pos, yaw = yaw, phase = phase, walk = walk, time = time, vel = Vector3.new(x, 0, z), turn = turn, air = ru8(r) / 64 - 0.5 }
+	return { id = id, pos = pos, yaw = yaw, phase = phase, walk = walk, time = time, vel = Vector3.new(x, 0, z), turn = turn, air = ru16(r) / 128 - 1 }
 end
 
 function Protocol.encodeMotion(seq: number, time: number, records: { Motion }): buffer
@@ -278,19 +370,25 @@ end
 local function writeAction(w: Writer, a: Action, depth: number)
 	u32(w, a.id)
 	u8(w, index(ACTIONS, a.kind))
-	str(w, a.weapon)
-	str(w, a.move)
-	str(w, a.limb)
+	word(w, a.weapon)
+	word(w, a.move)
+	word(w, a.limb)
 	f32(w, a.pitch)
 	f32(w, a.startup)
 	-- A guard lasts until released: math.huge is sent as -1.
 	f32(w, if a.duration == math.huge then -1 else a.duration)
-	optional(w, a.stopAt)
-	optional(w, a.releasedAt)
-	optional(w, a.fromT)
-	optional(w, a.yaw)
 	local from = if depth < 2 then a.from else nil
-	u8(w, if from then 1 else 0)
+	-- one bit for each value that is there
+	u8(w, (if a.stopAt then 1 else 0) + (if a.releasedAt then 2 else 0) + (if a.fromT then 4 else 0) + (if a.yaw then 8 else 0)
+		+ (if a.by then 16 else 0) + (if from then 32 else 0))
+	for _, v in { a.stopAt or false, a.releasedAt or false, a.fromT or false, a.yaw or false } :: { any } do
+		if v then
+			f32(w, v)
+		end
+	end
+	if a.by then
+		u16(w, a.by)
+	end
 	if from then
 		writeAction(w, from, depth + 1)
 	end
@@ -300,20 +398,28 @@ local function readAction(r: Reader, depth: number): Action
 	local id = ru32(r)
 	local kind = ACTIONS[ru8(r)]
 	assert(kind, "bad action kind")
-	local weapon = rstr(r)
-	local move = rname(r)
-	local limb = rstr(r)
+	local weapon = rword(r) or ""
+	local move = rword(r)
+	local limb = rword(r) or ""
 	local pitch, startup, duration = rf32(r), rf32(r), rf32(r)
-	local stopAt, releasedAt, fromT, yaw = roptional(r), roptional(r), roptional(r), roptional(r)
+	local flags = rflags(r, 63)
+	local function has(bit: number): boolean
+		return bit32.btest(flags, bit)
+	end
+	local stopAt = if has(1) then rf32(r) else nil
+	local releasedAt = if has(2) then rf32(r) else nil
+	local fromT = if has(4) then rf32(r) else nil
+	local yaw = if has(8) then rf32(r) else nil
+	local by = if has(16) then ru16(r) else nil
 	local from: Action? = nil
-	if ru8(r) == 1 then
+	if has(32) then
 		assert(depth < 2, "action nesting too deep")
 		from = readAction(r, depth + 1)
 	end
 	return {
 		id = id, kind = kind :: any, weapon = weapon, move = move, limb = limb, pitch = pitch, startup = startup,
 		duration = if duration < 0 then math.huge else duration,
-		stopAt = stopAt, releasedAt = releasedAt, from = from, fromT = fromT, yaw = yaw,
+		stopAt = stopAt, releasedAt = releasedAt, from = from, fromT = fromT, yaw = yaw, by = by,
 	}
 end
 
@@ -353,7 +459,7 @@ local function writeNames(w: Writer, list: { string })
 	assert(#list <= MAX_MISSING, "too many names")
 	u8(w, #list)
 	for _, name in list do
-		str(w, name)
+		word(w, name)
 	end
 end
 local function readNames(r: Reader): { string }
@@ -361,9 +467,33 @@ local function readNames(r: Reader): { string }
 	assert(n <= MAX_MISSING, "too many names")
 	local list: { string } = {}
 	for i = 1, n do
-		list[i] = rstr(r)
+		list[i] = assert(rword(r), "a name is missing")
 	end
 	return list
+end
+
+local function writeGrowth(w: Writer, g: Growth?)
+	word(w, if g then g.weapon else nil)
+	if g then
+		word(w, g.move); f64(w, g.startTime)
+	end
+end
+local function readGrowth(r: Reader): Growth?
+	local weapon = rword(r)
+	if not weapon then
+		return nil
+	end
+	local move = assert(rword(r), "grown by nothing")
+	return { weapon = weapon, move = move, startTime = rf64(r) }
+end
+
+-- Server time as two bytes: milliseconds, which wrap round every 65 seconds. unstamp gives the moment nearest to `near`.
+function Protocol.stamp(time: number): number
+	return math.floor(time * 1000 + 0.5) % 65536
+end
+function Protocol.unstamp(stamp: number, near: number): number
+	local d = (stamp - Protocol.stamp(near)) % 65536
+	return near + (if d >= 32768 then d - 65536 else d) / 1000
 end
 
 function Protocol.encode(message: Message): buffer
@@ -373,12 +503,13 @@ function Protocol.encode(message: Message): buffer
 	if m.type == "welcome" then
 		u8(w, m.version); u16(w, m.yourId)
 	elseif m.type == "spawn" then
-		u16(w, m.id); u16(w, m.rev % 65536); str(w, m.kit); u8(w, m.resolution)
+		u16(w, m.id); u16(w, m.rev % 65536); word(w, m.kit); u8(w, m.resolution)
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports); writeNames(w, m.missing); u8(w, if m.alive then 1 else 0)
-		str(w, m.weapon); str(w, m.hand); writeMotion(w, m.motion)
-		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action)
+		word(w, m.weapon); word(w, m.hand); writeMotion(w, m.motion)
+		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action); writeGrowth(w, m.grown)
 	elseif m.type == "body" then
-		u16(w, m.id); u16(w, m.rev % 65536); blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u16(w, m.rev % 65536)
+		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
 		local n = math.min(#m.destroyed, Protocol.MAX_DESTROYED)
 		u8(w, n)
 		for i = 1, n do
@@ -393,13 +524,44 @@ function Protocol.encode(message: Message): buffer
 	elseif m.type == "action" then
 		u16(w, m.id); f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action)
 	elseif m.type == "status" then
-		u16(w, m.id); u8(w, if m.alive then 1 else 0); writeNames(w, m.missing)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u8(w, if m.alive then 1 else 0); writeNames(w, m.missing)
 	elseif m.type == "equipped" then
-		u16(w, m.id); str(w, m.weapon); str(w, m.hand)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); word(w, m.weapon); word(w, m.hand)
 	elseif m.type == "removed" then
 		u16(w, m.id)
 	elseif m.type == "shove" then
-		vec(w, m.velocity)
+		u16(w, m.stamp); vec(w, m.velocity)
+	elseif m.type == "impact" then
+		u8(w, index(Protocol.IMPACTS, m.kind)); u16(w, m.stamp)
+		i24(w, m.point.X * POINT); i24(w, m.point.Y * POINT); i24(w, m.point.Z * POINT)
+		local d = if m.direction.Magnitude > 1e-6 then m.direction.Unit else Vector3.yAxis
+		u16(w, math.round(math.atan2(-d.X, -d.Z) % TAU / TAU * 65536) % 65536)
+		u16(w, math.round((math.asin(math.clamp(d.Y, -1, 1)) / math.pi + 0.5) * 65535))
+		u8(w, math.round(math.clamp(m.power, 0, 1) * 255))
+		u16(w, m.by or 0); u16(w, m.on or 0); u8(w, m.swing % 256); word(w, m.weapon)
+	elseif m.type == "loadout" then
+		for place = 1, Protocol.PLACES do
+			word(w, m.places[place])
+		end
+	elseif m.type == "vitals" then
+		u16(w, math.round(math.clamp(m.stamina, 0, Protocol.STAMINA) / Protocol.STAMINA * 65535))
+		u8(w, math.round(math.clamp(m.rest, 0, 2.55) * 100))
+		local names: { string } = {}
+		for name in m.meters do
+			table.insert(names, name)
+		end
+		assert(#names <= Protocol.MAX_METERS, "too many meters")
+		table.sort(names)
+		u8(w, #names)
+		for _, name in names do
+			local full = m.meters[name]
+			word(w, name)
+			u8(w, if full >= 1 then 255 else math.clamp(math.floor(full * 255), 0, 254)) -- only a full one may read as full
+		end
+	elseif m.type == "refused" then
+		u16(w, m.seq % 65536); word(w, m.reason)
+	elseif m.type == "grown" then
+		u16(w, m.id); writeGrowth(w, m.growth)
 	end
 	return done(w)
 end
@@ -410,24 +572,30 @@ function readers.welcome(r)
 	return { type = "welcome", version = version, yourId = ru16(r) }
 end
 function readers.spawn(r)
-	local id, rev, kit, resolution = ru16(r), ru16(r), rstr(r), ru8(r)
+	local id, rev, kit, resolution = ru16(r), ru16(r), assert(rword(r), "no kit"), ru8(r)
 	assert(resolution >= 1 and resolution <= 8, "bad resolution")
 	local occupancy = rblob(r)
 	local cracks = rblob(r)
 	local supports = readSupports(r)
 	local missing = readNames(r)
 	local alive = ru8(r) == 1
-	local weapon, hand = rname(r), rname(r)
+	local weapon, hand = rword(r), rword(r)
 	local motion = readMotion(r)
 	local time, startTime = rf64(r), rf64(r)
+	local action = readOptionalAction(r)
 	return {
 		type = "spawn", id = id, rev = rev, kit = kit, resolution = resolution, occupancy = occupancy, cracks = cracks,
 		supports = supports, missing = missing, alive = alive, weapon = weapon, hand = hand, motion = motion,
-		time = time, startTime = startTime, action = readOptionalAction(r),
+		time = time, startTime = startTime, action = action, grown = readGrowth(r),
 	}
 end
+-- The id of a fighter, 0 for none.
+local function rfighter(r: Reader): number?
+	local id = ru16(r)
+	return if id > 0 then id else nil
+end
 function readers.body(r)
-	local id, rev = ru16(r), ru16(r)
+	local id, stamp, by, rev = ru16(r), ru16(r), rfighter(r), ru16(r)
 	local occupancy = rblob(r)
 	local cracks = rblob(r)
 	local supports = readSupports(r)
@@ -445,7 +613,7 @@ function readers.body(r)
 		flinch = { at = at, yaw = yaw, power = rf32(r) }
 	end
 	return {
-		type = "body", id = id, rev = rev, occupancy = occupancy, cracks = cracks, supports = supports,
+		type = "body", id = id, stamp = stamp, by = by, rev = rev, occupancy = occupancy, cracks = cracks, supports = supports,
 		destroyed = destroyed, velocity = velocity, flinch = flinch,
 	}
 end
@@ -454,19 +622,62 @@ function readers.action(r)
 	return { type = "action", id = id, time = time, startTime = startTime, action = readOptionalAction(r) }
 end
 function readers.status(r)
-	local id, alive = ru16(r), ru8(r) == 1
-	return { type = "status", id = id, alive = alive, missing = readNames(r) }
+	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
+	local alive = ru8(r) == 1
+	return { type = "status", id = id, stamp = stamp, by = by, alive = alive, missing = readNames(r) }
 end
 function readers.equipped(r)
-	local id = ru16(r)
-	local weapon = rname(r)
-	return { type = "equipped", id = id, weapon = weapon, hand = rname(r) }
+	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
+	local weapon = rword(r)
+	return { type = "equipped", id = id, stamp = stamp, by = by, weapon = weapon, hand = rword(r) }
 end
 function readers.removed(r)
 	return { type = "removed", id = ru16(r) }
 end
 function readers.shove(r)
-	return { type = "shove", velocity = rvec(r) }
+	return { type = "shove", stamp = ru16(r), velocity = rvec(r) }
+end
+function readers.impact(r)
+	local kind = assert(Protocol.IMPACTS[ru8(r)], "unknown impact")
+	local stamp = ru16(r)
+	local x, y = ri24(r) / POINT, ri24(r) / POINT
+	local point = Vector3.new(x, y, ri24(r) / POINT)
+	local yaw = ru16(r) / 65536 * TAU
+	local pitch = (ru16(r) / 65535 - 0.5) * math.pi
+	local flat = math.cos(pitch)
+	local power, by, on, swing = ru8(r) / 255, rfighter(r), rfighter(r), ru8(r)
+	return {
+		type = "impact", kind = kind, stamp = stamp, point = point,
+		direction = Vector3.new(-math.sin(yaw) * flat, math.sin(pitch), -math.cos(yaw) * flat),
+		power = power, by = by, on = on, swing = swing, weapon = rword(r),
+	}
+end
+function readers.loadout(r)
+	local places: { [number]: string } = {}
+	for place = 1, Protocol.PLACES do
+		places[place] = rword(r) :: any -- nil: nothing there
+	end
+	return { type = "loadout", places = places }
+end
+function readers.vitals(r)
+	local stamina = ru16(r) / 65535 * Protocol.STAMINA
+	local rest = ru8(r) / 100
+	local n = ru8(r)
+	assert(n <= Protocol.MAX_METERS, "too many meters")
+	local meters: { [string]: number } = {}
+	for _ = 1, n do
+		local name = assert(rword(r), "a meter of nothing")
+		assert(not meters[name], "a meter twice")
+		meters[name] = ru8(r) / 255
+	end
+	return { type = "vitals", stamina = stamina, rest = rest, meters = meters }
+end
+function readers.refused(r)
+	local seq = ru16(r)
+	return { type = "refused", seq = seq, reason = rword(r) or "" }
+end
+function readers.grown(r)
+	return { type = "grown", id = ru16(r), growth = readGrowth(r) }
 end
 
 function Protocol.decode(value: unknown): Message?

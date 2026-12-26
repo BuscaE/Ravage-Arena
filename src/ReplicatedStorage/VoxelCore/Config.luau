@@ -12,6 +12,10 @@ return {
 	ContactEpsilon = 1e-3, -- voxels; overlap must exceed this, so exact face contact is a miss
 	MaxSubstepsPerTick = 64,
 
+	-- A blade against armour, by the amount met and not by single voxels: it runs past a stray one.
+	BladeJam = 0.16, -- square studs of armour that hold a cut: 4 voxels of 0.2, never fewer than 2
+	BladeBite = 0.01, -- seconds in which the edge still cracks armour after it was held; it no longer reaches flesh
+
 	-- Structure
 	-- A one-voxel bridge snaps when the lighter side holds more than BridgeStrength / voxelSize voxels.
 	BridgeStrength = 3.6, -- 12 voxels at 0.3 studs

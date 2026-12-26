@@ -1,5 +1,5 @@
 --!strict
--- Client wiring: listen to the server, draw the fight, turn input into intentions. Draws no HUD and decides nothing.
+-- Client wiring: listen to the server, draw the fight, turn input into intentions. Decides nothing.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,15 +8,20 @@ local RunService = game:GetService("RunService")
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Protocol = require(ReplicatedStorage:WaitForChild("VoxelNet").Protocol)
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
+local Vitals = require(Core.Vitals)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
+local CombatHud = require(script.Parent.CombatHud)
+local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local CombatSound = require(script.Parent.CombatSound)
 local Mover = require(script.Parent.Mover)
+local Pieces = require(script.Parent.Pieces)
 
 local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
 local intentRemote = net:WaitForChild("Intent") :: RemoteEvent
@@ -66,8 +71,19 @@ workspace.ChildAdded:Connect(guardAgainst)
 
 local shown = CombatEffects.new(particles)
 
+local vitals = OwnVitals.new(Vitals)
+local loadout: { [number]: string } = {} -- place -> weapon, as the server last said
+local hud: CombatHud.CombatHud? = nil
+local mover: Mover.Mover
+local feel: CombatFeel.CombatFeel
 local world = ClientWorld.new({
 	parent = bodies,
+	shove = function(velocity: Vector3)
+		mover:shove(velocity)
+	end,
+	impact = function(e: Protocol.Impact)
+		feel:blow(e)
+	end,
 	pose = Pose,
 	kit = Kit.get,
 	weapons = Weapons,
@@ -78,20 +94,32 @@ local world = ClientWorld.new({
 	end,
 })
 
-local feel = CombatFeel.new(world, shown, CombatSound.new(particles))
+task.spawn(function()
+	local folder: Instance = workspace
+	for _, name in Protocol.PIECES do
+		folder = folder:WaitForChild(name)
+	end
+	Pieces(folder, function(stamp: number, of: number?, by: number?): number
+		return world:wait(stamp, of, by, workspace:GetServerTimeNow())
+	end)
+end)
+
+feel = CombatFeel.new(world, shown, CombatSound.new(particles))
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
-local mover = Mover.new(function(): Mover.Self?
+mover = Mover.new(function(): Mover.Self?
 	local own = world.fighters[world.yourId]
 	if not own then
 		return nil
 	end
 	local s = own.state
-	return { kit = own.kit.name, missing = s.missing, action = s.action, actionT = s.actionT }
+	-- not s.actionT: that hangs for a moment in what the weapon struck, the feet do not
+	local since = math.max(0, workspace:GetServerTimeNow() - own.startTime)
+	return { kit = own.kit.name, missing = s.missing, action = s.action, actionT = since }
 end, { root }, function(): { Vector3 }
 	local at: { Vector3 } = {}
 	for id, f in world.fighters do
@@ -109,8 +137,16 @@ worldRemote.OnClientEvent:Connect(function(payload: unknown)
 		warn("unreadable message from the server")
 		return
 	end
-	if message.type == "shove" then
-		mover:shove(message.velocity)
+	if message.type == "vitals" then
+		vitals:receive(message, workspace:GetServerTimeNow())
+		return
+	elseif message.type == "refused" then
+		vitals:refused(message.seq)
+		if hud and (message.reason == "stamina" or message.reason == "meter") then
+			hud:refuse(message.reason)
+		end
+	elseif message.type == "loadout" then
+		loadout = message.places
 		return
 	end
 	world:receive(message)
@@ -145,6 +181,12 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	end
 	world:render(now)
 	feel:frame(dt)
+	if hud then
+		hud:frame({
+			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
+			loadout = loadout, weapons = Weapons.all, now = now,
+		}, dt)
+	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
 	if camera then
 		level = camera.CFrame
@@ -172,8 +214,10 @@ local function nextSequence(): number
 	sequence = (sequence + 1) % 65536
 	return sequence
 end
-local function send(kind: Protocol.IntentKind, move: number)
-	intentRemote:FireServer(Protocol.encodeIntent({ seq = nextSequence(), kind = kind, move = move, pitch = aim() }))
+local function send(kind: Protocol.IntentKind, move: number): number
+	local seq = nextSequence()
+	intentRemote:FireServer(Protocol.encodeIntent({ seq = seq, kind = kind, move = move, pitch = aim() }))
+	return seq
 end
 
 local function attack(move: string)
@@ -181,13 +225,39 @@ local function attack(move: string)
 	if not index then
 		return
 	end
-	send("Attack", index)
+	local seq = send("Attack", index)
 	-- Kicks are not predicted: only the held weapon's moves are.
-	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow())
+	world:predict(move, math.rad(aim()), workspace:GetServerTimeNow(), seq)
 end
 
-local place = 1 -- of the loadout, last asked for
-local LOADOUT = 3
+local function roll()
+	local now = workspace:GetServerTimeNow()
+	if not world:canRoll() then
+		return
+	elseif not vitals:affords(Vitals.ROLL, now) then
+		if hud then
+			hud:refuse("stamina")
+		end
+		return
+	end
+	local seq, yaw = nextSequence(), mover:rollYaw()
+	intentRemote:FireServer(Protocol.encodeIntent({ seq = seq, kind = "Roll", move = 0, pitch = 0, yaw = yaw }))
+	if world:roll(yaw, now, seq) then
+		vitals:spend(seq, Vitals.ROLL, now)
+	end
+end
+
+-- A guard is held, not pressed: while the key is down it comes up again after a roll, a swing or a stagger.
+local RAISE_AGAIN = 0.25 -- seconds between requests, so that a slow answer does not cost the budget of intents
+local guarding, raisedAt = false, 0
+local function keepGuard()
+	local own = world.fighters[world.yourId]
+	if guarding and own and own.alive and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
+		raisedAt = os.clock()
+		send("GuardUp", 0)
+	end
+end
+RunService.Heartbeat:Connect(keepGuard)
 
 local actions = {
 	attack = attack,
@@ -205,23 +275,55 @@ local actions = {
 		if current and #current.next > 0 and not table.find(current.next, move) then
 			move = current.next[1]
 		end
+		-- a move of an arm that is gone: whatever the rest can still do
+		local wanted = weapon.moves[move]
+		if wanted then
+			local limbs: { [string]: boolean } = {}
+			for name in own.kit.limbs do
+				limbs[name] = not own.state.missing[name]
+			end
+			if not Weapons.usable(wanted, limbs) then
+				for _, opener in weapon.openers do
+					if Weapons.usable(weapon.moves[opener], limbs) then
+						move = opener
+						break
+					end
+				end
+			end
+		end
 		attack(move)
 	end,
 	draw = function(wanted: number?)
-		place = wanted or place % LOADOUT + 1
-		send("Equip", place)
+		local own = world.fighters[world.yourId]
+		local place = wanted or HudModel.after(loadout, own and own.state.weapon)
+		if place then
+			send("Equip", place)
+		end
 	end,
 	feint = function()
 		send("Feint", 0)
 	end,
 	guard = function(raised: boolean)
+		guarding, raisedAt = raised, os.clock()
 		send(if raised then "GuardUp" else "GuardDown", 0)
 	end,
 	pickup = function()
 		send("Pickup", 0)
 	end,
+	roll = roll,
+	ultimate = function()
+		local own = world.fighters[world.yourId]
+		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
+		if own and weapon and weapon.ultimate then
+			if vitals:meter(own.state.weapon) >= 1 then
+				attack(weapon.ultimate)
+			elseif hud then
+				hud:refuse("meter")
+			end
+		end
+	end,
 }
-CombatInput(actions)
+hud = CombatHud.new(player:WaitForChild("PlayerGui"), CombatInput(actions))
 
 -- Studio only: the server's probe asks what this client has received and is showing, and in automated tests drives a
 -- bot through the same handlers the keys use.

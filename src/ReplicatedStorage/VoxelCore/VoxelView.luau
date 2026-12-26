@@ -150,9 +150,12 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 	if self.mode == "Bare" then
 		return
 	end
-	local todo = buffer.create(grid.cells * 4) -- look + 512*bone; 0 = done. Boxes merge only equal keys
+	-- look + 512*bone + 2^17*plate; 0 = done. Boxes merge only equal keys, and never a plate with what it lies on: their cut
+	-- surfaces look the same, but a plate can fall off.
+	local todo = buffer.create(grid.cells * 4)
 	for _, idx in list do
-		buffer.writeu32(todo, idx * 4, lookOf(grid, idx) + 512 * buffer.readu8(grid.bone, idx))
+		local region = buffer.readu8(grid.region, idx)
+		buffer.writeu32(todo, idx * 4, lookOf(grid, idx) + 512 * buffer.readu8(grid.bone, idx) + (if region >= VoxelGrid.PLATE then 131072 * region else 0))
 	end
 	local px, pxy = grid.px, grid.px * grid.py
 	local size = grid.voxelSize
@@ -191,7 +194,7 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 		local x, y, z = grid:coords(idx)
 		local part = Instance.new("Part")
 		local weld = Instance.new("Weld")
-		local bone = region // 512
+		local bone = region // 512 % 256
 		local box: Box = { x = x, y = y, z = z, sx = sx, sy = sy, sz = sz, bone = bone, part = part, weld = weld }
 		local offset = boxOffset(box, size)
 		part.Name = `V_{x + grid.ox}_{y + grid.oy}_{z + grid.oz}`

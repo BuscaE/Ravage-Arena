@@ -17,7 +17,8 @@ export type Labels = { labels: buffer, components: { Component } }
 
 local Connectivity = {}
 
-function Connectivity.label(grid: VoxelGrid.VoxelGrid): Labels
+-- apart: regions that have let go of the rest. Their cells still hold on to each other, but to nothing else.
+function Connectivity.label(grid: VoxelGrid.VoxelGrid, apart: { [number]: boolean }?): Labels
 	local state, region = grid.state, grid.region
 	local labels = buffer.create(grid.cells * 2)
 	local components: { Component } = {}
@@ -31,6 +32,8 @@ function Connectivity.label(grid: VoxelGrid.VoxelGrid): Labels
 			local cells = { seed }
 			local regions = table.create(VoxelGrid.RegionCount, 0)
 			local grounded = false
+			local own = if apart then buffer.readu8(region, seed) else 0
+			local loose = apart ~= nil and apart[own] == true
 			buffer.writeu16(labels, seed * 2, label)
 			local head, tail = 1, 1
 			while head <= tail do
@@ -46,6 +49,12 @@ function Connectivity.label(grid: VoxelGrid.VoxelGrid): Labels
 				for i = 1, 6 do
 					local n = idx + offsets[i]
 					if buffer.readu8(state, n) == 1 and buffer.readu16(labels, n * 2) == 0 then
+						if apart then
+							local other = buffer.readu8(region, n)
+							if other ~= own and (loose or apart[other]) then
+								continue
+							end
+						end
 						buffer.writeu16(labels, n * 2, label)
 						tail += 1
 						cells[tail] = n
@@ -76,12 +85,14 @@ end
 -- Returns the voxel that should break (nil if none holds more than limit) and the highest load found.
 -- The voxels where a bridge meets solid material are articulation points too, and carry slightly more load,
 -- so the break is placed at the thinnest overloaded voxel (fewest neighbours), not the most loaded one.
-function Connectivity.worstBridge(grid: VoxelGrid.VoxelGrid, component: Component, limit: number): (number?, number)
+-- labels: needed when components lie against each other, see `apart`.
+function Connectivity.worstBridge(grid: VoxelGrid.VoxelGrid, component: Component, limit: number, labels: buffer?): (number?, number)
 	local total = component.count
 	if total < 3 then
 		return nil, 0
 	end
 	local state = grid.state
+	local own = component.label
 	local offsets = grid.offsets
 	local bytes = grid.cells * 4
 	local disc, low, size = buffer.create(bytes), buffer.create(bytes), buffer.create(bytes)
@@ -100,7 +111,7 @@ function Connectivity.worstBridge(grid: VoxelGrid.VoxelGrid, component: Componen
 		if dir < 6 then
 			buffer.writeu8(nextDir, v, dir + 1)
 			local w = v + offsets[dir + 1]
-			if buffer.readu8(state, w) == 1 then
+			if buffer.readu8(state, w) == 1 and (not labels or buffer.readu16(labels, w * 2) == own) then
 				local dw = buffer.readu32(disc, w * 4)
 				if dw == 0 then
 					clock += 1
@@ -143,7 +154,8 @@ function Connectivity.worstBridge(grid: VoxelGrid.VoxelGrid, component: Componen
 			if load > limit then
 				local n = 0
 				for i = 1, 6 do
-					n += if buffer.readu8(state, idx + offsets[i]) == 1 then 1 else 0
+					local w = idx + offsets[i]
+					n += if buffer.readu8(state, w) == 1 and (not labels or buffer.readu16(labels, w * 2) == own) then 1 else 0
 				end
 				if n < bestNeighbours or (n == bestNeighbours and (load > bestLoad or (load == bestLoad and idx < best :: number))) then
 					best, bestLoad, bestNeighbours = idx, load, n
