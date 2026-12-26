@@ -6,14 +6,15 @@
 --
 -- Yellow, because it is far from open flesh in every light (CIEDE2000 49) and from sand, concrete, steel and rock (30 to 65).
 
+local HazardMotion = require(script.Parent.HazardMotion)
+
 local ArenaSign = {}
 
-ArenaSign.YELLOW, ArenaSign.SOOT = Color3.fromRGB(255, 236, 40), Color3.fromRGB(30, 27, 30)
 local TOOTH, DEEP = 2.6, 1.2 -- studs of rim for each tooth, and from the rim to its point
 local THICK, LIFT = 0.08, 0.13 -- and how high its upper face lies: above everything that is painted on the ground
 
 local function flat(part: BasePart, name: string, size: Vector3, at: CFrame, parent: Instance)
-	part.Name, part.Size, part.CFrame, part.Color, part.Material = name, size, at, ArenaSign.SOOT, Enum.Material.SmoothPlastic
+	part.Name, part.Size, part.CFrame, part.Color, part.Material = name, size, at, HazardMotion.SOOT, Enum.Material.SmoothPlastic
 	part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
 	part.Parent = parent
 end
@@ -36,8 +37,10 @@ function ArenaSign.build(size: Vector3): Model
 			local at = turn * CFrame.fromMatrix(Vector3.new((k - 0.5) * base - long / 2, LIFT - THICK / 2, deep / 2 - far), Vector3.yAxis, Vector3.zAxis, Vector3.xAxis)
 			flat(Instance.new("WedgePart"), "Tooth", Vector3.new(THICK, deep, base), at, teeth)
 		end
+	end
+	for i, area in HazardMotion.rim(size, 0.05) do -- not seen until it grows
 		local plate = Instance.new("Part")
-		flat(plate, `Plate{side + 1}`, Vector3.new(long, 0.05, 0.05), turn * CFrame.new(0, LIFT - 0.05, 0.025 - far), fill)
+		flat(plate, `Plate{i}`, area.size, area.at, fill)
 		plate.Transparency = 1
 	end
 	teeth.Parent, fill.Parent = model, model

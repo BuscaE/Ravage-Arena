@@ -1,5 +1,5 @@
 """The Colosseum: warm stone held together by cold iron."""
-from .kit import FRONT, Piece, axes, turn, v
+from .kit import FRONT, SPIKE, Piece, axes, turn, v
 
 STONE, PALE, DARK, SHADE = (190, 162, 124), (212, 186, 146), (142, 118, 92), (52, 44, 46)
 FACE = (170, 143, 110)  # the lower wall, behind the bodies: quieter than what lies above it
@@ -232,13 +232,15 @@ def falling_stone():
 
 
 def spikes():
-    p = Piece("Spikes", "An iron plate 8 x 8 in the ground; sixteen spikes 2.6 high come up through it.")
+    p = Piece("Spikes", "An iron plate 8 x 8 in the ground; the spikes come up through it where HazardMotion says that they harm.")
     p.box("Plate", (8, 0.2, 8), (0, -0.14, 0), PLATE, "Metal", shadow=False)
-    for i in range(4):
-        for j in range(4):
-            p.slope(f"Spike{4 * i + j + 1}", (0.7, 2.6, 0.7), (2 * i - 3, -1.4, 2 * j - 3), EDGE, "Metal",
-                    rotation=turn("Y", 90 * ((i + j) % 4)), group="Spikes")
-    p.moves["Spikes"] = {"by": (0, 2.7, 0)}
+    gap, thick, high = SPIKE["gap"], SPIKE["thick"], SPIKE["height"]
+    count = int((8 - thick) / gap) + 1  # as HazardMotion.spikes(size) sets them
+    for i in range(count):
+        for j in range(count):
+            at = ((i - (count - 1) / 2) * gap, -high / 2 - 0.1, (j - (count - 1) / 2) * gap)
+            p.slope(f"Spike{count * i + j + 1}", (thick, high, thick), at, EDGE, "Metal", rotation=turn("Y", 90 * ((i + j) % 4)), group="Spikes")
+    p.moves["Spikes"] = {"by": (0, high + 0.1, 0)}
     p.finish()
 
 

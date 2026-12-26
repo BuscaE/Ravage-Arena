@@ -2,6 +2,7 @@
 so the parts of the game are the Blender geometry. Studs, Roblox axes: origin on the ground, front to -Z, +Y up.
 """
 import os
+import re
 import sys
 
 HERE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -12,7 +13,10 @@ import export_weapon  # noqa: E402
 from weaponkit import AXIS_Y, Weapon, axes, turn, v  # noqa: E402, F401
 
 OUT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "src", "ServerStorage", "VoxelLab", "ArenaPieces"))
-BUDGET = 32
+BUDGET = 40
+# The spikes stand where the server reckons that they harm: its numbers, not a copy of them.
+_motion = open(os.path.join(OUT, "..", "..", "..", "ReplicatedStorage", "VoxelNet", "HazardMotion.luau"), encoding="utf-8").read()
+SPIKE = {k: float(n) for k, n in re.findall(r"(\w+) = ([\d.]+)", re.search(r"HazardMotion\.SPIKE = \{(.*?)\}", _motion)[1])}
 FRONT = axes(right=(0, 0, 1), up=(0, 1, 0))  # a cylinder that looks at whoever stands before it
 
 
