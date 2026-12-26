@@ -394,6 +394,28 @@ return function(probe: RemoteEvent, client: Client)
 			mode = "idle"
 			lowerGuard = math.huge
 			client.actions.guard(false)
+		elseif command.cmd == "draw" then
+			client.actions.draw(command.place)
+		elseif command.cmd == "ride" then
+			-- One roll or ultimate from standing, and where the capsule and the body on this screen went.
+			mode = "idle"
+			look(command.toward, 0)
+			task.wait(0.4)
+			local capsules, shown = {}, {}
+			local began = os.clock()
+			client.actions[command.what]()
+			repeat
+				local root = capsule()
+				local own = world.fighters[world.yourId]
+				if root then
+					table.insert(capsules, { t = os.clock() - began, p = root.Position })
+				end
+				if own then
+					table.insert(shown, { t = os.clock() - began, p = own.state.frame.Position })
+				end
+				RunService.Heartbeat:Wait()
+			until os.clock() - began > command.seconds
+			probe:FireServer({ kind = "ride", capsules = capsules, shown = shown })
 		elseif command.cmd == "snapshot" then
 			snapshot(command.sabotage == true)
 		elseif command.cmd == "cheat" then

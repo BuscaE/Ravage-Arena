@@ -95,6 +95,7 @@ return function(t)
 			wish = CFrame.Angles(0, self.legs.yaw, 0) * self.wish, face = self.legs.yaw + self.spin * self.dt,
 			mode = if s.missing.LeftLeg or s.missing.RightLeg then "Hop" else "Normal", action = s.action, actionT = s.actionT + self.dt,
 		}, self.dt)
+		if self.blocked then moved = Vector3.zero end -- by a wall
 		self.state = Pose.advance(s, self.body.kit, CFrame.new(s.frame.Position + moved) * CFrame.Angles(0, self.legs.yaw, 0), self.dt, self.legs.air)
 		if not self.dead then CombatState.update(self.machine, self.now, self.caps) end
 		self:sync()
@@ -316,6 +317,39 @@ return function(t)
 		table.insert(cases, { name = "hops", missing = { "LeftLeg" }, length = 2.2, script = { { 0.1, go(0, 1) }, { 1.4, go(0, 0) } } })
 		table.insert(cases, { name = "hop kick", missing = { "RightLeg" }, length = 1.3, script = { { 0.1, ask("Attack", "Kick") } } })
 		return cases
+	end)
+	t.test("in its active window a weapon runs where the fights were tuned with it, whatever the body looks like", function()
+		local worst, where, count = 0, "", 0
+		for _, path in require(game:GetService("ServerStorage").VoxelLab.BladePaths) do
+			local kick = path.weapon == "Kick"
+			local f = fighter(path.kit, if kick then "Longsword" else path.weapon)
+			f.blocked = not path.free
+			local move = Weapons.get(path.weapon).moves[path.move]
+			local far = 0
+			for _, box in Weapons.get(path.weapon).boxes do far = math.max(far, box.size.Z / 2 - box.offset.Position.Z) end
+			expect.truthy(f:ask("Attack", path.move, path.pitch))
+			f:sync()
+			for i = 0, 4 do
+				local at = move.startup + move.active * i / 4
+				while f.now < at - 1e-9 do
+					f.dt = math.min(1 / 240, at - f.now)
+					f:step()
+				end
+				local b = f.body
+				local corner, poses, grips = Pose.solve(b.kit, b.rig, b.center, f.state)
+				local limb = if kick then "RightLeg" else "RightArm"
+				local l = b.kit.limbs[limb]
+				local grip = f.state.frame:Inverse() * corner * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips[limb]
+				for j, z in { far / 2, far } do
+					local c = i * 6 + j * 3 - 2
+					local off = (grip * Vector3.new(0, 0, -z) - Vector3.new(path.at[c], path.at[c + 1], path.at[c + 2])).Magnitude
+					if off > worst then worst, where = off, `{path.kit} {path.move}, aim {path.pitch}, instant {i + 1}{if path.free then "" else ", held back"}` end
+				end
+			end
+			count += 1
+		end
+		expect.truthy(worst < 0.1, `a weapon is {worst} studs from its path: {where}`)
+		return string.format("%d paths, at most %.3f studs off (%s)", count, worst, where)
 	end)
 	local function roll(yaw)
 		return function(f)

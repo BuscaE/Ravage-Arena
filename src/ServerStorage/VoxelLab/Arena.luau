@@ -33,7 +33,8 @@ export type Fighter = {
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
 	reported: boolean, -- death has been announced
 	guard: { pitch: number }?, -- a guard is held that the arena aims; the height it was last aimed at
-	tempo: number, -- see CombatState.Caps
+	tempo: number, tells: CombatState.Tells?, -- see CombatState.Caps
+	steady: number, -- cubic studs of wound that break its blow
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
@@ -55,7 +56,7 @@ export type Listener = {
 	dropped: ((Fighter, model: Model) -> ())?,
 	died: ((Fighter, cause: string) -> ())?,
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, resolution: number? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
 
 local Arena = {}
@@ -101,7 +102,7 @@ local function capsOf(f: Fighter): CombatState.Caps
 	local now = f.character.now
 	local v = now.vel
 	return {
-		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo,
+		alive = f.status.alive and f.character.active, limbs = f.status.limbs, weapon = now.weapon, hand = now.hand, tempo = f.tempo, tells = f.tells,
 		natural = Weapons.natural(f.character.kit.natural, f.status.plates), winded = not Vitals.affords(f.vitals, Vitals.ROLL),
 		charged = now.weapon ~= nil and Vitals.full(f.vitals, now.weapon),
 		yaw = if (v * FLAT).Magnitude > 3 then math.atan2(-v.X, v.Z) else nil,
@@ -160,7 +161,8 @@ function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
 	local character = Character.new(self.world, options.kit or Kit.get(options.kitName or "Humanoid"), options.frame, options.resolution or self.resolution, options.weapon)
 	local f: Fighter = {
 		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
-		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1,
+		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1, tells = options.tells,
+		steady = options.steady or character.kit.steady or CombatState.STEADY,
 		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
 		vitals = Vitals.new(), paid = 0, growth = nil,
 	}
@@ -511,7 +513,7 @@ local function breakBlows(self: Arena, owners: { [number]: Fighter }, bodies: { 
 				continue
 			end
 			local back = blow.touchedAt[by.character.structure]
-			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= (victim.character.kit.steady or CombatState.STEADY) then
+			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= victim.steady then
 				table.insert(broken, { victim = victim, by = by, blow = blow })
 			end
 		end
@@ -586,8 +588,7 @@ local function goLive(self: Arena, f: Fighter, attack: Attack.Attack, alpha: num
 		return
 	end
 	local action = c.now.action :: Pose.Action
-	local chest = c.structure.grid.sy * c.structure.grid.voxelSize * 0.65
-	local from = c:stateAt(alpha).frame * CFrame.new(0, chest, 0) * CFrame.Angles(action.pitch, 0, 0) * CFrame.new(0, 0, -1)
+	local from = Weapons.muzzle(c:stateAt(alpha).frame, c.structure.grid.sy * c.structure.grid.voxelSize, action.pitch)
 	if what.kind == "Wave" then
 		from = c:led(alpha, from)
 		table.insert(self.waves, { by = f, wave = Ultimates.launch(attack, what, from, alpha * dt) })

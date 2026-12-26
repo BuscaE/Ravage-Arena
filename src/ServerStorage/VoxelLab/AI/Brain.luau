@@ -5,10 +5,12 @@
 -- This module is the order in which one decision is made; what is decided is in the modules it calls.
 
 local Adaptation = require(script.Parent.Adaptation)
+local Approach = require(script.Parent.Approach)
 local Archetypes = require(script.Parent.Archetypes)
 local Body = require(script.Parent.Body)
 local Defence = require(script.Parent.Defence)
 local Footwork = require(script.Parent.Footwork)
+local Mastery = require(script.Parent.Mastery)
 local Mind = require(script.Parent.Mind)
 local Offence = require(script.Parent.Offence)
 local Perception = require(script.Parent.Perception)
@@ -30,7 +32,11 @@ end
 local function respite(self: Mind.Mind, view: Mind.View, now: number)
 	if view.whole < (self.limbs[view.target] or view.whole) then
 		self.respiteUntil = now + Mind.draw(self.rng, self.archetype.respite)
-		self.retreatUntil, self.punishUntil = now + 0.7, 0
+		self.retreatUntil, self.punishUntil = if self.archetype.relentless then 0 else now + 0.7, 0
+		local bow = self.archetype.bow
+		if bow then
+			self.stillUntil = now + Mind.draw(self.rng, bow) -- stops to be admired
+		end
 	end
 	self.limbs[view.target] = view.whole
 end
@@ -54,6 +60,14 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	local action = self.fighter.machine.action
 	if action then
 		if action.kind == "Guard" then
+			-- straight out of the guard at whoever has just run into it
+			if now < self.counterUntil and self.io.claim(target) then
+				Offence.intend(self, view, true, now)
+				if Offence.strike(self, view, true, now) then
+					self.counterUntil = 0
+					return
+				end
+			end
 			Defence.hold(self, view, now)
 		elseif action.kind == "Attack" then
 			Offence.carryOn(self, view, now)
@@ -63,17 +77,25 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 		return
 	end
 
+	if self.archetype.master and (Mastery.unleash(self, view, now) or Mastery.change(self, view, now) or Mastery.nod(self, view, now)) then
+		self.move = Vector3.zero
+		return
+	end
 	Offence.chances(self, view, now)
+	if Approach.read(self, view, now) then
+		self.state = "Guard"
+		return
+	end
 	local punishing = now < self.punishUntil
 	local ready = rested(self, target, now)
 	local turn = ready and self.io.claim(target)
 	Offence.intend(self, view, turn, now)
-	local wanted = Footwork.wanted(self, view, turn, ready, now)
+	local wanted = Footwork.wanted(self, view, turn, now)
 	if not (punishing and turn) and Defence.ward(self, view, now) then
 		self.state = "Guard"
 		return
 	end
-	if turn and not self.guardAt then
+	if turn and not self.guardAt and not self.rollAt then
 		if Offence.strike(self, view, punishing, now) then
 			return
 		end
@@ -96,6 +118,7 @@ function Brain.react(self: Brain, now: number)
 	Senses.notice(self, now, function(by, seen)
 		Defence.answer(self, by, seen, Body.weapon(self), now)
 	end)
+	Defence.feel(self, now)
 	Defence.raise(self, now)
 end
 

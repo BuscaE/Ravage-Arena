@@ -1,7 +1,10 @@
 --!strict
 -- What an opponent knows of itself: its wounds, what it holds, what it carries, and what it could pick up.
 
-local Config = require(game:GetService("ReplicatedStorage").VoxelCore.Config)
+local Core = game:GetService("ReplicatedStorage").VoxelCore
+local Config = require(Core.Config)
+local Weapons = require(Core.Weapons)
+local Archetypes = require(script.Parent.Archetypes)
 local Mind = require(script.Parent.Mind)
 local Perception = require(script.Parent.Perception)
 local Personalities = require(script.Parent.Personalities)
@@ -26,9 +29,19 @@ function Body.weapon(self: Mind.Mind): string?
 	return if weapon and c:holding() then weapon else nil
 end
 
--- Strikes are written for the right hand: the left swings them the other way round.
-function Body.handed(self: Mind.Mind, yaw: number): number
-	return if self.fighter.character.now.hand == "LeftArm" then -yaw else yaw
+-- Strikes are written for the right hand: the left swings them the other way round. A blow bound to one arm is written for
+-- that arm.
+function Body.handed(self: Mind.Mind, strike: Archetypes.Strike): number
+	local state = self.fighter.character.now
+	local weapon = Weapons.all[state.weapon or ""]
+	local move = weapon and weapon.moves[strike.move]
+	return if state.hand == "LeftArm" and not (move and move.limb) then -strike.yaw else strike.yaw
+end
+
+-- Is the arm that this blow needs still there?
+function Body.able(self: Mind.Mind, weapon: string, move: string): boolean
+	local m = Weapons.get(weapon).moves[move]
+	return m ~= nil and Weapons.usable(m, self.fighter.status.limbs)
 end
 
 -- Takes another carried weapon in hand when it has none it can use.

@@ -23,9 +23,9 @@ ARMLESS = dict(
 
 # Side on, left foot and left hand towards the opponent, knees bent; the hilt beside the ribs, the point at their eyes.
 LONGSWORD = dict(
-    hips=(0.015, -0.135, 0.01), hips_r=(-30, 5, 0), chest=(-10, 10, 2), head=(0, 3, 0),
-    R=(0.14, -0.40, 0.56), RE=34, RB=(14, 36), L=(0.04, -0.16, 0.58), LE=30, LT=0,
-    RF=(0.11, -0.31, 46, 8), LF=(0.06, 0.29, 4), arc=0, both=0)
+    hips=(-0.02, -0.095, -0.02), hips_r=(-34, 4, 1), chest=(-14, 5, 2), head=(0, 3, 0),
+    R=(0.50, -0.62, 0.22), RE=20, RB=(-74, -25), L=(-0.10, -0.22, 0.62), LE=34, LT=0,
+    RF=(0.13, -0.32, 42, 0), LF=(0.07, 0.31, 4), arc=0, both=0)
 
 
 # Coiled: deep in the knees, back heel up, the trunk folded over a hilt that both hands hold low in front of the belly,

@@ -20,7 +20,9 @@ local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
 local CombatHud = require(script.Parent.CombatHud)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
+local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
+local CombatWaves = require(script.Parent.CombatWaves)
 local Mover = require(script.Parent.Mover)
 local Pieces = require(script.Parent.Pieces)
 
@@ -77,6 +79,7 @@ local loadout: { [number]: string } = {} -- place -> weapon, as the server last 
 local hud: CombatHud.CombatHud? = nil
 local mover: Mover.Mover
 local feel: CombatFeel.CombatFeel
+local waves: CombatWaves.CombatWaves
 local world = ClientWorld.new({
 	parent = bodies,
 	shove = function(velocity: Vector3)
@@ -84,6 +87,7 @@ local world = ClientWorld.new({
 	end,
 	impact = function(e: Protocol.Impact)
 		feel:blow(e)
+		waves:told(e, workspace:GetServerTimeNow())
 	end,
 	pose = Pose,
 	kit = Kit.get,
@@ -100,12 +104,18 @@ task.spawn(function()
 	for _, name in Protocol.PIECES do
 		folder = folder:WaitForChild(name)
 	end
-	Pieces(folder, function(stamp: number, of: number?, by: number?): number
-		return world:wait(stamp, of, by, workspace:GetServerTimeNow())
-	end)
+	Pieces(folder, {
+		wait = function(stamp: number, of: number?, by: number?): number
+			return world:wait(stamp, of, by, workspace:GetServerTimeNow())
+		end,
+		arrived = function(stamp: number, of: number?, weapon: boolean)
+			world.remains:arrived(of, stamp, if weapon then "Weapon" else "Piece", workspace:GetServerTimeNow())
+		end,
+	})
 end)
 
 feel = CombatFeel.new(world, shown, CombatSound.new(particles))
+waves = CombatWaves.new(world, particles)
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
@@ -161,7 +171,51 @@ motionRemote.OnClientEvent:Connect(function(payload: unknown)
 end)
 helloRemote:FireServer(Protocol.encodeHello())
 
+-- How the game stands, as the server last said.
+local course = HudModel.course(net:GetAttributes())
+net.AttributeChanged:Connect(function()
+	course = HudModel.course(net:GetAttributes())
+end)
+
+-- Tells the server once that a new own body is in sight: opponents wait for that.
+local seen = 0
+local function tellSeen(camera: Camera?)
+	local own = world.fighters[world.yourId]
+	if own and own.id ~= seen and own.view and own.alive and camera and game:IsLoaded() then
+		seen = own.id
+		helloRemote:FireServer(Protocol.encodeSeen(own.id))
+	end
+end
+
 local level, tilted = CFrame.identity, CFrame.identity
+
+-- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
+local eye = Instance.new("Part")
+eye.Name, eye.Size, eye.Transparency = "Eye", Vector3.one, 1
+eye.Anchored, eye.CanCollide, eye.CanQuery, eye.CanTouch = true, false, false, false
+eye.Parent = particles
+local watched: number? = nil
+local fell: number? = nil
+local function watch(turn: number, now: number): BasePart?
+	local own = world.fighters[world.yourId]
+	fell = if own and not own.alive then fell or now else nil
+	watched = if fell and now - fell > Spectate.AFTER then Spectate.choose(world.fighters, world.yourId, watched, turn) else nil
+	if not watched then
+		return nil
+	end
+	eye.CFrame = CFrame.new(world.fighters[watched].state.frame.Position + Vector3.new(0, 4.5, 0))
+	return eye
+end
+
+-- The share of a way that the camera can go before it stands in a wall.
+local function room(from: Vector3, way: Vector3): number
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { root, player.Character :: any }
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(from, way, params)
+	return if hit then math.max(0, hit.Distance - 0.5) / way.Magnitude else 1
+end
 
 -- The camera sets the facing; the capsule follows it, and the body follows the capsule at once.
 RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, function(dt: number)
@@ -169,8 +223,9 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	local humanoid = ownHumanoid()
 	local camera = workspace.CurrentCamera
 	if humanoid and camera then
-		if camera.CameraSubject ~= humanoid then
-			camera.CameraSubject = humanoid
+		local subject = watch(0, now) or humanoid
+		if camera.CameraSubject ~= subject then
+			camera.CameraSubject = subject
 		end
 		humanoid.CameraOffset = Vector3.new(0, 1.5, 0)
 		humanoid.AutoRotate = false
@@ -182,17 +237,19 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		world:moveOwn(frame, dt, air)
 	end
 	world:render(now)
+	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
+	waves:frame(now)
 	if hud then
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
-			loadout = loadout, weapons = Weapons.all, now = now,
+			loadout = loadout, weapons = Weapons.all, now = now, course = course,
 		}, dt)
 	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
 	if camera then
 		level = camera.CFrame
-		camera.CFrame = level * feel:view()
+		camera.CFrame = level * feel:view(level, room)
 		tilted = camera.CFrame
 	end
 end)
@@ -266,6 +323,10 @@ local actions = {
 	-- An attack button names a move of whatever is in hand; during a swing, one that can follow it.
 	strike = function(slot: string)
 		local own = world.fighters[world.yourId]
+		if own and not own.alive then
+			watch(if slot == "Secondary" then -1 else 1, workspace:GetServerTimeNow())
+			return
+		end
 		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
 		if not weapon then
 			return

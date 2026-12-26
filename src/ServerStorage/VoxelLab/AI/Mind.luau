@@ -1,7 +1,7 @@
 --!strict
 -- What one opponent has on its mind: the state every other AI module reads and writes, and nothing that decides. The
--- modules share it so that each can stay a list of plain functions: Senses, Targeting, Body, Defence, Offence, Footwork,
--- Watch; Brain puts them in order.
+-- modules share it so that each can stay a list of plain functions: Senses, Targeting, Body, Approach, Defence, Offence,
+-- Mastery, Footwork, Watch; Brain puts them in order.
 
 local Adaptation = require(script.Parent.Adaptation)
 local Archetypes = require(script.Parent.Archetypes)
@@ -16,11 +16,14 @@ export type Io = {
 	claim: (target: any) -> boolean, -- may it go for this one now, or do others have the turn
 	release: () -> (),
 	crowded: (target: any) -> boolean, -- others are on the same target: nobody strikes from behind it then
+	spread: (target: any) -> (number, number), -- the side to go to, away from the others on it, and how much (0..1)
 	targets: () -> { any },
 	allies: () -> { any },
 	drops: () -> { any },
 }
-export type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, yaw: number, stopped: boolean, feintAt: number?, met: Adaptation.Answer }
+export type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, yaw: number, stopped: boolean, feintAt: number?, met: Adaptation.Answer,
+	gap: number?, -- where it wants the other to be when the blade comes round; it steps in or back during the windup
+}
 export type Mind = {
 	fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io,
 	personality: string, temper: Personalities.Temper, hurt: number, -- how it chooses now, and the wounds that was drawn up for
@@ -40,8 +43,13 @@ export type Mind = {
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, punishUntil: number, respiteUntil: number, breathUntil: number,
 	sloppy: number, -- extra studs the next attack is started from
 	intent: Archetypes.Strike?, intentUntil: number, meetAt: number, daring: boolean, -- has made up its mind to go in
+	careful: boolean, -- does not begin a slow blow where a quick one would be there first
+	pressed: number, pressedAt: number, lastBlow: string?, -- how many blows have come lately (fading), and the last of them
 	-- defence
 	guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number,
+	changeAt: number, nodded: { [any]: boolean }, -- when it thinks about another weapon; who has been shown that they are read
+	braceAt: number, rollAt: number?, rollFrom: any?, -- when the next approach is judged; a roll that is due, and out of whose blow
+	held: string?, counterUntil: number, -- the last swing it felt on its own guard, and how long it may strike back out of it
 	-- ground
 	side: number, sideAt: number, retreatUntil: number, probeAt: number, probeUntil: number,
 	-- nobody about
@@ -53,6 +61,7 @@ export type View = {
 	here: Vector3, direction: Vector3, distance: number, -- to where it probably is by now
 	mark: Vector3, -- direction to where it will be when a blow arrives
 	weapon: string?, reach: number, kickReach: number,
+	pace: number, -- studs/s it can walk at
 	hopping: boolean, whole: number, -- own legs; the limbs the target shows
 	hip: number, shoulder: number,
 }
@@ -75,7 +84,10 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero, drawAt = 0, pickupAt = 0,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0,
 		sloppy = 0, intent = nil, intentUntil = 0, meetAt = 0, daring = false,
+		careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
 		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,
+		changeAt = 0, nodded = {},
+		braceAt = 0, rollAt = nil, rollFrom = nil, held = nil, counterUntil = 0,
 		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0, retreatUntil = 0, probeAt = 0, probeUntil = 0,
 		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil,
 	}
@@ -85,13 +97,20 @@ function Mind.draw(rng: Random, range: Personalities.Range): number
 	return rng:NextNumber(range[1], range[2])
 end
 
+local PRESSED = 1.4 -- seconds in which half of it is forgotten that a blow has come
+
+-- How many blows have come its way lately, as far as it still minds.
+function Mind.pressure(self: Mind, now: number): number
+	return self.pressed * 0.5 ^ ((now - self.pressedAt) / PRESSED)
+end
+
 function Mind.turned(v: Vector3, degrees: number): Vector3
 	return CFrame.Angles(0, math.rad(degrees), 0) * v
 end
 
 -- Lets go of everything held about fighters who are dead or gone, so that their bodies can be collected.
 function Mind.forget(self: Mind, living: { [any]: boolean })
-	for _, map in { self.tracks, self.met, self.judged, self.opened, self.limbs } :: { { [any]: any } } do
+	for _, map in { self.tracks, self.met, self.judged, self.opened, self.limbs, self.nodded } :: { { [any]: any } } do
 		for fighter in map do
 			if not living[fighter] then
 				map[fighter] = nil
@@ -103,6 +122,9 @@ function Mind.forget(self: Mind, living: { [any]: boolean })
 	end
 	if self.attacker and not living[self.attacker] then
 		self.attacker = nil
+	end
+	if self.rollFrom and not living[self.rollFrom] then
+		self.rollAt, self.rollFrom = nil, nil
 	end
 	if self.target and not living[self.target] then
 		self.target = nil

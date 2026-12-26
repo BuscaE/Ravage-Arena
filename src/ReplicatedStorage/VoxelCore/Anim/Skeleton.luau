@@ -21,6 +21,7 @@ export type Arm = {
 	upper: number, lower: number, hand: number,
 	restUpper: CFrame, restLower: CFrame, -- inverse frames of the resting segments
 	hold: CFrame, unhold: CFrame, -- the fist's frame in the forearm's rest space
+	grip: Vector3, -- from the joint of the hand to what it holds
 }
 export type Leg = {
 	name: string, side: number, first: number,
@@ -46,7 +47,7 @@ export type Skeleton = {
 }
 -- What the weapon hand holds: studs from the grip to its far end, how far that end extends to the edge's side, to the
 -- back and across, and how far behind the grip the other hand takes hold.
-export type Held = { reach: number, edge: number, back: number, across: number, behind: number? }
+export type Held = { reach: number, edge: number, back: number, across: number, behind: number?, heavy: boolean? }
 -- Joints of the trunk for one posture.
 export type Trunk = { pelvisAt: Vector3, pelvis: CFrame, torsoAt: Vector3, torso: CFrame }
 
@@ -88,6 +89,7 @@ function Skeleton.new(spec: Spec): Skeleton
 			shoulder = root - torso, a = (mid - root).Magnitude, b = (tip - mid).Magnitude, length = (mid - root).Magnitude + (tip - mid).Magnitude,
 			upper = l.upper, lower = l.lower, hand = l.tail :: number,
 			restUpper = segment(mid - root), restLower = restLower, hold = hold, unhold = hold:Inverse(),
+			grip = tip - rig.bones[l.tail :: number].pivot,
 		})
 		local g = spec.limbs[side .. "Leg"]
 		local foot = g.tail :: number
@@ -261,6 +263,14 @@ function Skeleton.hand(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
 	return hand
 end
 
+-- What an arm holds need not lie on the axis its wrist twists about: how far the grip is from where Skeleton.hand has it.
+function Skeleton.beside(arm: Arm, p: Posture.Posture, trunk: Trunk): Vector3
+	local _, _, hinge, _, _, lower, side = armOf(arm, p, trunk)
+	local forearm = CFrame.fromMatrix(ZERO, hinge, -lower, side) * arm.restLower
+	local turned = arm.hold * CFrame.fromEulerAnglesYXZ(0, 0, p[arm.first + 4] * arm.side) * arm.unhold
+	return forearm * (turned * arm.grip - arm.grip)
+end
+
 -- Writes down where the free hand is while it holds the handle of what `main` holds, for when it no longer does.
 function Skeleton.letGo(k: Skeleton, p: Posture.Posture, main: string, behind: number)
 	local trunk = Skeleton.trunk(k, p)
@@ -284,9 +294,9 @@ local function lifted(held: Held, hand: Vector3, at: CFrame, side: number, soft:
 		return nil
 	end
 	local up = if dir.Y > low - soft then low + (dir.Y - low + soft) ^ 2 / (4 * soft) else low
-	-- pointing straight down it gives way forwards and outwards
+	-- pointing straight down it gives way forwards, a light one also outwards; a heavy one keeps its bearing
 	local bias = math.min(1, 3 * (low + soft - dir.Y))
-	local flat = Vector3.new(dir.X + 0.06 * bias * side, 0, dir.Z - 0.12 * bias)
+	local flat = Vector3.new(dir.X + (if held.heavy then 0 else 0.06 * bias * side), 0, dir.Z - 0.12 * bias)
 	local to = flat.Unit * math.sqrt(1 - up * up) + Vector3.new(0, up, 0)
 	local axis = dir:Cross(to)
 	local sin = axis.Magnitude

@@ -6,12 +6,16 @@ local Weapons = require(script.Parent.Weapons)
 local Pose = require(script.Parent.Pose)
 local Locomotion = require(script.Parent.Locomotion)
 
+-- The least seconds from the first motion of a blow until it is live: the first of an exchange, a heavy one, one that follows
+-- another. What a player needs to see it, decide, and be heard by the server.
+export type Tells = { light: number, heavy: number, chain: number }
 export type Caps = {
 	alive: boolean,
 	limbs: { [string]: boolean }, -- limb name -> still works
 	weapon: string?, hand: string?, -- held weapon and the limb holding it
 	yaw: number?, -- which way the body is travelling, as Action.yaw: where a lost limb throws it
 	tempo: number?, -- windups take this many times as long (1); opponents telegraph with it
+	tells: Tells?, -- and at least this long
 	natural: { string }?, -- weapons that are part of the body and still on it (Weapons.natural); nil: a kick
 	winded: boolean?, -- too little stamina for a roll
 	charged: boolean?, -- the meter of the held weapon is full: its ultimate may be used
@@ -60,7 +64,6 @@ local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
 local RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
 local STEADY = 1 -- seconds on its feet before a body can be knocked down again
-local FIRM, OWED = 1, 3 -- seconds after its stagger before a blow of a fighter can be broken again; to begin the one that cannot be
 local STAGGERS = 0.4 -- what a knockdown is to a body that is steady
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
@@ -73,6 +76,9 @@ local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to t
 local CombatState = {}
 CombatState.RIPOSTE = 0.6 -- seconds after a parry in which an attack is a riposte
 CombatState.STEADY = 0.25 -- cubic studs of wound that break the blow of most bodies (Pose.Kit.steady)
+-- Whoever had a blow broken is spared the next time: seconds after its stagger in which no wound breaks a blow of it, and
+-- seconds it has to begin one that is struck through whatever happens. 0 and 0: every blow can be broken.
+CombatState.SPARED = { again = 1, answer = 3 }
 CombatState.KNOCKDOWN = 1.3 -- seconds from falling to standing again
 
 function CombatState.new(): Machine
@@ -124,6 +130,26 @@ local function working(w: Weapons.Weapon, caps: Caps): number
 	return n
 end
 
+local HEAVY_HEFT, HEAVY_WINDUP = 0.9, 1.2
+-- Is this one of the blows that are all weight: of a heavy weapon, or a heavy attack clearly slower than the first move.
+function CombatState.heavy(w: Weapons.Weapon, move: Weapons.Move): boolean
+	local slots = w.slots
+	return (w.heft or 0) >= HEAVY_HEFT or move.ultimate ~= nil
+		or (slots ~= nil and slots.Heavy == move.id and move.startup > w.moves[slots.Primary].startup * HEAVY_WINDUP)
+end
+
+-- Seconds a blow is wound up; `chained`: it follows another without a pause.
+function CombatState.windup(w: Weapons.Weapon, move: Weapons.Move, chained: boolean, tempo: number?, tells: Tells?): number
+	local time = (if chained then move.chainStartup else move.startup) * (tempo or 1)
+	return if tells then math.max(time, if chained then tells.chain elseif CombatState.heavy(w, move) then tells.heavy else tells.light) else time
+end
+
+-- Until when a started blow may be given up. One that is wound up more slowly may be given up later in it.
+local function abandonable(a: Pose.Action, t: number, advance: number): boolean
+	local move = Weapons.all[a.weapon].moves[a.move :: string]
+	return t - advance < math.min(move.cancelUntil * math.max(1, a.startup / move.startup), a.startup * 0.6)
+end
+
 -- Whether an action can be rolled out of at time t: standing or guarding at any time, a windup only as early as it could be
 -- feinted, a recovery only when most of it is over. Never while the weapon is live, stopped, or the body staggered.
 -- advance: how far the player's view of the action is behind.
@@ -135,7 +161,7 @@ function CombatState.rollable(a: Pose.Action?, t: number, advance: number?): boo
 	end
 	local move = Weapons.all[a.weapon].moves[a.move :: string]
 	if t < a.startup then
-		return t - (advance or 0) < math.min(move.cancelUntil, a.startup * 0.6)
+		return abandonable(a, t, advance or 0)
 	end
 	return t + 1e-9 >= a.startup + move.active + ROLL_FROM * move.recovery
 end
@@ -245,7 +271,7 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 		fromT = now - m.since
 		from = frozen(m.action, fromT :: number)
 	end
-	local startup = move.startup * (caps.tempo or 1)
+	local startup = CombatState.windup(w, move, false, caps.tempo, caps.tells)
 	if m.riposte and now <= m.riposte then
 		startup *= RIPOSTE_WINDUP
 		advance = math.min(advance, startup * 0.5)
@@ -377,7 +403,7 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		local w, follow, limb = choose(buffered.intent.move or "", caps)
 		if w and follow and w.id == a.weapon and table.find(move.next, follow.id)
 			and t + 1e-9 >= a.startup + move.active + move.chainAt then
-			attack(m, now, w, follow, limb, buffered.intent.pitch or 0, follow.chainStartup * (caps.tempo or 1), 0, frozen(a, t), t)
+			attack(m, now, w, follow, limb, buffered.intent.pitch or 0, CombatState.windup(w, follow, true, caps.tempo, caps.tells), 0, frozen(a, t), t)
 			return
 		end
 	end
@@ -498,11 +524,7 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 
 	-- Feint and GuardUp may both abandon a windup, but only early in it. The player's view of time is `advance`
 	-- behind, so that much is given back; never once the blade is live.
-	local feintable = false
-	if a and a.kind == "Attack" and not a.stopAt and t < a.startup then
-		local move = Weapons.all[a.weapon].moves[a.move :: string]
-		feintable = t - m.advance < math.min(move.cancelUntil, a.startup * 0.6)
-	end
+	local feintable = a ~= nil and a.kind == "Attack" and not a.stopAt and t < a.startup and abandonable(a, t, m.advance)
 	if intent.kind == "Feint" then
 		if not a or not feintable then
 			return false, "too late"
@@ -574,7 +596,7 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 	end
 	if kind == "Broken" then
 		local free = now + (given or 0)
-		m.firm, m.owed = free + FIRM, free + OWED
+		m.firm, m.owed = free + CombatState.SPARED.again, free + CombatState.SPARED.answer
 		kind = "Hit"
 	end
 	if kind == "Hit" or kind == "WeaponLost" then
