@@ -164,7 +164,7 @@ function Trap.mend(self: Trap, now: number): boolean
 	local hurt = self.strength < 1 and not self.began
 	if hurt then
 		self.strength = 1
-	elseif self.kind.once and self.began and self.state == "Deactivation" then
+	elseif self.kind.once and self.began and (self.state == "Active" or self.state == "Deactivation") then
 		self.gone, self.began, self.state, self.since = true, nil, "Idle", now
 		return true
 	end

@@ -237,6 +237,73 @@ return function(t)
 		folder:Destroy()
 	end)
 
+	t.test("view: parts move, the sign fills and goes dark, what happens is heard once; whoever joins later hears nothing", function()
+		local HazardView = require(game:GetService("StarterPlayer").StarterPlayerScripts.HazardView)
+		local Feedback = require(game:GetService("ReplicatedStorage").VoxelNet.Feedback)
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local model = Instance.new("Model"); model.Parent = folder
+		local own = require(Lab.ArenaPiece).build("FallingPillar", CFrame.new(-30, 0, 0)); own.Parent = model
+		local now = 1000
+		local arena = Arena.new(folder, { looseCubes = false })
+		local h = Hazards.new(arena, { now = function() return now end })
+		h:start({ configuration = { traps = { spikes(), pillar(CFrame.new(-30, 0, 0), { of = "p" }) } }, center = CFrame.identity, model = model,
+			obstacle = function() return { model = own } end, count = function() end })
+		local function find(tag)
+			local out = {}
+			for _, d in folder:GetDescendants() do if d:HasTag(tag) then table.insert(out, d) end end
+			return out
+		end
+		local heard, dust, rings = {}, 0, 0
+		local view = HazardView.new({ burst = function(_, name, at, _, count) expect.equal(name, "dust"); expect.truthy(at.Y > 0); dust += count end, ring = function() rings += 1 end }, {
+			play = function(_, name, _, volume, speed)
+				expect.truthy(Feedback.SOUNDS[name], name); expect.truthy(volume > 0 and volume <= 1 and speed > 0.3 and speed < 2.5); table.insert(heard, name)
+			end,
+		}, find)
+		local field = model.Hazards:GetChildren()[1]
+		local spike, plate = field.Spikes:GetChildren()[1], field.Sign.Fill.Plate1
+		local low = spike.CFrame.Position.Y
+		local trap = h.traps[1]
+		local function run(seconds) for _ = 1, math.round(seconds / DT) do now += DT; h:step(); view:frame(now) end end
+		run(Trap.CALM - 0.5)
+		expect.near(spike.CFrame.Position.Y, low, 1e-3); expect.equal(#heard + dust, 0, "at rest it is quiet"); expect.equal(plate.Transparency, 1)
+		run(0.5 + trap.times.Warning - 0.1)
+		expect.truthy(spike.CFrame.Position.Y > low + 0.05 and spike.CFrame.Position.Y < low + 0.5, "the tips look out")
+		expect.truthy(plate.Transparency < 1 and plate.Size.Z > 2.5, `{plate.Size}`)
+		expect.truthy(#heard >= 5, `{#heard} knocks and tugs`)
+		table.clear(heard)
+		run(0.4)
+		expect.near(spike.CFrame.Position.Y, low + field.Spikes:GetAttribute("by").Y, 1e-3); expect.equal(#heard, 2, "once"); expect.truthy(dust > 0)
+		run(3)
+		expect.near(spike.CFrame.Position.Y, low, 1e-3); expect.equal(plate.Transparency, 1)
+
+		-- the pillar, to the side
+		local head, crack, lump = own.Falls.Capital, own.Cracks:GetChildren()[1], own.Rubble:GetChildren()[1]
+		h:sleep(); run(8); h:wake()
+		local rest = lump.CFrame
+		h:struck(heavy(Vector3.new(-32.7, 3, 0), Vector3.new(1, 0, 0)))
+		run(DT)
+		expect.equal(crack.Transparency, 0, "it is seen that it has suffered"); expect.equal(lump.Transparency, 1)
+		h:struck(heavy(Vector3.new(-32.7, 3, 0), Vector3.new(1, 0, 0)))
+		table.clear(heard); dust = 0
+		run(0.9)
+		local at = head.CFrame.Position
+		expect.truthy(at.X > -30 + 0.2 and at.X < -30 + 1.5 and math.abs(at.Z) < 1e-3, `it leans: {at}`)
+		run(1.4)
+		at = head.CFrame.Position
+		expect.truthy(at.X > -30 + 12 and at.Y < 6, `it is nearly down: {at}`)
+		run(0.2)
+		expect.equal(head.Transparency, 1); expect.equal(lump.Transparency, 0); expect.equal(rings, 1)
+		expect.truthy(lump.CFrame.Position.X > -30 + 2 and math.abs(lump.CFrame.Position.Z) < 3, `{lump.CFrame.Position} was {rest.Position}`)
+		local late = HazardView.new(nil, { play = function() error("whoever joins later hears it") end }, find)
+		late:frame(now); late:frame(now + DT)
+		expect.equal(lump.Transparency, 0)
+		h:mend()
+		run(2)
+		expect.truthy(lump.CFrame.Position.Y < rest.Position.Y - 1.5, "cleared away")
+		HazardView.new(nil, nil, find):frame(now)
+		folder:Destroy()
+	end)
+
 	t.test("danger: what a place threatens with, and which way is out", function()
 		local s = stage({ spikes(CFrame.new(10, 0, 0)), pillar(CFrame.new(-30, 0, 0)) })
 		local h, trap = s.hazards, s.hazards.traps[1]
