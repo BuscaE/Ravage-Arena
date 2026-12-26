@@ -20,7 +20,10 @@ return function(t)
 	local FACING = CFrame.Angles(0, math.pi, 0)
 
 	-- A player whose capsule is moved by the real Mover, `latency` away from the server. others: where dummies stand.
-	local function mover(latency, others, weapon)
+	-- rough: as in the engine, the physics of a frame does not run exactly as long as the frame was said to be (this gives the
+	-- share), and a capsule handed back to the Humanoid is not stopped but braked.
+	local BRAKES = 290 -- studs/s^2; with this a capsule let go in a dash slides the 4.3 studs that were seen
+	local function mover(latency, others, weapon, rough)
 		table.insert(here.walls, FLOOR)
 		workspace.Gravity = 196.2
 		local P = Wire.player(latency, { fighters = 1 + #others, weapon = weapon or "Longsword", place = function(i)
@@ -49,11 +52,22 @@ return function(t)
 		P.travel = function(dt, action, actionT)
 			local before = root.Position
 			own = { kit = "Humanoid", missing = {}, action = action, actionT = actionT }
-			root.AssemblyLinearVelocity = Vector3.zero
+			if not rough then root.AssemblyLinearVelocity = Vector3.zero end
 			here.steps.Mover(dt)
 			local walking = not M.direct
 			here.steps.PreSimulation(dt)
-			if walking and not M.direct then
+			if rough then
+				local real = dt * rough()
+				if not M.direct then
+					local v = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
+					local to = walked * humanoid.WalkSpeed - v
+					v += if to.Magnitude > BRAKES * real then to.Unit * BRAKES * real else to
+					root.AssemblyLinearVelocity = v
+					root.CFrame += v * real
+				else
+					root.CFrame = CFrame.new(Vector3.new(root.Position.X, 3, root.Position.Z) + root.AssemblyLinearVelocity * Vector3.new(1, 0, 1) * real) * root.CFrame.Rotation
+				end
+			elseif walking and not M.direct then
 				root.CFrame += walked * humanoid.WalkSpeed * dt
 			else
 				root.CFrame += (root.AssemblyLinearVelocity - Vector3.yAxis * workspace.Gravity * dt) * dt
@@ -157,6 +171,35 @@ return function(t)
 			P.S.destroy()
 			table.clear(here.walls)
 		end
+	end)
+
+	t.test("mover: a ride goes its distance and no farther on a busy machine, and stops there", function()
+		local random, notes = Random.new(7), {}
+		local kinds = {
+			{ "even frames", function() return 1 end },
+			{ "physics runs 0.4 to 1.7 times the frame", function() return random:NextNumber(0.4, 1.7) end },
+			{ "a third of the frames without physics", function() return if random:NextNumber() < 1 / 3 then 0 else 1.5 end },
+		}
+		for _, kind in kinds do
+			for _, what in { "FlashDash", "Roll" } do
+				local far, near, slid = 0, math.huge, 0
+				for _ = 1, 4 do
+					local P = mover(0.05, {}, "Katana", kind[2])
+					P.run(0.3)
+					if what == "Roll" then expect.truthy(P.roll(math.pi)) else dash(P) end
+					local over = if what == "Roll" then Locomotion.ROLL.time else Weapons.all.Katana.moves.FlashDash.startup + Weapons.all.Katana.moves.FlashDash.active
+					P.run(over + 0.1)
+					local at = P.position.Magnitude
+					P.run(0.8)
+					far, near, slid = math.max(far, P.position.Magnitude), math.min(near, P.position.Magnitude), math.max(slid, P.position.Magnitude - at)
+					P.S.destroy()
+				end
+				local want = if what == "Roll" then Locomotion.ROLL.distance else Weapons.all.Katana.moves.FlashDash.ultimate.distance
+				table.insert(notes, string.format("%s, %s: %.1f to %.1f of %d, slid %.2f", what, kind[1], near, far, want, slid))
+				expect.truthy(far < want + 0.3 and near > want - 0.3 and slid < 0.1, notes[#notes])
+			end
+		end
+		return table.concat(notes, "; ")
 	end)
 
 	t.test("legs: an opponent's roll and dash end at a wall; the dash goes through a body, the roll does not", function()
