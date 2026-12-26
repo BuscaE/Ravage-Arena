@@ -1,6 +1,7 @@
 --!strict
 -- Lets the player see through what stands between the lens and the fight: pieces of the arena (Veil says which), the part of
--- another body that covers the own one, and the own body when the lens has no room and comes too near to it. Only on this screen.
+-- another body that covers the own one, the same of what bodies have left behind, and the own body when the lens has no room and
+-- comes too near to it. Only on this screen.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,14 +13,18 @@ local GLOWING = 0.95 / Veil.CLEAR
 local HALF = 0.5 -- transparency of the own body when it is in the way
 local STEP = 0.05 -- a smaller change of it is not worth hundreds of parts
 local SIZE = 48 -- studs: larger than any body, as long as it has not been looked at
+local SPECK = 0.2 -- studs: less than a voxel; the frames that the parts of a piece hang on, and nobody sees
+local STRAIGHT = 0.9999 -- cosine of the angle below which two parts stand in the same frame
 local SPEED = 6 -- per second: how fast a part of a body clears and becomes solid again
 
 type Piece = { box: Veil.Box, veil: Veil.Veil, count: number, parts: { BasePart }, glowing: { Instance }, shown: number } -- count: of all that is in the model
 -- A part of a body, where it is in its bone, and how see-through it is now; -1: nobody has said yet.
 type Cell = { part: BasePart, bone: number, at: Vector3, size: Vector3, amount: number }
-type Body = { view: any, count: number, cells: { Cell }, size: number, busy: boolean }
+type Body = { view: any, count: number, cells: { Cell }, size: number, wide: number, busy: boolean }
+-- What lies about: a corpse, a limb, a weapon. It is stiff, so its parts stand in as many frames as it has bones, for good.
+type Lying = { root: BasePart, count: number, cells: { Cell }, frames: { CFrame }, size: number, wide: number, busy: boolean }
 type Fields = {
-	bodies: { [any]: Body },
+	bodies: { [any]: Body }, lying: { [Instance]: Lying | false }, counted: number, -- false: not looked at yet
 	find: () -> { any }, pieces: { [any]: Piece }, looked: number,
 	body: Instance?, bodyShown: number,
 	models: { Instance }, -- all pieces: no ray of the camera stops at them
@@ -31,7 +36,7 @@ export type CombatVeil = typeof(setmetatable({} :: Fields, CombatVeil))
 
 function CombatVeil.new(find: (() -> { any })?): CombatVeil
 	return setmetatable({
-		bodies = {}, find = find or function(): { any }
+		bodies = {}, lying = {}, counted = 0, find = find or function(): { any }
 			return CollectionService:GetTagged(Veil.TAG)
 		end, pieces = {}, looked = math.huge, body = nil, bodyShown = 0, models = {},
 	} :: Fields, CombatVeil)
@@ -169,15 +174,54 @@ local function bodyOf(f: any, before: Body?): Body
 	return {
 		view = f.view, count = f.view.boxCount, cells = cells, busy = true,
 		size = Vector3.new(grid.sx, grid.sy, grid.sz).Magnitude * size * 2, -- however it is turned
+		wide = Veil.wide(grid.sy * size),
 	}
+end
+
+-- One frame of some parts that clear one by one. frameOf: where a bone is; spared: the bones that never clear as far as the
+-- rest. halves: whether what is close beside the player clears half. Returns whether any of them is still see-through.
+local function clearing(cells: { Cell }, window: Veil.Window?, wide: number, frameOf: (bone: number) -> CFrame, spared: { [number]: boolean }?, halves: boolean, dt: number): boolean
+	local windows: { [number]: Veil.Window } = {} -- of each bone
+	local busy, most = false, SPEED * dt
+	for _, cell in cells do
+		local goal = 0
+		if window then
+			local own = windows[cell.bone]
+			if not own then
+				own = Veil.into(window, frameOf(cell.bone))
+				windows[cell.bone] = own
+			end
+			goal = Veil.through(own, cell.at, cell.size, wide)
+			if spared and spared[cell.bone] then
+				goal = math.min(goal, Veil.RIM)
+			elseif goal == Veil.RIM and not halves then
+				goal = 0
+			end
+		end
+		local amount = cell.amount
+		if amount < 0 then
+			amount = goal -- new: where it was cut there was a clear part a moment ago
+		elseif amount ~= goal then
+			amount += math.clamp(goal - amount, -most, most)
+		end
+		if amount ~= cell.amount then
+			cell.amount = amount
+			cell.part.LocalTransparencyModifier = amount
+		end
+		busy = busy or amount ~= 0
+	end
+	return busy
 end
 
 -- Each frame. fighters: as ClientWorld keeps them; seen: the one that the camera is with; striking: the bones that a fighter
 -- strikes with now. What strikes never clears as far as the rest.
 function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters: { [any]: any }, striking: (f: any) -> { [number]: boolean }?, dt: number)
 	for f, body in self.bodies do
-		if f.view ~= body.view or f == seen or fighters[f.id] ~= f then
-			forget(body) -- what is left of it lies about, and that is solid
+		if f.view ~= body.view and body.view.model.Parent then
+			self:lies(body.view.model, body.cells) -- it has died, and is still drawn until its pieces are here
+			self.bodies[f] = nil
+		elseif f.view ~= body.view or f == seen or fighters[f.id] ~= f then
+			forget(body)
 			self.bodies[f] = nil
 		end
 	end
@@ -187,7 +231,8 @@ function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters
 			continue
 		end
 		local body = self.bodies[f]
-		local close = window ~= nil and Veil.through(window, f.state.frame.Position, Vector3.one * (if body then body.size else SIZE)) > 0 -- from the ground, so with room for all of it
+		-- from the ground, so with room for all of it
+		local close = window ~= nil and Veil.through(window, f.state.frame.Position, Vector3.one * (if body then body.size else SIZE), if body then body.wide else 1) > 0
 		if not close and (not body or not body.busy) then
 			continue
 		end
@@ -195,36 +240,81 @@ function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters
 			body = bodyOf(f, body)
 			self.bodies[f] = body
 		end
-		local bones = if close then striking(f) else nil
 		local corner, poses = f.corner, f.poses
-		local windows: { [number]: Veil.Window } = {} -- of each bone
-		body.busy = false
-		for _, cell in body.cells do
-			local goal = 0
-			if window and close then
-				local own = windows[cell.bone]
-				if not own then
-					local pose = poses[cell.bone]
-					own = Veil.into(window, if pose then corner * pose else corner)
-					windows[cell.bone] = own
-				end
-				goal = Veil.through(own, cell.at, cell.size)
-				if bones and bones[cell.bone] then
-					goal = math.min(goal, Veil.RIM)
-				end
+		body.busy = clearing(body.cells, if close then window else nil, body.wide, function(bone: number): CFrame
+			local pose = poses[bone]
+			return if pose then corner * pose else corner
+		end, if close then striking(f) else nil, true, dt)
+	end
+	self:remains(window, dt)
+end
+
+local function lyingOf(model: Instance, cells: { Cell }?): Lying | false
+	local root = if model:IsA("Model") and model.PrimaryPart then model.PrimaryPart else model:FindFirstChildWhichIsA("BasePart", true)
+	if not root then
+		return false
+	end
+	local known: { [BasePart]: number } = {}
+	for _, cell in cells or {} do
+		known[cell.part] = cell.amount
+	end
+	local out: Lying = { root = root, count = #model:GetDescendants(), cells = {}, frames = {}, size = 0, wide = 1, busy = true }
+	local low, high = Vector3.zero, Vector3.zero
+	for _, part in partsOf(model) do
+		if part.Transparency >= 1 or part.Size.Magnitude < SPECK then
+			continue
+		end
+		local at = root.CFrame:ToObjectSpace(part.CFrame)
+		local bone = 0
+		for i, frame in out.frames do
+			if frame.LookVector:Dot(at.LookVector) > STRAIGHT and frame.UpVector:Dot(at.UpVector) > STRAIGHT then
+				bone = i
+				break
 			end
-			local amount = cell.amount
-			if amount < 0 then
-				amount = goal -- new: where it was cut there was a clear part a moment ago
-			elseif amount ~= goal then
-				local most = SPEED * dt
-				amount += math.clamp(goal - amount, -most, most)
+		end
+		if bone == 0 then
+			table.insert(out.frames, at.Rotation)
+			bone = #out.frames
+		end
+		table.insert(out.cells, { part = part, bone = bone, at = out.frames[bone]:PointToObjectSpace(at.Position), size = part.Size, amount = known[part] or -1 })
+		local half = Vector3.one * part.Size.Magnitude / 2
+		low, high = low:Min(at.Position - half) :: Vector3, high:Max(at.Position + half) :: Vector3
+	end
+	local whole = high - low
+	out.size = 2 * math.max(low.Magnitude, high.Magnitude)
+	out.wide = Veil.wide(math.max(whole.X, whole.Y, whole.Z))
+	return out
+end
+
+-- From now on this lies about and is in sight. cells: how far its parts are clear already.
+function CombatVeil.lies(self: CombatVeil, model: Instance, cells: { any }?)
+	if self.lying[model] == nil then
+		self.lying[model] = if cells then lyingOf(model, cells) else false
+	end
+end
+
+function CombatVeil.remains(self: CombatVeil, window: Veil.Window?, dt: number)
+	self.counted += dt
+	local count = self.counted >= LOOK
+	self.counted = if count then 0 else self.counted
+	for model, was in self.lying do
+		if not model.Parent then
+			self.lying[model] = nil
+			continue
+		end
+		local now = was
+		if not now or not now.root:IsDescendantOf(model) or (count and now.count ~= #model:GetDescendants()) then
+			now = lyingOf(model, if now then now.cells else nil) -- it has been struck again, or not all of it was here
+			self.lying[model] = now
+		end
+		if now then
+			local stands, frames = now.root.CFrame, now.frames
+			local close = window ~= nil and Veil.through(window, stands.Position, Vector3.one * now.size, now.wide) > 0
+			if close or now.busy then
+				now.busy = clearing(now.cells, if close then window else nil, now.wide, function(bone: number): CFrame
+					return stands * frames[bone]
+				end, nil, false, dt)
 			end
-			if amount ~= cell.amount then
-				cell.amount = amount
-				cell.part.LocalTransparencyModifier = amount
-			end
-			body.busy = body.busy or amount ~= 0
 		end
 	end
 end

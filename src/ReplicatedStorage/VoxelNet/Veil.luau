@@ -24,9 +24,15 @@ local HOLD = 0.15 -- seconds that it stays so after it was last in the way: an e
 local AIR = 0.3 -- studs a sight line keeps from a piece
 
 Veil.MIDDLE = Vector3.new(0, 2.8, 0) -- from the ground under a player to the middle of the body
-Veil.BODY, Veil.RIM = 0.95, 0.5 -- transparency of what covers the player, and of what is close beside them
+-- Transparency of what covers the player, of what is close beside them, and of what is so near to the lens that it is only a
+-- wall in front of everything. That much lies in as many layers as there are plates: any colour left would add up to a fog.
+Veil.BODY, Veil.RIM, Veil.GONE = 0.95, 0.5, 1
+Veil.AT = 5 -- studs from the lens within which everything goes, wherever in the picture it is
 local WIDE, HIGH = 1.1, 2.4 -- studs from the middle of the player to the side and to the crown
 local BESIDE, OVER = 2.6, 3.8 -- the same to the rim of the window
+-- A giant hides more than the player: from between its legs nothing would be seen of the arena ahead, where the next one comes
+-- from. With every ROOM studs that a body is taller than TALL the window is as large once more.
+local TALL, ROOM, WIDEST = 11.5, 2.5, 3.2
 local BEFORE = 0.6 -- studs in front of the player within which nothing clears: a claw that has them is to be seen
 
 local RING: { Vector3 } = {}
@@ -96,15 +102,24 @@ local function reach(axis: Vector3, half: Vector3): number
 	return math.abs(axis.X) * half.X + math.abs(axis.Y) * half.Y + math.abs(axis.Z) * half.Z
 end
 
+-- How many times as large the window in a body of this height is as in one like the player's.
+function Veil.wide(tall: number): number
+	return math.clamp(1 + (tall - TALL) / ROOM, 1, WIDEST)
+end
+
 -- How see-through a box that stands straight in the space of the window has to be: BODY if it covers the player, RIM if it is
--- close beside them, else 0. From the eye the box and the window are two rectangles; the nearer the box, the smaller the window.
-function Veil.through(window: Window, at: Vector3, size: Vector3): number
+-- close beside them, GONE if it is right before the lens, else 0. From the eye the box and the window are two rectangles; the
+-- nearer the box, the smaller the window. wide: see above.
+function Veil.through(window: Window, at: Vector3, size: Vector3, wide: number): number
 	local to, half = at - window.eye, size / 2
+	if (to:Abs() - half):Max(Vector3.zero).Magnitude < Veil.AT then
+		return Veil.GONE
+	end
 	local depth, deep = to:Dot(window.along), reach(window.along, half)
 	if depth + deep < 0 or depth - deep > window.far - BEFORE then
 		return 0
 	end
-	local share = math.clamp(depth / window.far, 0, 1)
+	local share = math.clamp(depth / window.far, 0, 1) * wide
 	local across = math.abs(to:Dot(window.right)) - reach(window.right, half)
 	if across > BESIDE * share then
 		return 0
