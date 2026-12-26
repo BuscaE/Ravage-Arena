@@ -235,6 +235,16 @@ return function(t)
 		return string.format("%d instances, at most %.0f ms to build", built, slowest * 1000)
 	end)
 
+	t.test("place: taken down while the next one is played in, it leaves the arena its fighters", function()
+		local folder = Instance.new("Folder")
+		local place = ArenaPlace.build(OLD, CENTER, folder, { light = false })
+		local fighters = { body(CENTER.Position) } -- the arena's own list, and not a copy
+		place:step(DT, fighters)
+		place:clear()
+		expect.equal(#fighters, 1)
+		folder:Destroy()
+	end)
+
 	t.test("place: an entrance that is not in the game is there and stays shut", function()
 		local some = table.clone(OLD)
 		some.entrances, some.closed = { OLD.entrances[2], OLD.entrances[4] }, { OLD.entrances[1], OLD.entrances[3] }
