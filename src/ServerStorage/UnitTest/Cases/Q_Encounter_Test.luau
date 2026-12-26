@@ -4,6 +4,7 @@ return function(t)
 	local Lab = game:GetService("ServerStorage").VoxelLab
 	local Acts = require(Lab.Encounters.Acts)
 	local Encounters = require(Lab.Encounters.Encounters)
+	local Gates = require(Lab.Encounters.Gates)
 	local Places = require(Lab.Encounters.Places)
 	local DT = 1 / 30
 
@@ -42,6 +43,17 @@ return function(t)
 				local before = fights[i - 1]
 				if #f.kinds == 0 or (before and before.act == f.act and table.concat(before.kinds) == table.concat(f.kinds)) then error(`mask {mask}: {named(fights)}`) end
 			end
+		end
+	end)
+
+	t.test("acts: the first opponent comes alone, and whoever is new comes before they come with others", function()
+		local met, fights = {}, Acts.fights(Acts.LIST, function() return true end)
+		expect.equal(table.concat(fights[1].kinds), "Gladiator")
+		for _, f in fights do
+			local new = {}
+			for _, kind in f.kinds do if not met[kind] then met[kind] = true; table.insert(new, kind) end end
+			expect.truthy(#new <= 1, `{f.title} {f.wave}: {table.concat(new, " and ")} are both new`)
+			expect.truthy(#new == 0 or #f.kinds == 1, `{f.title} {f.wave}: {new[1]} is new and does not come alone`)
 		end
 	end)
 
@@ -132,6 +144,60 @@ return function(t)
 		for i = 2, #G.there do expect.truthy(G.there[i].at - G.there[i - 1].at > Encounters.ENTRY - 0.05) end
 		G.strike(1); G.run(1.5); expect.equal(#G.there, 6); expect.equal(G.state.left, 5)
 		G.strike(4); G.run(0.1); expect.equal(G.state.phase, "Fight"); G.strike(1); G.run(0.1); expect.equal(G.state.phase, "Won")
+	end)
+
+	t.test("encounters: with gates those who come are behind them before the fight, and are let out with it", function()
+		local G = paper({ "Gladiator", "Raider", "Assassin", "Brute" })
+		local called, begun
+		G.game.io.call = function(fight, kinds, round) called = { at = G.clock, fight = fight, kinds = kinds, there = #G.there, round = round } end
+		G.game.io.begin = function() begun = G.clock end
+		G.players, G.alive = 6, 6
+		G.game.at = 3
+		G.run(Encounters.FIRST - Encounters.CALL - 0.1); expect.equal(called, nil); expect.equal(#G.there, 0)
+		G.run(0.3); expect.equal(called.there, 0, "called before anybody enters"); expect.equal(#called.kinds, 6); expect.equal(#G.there, Encounters.TOGETHER)
+		expect.equal(G.state.phase, "Breath"); expect.equal(G.state.left, 6); expect.equal(begun, nil)
+		G.run(Encounters.CALL); expect.equal(G.state.phase, "Fight"); expect.near(begun - called.at, Encounters.CALL, 0.1); expect.equal(#G.there, Encounters.TOGETHER)
+		G.strike(1); G.run(0.1); expect.equal(#G.there, 6, "the last one"); G.strike(); G.run(0.1); expect.equal(G.state.phase, "Won")
+		-- everybody gone while they wait: they go too, and are called again for the next player
+		G.run(Encounters.WON + Encounters.BREATH - Encounters.CALL + 0.2); expect.truthy(#G.there > 0)
+		G.players, G.alive = 0, 0; G.run(0.1); expect.equal(#G.there, 0)
+		called = nil; G.players, G.alive = 1, 1; G.run(Encounters.FIRST + 0.2)
+		expect.truthy(called); expect.equal(#G.there, 1); expect.equal(G.state.phase, "Fight")
+	end)
+
+	t.test("gates: the one in view, never behind a lone player as long as there is another, two or three later on", function()
+		local frames = {}
+		for i = 1, 4 do frames[i] = CFrame.Angles(0, (i - 1) * math.pi / 2, 0) * CFrame.new(0, 0, 50) end
+		for x = -20, 20, 10 do for z = -20, 20, 10 do for turn = 0, 350, 10 do
+			local eye = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(turn), 0)
+			local function facing(i) return eye.LookVector:Dot((frames[i].Position - eye.Position).Unit) end
+			local best = -1
+			for i = 1, 4 do best = math.max(best, facing(i)) end
+			local one, three = Gates.pick(frames, { eye }, 1), Gates.pick(frames, { eye }, 3)
+			expect.equal(#one, 1); expect.near(facing(one[1]), best, 1e-6); expect.truthy(facing(one[1]) > 0.15, `beside them from {x} {z} {turn}`) -- who looks at the wall between two gates has both at 80 degrees
+			expect.equal(#three, 3); expect.equal(three[1], one[1])
+			for _, i in Gates.pick(frames, { eye }, 2) do expect.truthy(facing(i) > -0.51, `{i} is behind them`) end
+		end end end
+		-- two who look apart; somebody stands in front of a gate
+		local a, b = CFrame.new(), CFrame.Angles(0, math.pi / 2, 0)
+		local both = Gates.pick(frames, { a, b }, 1)[1]
+		expect.truthy(frames[both].Position:Dot(a.LookVector) > 1 or frames[both].Position:Dot(b.LookVector) > 1)
+		expect.equal(Gates.pick(frames, { CFrame.new(0, 0, -40) * CFrame.Angles(0, math.pi / 4, 0) }, 1)[1], 4, "not in their face")
+		expect.equal(Gates.pick(frames, { CFrame.new(0, 0, -40) }, 1)[1], 3, "but rather there than behind them: the chamber gives 7 studs more and the call 3 s")
+		expect.equal(Gates.many(1, 0, 5), 1); expect.equal(Gates.many(2, 0, 5), 2); expect.equal(Gates.many(3, 0, 2), 2); expect.equal(Gates.many(1, 1, 5), 3); expect.equal(Gates.many(3, 0, 1), 1)
+
+		local log, told = {}, nil
+		local g = Gates.new({ frames = frames, open = function(i) table.insert(log, `+{i}`) end, close = function(i) table.insert(log, `-{i}`) end, tell = function(called) told = #called end })
+		g:call(2, { a }); expect.equal(told, 2)
+		local first, second, third = g:next({ a }), g:next({ a }), g:next({ a })
+		expect.truthy(first ~= second); expect.equal(third, first)
+		g:step({ [first] = 2, [second] = 1 }); expect.equal(#log, 0, "shut until the fight begins")
+		g:begin(); g:step({ [first] = 2, [second] = 1 }); expect.equal(#log, 2)
+		g:step({ [first] = 1 }); expect.equal(log[3], `-{second}`); expect.equal(told, 2)
+		g:step({}); expect.equal(log[4], `-{first}`); expect.equal(told, 0, "nobody left to look for")
+		-- one more in the middle of the fight, and they look the other way now
+		local late = g:next({ b }); expect.equal(late, Gates.pick(frames, { b }, 1)[1]); expect.equal(told, 2)
+		g:step({ [late] = 1 }); expect.equal(log[5], `+{late}`); g:shut(); expect.equal(log[6], `-{late}`); expect.equal(told, 0)
 	end)
 
 	t.test("places: far from the players, apart from each other, monsters where they fit", function()

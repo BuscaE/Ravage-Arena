@@ -1,0 +1,122 @@
+--!nocheck
+-- The game in its arena, with the real scripts of both sides (UnitTest/Game): the gates, who comes through them, the way they
+-- take, and where players stand. What it looks like, and what the engine's own physics does with walls and capsules, is for
+-- Studio.
+return function(t)
+	if not t.here then
+		return
+	end
+	local ServerStorage = game:GetService("ServerStorage")
+	local Game = require(ServerStorage.UnitTest.Game)
+	local Encounters = require(ServerStorage.VoxelLab.Encounters.Encounters)
+	local expect = t.expect
+	local FLAT = Vector3.new(1, 0, 1)
+	local C = Game.CENTRE
+
+	local function played(run)
+		local P = Game.new(t.here, { up = 0.03, down = 0.03, arena = true, waves = true })
+		local ok, result = pcall(run, P, P.game.place, P.game.net)
+		P.stop()
+		if not ok then error(result, 0) end
+		return result
+	end
+	local function others(P)
+		local out = {}
+		for _, f in P.arena.fighters do if f ~= P.fighter() and f.status.alive then table.insert(out, f) end end
+		return out
+	end
+	local function out(f) return ((f.character.now.frame.Position - C) * FLAT).Magnitude end
+
+	t.test("arena: who comes stands behind the bars first, the gate is pointed to, rises with the fight and shuts behind them", function()
+		return played(function(P, place, net)
+			local own = P.fighter()
+			local stands = false
+			for _, start in place.starts do stands = stands or ((start.Position - own.character.now.frame.Position) * FLAT).Magnitude < 0.5 end
+			expect.truthy(stands, "the player begins at one of the places for it")
+			expect.truthy(P.run(8, function() return net:GetAttribute("Gate1") ~= nil end), "a gate is called")
+			local ends = net:GetAttribute("Until") - workspace:GetServerTimeNow()
+			expect.truthy(ends > 1 and ends <= Encounters.CALL + 0.1, `{ends} s before the fight`)
+			local at = net:GetAttribute("Gate1")
+			local look = own.character.now.frame.LookVector
+			expect.truthy(((at - own.character.now.frame.Position) * FLAT).Unit:Dot(look) > 0.7, "the one in view")
+			expect.equal(net:GetAttribute("Gate2"), nil, "one gate in the first act")
+			P.run(0.5)
+			local foe = others(P)[1]
+			expect.truthy(foe and out(foe) > 55, "somebody waits behind it"); expect.equal(#others(P), 1)
+			local gui = P.client.gui:FindFirstChildOfClass("ScreenGui")
+			expect.equal(gui.Gate1.Visible, true, "the player is told"); expect.equal(gui.Gate2.Visible, false)
+			local gate
+			for i, g in place.gates do if (g.frame.Position - at).Magnitude < 0.1 then gate = i end end
+			while net:GetAttribute("Phase") == "Breath" do
+				expect.truthy(place:shut(gate) and out(foe) > 55, "and waits")
+				P.step()
+			end
+			expect.truthy(P.run(0.2, function() return not place:shut(gate) end), "with the fight the bars rise")
+			local rose, came = P.now(), nil
+			expect.truthy(P.run(9, function()
+				if not came and out(foe) < 50 then came = P.now() end
+				expect.truthy(not place.gates[gate].bar.CanCollide or out(foe) > 52 or out(foe) < 47, "nobody walks through bars")
+				return place:shut(gate)
+			end), "and they fall again")
+			expect.truthy(came and out(foe) < 47, "behind the opponent"); expect.equal(gui.Gate1.Visible, false)
+			expect.truthy(P.run(12, function() return ((foe.character.now.frame.Position - P.fighter().character.now.frame.Position) * FLAT).Magnitude < 8 end), "who knows where to go")
+			-- fallen and back again: at a place for players, and what was broken stands
+			local b = place.barricades[1]
+			local fallen = P.fighter()
+			P.game.probe("cut", fallen.id, "Neck")
+			expect.truthy(P.run(6, function() return net:GetAttribute("Phase") == "Lost" end), "lost")
+			place:struck({ kind = "Wall", point = (b.at * CFrame.new(0, 2, -0.7)).Position, direction = -b.at.LookVector, power = 1 }); expect.equal(b.model, nil)
+			expect.truthy(P.run(14, function() return P.fighter() ~= nil and P.fighter() ~= fallen and P.fighter().status.alive end), "back again")
+			P.run(0.5); expect.truthy(b.model, "the barricade stands again")
+			local p, near = P.fighter().character.now.frame.Position, math.huge
+			for _, start in place.starts do near = math.min(near, ((start.Position - p) * FLAT).Magnitude) end
+			expect.truthy(near < 0.5, `{near} studs from the nearest place`)
+			for _, s in place.solids do expect.truthy(((s.position - p) * FLAT).Magnitude > s.radius + 0.5, "clear of everything") end
+			return string.format("out %.1f s after the bars began to rise", came - rose)
+		end)
+	end)
+
+	t.test("arena: nobody gets stuck on the way to a player who goes behind pillars and barricades", function()
+		return played(function(P, place, net)
+			-- behind a pillar, behind a barricade, beside a gate, in the middle
+			local spots = { Vector3.new(27, 0, 22), Vector3.new(-13, 0, 15), Vector3.new(15, 0, -40), Vector3.new(0, 0, 0), Vector3.new(-27, 0, -22) }
+			local watched, told, at = {}, {}, 1
+			local fights = 0
+			for i = 1, 60 * 150 do
+				P.step()
+				local own, phase = P.fighter(), net:GetAttribute("Phase")
+				if i % 480 == 0 then at = at % #spots + 1 end
+				if not own then continue end
+				local capsule = P.client.character and P.client.character:FindFirstChild("HumanoidRootPart")
+				if capsule then
+					local to = (C + spots[at] - capsule.CFrame.Position) * FLAT
+					P.wish = if to.Magnitude > 1 then to.Unit * 0.6 else Vector3.zero
+				end
+				if own.character.structure.grid.count < 1100 then P.game.binding:mend() end
+				if phase ~= "Fight" then
+					if phase == "Won" and next(watched) then
+						fights += 1
+						for _, w in watched do table.insert(told, string.format("%s %.1f s", w.kind, w.still)); expect.truthy(w.near > 0, `{w.kind} never reached the player`) end
+						table.clear(watched)
+						if fights == 3 then break end
+					end
+					continue
+				end
+				for _, f in others(P) do
+					local p = f.character.now.frame.Position
+					local away = ((p - own.character.now.frame.Position) * FLAT).Magnitude
+					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0 }
+					watched[f] = w
+					if away < 6 then w.near += 1 / 60 end
+					-- still: neither at the player nor on its way, and not behind the bars
+					if ((p - w.from) * FLAT).Magnitude > 1 or away < 9 or out(f) > 46 then w.from, w.since = p, P.now() end
+					w.still = math.max(w.still, P.now() - w.since)
+					expect.truthy(w.still < 1.6, `{w.kind} stands for {w.still} s at {p - C}, the player {away} studs away`)
+					if w.near > 2.5 then P.game.probe("cut", f.id, "Neck") end
+				end
+			end
+			expect.equal(fights, 3, "three fights in two and a half minutes")
+			return "stood at most: " .. table.concat(told, ", ")
+		end)
+	end)
+end

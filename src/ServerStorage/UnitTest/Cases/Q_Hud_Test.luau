@@ -120,6 +120,53 @@ return function(t)
 		expect.equal(Spectate.choose({ [9] = f("Player") }, 9, nil, 0), nil)
 	end)
 
+	t.test("hud: a mark stands over a gate in view, and at the edge on the shorter way round to any other", function()
+		local screen, margin = Vector2.new(1280, 720), 56
+		for degrees = -175, 175, 5 do
+			local a = math.rad(degrees) -- to the right of where the camera looks
+			local at, angle, over = HudModel.pointer(CFrame.new(5, 8, 5) * CFrame.Angles(0, 0.7, 0) * CFrame.Angles(math.rad(-20), 0, 0), 70, screen,
+				Vector3.new(5, 21, 5) + (CFrame.Angles(0, 0.7, 0) * Vector3.new(math.sin(a), 0, -math.cos(a))) * 40, margin)
+			expect.truthy(at.X >= margin - 1e-3 and at.X <= screen.X - margin + 1e-3 and at.Y >= margin - 1e-3 and at.Y <= screen.Y - margin + 1e-3, `{degrees}: on the screen`)
+			if math.abs(degrees) <= 40 then
+				expect.truthy(over, `{degrees} in view`); expect.equal(angle, 90)
+				expect.truthy(degrees == 0 or (at.X > 640) == (degrees > 0))
+			elseif math.abs(degrees) >= 60 then
+				expect.truthy(not over, `{degrees} out of view`); expect.equal(angle, if degrees > 0 then 0 else 180)
+			end
+		end
+		expect.equal(#HudModel.gates({ Gate1 = Vector3.zero, Gate2 = Vector3.xAxis, Phase = "Fight" }), 2); expect.equal(#HudModel.gates({}), 0)
+	end)
+
+	t.test("camera: over the left shoulder; a level blow stays level, and the view is moved but not turned", function()
+		local Shoulder = require(game:GetService("ReplicatedStorage").VoxelNet.Shoulder)
+		local open = function() return 1 end
+		for turn = 0, 330, 30 do
+			local stands = CFrame.new(3, 23, 7) * CFrame.Angles(0, math.rad(turn), 0)
+			local camera = Shoulder.behind(stands)
+			expect.equal(Shoulder.aim(camera.LookVector), 0, "who begins there strikes level")
+			expect.truthy((camera.LookVector * Vector3.new(1, 0, 1)).Unit:Dot(stands.LookVector) > 0.99999, "and faces the way the body stood")
+			for _, off in { 0, 50, 180 } do -- the body looks elsewhere: the side is still the camera's
+				local capsule = stands * CFrame.Angles(0, math.rad(off), 0)
+				local world = capsule:VectorToWorldSpace(Shoulder.step(Shoulder.new(), capsule, camera.LookVector, open, 1 / 60))
+				local seen = camera:VectorToObjectSpace(world * Vector3.new(1, 0, 1))
+				expect.near(seen.X, Shoulder.OFFSET.X, 1e-3); expect.near(world.Y, Shoulder.OFFSET.Y, 1e-3); expect.near(seen.Z, 0, 1e-3)
+			end
+		end
+		local function looks(degrees) return Vector3.new(0, math.sin(math.rad(degrees)), -math.cos(math.rad(degrees))) end
+		expect.equal(Shoulder.aim(looks(0)), 20); expect.equal(Shoulder.aim(looks(-75)), -55); expect.equal(Shoulder.aim(looks(-80)), -55); expect.equal(Shoulder.aim(looks(15)), 35); expect.equal(Shoulder.aim(looks(60)), 35)
+		-- a wall comes near on the left, and goes again: no step larger than a tenth of a stud in a frame
+		local shoulder, last, gap = Shoulder.new(), Shoulder.OFFSET.X, 4
+		local function room(_, way) return math.min(1, gap / way.Magnitude) end
+		for i = 1, 240 do
+			gap = if i < 90 then math.max(0.3, 4 - i * 0.2) elseif i > 150 then 4 else 0.3 -- walks up to it at 12 studs/s
+			local x = Shoulder.step(shoulder, CFrame.new(), Vector3.new(0, -0.3, -1), room, 1 / 60).X
+			expect.truthy(math.abs(x - last) < 0.21, `a step of {math.abs(x - last)}`)
+			expect.truthy(-x < gap + 0.25, `{-x} studs aside with the wall at {gap}`)
+			if i == 149 then expect.near(x, 0, 0.02) elseif i == 240 then expect.near(x, Shoulder.OFFSET.X, 0.02) end
+			last = x
+		end
+	end)
+
 	t.test("hud: names, scale, and touch buttons that a thumb can tell apart", function()
 		expect.equal(HudModel.label("LeftArm"), "L ARM"); expect.equal(HudModel.label("FrontRightLeg"), "FRONT R LEG"); expect.equal(HudModel.label("Core"), "CORE")
 		expect.equal(HudModel.scale(Vector2.new(1280, 720)), 1); expect.equal(HudModel.scale(Vector2.new(667, 375)), 0.8); expect.equal(HudModel.scale(Vector2.new(3840, 2160)), 1.6)

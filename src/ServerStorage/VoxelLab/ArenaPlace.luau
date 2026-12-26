@@ -23,7 +23,7 @@ export type Gate = {
 	bar: Part, -- stands for the bars while they are down
 	up: boolean, closing: boolean, since: number,
 }
-type Barricade = { at: CFrame, model: Model?, solid: Solid, strength: number, wanted: boolean }
+type Barricade = { at: CFrame, site: Part, model: Model?, solid: Solid, strength: number, wanted: boolean }
 type Splinters = { parts: { BasePart }, age: number, sinking: boolean }
 export type Options = {
 	group: string?, -- collision group of what flies about
@@ -44,6 +44,7 @@ local FLAT = Vector3.new(1, 0, 1)
 local GROUND = Vector3.new(154, 20, 154) -- studs; reaches under the chambers
 -- The ground: a few large quiet shapes. Feet and shadows are read on it, and a pattern would flicker under a moving camera.
 local SAND, PAVING, SEAM = Color3.fromRGB(172, 148, 114), Color3.fromRGB(132, 120, 108), Color3.fromRGB(80, 72, 70)
+local KERB = 0.7 -- studs, width of the seams in the ground
 local DARK = Color3.fromRGB(34, 29, 32)
 
 -- What stands for a piece that is not one plain box itself: size, and its middle seen from the piece.
@@ -93,11 +94,18 @@ local function ground(self: Place)
 	end
 	disc("Kerb", 43.5, 0.02, SEAM)
 	disc("Sand", 42.5, 0.04, SAND, Enum.Material.Sand)
-	for i = 1, ArenaPlan.GATES do -- the way in from every gate
-		local way = box("Way", Vector3.new(ArenaPlan.PATH * 2, 0.2, ArenaPlan.INSIDE - 11), ArenaPlan.gate(i) * CFrame.new(0, -0.04, -(ArenaPlan.INSIDE - 11) / 2), PAVING, false)
-		way.CFrame = center * way.CFrame
+	-- The way in from every gate, between two kerbs: without them its bare edge is a hair of shadow that breaks up at a flat
+	-- angle. Both end under the ring round the middle.
+	for i = 1, ArenaPlan.GATES do
+		local at, long = center * ArenaPlan.gate(i), ArenaPlan.INSIDE - 9
+		local way = box("Way", Vector3.new(ArenaPlan.PATH * 2, 0.2, long), at * CFrame.new(0, -0.04, -long / 2), PAVING, false)
 		way.CastShadow = false
 		way.Parent = model
+		for _, side in { -1, 1 } do
+			local kerb = box("WayKerb", Vector3.new(KERB, 0.2, long), at * CFrame.new(side * (ArenaPlan.PATH + KERB / 2), -0.03, -long / 2), SEAM, false)
+			kerb.CastShadow = false
+			kerb.Parent = model
+		end
 	end
 	disc("Ring", 12, 0.08, SEAM)
 	disc("Middle", 11.2, 0.1, PAVING)
@@ -130,7 +138,7 @@ local function gate(self: Place, i: number)
 	table.insert(self.gates, { model = model, frame = at, chamber = chamber(self, i), bar = bar, up = false, closing = false, since = -math.huge })
 end
 
--- Marks a place where somebody enters, for Places.
+-- Marks a place by a tag: where somebody enters (Places), or where a barricade belongs.
 local function spot(self: Place, tag: string, at: CFrame): Part
 	local p = unseen(tag, Vector3.new(2, 0.2, 2), at * CFrame.new(0, 0.1, 0))
 	p.CanCollide, p.CanQuery = false, false
@@ -165,9 +173,16 @@ local function kindle(brazier: Model)
 	ArenaLight.fire(flame)
 end
 
+-- Written down for the clients, which show and sound it (ArenaView).
+local function tell(b: Barricade)
+	b.site:SetAttribute("Stands", b.model ~= nil)
+	b.site:SetAttribute("Since", workspace:GetServerTimeNow())
+end
+
 local function raise(self: Place, b: Barricade)
 	b.model, b.strength, b.wanted = put(self, "Barricade", b.at), 1, false
 	table.insert(self.solids, b.solid)
+	tell(b)
 end
 
 -- center: the middle of the arena on the ground. parent: must not be a folder whose parts count for nothing (Arena.walls).
@@ -183,7 +198,7 @@ function ArenaPlace.build(center: CFrame, parent: Instance, options: Options?): 
 	for _, item in ArenaPlan.items() do
 		local at = center * item.at
 		if item.piece == "Barricade" then
-			local b: Barricade = { at = at, model = nil, solid = solidOf("Barricade", at, model), strength = 1, wanted = false }
+			local b: Barricade = { at = at, site = spot(self, GateMotion.BARRICADE, at), model = nil, solid = solidOf("Barricade", at, model), strength = 1, wanted = false }
 			table.insert(self.barricades, b)
 			raise(self, b)
 			continue
@@ -285,6 +300,7 @@ local function shatter(self: Place, b: Barricade, from: Vector3, away: Vector3)
 		p.Parent = self.loose
 	end
 	model:Destroy()
+	tell(b)
 	table.insert(self.splinters, { parts = parts, age = 0, sinking = false })
 end
 
