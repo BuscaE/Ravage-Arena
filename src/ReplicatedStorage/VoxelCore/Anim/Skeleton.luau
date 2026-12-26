@@ -41,6 +41,7 @@ export type Leg = {
 -- An ellipsoid in place of a part of the body: its middle from that part's joint, half its size.
 export type Skeleton = {
 	kind: string?, -- a body with clips of its own: the first part of their names
+	limps: boolean?, -- with one leg it does not hop: it goes on as before, and where the other leg would step its fists carry it
 	pelvis: Vector3, torso: Vector3, -- torso: from the pelvis' joint
 	leg: number, arm: number, -- hip height, shoulder to grip
 	arms: { Arm }, legs: { Leg },

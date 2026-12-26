@@ -225,11 +225,17 @@ local beats: { [string]: number } = {}
 -- Where in the cycle (0..1) each limb that carries the body comes down on the ground. The table is used again.
 function Gait.beats(k: Skeleton.Skeleton, s: State): { [string]: number }
 	table.clear(beats)
-	if s.missing.LeftLeg or s.missing.RightLeg then
+	local right, left = s.missing.RightLeg, s.missing.LeftLeg
+	if (right or left) and not k.limps then
 		return beats -- it hops or drags itself
 	end
 	local pace = Gait.pace(k, s.vel, s.turn)
-	beats.RightLeg, beats.LeftLeg = 0, (1 - apartOf(k, pace)) % 1
+	if not right then
+		beats.RightLeg = 0
+	end
+	if not left then
+		beats.LeftLeg = (1 - apartOf(k, pace)) % 1
+	end
 	if k.kind and Library.get(`{k.kind}_Idle`).info.HandZ then
 		local slow, fast = Library.get(`{k.kind}_Walk`).info, Library.get(`{k.kind}_Run`).info
 		local first = slow.Lead + (fast.Lead - slow.Lead) * pace.run
@@ -326,7 +332,7 @@ function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: 
 	if s.rested and s.rested > Pose.EASE and not tuned then
 		ease(s, mirror, p)
 	end
-	if s.missing.LeftLeg or s.missing.RightLeg then
+	if (s.missing.LeftLeg or s.missing.RightLeg) and not k.limps then
 		return hop(k, s, s.missing.RightLeg == true, p)
 	end
 	return steps(k, s, vel, mirror, pace, p, tuned)
