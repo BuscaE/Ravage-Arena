@@ -39,7 +39,8 @@ export type Archetype = {
 	respite: Range, -- watches this long after somebody loses a limb, so that they can use what is left
 	bow: Range?, -- stops to be admired this long when a blow has taken a limb: its weakness
 	flank: number?, -- 0..1: comes in on a curve, and goes at once for somebody who looks elsewhere
-	relentless: boolean?, -- walks on whatever happens
+	relentless: boolean?, -- never gives ground
+	anger: number?, -- share of its pauses that it loses with its wounds
 	master: boolean?, -- chooses among its weapons, uses ultimates, shows that it has read somebody (Mastery)
 	parry: number?, -- chance to time a guard so that it turns the blow away, if there is time
 }
@@ -69,7 +70,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2, care = 0.8,
 		insight = 0.7, rage = 0.25,
 		temper = {
-			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 1.2, 2.2 }, charge = 0, meet = 0.6, punish = 0.6, chain = 0.55,
+			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 1.2, 2.2 }, charge = 0, meet = 0.6, punish = 0.75, chain = 0.55,
 			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.6, leave = 0.1,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.4, yield = 0.8, walk = 0.95, circle = 0.6, probe = 0.4,
 		},
@@ -117,14 +118,28 @@ local Archetypes: { [string]: Archetype } = {
 	Executioner = {
 		kit = "Executioner", tempo = 1.2, tells = { light = 0.8, heavy = 0.8, chain = 0.55 }, steady = 1.5, weapon = "Cleaver", loadout = { "Cleaver" }, personality = "Balanced",
 		reaction = { 0.26, 0.38 }, reflex = { 0.3, 0.4 }, sight = 60, fov = 1.5, hearing = 9, memory = 9, turnRate = 2.4,
-		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.4, whiff = { 0.4, 0.8 }, recover = { 0.2, 0.5 }, blows = 2, relentless = true,
+		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.4, whiff = { 0, 0 }, recover = { 0, 0 }, blows = 2, relentless = true,
 		insight = 0, rage = 0.6,
 		temper = {
-			bold = 1, aggression = 0.5, cooldown = { 0.9, 1.8 }, patience = 1.5, greet = { 0.3, 0.6 }, charge = 0, meet = 0.8, punish = 0.5, chain = 0.5,
+			bold = 1, aggression = 0.5, cooldown = { 1.2, 2 }, patience = 1.5, greet = { 0.3, 0.6 }, charge = 0, meet = 0.8, punish = 0.5, chain = 0.5,
 			feint = 0.04, heavy = 0.35, mistake = 0.1, kick = 0.35, guard = 0.05, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.5, circle = 0.1, probe = 0,
 		},
 		strikes = Strikes, respite = { 2, 3 },
+	},
+	-- A wall of meat that walks at you. In front of him the fists come down, beside him the arm comes round; he turns slowly,
+	-- and after either he stands there and his arms are within reach. Every one he loses makes him rest less.
+	Ravager = {
+		kit = "Ravager", tempo = 1, tells = { light = 0.7, heavy = 0.9, chain = 0.5 }, steady = 4, weapon = "RavagerFists", loadout = {}, personality = "Balanced",
+		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 110, fov = 1.5, hearing = 12, memory = 9, turnRate = 1.5,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.1, 1.7 }, recover = { 0.8, 1.3 }, blows = 1, relentless = true, anger = 0.9,
+		insight = 0, rage = 0.2,
+		temper = {
+			bold = 1, aggression = 0.6, cooldown = { 2, 3.2 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
+			feint = 0, heavy = 0, mistake = 0.1, kick = 0, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
+			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.75, circle = 0, probe = 0,
+		},
+		strikes = Strikes, respite = { 1.2, 2 },
 	},
 	-- Everything the others can do, and he learns. He turns away what he has seen too often and earns his ultimates.
 	Champion = {

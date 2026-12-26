@@ -13,7 +13,8 @@
 -- what lies behind it.
 --
 -- A large body is made of larger voxels. The profiles are measured on bodies of up to FINE studs a voxel; on a coarser one
--- a blow reaches and crushes as many voxels as on those, so that a giant is worn down in blows and not in minutes.
+-- a blow reaches and crushes as many voxels as on those, so that a giant is worn down in blows and not in minutes. `dense` is
+-- what the body itself has to say about that (BodyPlan.Anatomy): the same blow crushes and cracks that much less of it.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 local BladeSweep = require(script.Parent.BladeSweep)
@@ -34,7 +35,7 @@ export type Blow = {
 	velocity: Vector3, -- of the contact the damage came from, grid-local, studs/s
 }
 
-function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile: Weapons.DamageProfile): { Blow }
+function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile: Weapons.DamageProfile, dense: number?): { Blow }
 	local spec = assert(profile.impact, `{profile.id}: not a blunt head`)
 	local blows: { Blow } = {}
 
@@ -105,8 +106,9 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 		return away[a] < away[b] or (away[a] == away[b] and a < b)
 	end)
 
-	local budget = math.min(energy / spec.cost, spec.limit or math.huge) * coarse ^ 3 -- cubic studs crushed
-	local crush = math.min(budget * CRUSH_SHARE, spec.most * coarse ^ 3)
+	local worth = coarse ^ 3 / (dense or 1)
+	local budget = math.min(energy / spec.cost, spec.limit or math.huge) * worth -- cubic studs crushed
+	local crush = math.min(budget * CRUSH_SHARE, spec.most * worth)
 	local volume = grid.voxelSize ^ 3
 	for _, idx in found do
 		local amount = FULL

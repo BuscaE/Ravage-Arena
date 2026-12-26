@@ -9,11 +9,14 @@ export type DamageProfile = {
 	minSpeed: number, -- studs/s of blade relative to the voxel; slower contact does nothing
 	mass: number, impulse: number, -- striking mass and the 0..1 share of momentum passed to loose bodies
 	stagger: number, -- seconds the struck fighter is staggered; 0 = only the damage matters
-	maxCells: number?, -- blunt: break at most this many, first contacted first
+	maxCells: number?, -- break at most this many, first contacted first
 	shove: number, -- studs/s pushed into a standing victim
 	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
 	impact: Impact?, -- a blunt weapon's head: resolved by VoxelCore.Impact instead of per contact
 	stops: boolean?, -- the swing ends at the first body it hits instead of passing through
+	-- Of a blade: square studs of flesh it goes through in one body whose flesh clings to it (Anatomy.clings), before it sticks.
+	-- Every voxel the edge touches counts with one of its faces. nil: nothing but armour ever holds it.
+	depth: number?,
 }
 -- How a blunt blow is spent. Distances in studs from the first contact, so they do not depend on the voxel size.
 export type Impact = {
@@ -341,6 +344,15 @@ local AIR_CUT: DamageProfile = { id = "AirCut", kind = "Cut", damage = 255, minS
 local DASH_CUT: DamageProfile = { id = "DashCut", kind = "Cut", damage = 255, minSpeed = 12, mass = 2.5, impulse = 0.8, stagger = 0.3, shove = 0, unblockable = true }
 local TITAN_BLOW: DamageProfile = { id = "TitanBlow", kind = "Blunt", damage = 255, minSpeed = 0, mass = 60, impulse = 1, stagger = 1, shove = 30, unblockable = true }
 
+-- How deep a blade goes into a monster. Men are cut through whatever the number is; see DamageProfile.depth. The ultimates have
+-- none: nothing holds them.
+for profile, depth in {
+	[LONGSWORD_CUT] = 4, [KATANA_CUT] = 3.6, [GLADIUS_CUT] = 3.6, [TWIN_CUT] = 2.4, [SPEAR_CUT] = 3, [CLEAVER_CUT] = 7,
+	[STAB] = 4, [DART] = 2.4, [THRUST] = 4,
+} :: { [DamageProfile]: number } do
+	profile.depth = depth
+end
+
 local Weapons = {}
 
 Weapons.TITAN = TITAN_BLOW -- what every blow of a grown weapon does
@@ -526,13 +538,15 @@ Weapons.all.TwinBlades = {
 }
 Weapons.all.TwinBlades.moves.RightCut.limb = "RightArm"
 Weapons.all.TwinBlades.moves.LeftCut.limb = "LeftArm"
--- Long, and only its head cuts: whoever is inside its reach is safe from it. The shaft still blocks.
+-- Long, and only its head cuts: whoever is inside its reach is safe from it. The shaft still blocks. The head is one stud long,
+-- so the feet decide where it cuts: the Sweep gives ground and kills whoever stands 4.8 to 5.4 studs away, where its
+-- wielder wants them; the Thrust comes a little forward and pierces up to 6.5.
 Weapons.all.Spear = {
 	id = "Spear", version = 1, hands = 1, limbs = ARMS, bend = 0.15,
 	boxes = { SPEAR_HEAD[1], SPEAR_HEAD[2], SPEAR_SHAFT },
 	moves = {
-		Thrust = styled(stab("Thrust", 0.32, 0.13, 0.42, 0.14, 0.24, { "Thrust", "Sweep" }, 0.3, 2.1, THRUST), 1, 1.3, 0, 0),
-		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), 0.6, 1.4, 30, 25),
+		Thrust = styled(stab("Thrust", 0.32, 0.13, 0.42, 0.14, 0.24, { "Thrust", "Sweep" }, 0.3, 2.1, THRUST), 0.4, 1.3, 0, 0),
+		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), -1.2, 1.4, 30, 25),
 	},
 	openers = { "Thrust", "Sweep" },
 	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.16, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },

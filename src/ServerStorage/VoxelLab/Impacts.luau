@@ -68,6 +68,23 @@ function Impacts.held(s: World.Structure, hits: BladeSweep.Hits, profile: Weapon
 	return if best then touch(s, hits, best, profile) else nil
 end
 
+-- Where flesh of this body holds a blade: the last it cut; nil if another body holds it.
+function Impacts.stuck(s: World.Structure, hits: BladeSweep.Hits, profile: Weapons.DamageProfile): Touch?
+	local best, at = nil :: number?, -math.huge
+	for _, idx in if s.clings then hits.order else {} do
+		local t = hits.at[idx] or 0
+		if t > at then
+			best, at = idx, t
+		end
+	end
+	if not best then
+		return nil
+	end
+	local found = touch(s, hits, best, profile)
+	found.kind = "Stuck"
+	return found
+end
+
 -- A weapon that would have struck a body which got out of its way.
 function Impacts.missed(e: World.Evasion): Touch
 	return { kind = "Evaded", point = e.point, direction = unit(e.velocity), power = 0.5 }

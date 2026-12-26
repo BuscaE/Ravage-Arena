@@ -3,6 +3,8 @@
 -- it arrives a reaction time late and is remembered for a while. Only what shows on a body is read (its pose state and
 -- whether it has collapsed), never a state machine or a player's requests.
 
+local Weapons = require(game:GetService("ReplicatedStorage").VoxelCore.Weapons)
+
 export type Seen = {
 	at: number, -- when it was like this
 	position: Vector3, velocity: Vector3, look: Vector3, height: number,
@@ -36,6 +38,23 @@ local function heightOf(f: any): number
 	return grid.sy * grid.voxelSize
 end
 
+-- What somebody fights with: what they hold, or what a monster has instead of it, as long as a limb for it is left. A kick
+-- is not a weapon.
+local function armed(c: any): string?
+	local natural = c.kit.natural
+	local own = natural and natural[1]
+	if c.now.weapon or not own or own == "Kick" then
+		return c.now.weapon
+	end
+	for _, limb in Weapons.get(own).limbs do
+		if not c.now.missing[limb] then
+			return own
+		end
+	end
+	return nil
+end
+Perception.armed = armed
+
 function Perception.look(f: any, now: number): Seen
 	local c = f.character
 	local state = c.now
@@ -45,7 +64,7 @@ function Perception.look(f: any, now: number): Seen
 	return {
 		at = now, position = state.frame.Position, velocity = state.frame:VectorToWorldSpace(state.vel),
 		look = state.frame.LookVector, height = heightOf(f), alive = f.status.alive,
-		weapon = state.weapon, side = if limb then limb.side else 1,
+		weapon = armed(c), side = if limb then limb.side else 1,
 		arms = (if missing.LeftArm then 0 else 1) + (if missing.RightArm then 0 else 1),
 		legs = (if missing.LeftLeg then 0 else 1) + (if missing.RightLeg then 0 else 1),
 		action = if action then action.kind else nil, actionId = if action then action.id else 0,
