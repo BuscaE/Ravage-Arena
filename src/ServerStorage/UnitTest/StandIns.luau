@@ -5,6 +5,7 @@
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
 local Weapons = require(Core.Weapons)
+local Locomotion = require(Core.Locomotion)
 local Lab = game:GetService("ServerStorage").VoxelLab
 local Legs = require(Lab.Legs)
 local Perception = require(Lab.AI.Perception)
@@ -15,6 +16,7 @@ export type Skill = {
 	rest: { number }, -- between two own attacks
 	aim: number, -- radians the height of a blow scatters by
 	depth: number, -- studs the distance is misjudged by, at most
+	reads: number, -- chance to see which side a raised guard leaves open, and to strike there or to kick
 }
 export type StandIn = {
 	fighter: any, legs: any, rng: Random, style: string, skill: Skill, clock: number,
@@ -30,9 +32,9 @@ local StandIns = {}
 local FLAT = Vector3.new(1, 0, 1)
 
 StandIns.skills = {
-	Novice = { reaction = { 0.36, 0.5 }, slip = 0.4, rest = { 0.5, 1.1 }, aim = 0.22, depth = 1 },
-	Average = { reaction = { 0.27, 0.36 }, slip = 0.2, rest = { 0.25, 0.7 }, aim = 0.14, depth = 0.6 },
-	Good = { reaction = { 0.2, 0.27 }, slip = 0.08, rest = { 0.1, 0.4 }, aim = 0.08, depth = 0.3 },
+	Novice = { reaction = { 0.36, 0.5 }, slip = 0.4, rest = { 0.5, 1.1 }, aim = 0.22, depth = 1, reads = 0.1 },
+	Average = { reaction = { 0.27, 0.36 }, slip = 0.2, rest = { 0.25, 0.7 }, aim = 0.14, depth = 0.6, reads = 0.4 },
+	Good = { reaction = { 0.2, 0.27 }, slip = 0.08, rest = { 0.1, 0.4 }, aim = 0.08, depth = 0.3, reads = 0.75 },
 } :: { [string]: Skill }
 
 -- How a style answers a swing it has seen: shares of guarding, rolling (or running out of it) and trading blows.
@@ -96,7 +98,7 @@ local function reachOf(weapon: string?, arm: number): number
 end
 
 -- Which blow, and how high. A Repeater has one blow; a Varied never the same twice running.
-local function blow(self: StandIn): (string, number)
+local function blow(self: StandIn, seen: Perception.Seen?): (string, number)
 	local rng = self.rng
 	local held = self.fighter.character.now.weapon
 	if not held then
@@ -110,11 +112,24 @@ local function blow(self: StandIn): (string, number)
 		self.height = if self.height > -0.2 then rng:NextNumber(-0.55, -0.3) else rng:NextNumber(-0.1, 0.2)
 		return openers[self.turn], self.height
 	end
-	return openers[rng:NextInteger(1, #openers)], -0.15 + rng:NextNumber(-1, 1) * (0.1 + self.skill.aim)
+	local move, pitch = openers[rng:NextInteger(1, #openers)], -0.15 + rng:NextNumber(-1, 1) * (0.1 + self.skill.aim)
+	if seen and seen.action == "Guard" and not seen.lowered and rng:NextNumber() < self.skill.reads then
+		-- round the guard: a blow that this line does not meet
+		for _ = 1, 4 do
+			if Weapons.guardAgainst(Weapons.get(seen.actionWeapon :: string), move, 1, seen.side) ~= seen.move then
+				break
+			end
+			move = openers[rng:NextInteger(1, #openers)]
+		end
+	end
+	return move, pitch
 end
 
-local function strike(self: StandIn, arena: any): boolean
-	local move, pitch = blow(self)
+local function strike(self: StandIn, arena: any, seen: Perception.Seen, distance: number): boolean
+	local move, pitch = blow(self, seen)
+	if seen.action == "Guard" and not seen.lowered and distance < 3 and self.rng:NextNumber() < self.skill.reads * 0.5 then
+		move, pitch = "Kick", 0
+	end
 	if arena:request(self.fighter, { kind = "Attack", move = move, pitch = pitch }) then
 		self.nextAttack = self.clock + 0.75 + draw(self.rng, self.skill.rest)
 		self.combo = if self.rng:NextNumber() < 0.45 then self.clock + 0.3 else 0
@@ -231,13 +246,13 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	-- and when to strike
 	local facing = fighter.character.now.frame.LookVector:Dot(direction) > 0.85
 	if not action and facing and distance <= mine + 0.3 and now >= self.nextAttack and (wanted < wait or distance < wait - 1) then
-		strike(self, arena)
+		strike(self, arena, seen, distance)
 	elseif self.combo > 0 and now >= self.combo and action and action.kind == "Attack" and distance <= mine + 0.5 then
 		self.combo = 0
 		if held then
 			local move = Weapons.get(held).moves[action.move :: string]
 			if move and #move.next > 0 then
-				local _, pitch = blow(self)
+				local _, pitch = blow(self, seen)
 				arena:request(fighter, { kind = "Attack", move = move.next[rng:NextInteger(1, #move.next)], pitch = pitch })
 			end
 		end

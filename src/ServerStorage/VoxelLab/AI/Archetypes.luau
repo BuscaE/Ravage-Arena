@@ -31,7 +31,7 @@ export type Archetype = {
 	guardError: number, -- chance that the guard takes the wrong line
 	guardDelay: Range,
 	crowd: number, -- closer than this it kicks or backs off
-	charge: number?, -- meets somebody charging in from further off, reckoning with this many seconds of their run
+	past: number?, -- share of its rolls that go past the other, into their back; the rest go aside or away
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	recover: Range, -- and this long after one that landed
 	combos: { Combo }, -- of its own weapon; another weapon is used by its openers and follow-ups
@@ -80,8 +80,8 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 },
 		temper = {
 			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, meet = 0.6, punish = 0.6, chain = 0.55,
-			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, backstep = 0.15,
-			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 1.2, yield = 0.7, walk = 0.8, circle = 0.45, probe = 0.5,
+			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.6,
+			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.4, yield = 0.8, walk = 0.95, circle = 0.6, probe = 0.4,
 		},
 		combos = {
 			{ weight = 3, moves = { "Slash", "Backslash" } },
@@ -96,10 +96,10 @@ local Archetypes: { [string]: Archetype } = {
 	Brute = {
 		kit = "Brute", tempo = 1.25, weapon = "Hammer", loadout = { "Hammer", "Longsword" }, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 55, fov = 1.4, hearing = 9, memory = 7, turnRate = 2.6,
-		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, charge = 0.9, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 },
+		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 },
 		temper = {
 			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 1, punish = 0.3, chain = 0.6,
-			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, backstep = 0,
+			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, brace = 0.05, backstep = 0, roll = 0, wary = 0,
 			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, yield = 0.7, walk = 0.55, circle = 0.3, probe = 0,
 		},
 		combos = {

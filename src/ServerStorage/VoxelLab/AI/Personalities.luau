@@ -21,7 +21,10 @@ export type Temper = {
 	-- defence
 	guard: number, -- chance to answer a swing it noticed with a guard
 	ward: number, -- chance to raise the guard before anything comes, when stepping into danger
-	backstep: number, -- chance to answer a swing by stepping out of it
+	brace: number, -- chance to take a guard when somebody comes within a step of striking
+	backstep: number, -- chance to answer a swing, or somebody coming in, by stepping out of it
+	roll: number, -- chance to answer a swing by rolling out of it, as long as it has the breath
+	wary: number, -- chance to open the distance after an own blow that met nothing
 	-- being hurt
 	flinch: number, -- chance to give ground when hit
 	shaken: Range, -- and for how long
@@ -43,7 +46,7 @@ local Personalities = {}
 local CHANCES: { [string]: boolean } = {
 	bold = true, yield = true,
 	aggression = true, meet = true, punish = true, chain = true, feint = true, heavy = true, mistake = true, kick = true,
-	guard = true, ward = true, backstep = true, flinch = true, probe = true, walk = true, circle = true,
+	guard = true, ward = true, brace = true, backstep = true, roll = true, wary = true, flinch = true, probe = true, walk = true, circle = true,
 }
 local LIMB = 0.4 -- how much one lost limb counts, against losing WHOLE of all voxels
 local WHOLE = 0.35 -- share of its voxels without which a body is as hurt as it can be
@@ -55,7 +58,7 @@ Personalities.all = {
 		calm = {
 			times = {
 				aggression = 2.2, cooldown = 0.5, patience = 0.45, greet = 0.35, chain = 1.4, feint = 0.6, punish = 1.3,
-				guard = 0.5, ward = 0.25, backstep = 0.3, flinch = 0.3, walk = 1.25, probe = 0.4,
+				guard = 0.5, ward = 0.25, brace = 0.4, backstep = 0.3, roll = 0.6, wary = 0.2, flinch = 0.3, walk = 1.25, probe = 0.4,
 			},
 			plus = { preferred = -0.7, meet = 0.25 },
 		},
@@ -67,14 +70,14 @@ Personalities.all = {
 				aggression = 0.4, cooldown = 1.3, patience = 1.8, greet = 1.7, chain = 0.6, feint = 0.6, heavy = 0.5,
 				mistake = 0.6, meet = 0.6, punish = 1.5, walk = 0.85, circle = 0.8, probe = 0.4, bold = 0.45,
 			},
-			plus = { guard = 0.2, ward = 0.3, backstep = 0.1, preferred = 0.6 },
+			plus = { guard = 0.2, ward = 0.3, brace = 0.25, backstep = 0.1, wary = 0.2, preferred = 0.6 },
 		},
 	},
 	-- Looks for the mistake: draws answers with feints and half steps, and takes the opening.
 	Tactical = {
 		calm = {
 			times = { aggression = 0.7, patience = 1.35, greet = 1.2, mistake = 0.4, circle = 1.5, heavy = 1.5 },
-			plus = { feint = 0.2, probe = 0.35, punish = 0.3, meet = 0.15, guard = 0.05, preferred = 0.3 },
+			plus = { feint = 0.2, probe = 0.35, punish = 0.3, meet = 0.15, guard = 0.05, brace = 0.1, roll = 0.1, wary = 0.3, preferred = 0.3 },
 		},
 	},
 	-- Keeps away, comes for an opening or when it has no way out, and runs from pain.
@@ -84,18 +87,18 @@ Personalities.all = {
 				aggression = 0.3, cooldown = 1.5, patience = 2, greet = 2, chain = 0.3, heavy = 0.3, meet = 0.3, probe = 0.5,
 				shaken = 2.5, circle = 1.3, bold = 0.12,
 			},
-			plus = { backstep = 0.3, flinch = 0.5, preferred = 2.8, walk = 0.1, yield = 0.3 },
+			plus = { backstep = 0.3, roll = 0.2, wary = 0.6, flinch = 0.5, preferred = 2.8, walk = 0.1, yield = 0.3 },
 		},
 		hurt = { times = { aggression = 0.6, cooldown = 1.3, shaken = 1.4 }, plus = { backstep = 0.2, preferred = 1.5 } },
 	},
 	-- Every wound makes it care less. It still uses only what its body can do.
 	Berserker = {
 		calm = {
-			times = { aggression = 1.4, cooldown = 0.8, patience = 0.7, greet = 0.6, guard = 0.6, ward = 0.4, backstep = 0.3, flinch = 0.4, feint = 0.6 },
+			times = { aggression = 1.4, cooldown = 0.8, patience = 0.7, greet = 0.6, guard = 0.6, ward = 0.4, brace = 0.5, backstep = 0.3, roll = 0.5, wary = 0.4, flinch = 0.4, feint = 0.6 },
 			plus = { preferred = -0.3 },
 		},
 		hurt = {
-			times = { aggression = 2.5, cooldown = 0.25, patience = 0.25, guard = 0, ward = 0, backstep = 0, flinch = 0, feint = 0, probe = 0, walk = 1.4 },
+			times = { aggression = 2.5, cooldown = 0.25, patience = 0.25, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, flinch = 0, feint = 0, probe = 0, walk = 1.4 },
 			plus = { chain = 0.4, meet = 0.4, punish = 0.4, heavy = 0.15, kick = 0.3, preferred = -0.7 },
 		},
 	},

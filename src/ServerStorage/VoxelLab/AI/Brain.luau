@@ -5,6 +5,7 @@
 -- This module is the order in which one decision is made; what is decided is in the modules it calls.
 
 local Adaptation = require(script.Parent.Adaptation)
+local Approach = require(script.Parent.Approach)
 local Archetypes = require(script.Parent.Archetypes)
 local Body = require(script.Parent.Body)
 local Defence = require(script.Parent.Defence)
@@ -54,6 +55,14 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	local action = self.fighter.machine.action
 	if action then
 		if action.kind == "Guard" then
+			-- straight out of the guard at whoever has just run into it
+			if now < self.counterUntil and self.io.claim(target) then
+				Offence.intend(self, view, true, now)
+				if Offence.strike(self, view, true, now) then
+					self.counterUntil = 0
+					return
+				end
+			end
 			Defence.hold(self, view, now)
 		elseif action.kind == "Attack" then
 			Offence.carryOn(self, view, now)
@@ -64,6 +73,10 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	end
 
 	Offence.chances(self, view, now)
+	if Approach.read(self, view, now) then
+		self.state = "Guard"
+		return
+	end
 	local punishing = now < self.punishUntil
 	local ready = rested(self, target, now)
 	local turn = ready and self.io.claim(target)
@@ -96,6 +109,7 @@ function Brain.react(self: Brain, now: number)
 	Senses.notice(self, now, function(by, seen)
 		Defence.answer(self, by, seen, Body.weapon(self), now)
 	end)
+	Defence.feel(self, now)
 	Defence.raise(self, now)
 end
 

@@ -7,6 +7,8 @@ local Footwork = {}
 
 local FLAT = Mind.FLAT
 local CALM_TURN = 1.6 -- rad/s, with nobody about
+local RUSHED = 6 -- studs/s towards it
+local STALK = 9 -- studs beyond its reach
 
 -- The gap it wants to the target now.
 function Footwork.wanted(self: Mind.Mind, view: Mind.View, turn: boolean, rested: boolean, now: number): number
@@ -57,7 +59,13 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 		self.side = -self.side
 	end
 	local off = view.distance - wanted
-	local radial = direction * math.clamp(off / 1.2, -temper.yield, 1) * temper.walk
+	-- whoever comes running is let come: two bodies running at each other leave no time for anything
+	if off > 0 and -view.seen.velocity:Dot(direction) > RUSHED and view.distance < view.reach + 6 then
+		off = 0
+	end
+	-- it stalks up to somebody and only breaks into a run when it goes for them
+	local pace = if turn or view.distance > view.reach + STALK then temper.walk else temper.walk * 0.6
+	local radial = direction * (if off > 0 then math.min(off / 1.2, 1) * pace else math.max(off / 1.2, -temper.yield) * temper.walk)
 	local strafe = Vector3.new(-direction.Z, 0, direction.X) * self.side * temper.circle * math.clamp(1.6 - math.abs(off) / 1.5, 0, 1)
 	if now < self.retreatUntil then
 		self.state, self.move = "Retreat", -direction * 0.8 + strafe
