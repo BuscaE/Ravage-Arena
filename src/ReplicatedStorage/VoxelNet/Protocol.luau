@@ -8,7 +8,7 @@
 --   World   RemoteEvent            server -> client   one message per payload, first byte = kind
 --   Motion  UnreliableRemoteEvent  server -> client   header 11 B + 28 B per fighter
 --
--- To one client only: welcome, shove, vitals (about 11 B), refused (4 B). To everybody: the rest; an impact is 24 B.
+-- To one client only: welcome, shove, vitals (about 11 B), loadout (6 B), refused (4 B). To everybody: the rest; an impact is 24 B.
 
 local Protocol = {}
 
@@ -56,6 +56,7 @@ Protocol.MAX_LOADOUT = 4
 Protocol.MAX_DESTROYED = 48 -- destroyed cells listed for effects
 Protocol.MAX_MOTION = 35 -- records per packet; keeps it under the 1000-byte unreliable limit
 Protocol.MAX_METERS = 8 -- weapons with a meter in a vitals message
+Protocol.PLACES = 4 -- weapons a fighter can carry
 Protocol.STAMINA = 100 -- the most a vitals message can say
 
 export type IntentKind = "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Pickup" | "Equip" | "Roll"
@@ -106,15 +107,16 @@ export type Impact = {
 }
 -- Your own stamina and meters. rest: seconds until stamina starts to come back. The client goes on from here by itself.
 -- meters: weapon -> 0..1; exactly 1 means that its ultimate is ready.
+export type Loadout = { type: "loadout", places: { [number]: string } } -- place -> weapon, the one in hand included
 export type Vitals = { type: "vitals", stamina: number, rest: number, meters: { [string]: number } }
 -- What you asked for with this sequence number did not happen.
 export type Refused = { type: "refused", seq: number, reason: string }
 export type Grown = { type: "grown", id: number, growth: Growth? } -- nil: back to its own size
-export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown
+export type Message = Welcome | Spawn | Body | ActionChange | StatusChange | Equipped | Removed | Shove | Impact | Vitals | Refused | Grown | Loadout
 
 local INTENTS: { IntentKind } = { "Attack", "Feint", "GuardUp", "GuardDown", "Pickup", "Equip", "Roll" }
 local ACTIONS = { "Attack", "Guard", "Stagger", "Death", "Roll", "Held" }
-local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove", "impact", "vitals", "refused", "grown" }
+local KINDS = { "welcome", "spawn", "body", "action", "status", "equipped", "removed", "shove", "impact", "vitals", "refused", "grown", "loadout" }
 local MAX_STRING = 32
 local MAX_SUPPORTS = 64
 local MAX_MISSING = 32
@@ -537,6 +539,10 @@ function Protocol.encode(message: Message): buffer
 		u16(w, math.round((math.asin(math.clamp(d.Y, -1, 1)) / math.pi + 0.5) * 65535))
 		u8(w, math.round(math.clamp(m.power, 0, 1) * 255))
 		u16(w, m.by or 0); u16(w, m.on or 0); u8(w, m.swing % 256); word(w, m.weapon)
+	elseif m.type == "loadout" then
+		for place = 1, Protocol.PLACES do
+			word(w, m.places[place])
+		end
 	elseif m.type == "vitals" then
 		u16(w, math.round(math.clamp(m.stamina, 0, Protocol.STAMINA) / Protocol.STAMINA * 65535))
 		u8(w, math.round(math.clamp(m.rest, 0, 2.55) * 100))
@@ -645,6 +651,13 @@ function readers.impact(r)
 		direction = Vector3.new(-math.sin(yaw) * flat, math.sin(pitch), -math.cos(yaw) * flat),
 		power = power, by = by, on = on, swing = swing, weapon = rword(r),
 	}
+end
+function readers.loadout(r)
+	local places: { [number]: string } = {}
+	for place = 1, Protocol.PLACES do
+		places[place] = rword(r) :: any -- nil: nothing there
+	end
+	return { type = "loadout", places = places }
 end
 function readers.vitals(r)
 	local stamina = ru16(r) / 65535 * Protocol.STAMINA

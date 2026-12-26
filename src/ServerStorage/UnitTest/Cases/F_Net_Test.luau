@@ -54,6 +54,7 @@ return function(t)
 			{ type = "refused", seq = 3, reason = "some reason nobody listed" },
 			{ type = "grown", id = 7, growth = { startTime = 100.5, weapon = "Hammer", move = "Titan" } },
 			{ type = "grown", id = 7 },
+			{ type = "loadout", places = { "Katana", "Longsword", "Hammer" } }, { type = "loadout", places = {} },
 		}
 	end
 
@@ -411,6 +412,12 @@ return function(t)
 		r:vitals(a); r:vitals(a); r:flush()
 		expect.equal(#log, 1, "once for one step, and to its owner"); expect.equal(log[1].client, "p"); expect.near(log[1].message.stamina, 40, 0.01)
 		table.clear(log)
+		a.loadout = { "Katana", nil, "Hammer" }
+		r:flush(); r:flush()
+		expect.equal(#log, 1, "told once"); expect.equal(log[1].client, "p"); expect.equal(log[1].message.type, "loadout")
+		expect.equal(log[1].message.places[1], "Katana"); expect.equal(log[1].message.places[2], nil); expect.equal(log[1].message.places[3], "Hammer")
+		a.loadout[1] = nil
+		r:flush(); expect.equal(log[2].message.places[1], nil, "dropped"); table.clear(log)
 		r:refused("q", 9, "busy"); expect.equal(#log, 1); expect.equal(log[1].client, "q"); expect.equal(log[1].message.reason, "busy")
 		table.clear(log)
 		a.character.now.action = { id = 517, kind = "Attack", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0.2, duration = 0.7 }

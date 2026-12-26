@@ -1,5 +1,5 @@
 --!strict
--- Client wiring: listen to the server, draw the fight, turn input into intentions. Draws no HUD and decides nothing.
+-- Client wiring: listen to the server, draw the fight, turn input into intentions. Decides nothing.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +17,8 @@ local Kit = require(Core.Kit)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
+local CombatHud = require(script.Parent.CombatHud)
+local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local CombatSound = require(script.Parent.CombatSound)
 local Mover = require(script.Parent.Mover)
 local Pieces = require(script.Parent.Pieces)
@@ -70,6 +72,8 @@ workspace.ChildAdded:Connect(guardAgainst)
 local shown = CombatEffects.new(particles)
 
 local vitals = OwnVitals.new(Vitals)
+local loadout: { [number]: string } = {} -- place -> weapon, as the server last said
+local hud: CombatHud.CombatHud? = nil
 local mover: Mover.Mover
 local feel: CombatFeel.CombatFeel
 local world = ClientWorld.new({
@@ -138,6 +142,12 @@ worldRemote.OnClientEvent:Connect(function(payload: unknown)
 		return
 	elseif message.type == "refused" then
 		vitals:refused(message.seq)
+		if hud and (message.reason == "stamina" or message.reason == "meter") then
+			hud:refuse(message.reason)
+		end
+	elseif message.type == "loadout" then
+		loadout = message.places
+		return
 	end
 	world:receive(message)
 end)
@@ -171,6 +181,12 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	end
 	world:render(now)
 	feel:frame(dt)
+	if hud then
+		hud:frame({
+			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
+			loadout = loadout, weapons = Weapons.all, now = now,
+		}, dt)
+	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
 	if camera then
 		level = camera.CFrame
@@ -216,7 +232,12 @@ end
 
 local function roll()
 	local now = workspace:GetServerTimeNow()
-	if not world:canRoll() or not vitals:affords(Vitals.ROLL, now) then
+	if not world:canRoll() then
+		return
+	elseif not vitals:affords(Vitals.ROLL, now) then
+		if hud then
+			hud:refuse("stamina")
+		end
 		return
 	end
 	local seq, yaw = nextSequence(), mover:rollYaw()
@@ -237,9 +258,6 @@ local function keepGuard()
 	end
 end
 RunService.Heartbeat:Connect(keepGuard)
-
-local place = 1 -- of the loadout, last asked for
-local LOADOUT = 3
 
 local actions = {
 	attack = attack,
@@ -276,8 +294,11 @@ local actions = {
 		attack(move)
 	end,
 	draw = function(wanted: number?)
-		place = wanted or place % LOADOUT + 1
-		send("Equip", place)
+		local own = world.fighters[world.yourId]
+		local place = wanted or HudModel.after(loadout, own and own.state.weapon)
+		if place then
+			send("Equip", place)
+		end
 	end,
 	feint = function()
 		send("Feint", 0)
@@ -293,12 +314,16 @@ local actions = {
 	ultimate = function()
 		local own = world.fighters[world.yourId]
 		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
-		if weapon and weapon.ultimate then
-			attack(weapon.ultimate)
+		if own and weapon and weapon.ultimate then
+			if vitals:meter(own.state.weapon) >= 1 then
+				attack(weapon.ultimate)
+			elseif hud then
+				hud:refuse("meter")
+			end
 		end
 	end,
 }
-CombatInput(actions)
+hud = CombatHud.new(player:WaitForChild("PlayerGui"), CombatInput(actions))
 
 -- Studio only: the server's probe asks what this client has received and is showing, and in automated tests drives a
 -- bot through the same handlers the keys use.

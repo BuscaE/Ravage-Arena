@@ -3,7 +3,11 @@
 -- Reports intentions only; what they do is the server's decision.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local HudModel = require(ReplicatedStorage:WaitForChild("VoxelNet").HudModel)
+
+local BONE, EMBER, NIGHT = Color3.fromRGB(233, 225, 208), Color3.fromRGB(255, 122, 42), Color3.fromRGB(16, 15, 17)
 
 export type Handlers = {
 	attack: (move: string) -> (), -- a name in Protocol.MOVES
@@ -24,9 +28,9 @@ type Definition = {
 
 -- Right mouse and the right stick stay with the camera. Space and ButtonA would jump, which nobody does here: they roll.
 local ACTIONS: { Definition } = {
-	{ name = "Attack1", label = "1", keys = { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }, press = function(h) h.strike("Primary") end },
-	{ name = "Attack2", label = "2", keys = { Enum.KeyCode.Q, Enum.KeyCode.ButtonR1 }, press = function(h) h.strike("Secondary") end },
-	{ name = "Attack3", label = "3", keys = { Enum.KeyCode.E, Enum.KeyCode.ButtonX }, press = function(h) h.strike("Heavy") end },
+	{ name = "Attack1", label = "Strike", keys = { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }, press = function(h) h.strike("Primary") end },
+	{ name = "Attack2", label = "Side", keys = { Enum.KeyCode.Q, Enum.KeyCode.ButtonR1 }, press = function(h) h.strike("Secondary") end },
+	{ name = "Attack3", label = "Heavy", keys = { Enum.KeyCode.E, Enum.KeyCode.ButtonX }, press = function(h) h.strike("Heavy") end },
 	{ name = "Kick", label = "Kick", keys = { Enum.KeyCode.C, Enum.KeyCode.ButtonB }, press = function(h) h.attack("Kick") end },
 	{ name = "Guard", label = "Guard", keys = { Enum.KeyCode.F, Enum.KeyCode.ButtonL2 }, press = function(h) h.guard(true) end, release = function(h) h.guard(false) end },
 	{ name = "Feint", label = "Feint", keys = { Enum.KeyCode.R, Enum.KeyCode.ButtonL1 }, press = function(h) h.feint() end },
@@ -39,36 +43,70 @@ local ACTIONS: { Definition } = {
 	{ name = "Draw3", keys = { Enum.KeyCode.Three, Enum.KeyCode.DPadDown }, press = function(h) h.draw(3) end },
 }
 
-local function touchButtons(bindings: { [string]: InputAction }, parent: Instance): ScreenGui
+type Button = { button: TextButton, edge: UIStroke }
+
+-- Round buttons under the right thumb, the most used ones nearest; where the thumb steers and looks stays free.
+local function touchButtons(bindings: { [string]: InputAction }, parent: Instance): (ScreenGui, { [string]: Button })
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "CombatTouch"
 	gui.ResetOnSpawn = false
-	for i, def in ACTIONS do
-		local label = def.label
-		if not label then
+	local camera = workspace.CurrentCamera
+	local scale = HudModel.touchScale(if camera then camera.ViewportSize else Vector2.new(844, 390))
+	local buttons: { [string]: Button } = {}
+	for _, def in ACTIONS do
+		local place = HudModel.TOUCH[def.name]
+		if not def.label or not place then
 			continue -- keys only
 		end
 		local button = Instance.new("TextButton")
 		button.Name = def.name
-		button.Text = label
-		button.Size = UDim2.fromOffset(64, 64)
-		-- A column block above the jump button.
-		button.AnchorPoint = Vector2.new(1, 1)
-		button.Position = UDim2.new(1, -20 - ((i - 1) % 3) * 72, 1, -180 - ((i - 1) // 3) * 72)
-		button.BackgroundTransparency = 0.4
-		button.TextScaled = true
+		button.Text = def.label
+		button.Font, button.TextSize, button.TextColor3 = Enum.Font.Oswald, math.round(math.max(13, place.size * 0.24) * scale), BONE
+		button.Size = UDim2.fromOffset(place.size * scale, place.size * scale)
+		button.AnchorPoint = Vector2.new(0.5, 0.5)
+		button.Position = UDim2.new(1, -place.x * scale, 1, -place.y * scale)
+		button.BackgroundColor3, button.BackgroundTransparency = NIGHT, 0.45
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(0.5, 0)
+		round.Parent = button
+		local edge = Instance.new("UIStroke")
+		edge.ApplyStrokeMode, edge.Color, edge.Thickness, edge.Transparency = Enum.ApplyStrokeMode.Border, BONE, 1.5, 0.5
+		edge.Parent = button
 		button.Parent = gui
 		local binding = Instance.new("InputBinding")
 		binding.Name = "Touch"
 		binding.UIButton = button
 		binding.Parent = bindings[def.name]
+		buttons[def.name] = { button = button, edge = edge }
 	end
 	gui.Parent = parent
-	return gui
+	return gui, buttons
 end
 
--- Returns the actions by name, so that others can say which key does what on the device in use.
-return function(handlers: Handlers): { [string]: InputAction }
+-- What to press for an action on the device in use; nil where a button on the screen says so itself.
+local function keyOf(def: Definition): string?
+	local device = UserInputService.PreferredInput
+	if device == Enum.PreferredInput.Touch then
+		return nil
+	end
+	local pad = device == Enum.PreferredInput.Gamepad
+	if pad and def.together then
+		return "L3 + R3"
+	end
+	for _, key in def.keys do
+		local onPad = string.find(key.Name, "^Button") ~= nil or string.find(key.Name, "^DPad") ~= nil
+		if onPad == pad then
+			local name = UserInputService:GetStringForKeyCode(key)
+			return (string.gsub(if name ~= "" then name else key.Name, "^Button", ""))
+		end
+	end
+	return nil
+end
+
+export type Controls = { key: (action: string) -> string?, glow: (action: string, amount: number) -> () }
+
+-- Returns what the HUD has to know about the controls.
+return function(handlers: Handlers): Controls
 	local player = Players.LocalPlayer
 	local context = Instance.new("InputContext")
 	context.Name = "Combat"
@@ -105,9 +143,10 @@ return function(handlers: Handlers): { [string]: InputAction }
 	context.Parent = player
 
 	local gui: ScreenGui? = nil
+	local buttons: { [string]: Button } = {}
 	local function refresh()
 		if not gui and UserInputService.PreferredInput == Enum.PreferredInput.Touch then
-			gui = touchButtons(actions, player:WaitForChild("PlayerGui"))
+			gui, buttons = touchButtons(actions, player:WaitForChild("PlayerGui"))
 		end
 		if gui then
 			gui.Enabled = UserInputService.PreferredInput == Enum.PreferredInput.Touch
@@ -115,5 +154,27 @@ return function(handlers: Handlers): { [string]: InputAction }
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
 	refresh()
-	return actions
+	local keys: { [string]: string } = {} -- asked for every frame, changes with the device only
+	local function forget()
+		table.clear(keys)
+	end
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(forget)
+	return {
+		key = function(name: string): string?
+			if not keys[name] then
+				for _, def in ACTIONS do
+					if def.name == name then
+						keys[name] = keyOf(def) or ""
+					end
+				end
+			end
+			return keys[name]
+		end,
+		glow = function(name: string, amount: number)
+			local b = buttons[name]
+			if b then
+				b.edge.Color, b.edge.Transparency, b.edge.Thickness = BONE:Lerp(EMBER, amount), 0.5 - 0.5 * amount, 1.5 + 2 * amount
+			end
+		end,
+	}
 end
