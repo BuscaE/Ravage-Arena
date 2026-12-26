@@ -9,7 +9,7 @@ local Rig = require(script.Parent.Rig)
 -- One thing a fighter is doing. Never mutated: a change (stopped, released) is a clone with the same id.
 export type Action = {
 	id: number,
-	-- Roll: over the shoulder along `yaw`. Held: carried by the fighter `by` (a grab), which moves the body.
+	-- Roll: over the shoulder along `yaw`. Held: nobody starts it any more, see State.held.
 	kind: "Attack" | "Guard" | "Stagger" | "Roll" | "Held" | "Death",
 	weapon: string, move: string?, limb: string, -- Stagger: move names the cause (LimbLost, Knockdown, Parried, ...)
 	pitch: number, -- aim, radians, positive = up
