@@ -174,7 +174,7 @@ return function(t)
 			local best = -1
 			for i = 1, 4 do best = math.max(best, facing(i)) end
 			local one, three = Gates.pick(frames, { eye }, 1), Gates.pick(frames, { eye }, 3)
-			expect.equal(#one, 1); expect.near(facing(one[1]), best, 1e-6); expect.truthy(facing(one[1]) > 0.5, `in view from {x} {z} {turn}`)
+			expect.equal(#one, 1); expect.near(facing(one[1]), best, 1e-6); expect.truthy(facing(one[1]) > 0.15, `beside them from {x} {z} {turn}`) -- who looks at the wall between two gates has both at 80 degrees
 			expect.equal(#three, 3); expect.equal(three[1], one[1])
 			for _, i in Gates.pick(frames, { eye }, 2) do expect.truthy(facing(i) > -0.51, `{i} is behind them`) end
 		end end end
@@ -182,7 +182,8 @@ return function(t)
 		local a, b = CFrame.new(), CFrame.Angles(0, math.pi / 2, 0)
 		local both = Gates.pick(frames, { a, b }, 1)[1]
 		expect.truthy(frames[both].Position:Dot(a.LookVector) > 1 or frames[both].Position:Dot(b.LookVector) > 1)
-		expect.truthy(Gates.pick(frames, { CFrame.new(0, 0, -40) }, 1)[1] ~= 3, "not in their face")
+		expect.equal(Gates.pick(frames, { CFrame.new(0, 0, -40) * CFrame.Angles(0, math.pi / 4, 0) }, 1)[1], 4, "not in their face")
+		expect.equal(Gates.pick(frames, { CFrame.new(0, 0, -40) }, 1)[1], 3, "but rather there than behind them: the chamber gives 7 studs more and the call 3 s")
 		expect.equal(Gates.many(1, 0, 5), 1); expect.equal(Gates.many(2, 0, 5), 2); expect.equal(Gates.many(3, 0, 2), 2); expect.equal(Gates.many(1, 1, 5), 3); expect.equal(Gates.many(3, 0, 1), 1)
 
 		local log, told = {}, nil
