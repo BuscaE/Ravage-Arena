@@ -88,7 +88,7 @@ end
 function Body.fetch(self: Mind.Mind, at: Vector3, now: number)
 	local c = self.fighter.character
 	local to = (at - c.now.frame.Position) * Mind.FLAT
-	self.state = "Disarmed"
+	self.state, self.goal = "Disarmed", at
 	self.face = if to.Magnitude > 0.1 then to.Unit else self.face
 	if (at - c.now.frame.Position).Magnitude <= Config.PickupReach - 1 then
 		self.move = Vector3.zero
