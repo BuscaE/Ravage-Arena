@@ -1,0 +1,112 @@
+--!strict
+-- What one opponent has on its mind: the state every other AI module reads and writes, and nothing that decides. The
+-- modules share it so that each can stay a list of plain functions: Senses, Targeting, Body, Defence, Offence, Footwork,
+-- Watch; Brain puts them in order.
+
+local Adaptation = require(script.Parent.Adaptation)
+local Archetypes = require(script.Parent.Archetypes)
+local Perception = require(script.Parent.Perception)
+local Personalities = require(script.Parent.Personalities)
+
+export type State = "Idle" | "Alert" | "Approach" | "Circle" | "Attack" | "Guard" | "Punish" | "Retreat" | "Disarmed" | "Recover" | "Dead"
+export type Io = {
+	request: (intent: any) -> (boolean, string?),
+	visible: (from: Vector3, to: Vector3) -> boolean,
+	ready: (weapon: string, move: string) -> boolean, -- is its own move off cooldown
+	claim: (target: any) -> boolean, -- may it go for this one now, or do others have the turn
+	release: () -> (),
+	crowded: (target: any) -> boolean, -- others are on the same target: nobody strikes from behind it then
+	targets: () -> { any },
+	allies: () -> { any },
+	drops: () -> { any },
+}
+export type Swing = { id: number, target: any, flinch: number, plan: { string }, step: number, asked: number, pitch: number, yaw: number, stopped: boolean, feintAt: number?, met: Adaptation.Answer }
+export type Mind = {
+	fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io,
+	personality: string, temper: Personalities.Temper, hurt: number, -- how it chooses now, and the wounds that was drawn up for
+	memory: Adaptation.Memory?, -- nil: it does not learn
+	state: State,
+	-- senses
+	tracks: { [any]: Perception.Track }, target: any?,
+	reaction: number, reactionAt: number,
+	noticed: { { by: any, seen: Perception.Seen, due: number } }, -- swings seen starting, understood when due
+	judged: { [any]: string }, opened: { [any]: string }, -- fighter -> the last swing and opening weighed
+	limbs: { [any]: number }, met: { [any]: boolean }, -- fighter -> the arms and legs it was last seen with; who has been sized up
+	flinchAt: number, attacker: any?, attackerUntil: number,
+	-- body
+	heading: Vector3, face: Vector3?, move: Vector3, -- where it looks, wants to look, and walks (0..1 of full speed)
+	drawAt: number, pickupAt: number,
+	-- attack
+	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, punishUntil: number, respiteUntil: number, breathUntil: number,
+	sloppy: number, -- extra studs the next attack is started from
+	intent: Archetypes.Strike?, intentUntil: number, meetAt: number, daring: boolean, -- has made up its mind to go in
+	-- defence
+	guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number,
+	-- ground
+	side: number, sideAt: number, retreatUntil: number, probeAt: number, probeUntil: number,
+	-- nobody about
+	post: Vector3, idle: boolean, waitUntil: number, looks: number, spot: Vector3?, lastAt: Vector3?,
+}
+-- One target as it appears at one decision.
+export type View = {
+	target: any, seen: Perception.Seen,
+	here: Vector3, direction: Vector3, distance: number, -- to where it probably is by now
+	mark: Vector3, -- direction to where it will be when a blow arrives
+	weapon: string?, reach: number, kickReach: number,
+	hopping: boolean, whole: number, -- own legs; the limbs the target shows
+	hip: number, shoulder: number,
+}
+
+local Mind = {}
+
+Mind.FLAT = Vector3.new(1, 0, 1)
+
+function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io: Io, personality: string?, learns: Adaptation.Options?): Mind
+	local flinch = fighter.character.now.flinch
+	local character = personality or archetype.personality
+	return {
+		fighter = fighter, archetype = archetype, rng = rng, io = io,
+		personality = character, temper = Personalities.temper(archetype.temper, character, 0), hurt = 0,
+		memory = if learns then Adaptation.new(learns) else nil,
+		state = "Idle", tracks = {}, target = nil,
+		reaction = Mind.draw(rng, archetype.reaction), reactionAt = 0,
+		noticed = {}, judged = {}, opened = {}, limbs = {}, met = {},
+		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0,
+		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero, drawAt = 0, pickupAt = 0,
+		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0,
+		sloppy = 0, intent = nil, intentUntil = 0, meetAt = 0, daring = false,
+		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,
+		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0, retreatUntil = 0, probeAt = 0, probeUntil = 0,
+		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil,
+	}
+end
+
+function Mind.draw(rng: Random, range: Personalities.Range): number
+	return rng:NextNumber(range[1], range[2])
+end
+
+function Mind.turned(v: Vector3, degrees: number): Vector3
+	return CFrame.Angles(0, math.rad(degrees), 0) * v
+end
+
+-- Lets go of everything held about fighters who are dead or gone, so that their bodies can be collected.
+function Mind.forget(self: Mind, living: { [any]: boolean })
+	for _, map in { self.tracks, self.met, self.judged, self.opened, self.limbs } :: { { [any]: any } } do
+		for fighter in map do
+			if not living[fighter] then
+				map[fighter] = nil
+			end
+		end
+	end
+	if self.memory then
+		Adaptation.forget(self.memory, living)
+	end
+	if self.attacker and not living[self.attacker] then
+		self.attacker = nil
+	end
+	if self.target and not living[self.target] then
+		self.target = nil
+	end
+end
+
+return Mind
