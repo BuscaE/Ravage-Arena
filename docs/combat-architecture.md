@@ -105,11 +105,16 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 4. Every active swing yields its segments. Clash, guard and wall events for the whole step are sorted by time and accepted
    only if both swings are still running at that moment. A stopped swing's path is truncated there.
 5. Truncated paths are swept against every structure. Nothing has been damaged yet, so list order cannot matter.
-6. Swings that finished or were stopped are committed together: one mutation batch, one connectivity pass, one status
-   evaluation per struck structure.
+6. Swings that finished or were stopped, and of running ones what they have left behind, are committed together: one
+   mutation batch, one connectivity pass, one status evaluation per struck structure. Before that it is decided which blows
+   are broken by a wound (see Decisions).
 7. A fighter who lost the weapon limb or died has its running swing ended and committed the same way (step 6 again,
    each swing at most once).
 8. Shoves, staggers, drops, deaths; then events are reported to the network layer.
+
+Ultimates (`Ultimates.luau`) take part in the same step. A wave is an attack without a hand: it is swept like a blade, meets no
+weapon, and ends at its third body, at its range or at anything solid. A dash is a swing whose blade goes with the body. A
+grown weapon is tested against each body as a capsule and destroys a bounded ball of its voxels. All three go past guards.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
@@ -185,7 +190,8 @@ Taken by the lead where the specification left room; none was confirmed by the u
 |---|---|
 | Who aims the guard? | The server, in line and height; the player only times it |
 | What beats a guard? | A kick, a second attacker, coming from the side or behind |
-| Does a flesh hit interrupt the victim? | Only by consequence: losing the hand, dying, or a profile with stagger (kick) |
+| Does a flesh hit interrupt the victim? | Its blow, yes: a wound of 0.25 cubic studs breaks a windup or a swing for 0.25 s, unless that blow touched the other within 20 ms. Divided by weight, so a giant strikes on. It ends no guard and no walk. Else only by consequence: losing the hand, dying, or a profile with stagger (kick) |
+| When have two blades met? | When their flanks pass within 0.4 studs, for two who face each other and have not touched each other yet; else only when they touch |
 | Kick with one leg? | Yes, a hop kick. The survival contract says kick is available while alive |
 | One-handed sword after losing the right arm? | It drops; it can be picked up with the other hand |
 | Do windup or recovery blades clash? | No, only active swings and guards |

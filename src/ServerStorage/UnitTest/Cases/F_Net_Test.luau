@@ -427,7 +427,7 @@ return function(t)
 		r:impact({ kind = "Flesh", swing = 516, point = Vector3.zero, direction = Vector3.xAxis, power = 0.5, by = 1, weapon = "Sword" })
 		expect.equal(log[3].message.swing, 516 % 256, "or the one the arena names")
 		r:flush(); table.clear(log)
-		b.growth = { weapon = "Hammer", move = "Titan", since = 5 }
+		b.growth = { weapon = "Hammer", move = "Titan", since = 5, t = 0 }
 		r:flush(); r:flush()
 		expect.equal(types("p"), "grown")
 		r:ready("late")
