@@ -18,6 +18,26 @@ Blows.STONE = {
 	impact = { window = 0.05, core = 1.7, reach = 2.8, cost = 420, most = 8, limit = 10 },
 } :: Profile
 
+-- What weighs tons and does not stop: plates do not help, and nothing is left.
+Blows.WEIGHT = { id = "Weight", kind = "Cut", damage = 255, minSpeed = 2, mass = 80, impulse = 0.2, stagger = 0.8, shove = 0 } :: Profile
+-- A blow that breaks what it meets first and throws the rest.
+Blows.RAM = {
+	id = "Ram", kind = "Blunt", damage = 100, minSpeed = 6, mass = 30, impulse = 0.7, stagger = 0.9, shove = 42,
+	impact = { window = 0.05, core = 0.35, reach = 0.8, cost = 160, most = 2, limit = 3 },
+} :: Profile
+
+-- Does somebody of that weight (Kit.weight) or more stand on it?
+function Blows.laden(trap: Trap.Trap, io: Trap.Io, weight: number): boolean
+	local area = trap:areas()[1]
+	for _, body in io.bodies do
+		local kit = body.character.kit
+		if (kit.weight or 1) >= weight and (Trap.gap(area, body.character.now.frame.Position)) < (kit.radius or 1) then
+			return true
+		end
+	end
+	return false
+end
+
 -- Sends a solid thing the way its parts are drawn (HazardMotion), from now until its Activation ends. boxes: as it stands at rest, seen
 -- from its place; turn: which way it goes, if it can go several. Once in a round.
 function Blows.send(trap: Trap.Trap, io: Trap.Io, profile: Profile, boxes: { Weapons.Box }, move: HazardMotion.Move, turn: CFrame?)

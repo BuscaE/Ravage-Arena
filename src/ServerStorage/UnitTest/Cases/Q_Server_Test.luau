@@ -44,6 +44,8 @@ return function(t)
 					local m = table.remove(c.queue, 1)
 					if m.remote == "Motion" then
 						c.world:motion(assert(Protocol.decodeMotion(m.payload), "motion decodes"), G.now())
+					elseif m.remote == "Session" then
+						c.refused = m.payload
 					else
 						local message = assert(Protocol.decode(m.payload), "message decodes")
 						if message.type ~= "vitals" and message.type ~= "refused" and message.type ~= "shove" then c.world:receive(message) end
@@ -253,6 +255,36 @@ return function(t)
 			P.leave(all[1]); P.run(1); expect.equal(P.phase(), "Fight"); P.leave(all[3])
 			expect.truthy(P.run(6, function() return P.state().stage == "Results" end)); expect.equal(P.state().results.winner, b.player.UserId); expect.equal(P.state().results.why, "Left")
 			return string.format("%.0f studs apart", near)
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
+	t.test("server: with a menu nothing begins by itself; what clients ask over the remote is done or refused, and nonsense is neither", function()
+		local P = play("Menu")
+		local ok, why = pcall(function()
+			local G, a, b = P.game, P.join("a"), P.join("b")
+			local function ask(c, payload) c.refused = nil; G.fire("Session", c.player, payload); P.run(0.2) end
+			P.run(5); expect.equal(P.state().stage, "Hall"); expect.truthy(body(a) and body(b), "they walk about in the hall"); expect.equal(G.binding:fighterOf(a.player).safe, true)
+			for _, odd in { false, 5, "open", {}, { kind = 7 }, { kind = "open", mode = {} }, { kind = "stop" }, { kind = "open", mode = string.rep("x", 99) } } do ask(a, odd); expect.equal(a.refused, nil) end
+			P.run(3); ask(a, { kind = "open", mode = "Nothing" }); expect.equal(a.refused.why, "unknown"); expect.equal(a.refused.refused, "open")
+			ask(a, { kind = "open", mode = "Endless", difficulty = "Hard", open = true }); expect.equal(a.refused, nil); expect.equal(P.state().stage, "Gather"); expect.truthy(body(a), "still in the hall")
+			ask(b, { kind = "open", mode = "Duel" }); expect.equal(b.refused.why, "running"); ask(b, { kind = "join" }); expect.equal(P.role(b), "In")
+			ask(b, { kind = "start" }); expect.equal(b.refused.why, "host"); ask(b, { kind = "change", difficulty = "Easy" }); expect.equal(P.state().match.difficulty, "Hard")
+			-- one who asks a thousand times is heard no more often than anybody, and harms nobody
+			for _ = 1, 1000 do G.fire("Session", b.player, { kind = "ready", yes = true }) end
+			b.refused = nil; G.fire("Session", b.player, { kind = "start" }); P.run(0.2); expect.equal(b.refused, nil, "not heard"); P.run(3)
+			ask(a, { kind = "start" }); expect.equal(P.state().stage, "Loading"); P.run(0.3); expect.equal(body(a), nil)
+			expect.truthy(P.run(5, function() return P.phase() == "Breath" and body(a) ~= nil and body(b) ~= nil end)); local fighter = G.binding:fighterOf(a.player)
+			expect.equal(fighter.side, "Players"); expect.equal(fighter.safe, false)
+			-- a client throws its capsule out of the world: the same body gets another one
+			G.probe("cut", fighter.id, "LeftForearm"); P.run(0.5); local left = fighter.character.structure.grid.count
+			a.player.Character:FindFirstChild("HumanoidRootPart"):Destroy(); P.run(6)
+			expect.equal(G.binding:fighterOf(a.player), fighter); expect.equal(fighter.character.structure.grid.count, left); expect.truthy(a.player.Character:FindFirstChild("HumanoidRootPart"), "a new capsule")
+			ask(a, { kind = "leave" }); expect.equal(P.role(a), "Hall"); expect.equal(body(a), nil, "watches"); expect.equal(P.state().stage, "Match")
+			ask(b, { kind = "leave" }); expect.truthy(P.run(8, function() return P.state().stage == "Hall" and body(a) ~= nil and body(b) ~= nil end), "back in the hall")
+			return nil
 		end)
 		P.stop()
 		if not ok then error(why, 0) end

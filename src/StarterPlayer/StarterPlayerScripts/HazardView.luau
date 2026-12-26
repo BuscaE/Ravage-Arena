@@ -49,10 +49,39 @@ local EVENTS: { [string]: { [string]: Event } } = {
 		Activation = { voices = { { name = "clash", volume = 0.9, speed = 0.42 }, { name = "crush", volume = 0.6, speed = 0.5 } }, dust = { places = 3, count = 6, high = 0.3 } },
 		Cooldown = { voices = { { name = "clash", volume = 0.7, speed = 0.5 }, { name = "step", volume = 0.6, speed = 0.6 } } },
 	},
+	Press = {
+		Warning = { voices = { { name = "clash", volume = 0.45, speed = 0.45 } } },
+		Strike = {
+			voices = { { name = "quake", volume = 0.9, speed = 1.2 }, { name = "clash", volume = 0.9, speed = 0.4 }, { name = "crush", volume = 0.8, speed = 0.6 } },
+			dust = { places = 4, count = 6, high = 0.4 }, ring = 1.2,
+		},
+		Deactivation = { voices = { { name = "clash", volume = 0.4, speed = 0.5 } } },
+	},
+	Crusher = {
+		Warning = { voices = { { name = "clash", volume = 0.5, speed = 0.42 } } },
+		Activation = { voices = { { name = "clash", volume = 1, speed = 0.5 }, { name = "quake", volume = 0.6, speed = 1.5 } }, dust = { places = 3, count = 8, high = 0.4 } },
+		Deactivation = { voices = { { name = "clash", volume = 0.4, speed = 0.5 } } },
+	},
+	Bulkhead = {
+		Warning = { voices = { { name = "clash", volume = 0.5, speed = 0.45 } } },
+		Active = { voices = { { name = "clash", volume = 1, speed = 0.4 }, { name = "quake", volume = 0.7, speed = 1.3 } }, dust = { places = 1, count = 18, high = 0.3 } },
+		Deactivation = { voices = { { name = "clash", volume = 0.5, speed = 0.5 } } },
+	},
+	Steam = { Warning = { voices = { { name = "swing", volume = 0.4, speed = 1.6 } } }, Active = { voices = { { name = "swing", volume = 0.9, speed = 0.7 } } } },
 	RingGate = {
 		Warning = { voices = { { name = "clash", volume = 0.4, speed = 0.5 } } },
 		Activation = { voices = { { name = "clash", volume = 0.9, speed = 0.55 }, { name = "draw", volume = 0.8, speed = 0.6 } }, dust = { places = 1, count = 14, high = 0.3 } },
 		Deactivation = { voices = { { name = "clash", volume = 0.5, speed = 0.45 } } },
+	},
+}
+-- What streams out of a danger as long as it is in a state: every so many seconds so many grains from a point of the piece, along
+-- its -Z (or upwards), with a voice each time that many have come.
+type Stream = { every: number, count: number, point: string, up: boolean?, color: Color3, voice: Voice?, each: number }
+local WHITE = Color3.fromRGB(232, 236, 238)
+local STREAMS: { [string]: { [string]: Stream } } = {
+	Steam = {
+		Warning = { every = 0.16, count = 2, point = "Nozzle", color = WHITE, voice = { name = "swing", volume = 0.25, speed = 1.9 }, each = 2 },
+		Active = { every = 0.05, count = 5, point = "Nozzle", color = WHITE, voice = { name = "swing", volume = 0.6, speed = 0.8 }, each = 6 },
 	},
 }
 -- Groups that are there only at times.
@@ -76,6 +105,7 @@ type Danger = {
 	share: number, heading: number, sunk: number, -- as drawn
 	last: { state: HazardMotion.State, struck: boolean, ticks: number, strength: number }?,
 	glow: number, fill: number,
+	next: number, puffs: number, -- of what streams out of it: when, and how many so far
 }
 type Find = (tag: string) -> { any }
 type Fields = { effects: any?, sound: any?, find: Find, looked: number, models: { any }, known: { [any]: Danger } }
@@ -105,7 +135,7 @@ local function meet(model: any): Danger?
 	end
 	local danger: Danger = {
 		kind = kind :: any, size = size, times = times :: any, origin = origin.CFrame, groups = {}, count = -1,
-		share = 0, heading = 0, sunk = 0, last = nil, glow = -1, fill = -1,
+		share = 0, heading = 0, sunk = 0, last = nil, glow = -1, fill = -1, next = 0, puffs = 0,
 	}
 	return danger
 end
@@ -173,6 +203,22 @@ local function happen(self: HazardView, danger: Danger, what: string)
 	end
 	if self.effects and event.ring then
 		self.effects:ring(at.Position + Vector3.yAxis * 0.3, event.ring * math.max(area.size.X, area.size.Z) / 2, true)
+	end
+end
+
+local function stream(self: HazardView, danger: Danger, model: any, state: HazardMotion.State, now: number)
+	local s = STREAMS[danger.kind] and STREAMS[danger.kind][state]
+	if not s or now < danger.next then
+		return
+	end
+	danger.next, danger.puffs = now + s.every, danger.puffs + 1
+	local point = model.PrimaryPart:FindFirstChild(s.point)
+	local at = if point then danger.origin * point.CFrame else danger.origin
+	if self.effects then
+		self.effects:burst("dust", at.Position, if s.up then Vector3.yAxis else danger.origin.LookVector, s.count, s.color)
+	end
+	if self.sound and s.voice and danger.puffs % s.each == 0 then
+		self.sound:play(s.voice.name, at.Position, s.voice.volume, s.voice.speed)
 	end
 end
 
@@ -255,6 +301,8 @@ local function show(self: HazardView, model: any, now: number, still: boolean)
 	})
 	local fill, glow = HazardMotion.sign(kind, times, seconds)
 	light(danger, model, fill, if still and glow > 0 then 1 else glow)
+
+	stream(self, danger, model, state, now)
 
 	local last = danger.last
 	danger.last = { state = state, struck = struck, ticks = ticks, strength = strength }

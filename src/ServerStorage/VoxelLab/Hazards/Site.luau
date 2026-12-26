@@ -7,11 +7,14 @@ local ArenaSign = require(game:GetService("ReplicatedStorage").VoxelNet.ArenaSig
 local Trap = require(script.Parent.Trap)
 local ArenaPiece = require(script.Parent.Parent.ArenaPiece)
 
-export type Site = { model: Model, sign: Model?, solids: { Part }, shut: string }
+-- waits: it cannot be solid yet, because somebody stands in it (write).
+export type Site = { model: Model, sign: Model?, solids: { Part }, shut: string, waits: boolean }
 
 local Site = {}
 
+local INSIDE = 0.3 -- studs from the edge at which somebody's middle is still in it
 local COVER, HIGH = "ArenaCover", 5 -- what the camera looks through where it hides the fight (VoxelNet/Veil), and from how many studs on
+local STEP = 1.5 -- studs that feet step up: what is lower is in nobody's way
 local DEEP = 0.5 -- studs that a solid thing reaches into the ground, so that no ray slips between the two
 
 local function sign(trap: Trap.Trap, parent: Model): Model
@@ -23,12 +26,30 @@ local function sign(trap: Trap.Trap, parent: Model): Model
 	return model
 end
 
--- Plain boxes stand for it, to feet, blades and rays.
-local function harden(site: Site, trap: Trap.Trap)
+-- Does somebody stand where this would be solid?
+local function taken(trap: Trap.Trap, area: HazardMotion.Area, bodies: { any }): boolean
+	local there = { at = trap.at * area.at, size = area.size }
+	for _, body in bodies do
+		local at = body.character.now.frame.Position
+		local up = there.at:PointToObjectSpace(at).Y
+		if up > -STEP and up < area.size.Y - STEP and (Trap.gap(there, at)) < INSIDE then
+			return true
+		end
+	end
+	return false
+end
+
+-- Plain boxes stand for it, to feet, blades and rays. A wall comes only where nobody is inside of it.
+local function harden(site: Site, trap: Trap.Trap, bodies: { any })
 	local solid = trap.kind.solid
-	local areas = if solid then solid(trap) else {}
-	local shut = {}
-	for _, area in areas do
+	local areas, shut = {}, {}
+	site.waits = false
+	for _, area in if solid then solid(trap) else {} do
+		if area.size.Y > STEP and #site.solids == 0 and taken(trap, area, bodies) then
+			site.waits = true
+			continue
+		end
+		table.insert(areas, area)
 		table.insert(shut, `{area.at.Position} {area.size}`)
 	end
 	local now = table.concat(shut, " ")
@@ -57,8 +78,8 @@ local function harden(site: Site, trap: Trap.Trap)
 	end
 end
 
--- Writes down where it is in its life. Call after every change.
-function Site.write(site: Site, trap: Trap.Trap)
+-- Writes down where it is in its life. Call after every change, and as long as it waits. bodies: all that live.
+function Site.write(site: Site, trap: Trap.Trap, bodies: { any })
 	local model = site.model
 	if trap.when == "Struck" then -- only now it is known where
 		if trap.began and not trap.gone and not site.sign then
@@ -72,15 +93,15 @@ function Site.write(site: Site, trap: Trap.Trap)
 	model:SetAttribute("Strength", trap.strength)
 	model:SetAttribute("Gone", if trap.gone then trap.since else nil)
 	model:SetAttribute("Since", trap.began)
-	harden(site, trap)
+	harden(site, trap, bodies)
 end
 
 -- own: its model, if it stands there already (an obstacle that belongs to a trap); from now on it is this trap's.
 function Site.build(trap: Trap.Trap, parent: Instance, own: Model?): Site
 	local model = own or ArenaPiece.build(trap.kind.name, trap.at)
 	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.CanCollide, d.CanQuery = false, false
+		if d:IsA("BasePart") and (own or d.Parent ~= model) then
+			d.CanCollide, d.CanQuery = false, false -- what moves; posts and frames stay as solid as they are
 		end
 	end
 	model:SetAttribute("Id", trap.id)
@@ -89,8 +110,8 @@ function Site.build(trap: Trap.Trap, parent: Instance, own: Model?): Site
 	for state, seconds in trap.times :: any do
 		model:SetAttribute(state, seconds)
 	end
-	local site: Site = { model = model, sign = if trap.when == "Struck" then nil else sign(trap, model), solids = {}, shut = "" }
-	Site.write(site, trap)
+	local site: Site = { model = model, sign = if trap.when == "Struck" then nil else sign(trap, model), solids = {}, shut = "", waits = false }
+	Site.write(site, trap, {})
 	model:AddTag(HazardMotion.TAG)
 	if not own then
 		model.Parent = parent
