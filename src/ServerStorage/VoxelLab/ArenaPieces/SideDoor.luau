@@ -35,6 +35,5 @@ return {
 		{ name = "Buttress", shape = "Block", size = { 3.4, 14.4, 2.4 }, cf = { 10, 7.2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 212, 186, 146 }, material = "SmoothPlastic", solid = true },
 		{ name = "ButtressFoot", shape = "Block", size = { 4.4, 2.8, 3.2 }, cf = { 10, 1.4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 142, 118, 92 }, material = "SmoothPlastic", solid = true },
 		{ name = "ButtressTop", shape = "Wedge", size = { 3.4, 2.2, 2.4 }, cf = { 10, 15.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 212, 186, 146 }, material = "SmoothPlastic" },
-		{ name = "Clamp", shape = "Block", size = { 3.8, 1, 2.8 }, cf = { 10, 12.1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 66, 72, 88 }, material = "Metal" },
 	},
 }

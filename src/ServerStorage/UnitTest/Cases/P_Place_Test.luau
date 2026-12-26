@@ -160,9 +160,14 @@ return function(t)
 				local has = {}
 				for _, v in { at.Position, at.RightVector, at.UpVector, size } do for _, axis in { "X", "Y", "Z" } do table.insert(has, v[axis]) end end
 				local best, least = nil, math.huge
+				local thin = math.min(size.X, size.Y, size.Z)
+				local paint = thin > 0 and thin < 0.3 -- its height alone may differ: it was laid lower, under the plates of the traps (P_Sign_Test)
 				for i, row in wanted[name] or {} do
 					local off = 0
-					for k = 1, 12 do off = math.max(off, math.abs(row[k] - has[k])) end
+					for k = 1, 12 do
+						local d = math.abs(row[k] - has[k])
+						off = math.max(off, if k == 2 and paint then math.max(0, d - 0.05) else d)
+					end
 					if off < least then best, least = i, off end
 				end
 				if least > 2e-3 then error(`{name} at {at.Position} stood nowhere near, {least} off`, 0) end
