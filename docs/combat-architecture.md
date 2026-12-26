@@ -212,6 +212,17 @@ another line stays up on the way and cannot parry again. An attacker with latenc
 - A kick (any profile marked `unblockable`) goes past a raised guard, and the stagger ends the guard: the answer to somebody
   who only guards. It still meets a live swing.
 
+### Sides, and who answers for a death
+Whoever runs a match sets two fields of a fighter, between any two steps: `side` (two of one side cannot harm each other; nil:
+everybody can) and `safe` (no fighter can harm it: just back, countdown, hall). One rule reads them, `CombatState.spares(by, on)`, on
+the server and on every screen. For a blow that is spared nobody stands there: no contact, no stop, no `Evaded`, no place among
+a wave's targets, no giant's blow, no quake, no guard, no parry; two swings pass each other only if both are spared. Hazards ask neither.
+
+`Arena.culprit(fighter)` is whoever struck, shoved or parried that body in the last 3 s and is still there; `Listener.died` tells it.
+
+A quake throws everybody on the ground within its radius, except who is in the air or has rolled: from `evadeFrom` of a roll until
+0.35 s after it. Such blows are announced for about a second, so the roll that answers them is over when they land.
+
 ## Decisions
 Taken by the lead where the specification left room; none was confirmed by the user. Each can be changed on its own.
 | question | decision |

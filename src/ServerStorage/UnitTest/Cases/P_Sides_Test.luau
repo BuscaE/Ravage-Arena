@@ -6,6 +6,7 @@ return function(t)
 	local Lab = game:GetService("ServerStorage").VoxelLab
 	local Weapons = require(Core.Weapons)
 	local Locomotion = require(Core.Locomotion)
+	local CombatState = require(Core.CombatState)
 	local Arena = require(Lab.Arena)
 	local expect = t.expect
 
@@ -174,13 +175,13 @@ return function(t)
 		local s = stage("Longsword", TEAM, { { 0, -3, nil, OTHERS[1] } })
 		local a, b = s.f[1], s.f[2]
 		s.ask(1, "Attack", "Slash"); s.run(1)
-		expect.truthy(not s.felt(b)); expect.truthy(Arena.spares(a, b) and Arena.spares(b, a)); expect.truthy(not Arena.spares(a, a))
+		expect.truthy(not s.felt(b)); expect.truthy(CombatState.spares(a, b) and CombatState.spares(b, a)); expect.truthy(not CombatState.spares(a, a))
 		a.side, b.side, b.safe = nil, nil, true -- Free For All, and just back
-		expect.truthy(Arena.spares(a, b) and not Arena.spares(b, a), "safe is one way")
+		expect.truthy(CombatState.spares(a, b) and not CombatState.spares(b, a), "safe is one way")
 		s.ask(1, "Attack", "Slash"); s.run(1)
 		expect.truthy(not s.felt(b))
 		b.safe = nil
-		expect.truthy(not Arena.spares(a, b), "two without a side are no friends")
+		expect.truthy(not CombatState.spares(a, b), "two without a side are no friends")
 		s.ask(1, "Attack", "Slash"); s.run(1)
 		expect.truthy((s.lost[b] or 0) > 0, "now it cuts")
 		s.done()
