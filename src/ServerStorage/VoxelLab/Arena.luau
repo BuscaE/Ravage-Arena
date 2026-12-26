@@ -917,7 +917,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					end
 				end
 				local damaged = listener.damaged
-				local striker = owners[r.attacks[1]]
+				local striker: Fighter? = nil -- the first with a hand: a danger that harms in the same step comes before them
+				for _, id in r.attacks do
+					striker = striker or owners[id]
+				end
 				blame(self, victim, striker)
 				local danger, first = dangers[r.attacks[1]], attacks[r.attacks[1]]
 				local by = striker or (if danger then self:culprit(victim) or danger.by else nil)

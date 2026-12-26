@@ -211,6 +211,20 @@ return function(t)
 		s.done()
 	end)
 
+	t.test("culprit: a blow counts even if a danger harms the same body in the same step", function()
+		local s = stage("Longsword", nil, { { 0, -2.4 } })
+		local pebble = { id = "Pebble", kind = "Cut", damage = 130, minSpeed = 0, mass = 1, impulse = 0, stagger = 0, shove = 0, maxCells = 1 }
+		s.ask(1, "Attack", "Kick")
+		s.run(0.8, function() -- one that lasts a step, in every step, going up through a foot
+			s.arena:strike({ what = "Pebble", profile = pebble, time = DT, boxes = { { size = Vector3.one * 0.4, offset = CFrame.identity } }, at = function(t)
+				return CFrame.new(0.45, 0.1 + 6 * t, -2.4)
+			end })
+		end)
+		expect.truthy((s.lost[s.f[2]] or 0) > 3, "the danger harms"); expect.truthy(s.count("Crush") > 0, "the kick lands")
+		expect.equal(s.arena:culprit(s.f[2]), s.f[1])
+		s.done()
+	end)
+
 	t.test("culprit: a death is told after the blow, and with whose it is", function()
 		local s = stage("Cleaver", nil, { { 0, -4 } })
 		s.ask(1, "Attack", "Reap"); s.run(1.5)
