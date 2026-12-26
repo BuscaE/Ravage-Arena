@@ -58,7 +58,7 @@ export type Move = {
 	next: { string },
 	arc: Arc,
 	profile: DamageProfile,
-	lunge: number?, -- studs the attacker steps forward, from late windup to the end of the active window
+	lunge: number?, -- studs the attacker steps forward (< 0: back), from late windup to the end of the active window
 	ease: number?, -- above 1 the blade starts the active window slower and ends it faster (Weapons.progress)
 	windup: number?, -- radians the blade is drawn back beyond arc.from during the windup; back at arc.from when active starts
 	follow: number?, -- radians it carries on past arc.to in recovery, unless the swing was stopped
@@ -538,13 +538,15 @@ Weapons.all.TwinBlades = {
 }
 Weapons.all.TwinBlades.moves.RightCut.limb = "RightArm"
 Weapons.all.TwinBlades.moves.LeftCut.limb = "LeftArm"
--- Long, and only its head cuts: whoever is inside its reach is safe from it. The shaft still blocks.
+-- Long, and only its head cuts: whoever is inside its reach is safe from it. The shaft still blocks. The head is one stud long,
+-- so the feet decide where it cuts: the Sweep gives ground and kills whoever stands 4.8 to 5.4 studs away, where its
+-- wielder wants them; the Thrust comes a little forward and pierces up to 6.5.
 Weapons.all.Spear = {
 	id = "Spear", version = 1, hands = 1, limbs = ARMS, bend = 0.15,
 	boxes = { SPEAR_HEAD[1], SPEAR_HEAD[2], SPEAR_SHAFT },
 	moves = {
-		Thrust = styled(stab("Thrust", 0.32, 0.13, 0.42, 0.14, 0.24, { "Thrust", "Sweep" }, 0.3, 2.1, THRUST), 1, 1.3, 0, 0),
-		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), 0.6, 1.4, 30, 25),
+		Thrust = styled(stab("Thrust", 0.32, 0.13, 0.42, 0.14, 0.24, { "Thrust", "Sweep" }, 0.3, 2.1, THRUST), 0.4, 1.3, 0, 0),
+		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), -1.2, 1.4, 30, 25),
 	},
 	openers = { "Thrust", "Sweep" },
 	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.16, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
@@ -782,7 +784,7 @@ function Weapons.validate(w: Weapon)
 		end
 		positive(m.profile.damage, name)
 		positive(m.ease or 1, name)
-		assert((m.lunge or 0) >= 0, `{name}: lunge`)
+		assert(math.abs(m.lunge or 0) <= 4, `{name}: lunge`) -- < 0: a step back
 		assert((m.windup or 0) >= 0 and (m.follow or 0) >= 0, `{name}: windup or follow`)
 		local impact = m.profile.impact
 		if impact then

@@ -284,12 +284,12 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		travel += (seg.to.Position - seg.from.Position).Magnitude
 	end
 	local first, last = segments[1], segments[#segments]
-	local rewind, visible = attack.rewind, attack.visible
+	local rewind, visible, past = attack.rewind, attack.visible, attack.past
 	local passes = not attack.profile.stops -- else World.spent says when the blow is over
 	local most = attack.profile.maxCells or math.huge
 	local left = self.left[attack]
 	for _, s in self.structures do
-		if s == attack.owner or (left and left[s] ~= nil) or (attack.spares and s.isFragment) then
+		if s == attack.owner or (left and left[s] ~= nil) or (attack.spares and s.isFragment) or (past and past[s] and s.standing) then
 			continue
 		end
 		local hits = contacts[s] or BladeSweep.newHits()

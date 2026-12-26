@@ -28,18 +28,24 @@ LONGSWORD = dict(
     RF=(0.13, -0.32, 42, 0), LF=(0.07, 0.31, 4), arc=0, both=0)
 
 
-# Coiled: deep in the knees, back heel up, the trunk folded over a hilt that both hands hold low in front of the belly,
-# elbows out so that the arms go around it, the point at the opponent's throat.
+# The blade upright beside the right cheek, both hands at the shoulder, the right elbow out; light on bent knees, the trunk
+# straight and turned a little away. From behind it stands above the shoulder where the other weapons hang low.
 KATANA = dict(
-    hips=(0.0, -0.20, 0.0), hips_r=(10, 8, 0), chest=(-3, 14, 0), head=(0, 4, 0),
-    R=(-0.56, -0.12, 0.77), RE=14, RB=(-6, 28), L=(-0.40, -0.52, 0.38), LE=62, LT=0,
-    RF=(0.04, 0.28, 2), LF=(0.07, -0.35, 16, 22), arc=0, both=1)
+    hips=(0.0, -0.13, 0.01), hips_r=(-4, 4, 0), chest=(-18, 5, 3), head=(0, 3, 0),
+    R=(-0.18, 0.08, 0.46), RE=52, RB=(-172, 72, "F"), L=(-0.40, -0.20, 0.50), LE=30, LT=0,
+    RF=(0.05, 0.26, 4), LF=(0.07, -0.32, 18, 18), arc=0, both=1)
 
-# Low and wide, the hammer held across the body with its head over the right shoulder, the back bent under it.
+# Wide, and leaning away from the weight behind the right hip: the haft trails back and down, its head a hand above the
+# ground, the left hand on the butt in front.
 HAMMER = dict(
-    hips=(0.02, -0.17, -0.02), hips_r=(-26, 9, 0), chest=(-6, 15, 3), head=(0, 6, 0),
-    R=(-0.51, 0.02, 0.69), RE=18, RB=(-60, 45, "F"), L=(-0.40, -0.52, 0.42), LE=55, LT=0,
-    RF=(0.17, -0.29, 44), LF=(0.14, 0.29, 10), arc=0, both=1)
+    hips=(0.0, -0.14, 0.03), hips_r=(-30, 8, -3), chest=(-14, 11, -3), head=(0, 6, 0),
+    R=(0.10, -0.74, 0.06), RE=36, RB=(-146, -30, "L"), L=(-0.40, -0.62, 0.36), LE=40, LT=0,
+    RF=(0.17, -0.29, 44), LF=(0.14, 0.31, 8), arc=0, both=1)
+# Nobody near: the head stands on the ground beside the foot, the arm hangs on the haft, the other hand is on the hip.
+HAMMER_AT_REST = dict(
+    hips=(-0.05, -0.02, 0.0), hips_r=(-8, -1, 3), chest=(6, 1, -5), head=(4, 1, 0),
+    R=(0.40, -0.86, 0.10), RE=16, RB=(-72, -44, "D"), L=(0.34, -0.66, -0.02), LE=96, LT=0,
+    RF=(0.12, 0.05, 26), LF=(0.05, -0.05, 14), arc=0, both=0)
 
 # On the right leg alone.
 BALANCE = dict(

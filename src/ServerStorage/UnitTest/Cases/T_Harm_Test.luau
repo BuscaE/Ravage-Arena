@@ -203,6 +203,29 @@ return function(t)
 		s.done()
 	end)
 
+	t.test("dangers: whoever threw a man into them a moment ago answers for his death, else who set them off, else nobody", function()
+		local cut = table.clone(SPIKE); cut.damage = 255
+		local pit = { what = "Pit", profile = cut, inside = Harm.box(CFrame.new(0, 4, 0), Vector3.new(8, 5, 8)) }
+		for _, case in { "struck", "long ago", "set off", "nobody" } do
+			local s = stage({ Vector3.zero, Vector3.new(0, 0, -20), Vector3.new(20, 0, 0) })
+			local f, striker, other = s.men[1], s.men[2], s.men[3]
+			local told
+			s.arena.listener.died = function(who, _, by, what) told = { who, by, what } end
+			if case == "struck" or case == "long ago" then
+				f.wronged = { by = striker, at = s.arena.clock - (if case == "struck" then 2 else 4) }
+			end
+			local spec = table.clone(pit) :: any
+			if case ~= "nobody" then spec.by = other end
+			s.arena:harm(f, spec)
+			s.run(DT)
+			expect.truthy(told, case); expect.equal(told[1], f); expect.equal(told[3], "Pit")
+			local want = if case == "struck" then striker elseif case == "nobody" then nil else other
+			expect.equal(told[2], want, case)
+			expect.equal(s.by[1], if want then want.id else 0, `{case}: the voxels as well`)
+			s.done()
+		end
+	end)
+
 	t.test("dangers: they push away from their middle and stagger, with nobody behind them", function()
 		local s = stage({ Vector3.new(1.2, 0, 0) })
 		local f = s.men[1]

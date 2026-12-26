@@ -22,11 +22,13 @@ function Body.takeStock(self: Mind.Mind)
 	end
 end
 
--- The held weapon if the body can still use it.
+-- The held weapon if the body can still use it, or what a monster strikes with.
 function Body.weapon(self: Mind.Mind): string?
 	local c = self.fighter.character
-	local weapon = c.now.weapon
-	return if weapon and c:holding() then weapon else nil
+	if c.now.weapon then
+		return if c:holding() then c.now.weapon else nil
+	end
+	return Perception.armed(c)
 end
 
 -- Strikes are written for the right hand: the left swings them the other way round. A blow bound to one arm is written for

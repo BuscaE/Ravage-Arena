@@ -88,6 +88,8 @@ def main():
         here, there, same, new, changed, extra = compare(c)
         if cmd == "push":
             assert c.studio["mode"] == "Edit", "stop the playtest first"
+            torn = [n for n, (_, text) in here.items() if any(l.startswith(("<<<<<<< ", ">>>>>>> ")) for l in text.splitlines())]
+            assert not torn, f"a merge is not finished in {torn}"
             for n in new + changed:
                 cls, text = here[n]
                 assert "]====]" not in text
@@ -115,4 +117,4 @@ return "ok"''' % (json.dumps(n), json.dumps(cls), text))
         print("mode", c.studio["mode"]); print("identical", len(same)); print("new", new); print("changed", changed); print("only in Studio", extra)
     finally:
         c.close()
-main()
+if __name__ == "__main__": main()

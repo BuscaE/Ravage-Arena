@@ -73,6 +73,7 @@ export type State = {
 	vel: Vector3, turn: number,     -- as the body sees them, smoothed
 	air: number, rise: number,      -- height of the feet; below 0 they are on the ground and the body has sunk by that much
 	landed: number, flinch: Flinch?,
+	rested: number?,                -- seconds it has stood still with nobody in sight; counted by the client alone (nil = 0 on the server)
 	action: Action?, actionT: number,
 	weapon: string?, hand: string?, -- held weapon and the limb holding it
 	missing: { [string]: boolean }, -- limbs that no longer work

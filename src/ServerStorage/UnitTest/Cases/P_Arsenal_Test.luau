@@ -80,29 +80,41 @@ return function(t)
 		end)
 	end
 
-	t.test("cleaver: Execute and Reap kill with one blow from 3.5 studs on, also a little beside; close to its wielder one lives", function()
-		local function dies(move: string, distance: number, beside: number): boolean
-			local arena, done = stage()
-			local a = arena:spawn({ kit = Kit.get("Executioner"), frame = CFrame.new(), weapon = "Cleaver" })
-			local at = CFrame.new(beside, 0, 0) * CFrame.lookAt(Vector3.new(0, 0, -distance), Vector3.zero)
-			local v = arena:spawn({ kit = Kit.get("Player"), frame = at })
-			v.character.drive = function() return at, 0 end
-			local legs = Legs.new(a.character, { others = function() return { v.character } end })
-			legs:steer(Vector3.zero, 0)
-			for _ = 1, 5 do arena:step(DT) end
-			assert(arena:request(a, { kind = "Attack", move = move, pitch = math.atan2(3.4 - 5, distance) })) -- at the chest
-			repeat arena:step(DT) until not a.machine.action or not v.status.alive
-			local dead = not v.status.alive
-			done()
-			return dead
+	-- Whether one blow at the middle of the body kills a Player who stands there.
+	local function dies(kit: string, weapon: string, move: string, distance: number, beside: number): boolean
+		local arena, done = stage()
+		local a = arena:spawn({ kit = Kit.get(kit), frame = CFrame.new(), weapon = weapon })
+		local at = CFrame.new(beside, 0, 0) * CFrame.lookAt(Vector3.new(0, 0, -distance), Vector3.zero)
+		local v = arena:spawn({ kit = Kit.get("Player"), frame = at })
+		v.character.drive = function() return at, 0 end
+		local legs = Legs.new(a.character, { others = function() return { v.character } end })
+		legs:steer(Vector3.zero, 0)
+		for _ = 1, 5 do arena:step(DT) end
+		local shoulder = 0.78 * a.character.structure.grid.sy * a.character.structure.grid.voxelSize
+		assert(arena:request(a, { kind = "Attack", move = move, pitch = math.atan2(3 - shoulder, distance) }))
+		repeat arena:step(DT) until not a.machine.action or not v.status.alive
+		local dead = not v.status.alive
+		done()
+		return dead
+	end
+
+	t.test("spear: the Sweep kills whoever stands where the Sentinel wants them, and nobody inside its head", function()
+		for _, distance in { 5, 5.4 } do
+			for _, beside in { -0.3, 0.3 } do
+				expect.truthy(dies("Sentinel", "Spear", "Sweep", distance, beside), `from {distance} studs, {beside} beside the middle`)
+			end
 		end
+		expect.truthy(not dies("Sentinel", "Spear", "Sweep", 3, 0), "somebody at its shaft lives")
+	end)
+
+	t.test("cleaver: Execute and Reap kill with one blow from 3.5 studs on, also a little beside; close to its wielder one lives", function()
 		for _, move in { "Execute", "Reap" } do
 			for _, distance in { 3.6, 4.4, 5.5 } do
 				for _, beside in { -0.3, 0.3 } do
-					expect.truthy(dies(move, distance, beside), `{move} from {distance} studs, {beside} beside the middle`)
+					expect.truthy(dies("Executioner", "Cleaver", move, distance, beside), `{move} from {distance} studs, {beside} beside the middle`)
 				end
 			end
-			expect.truthy(not dies(move, 2.3, 0), `{move}: somebody at its chest is inside the blade`)
+			expect.truthy(not dies("Executioner", "Cleaver", move, 2.3, 0), `{move}: somebody at its chest is inside the blade`)
 		end
 	end)
 
