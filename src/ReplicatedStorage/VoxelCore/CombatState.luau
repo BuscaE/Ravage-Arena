@@ -333,7 +333,8 @@ local function stagger(m: Machine, now: number, duration: number, label: string?
 	local high = if a and not Locomotion.airborne(a) then Locomotion.lifted(a, now - m.since) else 0
 	m.swatted = high > 0.1
 	if m.swatted then
-		label, duration = "Dropped", Locomotion.fall(high)
+		label = "Dropped"
+		duration = Locomotion.fall(high)
 	end
 	m.buffered, m.riposte = nil, nil
 	set(m, {
