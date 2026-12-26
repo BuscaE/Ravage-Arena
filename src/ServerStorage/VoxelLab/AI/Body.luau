@@ -1,0 +1,89 @@
+--!strict
+-- What an opponent knows of itself: its wounds, what it holds, what it carries, and what it could pick up.
+
+local Config = require(game:GetService("ReplicatedStorage").VoxelCore.Config)
+local Mind = require(script.Parent.Mind)
+local Perception = require(script.Parent.Perception)
+local Personalities = require(script.Parent.Personalities)
+
+local Body = {}
+
+local DROP_SEARCH = 35
+
+-- Wounds change how it chooses, at once: its own body it knows.
+function Body.takeStock(self: Mind.Mind)
+	local body, status = self.fighter.character, self.fighter.status
+	local hurt = Personalities.hurt(1 - body.structure.grid.count / body.voxels, 4 - status.arms - status.legs)
+	if math.abs(hurt - self.hurt) > 0.02 then
+		self.hurt, self.temper = hurt, Personalities.temper(self.archetype.temper, self.personality, hurt)
+	end
+end
+
+-- The held weapon if the body can still use it.
+function Body.weapon(self: Mind.Mind): string?
+	local c = self.fighter.character
+	local weapon = c.now.weapon
+	return if weapon and c:holding() then weapon else nil
+end
+
+-- Strikes are written for the right hand: the left swings them the other way round.
+function Body.handed(self: Mind.Mind, yaw: number): number
+	return if self.fighter.character.now.hand == "LeftArm" then -yaw else yaw
+end
+
+-- Takes another carried weapon in hand when it has none it can use.
+function Body.rearm(self: Mind.Mind, now: number): boolean
+	local c = self.fighter.character
+	if self.fighter.machine.action or c.now.weapon or now < self.drawAt then
+		return false
+	end
+	local best: number?
+	for place, weapon in self.fighter.loadout do
+		if c:handFor(weapon) and (not best or place < best) then
+			best = place
+		end
+	end
+	if not best then
+		return false
+	end
+	self.drawAt = now + 0.5
+	return (self.io.request({ kind = "Equip", place = best }))
+end
+
+-- Nearest weapon lying in sight that this body could still hold.
+function Body.findDrop(self: Mind.Mind): Vector3?
+	local c = self.fighter.character
+	if c.now.weapon then
+		return nil
+	end
+	local eye = Perception.eye(self.fighter)
+	local best, nearest = nil :: Vector3?, DROP_SEARCH
+	for _, drop in self.io.drops() do
+		local handle = drop.model.PrimaryPart
+		if handle and c:handFor(drop.weapon) then
+			local distance = (handle.CFrame.Position - c.now.frame.Position).Magnitude
+			if distance < nearest and self.io.visible(eye, handle.CFrame.Position + Vector3.yAxis * 0.5) then
+				best, nearest = handle.CFrame.Position, distance
+			end
+		end
+	end
+	return best
+end
+
+function Body.fetch(self: Mind.Mind, at: Vector3, now: number)
+	local c = self.fighter.character
+	local to = (at - c.now.frame.Position) * Mind.FLAT
+	self.state = "Disarmed"
+	self.face = if to.Magnitude > 0.1 then to.Unit else self.face
+	if (at - c.now.frame.Position).Magnitude <= Config.PickupReach - 1 then
+		self.move = Vector3.zero
+		if not self.fighter.machine.action and now >= self.pickupAt then
+			self.pickupAt = now + 0.5
+			self.io.request({ kind = "Pickup" })
+		end
+	else
+		self.move = to.Unit
+	end
+end
+
+return Body

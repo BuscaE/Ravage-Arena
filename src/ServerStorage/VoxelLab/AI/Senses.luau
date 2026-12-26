@@ -1,0 +1,71 @@
+--!strict
+-- What reaches an opponent: whom it sees and hears (Perception), blows on its own body, and swings as they start.
+
+local Mind = require(script.Parent.Mind)
+local Perception = require(script.Parent.Perception)
+
+local Senses = {}
+
+function Senses.observe(self: Mind.Mind, now: number)
+	local a = self.archetype
+	if now >= self.reactionAt then
+		self.reactionAt = now + self.rng:NextNumber(1, 3)
+		self.reaction = Mind.draw(self.rng, a.reaction)
+	end
+	Perception.observe(self.tracks, self.fighter, self.io.targets(), self.heading, {
+		sight = a.sight, fov = a.fov, hearing = a.hearing, memory = a.memory, visible = self.io.visible,
+	}, now)
+end
+
+-- Being struck is felt at once; who did it is a guess from what was noticed before.
+function Senses.feel(self: Mind.Mind, now: number)
+	local state = self.fighter.character.now
+	local flinch = state.flinch
+	if not flinch or flinch.at <= self.flinchAt then
+		return
+	end
+	self.flinchAt = flinch.at
+	local here, nearest = state.frame.Position, 9
+	local by = nil
+	for other, track in self.tracks do
+		local latest = track.history[#track.history]
+		local distance = (latest.position - here).Magnitude
+		if distance < nearest then
+			by, nearest = other, distance
+		end
+	end
+	if by then
+		self.attacker, self.attackerUntil = by, now + 4
+	else
+		-- turn against the push
+		self.face = state.frame:VectorToWorldSpace(Vector3.new(math.sin(flinch.yaw), 0, -math.cos(flinch.yaw)))
+		self.idle, self.waitUntil, self.spot = true, now + 2, nil
+	end
+	if self.rng:NextNumber() < self.temper.flinch then
+		self.retreatUntil = now + Mind.draw(self.rng, self.temper.shaken)
+	end
+end
+
+-- Every step: the start of a swing by somebody in sight is noticed at once and understood a reflex later. Waiting for
+-- the next decision would add more than a windup has to spare.
+function Senses.notice(self: Mind.Mind, now: number, understood: (Perception.Seen) -> ())
+	for other, track in self.tracks do
+		local action = other.character.now.action
+		if track.visible and action and action.kind == "Attack" then
+			local key = `{action.id}:{action.move}`
+			if self.judged[other] ~= key then
+				self.judged[other] = key
+				table.insert(self.noticed, { seen = Perception.look(other, now), due = now + Mind.draw(self.rng, self.archetype.reflex) })
+			end
+		end
+	end
+	for i = #self.noticed, 1, -1 do
+		local n = self.noticed[i]
+		if now >= n.due then
+			table.remove(self.noticed, i)
+			understood(n.seen)
+		end
+	end
+end
+
+return Senses
