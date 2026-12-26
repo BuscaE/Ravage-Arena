@@ -74,17 +74,20 @@ local function mode(self: Mover, info: Self?): Locomotion.Mode
 	return if left and right then "Dead" elseif left or right then "Hop" else "Normal"
 end
 
--- ahead: seconds from the instant the action's time was read to the end of this step.
-local function advance(self: Mover, dt: number, ahead: number): Vector3
+-- ahead: seconds from the instant the action's time was read to the end of this step. Second result: whether a ride was part
+-- of it, which can be after the action has let go: a frame may be longer than what was left of a dash, or than all of it.
+local function advance(self: Mover, dt: number, ahead: number): (Vector3, boolean)
 	local info = self.provide()
+	local ridden = self.state.ride
 	if self.pushed ~= Vector3.zero then
 		Locomotion.shove(self.state, self.pushed)
 		self.pushed = Vector3.zero
 	end
-	return Locomotion.step(self.state, Locomotion.params(if info then info.kit else "Humanoid"), {
+	local travel = Locomotion.step(self.state, Locomotion.params(if info then info.kit else "Humanoid"), {
 		wish = self.wish, face = self.face, mode = mode(self, info),
 		action = if info then info.action else nil, actionT = if info then info.actionT + ahead else 0,
 	}, dt)
+	return travel, self.state.ride > ridden
 end
 
 -- A roll or a dash is under way.
@@ -179,10 +182,15 @@ local function input(self: Mover, dt: number)
 	if driven(self) then
 		return
 	end
+	dt = math.min(dt, 0.1)
+	local travel, rode = advance(self, dt, 0)
+	if rode then -- all of it fell between two frames: the capsule is brought there as at the end of any other
+		self.due, self.late = root.Position * MovementFrame + travel, 0
+		return
+	end
 	self.direct = false
 	humanoid.EvaluateStateMachine = true
-	dt = math.min(dt, 0.1)
-	local moved = apart(self, root, advance(self, dt, 0), dt)
+	local moved = apart(self, root, travel, dt)
 	local speed = moved.Magnitude / math.max(dt, 1e-4)
 	humanoid.WalkSpeed = speed
 	humanoid:Move(if speed > 0.05 then moved.Unit else Vector3.zero, false)
@@ -208,9 +216,10 @@ local function drive(self: Mover, dt: number)
 	dt = math.min(dt, 0.1)
 	local feet = root.Position.Y - ROOT_HEIGHT - self.state.air
 	local info = self.provide()
-	local riding = carried(info)
 	-- the next frame shows the body where this step takes it, so it must be there by then
-	local velocity = advance(self, dt, dt) / math.max(dt, 1e-4)
+	local travel, rode = advance(self, dt, dt)
+	local riding = rode or carried(info) -- never let go of at the speed of a ride: the Humanoid would slide on for studs
+	local velocity = travel / math.max(dt, 1e-4)
 	local ground = groundUnder(self, root, feet)
 	if ground and not self.falling and ground >= feet - DROP then
 		self.footing = ground

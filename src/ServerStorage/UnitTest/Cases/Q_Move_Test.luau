@@ -23,7 +23,8 @@ return function(t)
 	-- rough: as in the engine, the physics of a frame does not run exactly as long as the frame was said to be (this gives the
 	-- share), and a capsule handed back to the Humanoid is not stopped but braked.
 	local BRAKES = 290 -- studs/s^2; with this a capsule let go in a dash slides the 4.3 studs that were seen
-	local function mover(latency, others, weapon, rough)
+	-- uneven: seconds by which the clock is behind or ahead of what the physics is told, frame by frame.
+	local function mover(latency, others, weapon, rough, uneven)
 		table.insert(here.walls, FLOOR)
 		workspace.Gravity = 196.2
 		local P = Wire.player(latency, { fighters = 1 + #others, weapon = weapon or "Longsword", place = function(i)
@@ -51,7 +52,7 @@ return function(t)
 		P.humanoid = humanoid
 		P.travel = function(dt, action, actionT)
 			local before = root.Position
-			own = { kit = "Humanoid", missing = {}, action = action, actionT = actionT }
+			own = { kit = "Humanoid", missing = {}, action = action, actionT = math.max(0, actionT + (if uneven then uneven() else 0)) }
 			if not rough then root.AssemblyLinearVelocity = Vector3.zero end
 			here.steps.Mover(dt)
 			local walking = not M.direct
@@ -184,12 +185,13 @@ return function(t)
 			{ "even frames", function() return 1 end },
 			{ "physics runs 0.4 to 1.7 times the frame", function() return random:NextNumber(0.4, 1.7) end },
 			{ "a third of the frames without physics", function() return if random:NextNumber() < 1 / 3 then 0 else 1.5 end },
+			{ "frames of uneven length", function() return 1 end, function() return random:NextNumber(-0.025, 0.025) end },
 		}
 		for _, kind in kinds do
 			for _, what in { "FlashDash", "Roll" } do
 				local far, near, slid = 0, math.huge, 0
 				for _ = 1, 4 do
-					local P = mover(0.05, {}, "Katana", kind[2])
+					local P = mover(0.05, {}, "Katana", kind[2], kind[3])
 					P.run(0.3)
 					if what == "Roll" then expect.truthy(P.roll(math.pi)) else dash(P) end
 					local over = if what == "Roll" then Locomotion.ROLL.time else Weapons.all.Katana.moves.FlashDash.startup + Weapons.all.Katana.moves.FlashDash.active
