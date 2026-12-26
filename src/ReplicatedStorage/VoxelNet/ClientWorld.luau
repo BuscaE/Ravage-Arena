@@ -8,6 +8,7 @@
 -- there on this screen, also when the body is your own.
 
 local Protocol = require(script.Parent.Protocol)
+local InStep = require(script.Parent.InStep)
 local Remains = require(script.Parent.Remains)
 local Giant = require(script.Parent.Giant)
 local Contact = require(script.Parent.Contact)
@@ -60,6 +61,7 @@ type Fighter = {
 	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
 	view: VoxelView.VoxelView?, alive: boolean, state: any,
 	samples: { Sample }, actions: { any }, startTime: number,
+	inStep: InStep.InStep, -- of your own body
 	changes: { any }, -- body, status, equipped, grown and shove messages whose time has not come on this screen
 	predicted: Prediction?,
 	ownClock: boolean, -- the current action runs on this client's own start time
@@ -199,7 +201,7 @@ local function spawn(self: ClientWorld, m: any)
 			action = m.action, actionT = math.max(0, m.time - m.startTime),
 			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports, grown = nil, held = m.held,
 		},
-		samples = { sampleOf(m.time, mo) },
+		samples = { sampleOf(m.time, mo) }, inStep = InStep.new(),
 		actions = {}, changes = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
 		off = nil, growth = m.grown, scale = 1, shaft = 1, giant = nil,
 		corner = CFrame.identity, poses = {}, side = m.side, safe = m.safe, elite = m.elite,
@@ -943,6 +945,10 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			if last then
 				local most = ClientWorld.CATCH_UP * passed
 				s.time += math.clamp(last.clock + math.max(0, now + (self.offset or 0) - last.time) - s.time, -most, most)
+				if not s.held then
+					local look = s.frame.LookVector
+					s.phase = InStep.step(f.inStep, s.phase, s.walk, s.frame.Position, math.atan2(-look.X, -look.Z), last, now + (self.offset or 0))
+				end
 			end
 		else
 			while f.actions[1] and f.actions[1].time <= shown do
