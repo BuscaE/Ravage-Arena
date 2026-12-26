@@ -75,9 +75,9 @@ def cleft():
 def ash_floor():
     p = Piece("AshFloor", "Ash in large quiet shapes on the burnt earth, and where something has burned for long.")
     for k, (w, d, x, z, r) in enumerate(((44, 26, -14, 12, 18), (38, 30, 17, -4, -31), (30, 20, -10, -26, 8), (26, 18, 22, 27, 40))):
-        p.box(f"Ash{k + 1}", (w, 0.2, d), (x, -0.07 + 0.01 * k, z), ASH, "Sand", rotation=turn("Y", r), **FLAT)
+        p.box(f"Ash{k + 1}", (w, 0.2, d), (x, -0.085 + 0.007 * k, z), ASH, "Sand", rotation=turn("Y", r), **FLAT)
     for k, (w, d, x, z, r) in enumerate(((13, 9, -36, -4, 24), (11, 14, 38, 8, -12), (15, 8, 6, -40, 15), (10, 8, -20, 36, 50))):
-        p.box(f"Burn{k + 1}", (w, 0.2, d), (x, -0.03 + 0.004 * k, z), CRUST, "Slate", rotation=turn("Y", r), **FLAT)
+        p.box(f"Burn{k + 1}", (w, 0.2, d), (x, -0.057 + 0.003 * k, z), CRUST, "Slate", rotation=turn("Y", r), **FLAT)
     p.finish()
 
 
@@ -207,9 +207,9 @@ def tower_foot():
 def fire_vent():
     p = Piece("FireVent", "A grate 6 x 6 over a vent; Flames come out of it.")
     p.box("Frame", (6, 0.2, 6), (0, -0.14, 0), IRON, "Metal", **FLAT)
-    p.box("Hole", (4.6, 0.2, 4.6), (0, -0.11, 0), BLACK, **FLAT)
+    p.box("Hole", (4.6, 0.2, 4.6), (0, -0.125, 0), BLACK, **FLAT)
     for k, x in enumerate((-1.5, 0, 1.5)):
-        p.box(f"Bar{k + 1}", (0.5, 0.2, 4.8), (x, -0.07, 0), IRON, "Metal", **FLAT)
+        p.box(f"Bar{k + 1}", (0.5, 0.2, 4.8), (x, -0.105, 0), IRON, "Metal", **FLAT)
     for k, (w, h, r) in enumerate(((3.6, 4.4, 0), (2.6, 6, 45), (1.4, 6.9, 20))):
         p.box(f"Flame{k + 1}", (w, h, w), (0, h / 2, 0), EMBER if k < 2 else (255, 250, 225), "Neon", rotation=turn("Y", r), group="Flames", **FLAT)
     p.hidden = ("Flames",)

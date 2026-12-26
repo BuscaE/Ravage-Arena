@@ -195,8 +195,8 @@ def hall_floor():
         p.box("MarkEnd", (18, 0.2, 0.8), (side * 24, -0.15, side * 20.6), WHITE, **FLAT)
         p.box("Patch", (23.6, 0.2, 35.6), (side * 24, -0.175, side * -18), PATCH, "Concrete", **FLAT)
         p.box("PatchSmall", (23.6, 0.2, 35.6), (0, -0.175, side * 18), PATCH if side > 0 else STAIN, "Concrete", **FLAT)
-        p.box("Drain", (46, 0.2, 1.3), (side * 12, -0.145, side * 24.5), STEEL, "Metal", **FLAT)
-        p.box("DrainSlot", (45, 0.2, 0.5), (side * 12, -0.14, side * 24.5), BLACK, **FLAT)
+        p.box("Drain", (46, 0.2, 1.3), (side * 12, -0.152, side * 24.5), STEEL, "Metal", **FLAT)
+        p.box("DrainSlot", (45, 0.2, 0.5), (side * 12, -0.146, side * 24.5), BLACK, **FLAT)
         p.box("Oil", (5, 0.2, 3.6), (side * 33, -0.165, side * 9), STAIN, rotation=None, **FLAT)
     p.finish()
 

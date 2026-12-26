@@ -10,6 +10,7 @@ TILE, TILE2 = (188, 182, 168), (166, 160, 148)  # the second colour: pale tiles 
 WIRE = (150, 118, 72)  # the windings of the coils
 TOP, SEAM = (142, 144, 144), (112, 114, 116)  # what lies on the decks; the deck itself is paler and shows as a rim (ArenaLook.Deck)
 GLASS, LAMP, CORE = (132, 150, 146), (238, 240, 232), (206, 234, 212)
+HOLO = (128, 176, 146)  # light in the air over the consoles, dim
 RIM = 0.8  # studs of pale deck that stay free along every drop
 FLAT = dict(shadow=False)
 APOTHEM = 54
@@ -134,15 +135,15 @@ def _ways(p, north, aside, east):
         name = "North" if side < 0 else "South"
         p.box("Landing" + name, (44 - 2 * RIM, 0.2, 10 - RIM), (0, -0.16, side * (49 + RIM / 2)), TOP, **FLAT)
         for x in (0,) if aside == 0 else (-aside, aside):
-            _top(p, "Way" + name, x, side * (north + 44) / 2, 10 if aside == 0 else 8, 44 - north, open_z=True, lift=0.02)
-        _top(p, "Way" + ("West" if side < 0 else "East"), side * (east + 54) / 2, 0, 54 - east, 10, open_x=True, lift=0.02)
+            _top(p, "Way" + name, x, side * (north + 44) / 2, 10 if aside == 0 else 8, 44 - north, open_z=True, lift=0.01)
+        _top(p, "Way" + ("West" if side < 0 else "East"), side * (east + 54) / 2, 0, 54 - east, 10, open_x=True, lift=0.01)
 
 
 def core_deck():
     p = Piece("CoreDeck", "The Core: the plates on a deck 60 across, its seams, and the girders that carry it.")
     for k in range(4):  # four plates across each other make the octagon
-        p.box(f"Top{k + 1}", (2 * (30 - RIM) * math.tan(math.pi / 8), 0.2, 2 * (30 - RIM)), (0, -0.06 + 0.004 * k, 0), TOP, rotation=turn("Y", 45 * k + 0.0001), **FLAT)
-        p.box(f"Seam{k + 1}", (0.4, 0.2, 2 * (30 - RIM)), (0, -0.044, 0), SEAM, rotation=turn("Y", 45 * k + 22.5), **FLAT)
+        p.box(f"Top{k + 1}", (2 * (30 - RIM) * math.tan(math.pi / 8), 0.2, 2 * (30 - RIM)), (0, -0.068 + 0.003 * k, 0), TOP, rotation=turn("Y", 45 * k + 0.0001), **FLAT)
+        p.box(f"Seam{k + 1}", (0.4, 0.2, 2 * (30 - RIM)), (0, -0.055, 0), SEAM, rotation=turn("Y", 45 * k + 22.5), **FLAT)
         p.box(f"Strut{k + 1}", (2, 2, 90), (0, -5.6, 0), DEEP, "Metal", rotation=turn("Y", 45 * k + 22.5), **FLAT)
     for k in range(8):
         around = turn("Y", 45 * k)
@@ -159,12 +160,12 @@ def twin_deck():
         for k, z in enumerate((-13.5, 13.5)):
             p.box(f"Seam{name}{k + 1}", (34 - 2 * RIM, 0.2, 0.4), (side * 25, -0.15, z), SEAM, **FLAT)
         p.box("SeamLong" + name, (0.4, 0.2, 27), (side * 25, -0.15, 0), SEAM, **FLAT)
-        p.box("Hatch" + name, (6, 0.2, 6), (side * 34, -0.145, side * -6), PLATE, "Metal", **FLAT)
+        p.box("Hatch" + name, (6, 0.2, 6), (side * 34, -0.151, side * -6), PLATE, "Metal", **FLAT)
         for k, z in enumerate((-20, 20)):
             p.box(f"Girder{name}{k + 1}", (54, 2.6, 2.4), (side * 27, -5.6, z), DEEP, "Metal", **FLAT)
-    _top(p, "Bridge", 0, 0, 16, 10, open_x=True, lift=0.02)
+    _top(p, "Bridge", 0, 0, 16, 10, open_x=True, lift=0.01)
     for k, z in enumerate((-21.5, 21.5)):
-        _top(p, f"Narrow{k + 1}", 0, z, 16, 5, open_x=True, lift=0.02)
+        _top(p, f"Narrow{k + 1}", 0, z, 16, 5, open_x=True, lift=0.01)
     _ways(p, 28, 18, 42)
     p.finish()
 
@@ -176,8 +177,8 @@ def grid_deck():
         for k in range(-1, 2):
             _top(p, f"Top{3 * i + k + 5}", i * pitch, k * pitch, plate, plate)
             if k < 1:
-                _top(p, "BridgeLong", i * pitch, (k + 0.5) * pitch, 8, pitch - plate, open_z=True, lift=0.02)
-                _top(p, "BridgeWide", (k + 0.5) * pitch, i * pitch, pitch - plate, 8, open_x=True, lift=0.02)
+                _top(p, "BridgeLong", i * pitch, (k + 0.5) * pitch, 8, pitch - plate, open_z=True, lift=0.01)
+                _top(p, "BridgeWide", (k + 0.5) * pitch, i * pitch, pitch - plate, 8, open_x=True, lift=0.01)
         p.box(f"Girder{i + 2}", (108, 2.4, 2.4), (0, -6, i * pitch), DEEP, "Metal", **FLAT)
     _ways(p, 31.5, 0, 31.5)
     p.finish()
@@ -225,10 +226,13 @@ def glass_screen():
 
 
 def console():
-    p = Piece("Console", "5 wide, 3.8 high: enough to duck behind and to look over.")
+    p = Piece("Console", "5 wide, 3.8 high: enough to duck behind and to look over. A small model of three decks floats over it.")
     p.box("Foot", (5, 2.6, 2), (0, 0, 0.2), PANEL, "Metal")
     p.box("Desk", (5.4, 0.7, 2.8), (0, 2.9, 0), PLATE, "Metal", rotation=turn("X", -16))
     p.box("Screen", (4, 0.12, 1.6), (0, 3.32, -0.1), (70, 96, 108), "Glass", rotation=turn("X", -16))
+    for k, (y, w, r) in enumerate(((4.4, 1.9, 0), (4.95, 1.5, 22), (5.5, 1, 45))):
+        p.box(f"Holo{k + 1}", (w, 0.08, w), (0, y, 0), HOLO, "Neon", rotation=turn("Y", r + 0.0001), **FLAT)
+    p.box("HoloAxis", (0.08, 1.9, 0.08), (0, 4, 0), HOLO, "Neon", **FLAT)
     p.body = ((5.2, 3.6, 2.6), (0, 1.8, 0))
     p.finish()
 
