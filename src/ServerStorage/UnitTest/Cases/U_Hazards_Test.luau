@@ -715,6 +715,29 @@ return function(t)
 		return table.concat(names, ", ")
 	end)
 
+	t.test("price: the dear kinds, each with four men in it", function()
+		local out = {}
+		for kind, size in { Steam = Vector3.new(6, 6, 14), Sweep = Vector3.new(20, 5, 24), FireVent = Vector3.new(6, 7, 6), Press = Vector3.new(9, 9, 9) } do
+			local bodies = {}
+			for i = 1, 4 do bodies[i] = { "Player", CFrame.new(if i % 2 == 0 then 1.6 else -1.6, 0, if i > 2 then 1.6 else -1.6) } end
+			local s = stage({ { id = "u", kind = kind, at = CFrame.identity, size = size } }, bodies)
+			s.untilState(s.hazards.traps[1], "Activation")
+			local worst, sum, steps = 0, 0, 90
+			for _ = 1, steps do
+				local t0 = os.clock()
+				s.run(DT)
+				local ms = (os.clock() - t0) * 1000
+				worst, sum = math.max(worst, ms), sum + ms
+			end
+			local met = 0
+			for _, f in s.bodies do met += if s.hazards.traps[1].met[f] then 1 else 0 end
+			table.insert(out, string.format("%s %.2f ms a step, worst %.1f", kind, sum / steps, worst))
+			expect.truthy(met > 0 or kind == "Sweep" or kind == "Press", `{kind} meets nobody`)
+			s.done()
+		end
+		return table.concat(out, "; ")
+	end)
+
 	t.test("cost: ten fields of spikes at once under eight bodies", function()
 		local traps, bodies = {}, {}
 		for i = 1, 10 do table.insert(traps, spikes(CFrame.new(i * 10, 0, 0))) end
