@@ -60,7 +60,7 @@ return function(t)
 			P.run(0.5)
 			local foe = others(P)[1]
 			expect.truthy(foe and out(foe) > 55, "somebody waits behind it"); expect.equal(#others(P), 1)
-			local gui = P.client.gui:FindFirstChildOfClass("ScreenGui")
+			local gui = P.client.gui:FindFirstChild("CombatHud")
 			expect.equal(gui.Gate1.Visible, true, "the player is told"); expect.equal(gui.Gate2.Visible, false)
 			local gate
 			for i, g in place.gates do if (g.frame.Position - at).Magnitude < 0.1 then gate = i end end
