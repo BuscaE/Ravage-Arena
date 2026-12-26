@@ -16,7 +16,7 @@ return function(t)
 	local function played(run)
 		local P = Game.new(t.here, { up = 0.03, down = 0.03, arena = true, waves = true })
 		local ok, result = xpcall(run, function(e) -- the place is lost with the next error()
-			return if tostring(e):find(": expected ", 1, true) then e else `{e} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}`
+			return if tostring(e):find(": expected ", 1, true) then e else `{tostring(e):gsub("\nstack traceback.*", "")} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}`
 		end, P, P.game.place, P.game.net)
 		P.stop()
 		if not ok then error(result, 0) end

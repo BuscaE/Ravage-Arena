@@ -487,7 +487,7 @@ for _, case in cases do
 			local t0 = os.clock()
 			-- What an expectation says is enough; anything else is a crash, and that wants to know where.
 			local ok, result = xpcall(fn, function(e)
-				local said = tostring(e)
+				local said = tostring(e):gsub("\nstack traceback.*", "") -- of the engine: names no function of ours
 				return if said:find(": expected ", 1, true) or said:find(" @@ ", 1, true) then e else `{said} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}`
 			end)
 			table.clear(walls)
