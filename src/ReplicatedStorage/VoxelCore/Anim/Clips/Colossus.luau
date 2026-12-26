@@ -32,13 +32,13 @@ return {
 		TorsoYaw = { 0, -0.22, 0.5, 0.22, 1, -0.22 }, TorsoRoll = { 0, 0, 0.25, 0.07, 0.75, -0.07, 1, 0 },
 		RightHandZ = { 0, 0.05, 0.5, -0.5, 1, 0.05 }, RightHandY = { 0, -0.95, 0.5, -0.82, 1, -0.95 },
 		LeftHandZ = { 0, -0.5, 0.5, 0.05, 1, -0.5 }, LeftHandY = { 0, -0.82, 0.5, -0.95, 1, -0.82 },
-	}), { Speed = 1.1, Cadence = 0.6, Stance = 0.62, Feet = 0.5 }),
+	}), { Speed = 1.1, Cadence = 0.6, Stance = 0.62, Feet = 0.5, Step = 0.14 }),
 	Colossus_Run = Keys.loop(1.5, stand({
 		PelvisY = { 0, -0.13, 0.25, -0.05, 0.5, -0.13, 0.75, -0.05, 1, -0.13 }, PelvisPitch = { -0.12 }, TorsoPitch = { -0.22 },
 		PelvisYaw = { 0, 0.14, 0.5, -0.14, 1, 0.14 }, TorsoYaw = { 0, -0.32, 0.5, 0.32, 1, -0.32 }, TorsoRoll = { 0, 0, 0.25, 0.09, 0.75, -0.09, 1, 0 },
 		RightHandZ = { 0, 0.16, 0.5, -0.66, 1, 0.16 }, RightHandY = { 0, -0.92, 0.5, -0.68, 1, -0.92 },
 		LeftHandZ = { 0, -0.66, 0.5, 0.16, 1, -0.66 }, LeftHandY = { 0, -0.68, 0.5, -0.92, 1, -0.68 },
-	}), { Speed = 2.6, Cadence = 0.75, Stance = 0.5, Feet = 0.5 }),
+	}), { Speed = 2.6, Cadence = 0.75, Stance = 0.5, Feet = 0.5, Step = 0.18 }),
 	-- Goes down on bent knees first, then the arm mows from its right to its left.
 	ColossusFists_Sweep = Keys.blow({ 1, 0.34, 1.05 }, STANCE, {
 		PelvisY = { 0.6, -0.2, 1, -0.22, 2, -0.24, 2.3, -0.2 }, PelvisZ = { 0.6, 0.12, 2, -0.02 }, PelvisPitch = { 0.7, -0.22, 2, -0.34, 2.3, -0.3 },

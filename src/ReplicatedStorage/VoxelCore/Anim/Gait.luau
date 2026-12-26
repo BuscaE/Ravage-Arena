@@ -63,7 +63,7 @@ function Gait.pace(k: Skeleton.Skeleton, vel: Vector3, turn: number): Pace
 	end
 	return {
 		speed = speed, ahead = ahead, aside = aside, run = run, cadence = cadence, stance = stance,
-		moving = smooth((speed - 0.1) / 0.7),
+		moving = smooth(if k.kind then (speed - 0.04) / 0.5 else (speed - 0.1) / 0.7),
 	}
 end
 
@@ -84,6 +84,11 @@ local function stride(at: number, stance: number): number
 end
 
 Gait.stride = stride
+
+-- How high a heavy limb is between two steps, 0..1: up at once, down onto the ground without braking.
+local function arch(u: number): number
+	return math.sin(math.pi * u) ^ 0.75
+end
 
 local walk, run = Posture.new(), Posture.new()
 local landed, off = Posture.new(), Posture.new()
@@ -135,9 +140,11 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 	if tuned then
 		walking, running = Library.tuned("Move_Walk") or walking, Library.tuned("Move_Run") or running
 	end
-	local lift = math.min(1, pace.speed / (if k.kind then 0.5 else 1.2))
-	local apart = 0.5 - 0.22 * pace.aside
+	local lift = if k.kind then moving else math.min(1, pace.speed / 1.2)
+	local apart, raise = 0.5 - 0.22 * pace.aside, 0
 	if k.kind then
+		local slow, fast = Library.get(`{k.kind}_Walk`).info.Step, Library.get(`{k.kind}_Run`).info.Step
+		raise = slow + (fast - slow) * pace.run
 		apart += (Library.get(`{k.kind}_Run`).info.Feet - 0.5) * carried -- it leaps off both feet
 	end
 	local time = pace.stance / pace.cadence -- seconds a foot stands
@@ -149,6 +156,9 @@ local function steps(k: Skeleton.Skeleton, s: State, vel: Vector3, mirror: boole
 		Clip.sample(walking, warp(walking, own, pace.stance), walk, 27, 31)
 		Clip.sample(running, warp(running, own, pace.stance), run, 27, 31)
 		Posture.blend(walk, run, pace.run, walk, 27, 31)
+		if k.kind and own > pace.stance then
+			walk[28] = raise * arch((own - pace.stance) / (1 - pace.stance))
+		end
 		-- where the foot is halfway through its step, and how fast the body passes over that point
 		local x0 = p[c] + (walk[27] + 0.05 * math.abs(pace.aside) - p[c]) * moving
 		local z0 = p[c + 2] * (1 - moving)
@@ -188,7 +198,7 @@ function Gait.knuckles(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace,
 		local z, up = stride(own, stance), 0
 		if own > stance then
 			local u = (own - stance) / (1 - stance)
-			up = (4 * u * (1 - u)) ^ 1.5 * pace.moving
+			up = arch(u) * pace.moving
 		end
 		local hx = home.HandX * arm.side * k.leg
 		local hz = (home.HandZ + (by("Ahead") - home.HandZ) * pace.moving) * k.leg

@@ -21,23 +21,24 @@ return {
 	-- On both fists; breath lifts the back between them. Its hands plant like feet, see Gait: where they stand (HandX, HandZ),
 	-- and how far ahead of the hips they come down when it goes (Ahead).
 	Ravager_Idle = Keys.loop(3.6, stand({
-		PelvisY = { 0, -0.16, 0.5, -0.185, 1, -0.16 },
-		TorsoPitch = { 0, -0.42, 0.45, -0.37, 1, -0.42 }, TorsoYaw = { 0, 0, 0.25, 0.05, 0.75, -0.05, 1, 0 }, TorsoRoll = { 0, 0, 0.3, 0.03, 0.8, -0.03, 1, 0 },
+		PelvisY = { 0, -0.09, 0.5, -0.12, 1, -0.09 },
+		TorsoPitch = { 0, -0.42, 0.45, -0.36, 1, -0.42 }, TorsoYaw = { 0, 0, 0.25, 0.05, 0.75, -0.05, 1, 0 }, TorsoRoll = { 0, 0, 0.3, 0.03, 0.8, -0.03, 1, 0 },
 		HeadPitch = { 0, 0.02, 0.5, -0.03, 1, 0.02 }, HeadYaw = { 0, 0, 0.3, 0.14, 0.7, -0.14, 1, 0 },
-	}), { HandX = 1.08, HandZ = -1.05, HandYaw = 0.25 }),
-	-- The right foot touches down at 0. Shoulders dip onto the hand that carries.
+	}), { HandX = 1.08, HandZ = -1.1, HandYaw = 0.25 }),
+	-- The right foot touches down at 0. The shoulders dip onto the hand that carries, the hips over the foot that does.
 	Ravager_Walk = Keys.loop(1.05, stand({
-		PelvisY = { 0, -0.22, 0.2, -0.15, 0.5, -0.22, 0.7, -0.15, 1, -0.22 }, PelvisX = { 0, 0, 0.25, 0.06, 0.75, -0.06, 1, 0 },
-		PelvisPitch = { -0.24 }, PelvisYaw = { 0, 0.14, 0.5, -0.14, 1, 0.14 }, PelvisRoll = { 0, 0, 0.25, -0.07, 0.75, 0.07, 1, 0 },
-		TorsoPitch = { 0, -0.48, 0.2, -0.42, 0.5, -0.48, 0.7, -0.42, 1, -0.48 },
-		TorsoYaw = { 0, -0.3, 0.5, 0.3, 1, -0.3 }, TorsoRoll = { 0, -0.05, 0.25, 0.12, 0.5, 0.05, 0.75, -0.12, 1, -0.05 },
-	}), { Speed = 2.8, Cadence = 0.95, Stance = 0.44, Feet = 0.5, Hands = 0.5, Lead = 0.42, Pair = 0.5, Lift = 0.3, Ahead = -0.95 }),
-	-- Bounds: both fists come down one right after the other, the back curls over them, both legs swing through.
+		PelvisY = { 0, -0.15, 0.22, -0.07, 0.5, -0.15, 0.72, -0.07, 1, -0.15 }, PelvisX = { 0, 0, 0.25, 0.07, 0.75, -0.07, 1, 0 },
+		PelvisPitch = { -0.22 }, PelvisYaw = { 0, 0.14, 0.5, -0.14, 1, 0.14 }, PelvisRoll = { 0, 0, 0.25, -0.08, 0.75, 0.08, 1, 0 },
+		TorsoPitch = { 0, -0.46, 0.2, -0.38, 0.5, -0.46, 0.7, -0.38, 1, -0.46 },
+		TorsoYaw = { 0, -0.3, 0.5, 0.3, 1, -0.3 }, TorsoRoll = { 0, -0.05, 0.25, 0.13, 0.5, 0.05, 0.75, -0.13, 1, -0.05 },
+		HeadPitch = { 0, -0.02, 0.2, 0.04, 0.5, -0.02, 0.7, 0.04, 1, -0.02 },
+	}), { Speed = 2.8, Cadence = 0.95, Stance = 0.44, Feet = 0.5, Step = 0.16, Hands = 0.5, Lead = 0.42, Pair = 0.5, Lift = 0.3, Ahead = -1.15 }),
+	-- Bounds: the legs throw it off the ground, both fists come down one right after the other, the back curls over them.
 	Ravager_Run = Keys.loop(0.65, stand({
-		PelvisY = { 0, -0.2, 0.18, -0.24, 0.45, -0.06, 0.7, -0.04, 1, -0.2 }, PelvisPitch = { 0, -0.2, 0.3, -0.42, 0.6, -0.5, 1, -0.2 },
-		TorsoPitch = { 0, -0.62, 0.35, -0.26, 0.65, -0.48, 1, -0.62 }, HeadPitch = { 0, 0.02, 0.35, 0.14, 0.7, 0.04, 1, 0.02 },
+		PelvisY = { 0, -0.18, 0.12, -0.24, 0.44, 0.03, 0.7, -0.03, 1, -0.18 }, PelvisPitch = { 0, -0.08, 0.33, -0.22, 0.7, -0.42, 1, -0.08 },
+		TorsoPitch = { 0, -0.4, 0.33, -0.1, 0.66, -0.46, 1, -0.4 }, HeadPitch = { 0, -0.02, 0.35, 0.14, 0.68, -0.04, 1, -0.02 },
 		TorsoYaw = { 0, -0.08, 0.5, 0.08, 1, -0.08 },
-	}), { Speed = 7.5, Cadence = 1.55, Stance = 0.27, Feet = 0.13, Hands = 0.34, Lead = 0.52, Pair = 0.13, Lift = 0.34, Ahead = -1.15 }),
+	}), { Speed = 7.5, Cadence = 1.55, Stance = 0.27, Feet = 0.13, Step = 0.24, Hands = 0.34, Lead = 0.52, Pair = 0.13, Lift = 0.36, Ahead = -1.3 }),
 	-- Turns away with the arm far out behind it, then hips, shoulders and fist come around one after the other.
 	RavagerFists_Maul = Keys.blow({ 0.7, 0.22, 0.75 }, STANCE, {
 		PelvisYaw = { 0.6, -0.5, 0.85, -0.45, 1.5, 0.25, 2, 0.45, 2.3, 0.45 }, PelvisZ = { 0.6, 0.2, 1.2, -0.05, 2, -0.12, 2.3, -0.08 },
