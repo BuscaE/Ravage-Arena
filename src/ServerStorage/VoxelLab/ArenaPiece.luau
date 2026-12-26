@@ -5,7 +5,7 @@
 
 local WeaponModel = require(game:GetService("ReplicatedStorage").VoxelCore.WeaponModel)
 
-type Spec = WeaponModel.PartSpec & { name: string, solid: boolean?, group: string? }
+type Spec = WeaponModel.PartSpec & { name: string, solid: boolean?, group: string?, shadow: boolean? } -- shadow: false casts none
 type Data = { name: string, points: { [string]: { number } }, parts: { Spec } }
 
 local ArenaPiece = {}
@@ -36,6 +36,7 @@ function ArenaPiece.build(name: string, at: CFrame): Model
 		part.Name = spec.name
 		part.CFrame = at * item.offset
 		part.Anchored = true
+		part.CastShadow = spec.shadow ~= false
 		part.CanCollide, part.CanQuery, part.CanTouch = solid, solid, false
 		local home = model
 		if spec.group then
