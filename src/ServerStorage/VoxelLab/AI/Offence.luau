@@ -158,7 +158,7 @@ function Offence.carryOn(self: Mind.Mind, view: Mind.View, now: number)
 	if swing and swing.gap then
 		local off = view.distance - swing.gap
 		local drawn = now - self.fighter.machine.since < action.startup
-		self.move = if drawn and math.abs(off) > 0.25 then view.direction * math.clamp(off / 0.7, -1, 1) else Vector3.zero
+		self.move = if drawn and math.abs(off) > 0.25 then view.direction * math.clamp(off / 0.7, if self.archetype.relentless then 0 else -1, 1) else Vector3.zero
 	else
 		self.move = if view.distance > view.reach - 1.2 then view.direction * 0.5 else Vector3.zero
 	end

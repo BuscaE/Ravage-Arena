@@ -8,6 +8,7 @@ return function(t)
 	local Weapons = require(Core.Weapons)
 	local Archetypes = require(Lab.AI.Archetypes)
 	local Strikes = require(Lab.AI.Strikes)
+	local Bouts = require(script.Parent.Parent.Bouts)
 	local expect = t.expect
 
 	-- Seconds from the first motion of a blow until it is live. The last roll that still saves a player at 20 ms comes
@@ -58,5 +59,87 @@ return function(t)
 		for id in Strikes do
 			expect.truthy(Weapons.all[id], `strikes for {id}, which is no weapon`)
 		end
+	end)
+
+	local FLAT = Vector3.new(1, 0, 1)
+	local function towards(from: any, to: any): Vector3
+		return ((to.character.now.frame.Position - from.character.now.frame.Position) * FLAT).Unit
+	end
+
+	t.test("Gladiator: once a blow of his has taken a limb he stops to be admired", function()
+		local lost, at, struck, moved = 0, nil :: number?, false, 0
+		for seed = 1, 6 do
+			local whole, from = 4, nil :: Vector3?
+			at = nil
+			Bouts.fight({ kind = "Gladiator", style = "Still", seed = seed, seconds = 14, distance = 8, each = function(clock, opponent, person)
+				local s, me = person.fighter.status, opponent.fighter
+				if at and clock - at < 0.7 and clock - at > 0.3 then
+					local action = me.machine.action
+					struck = struck or (action ~= nil and action.kind == "Attack" and action.id ~= opponent.shown)
+					from = from or me.character.now.frame.Position
+					moved = math.max(moved, (me.character.now.frame.Position - from :: Vector3).Magnitude)
+				end
+				if s.alive and s.arms + s.legs < whole then
+					whole, at, from = s.arms + s.legs, clock, nil
+					lost += 1
+					opponent.shown = me.machine.action and me.machine.action.id
+				end
+			end })
+			if lost >= 2 then break end
+		end
+		expect.truthy(lost > 0, "nobody lost anything")
+		expect.truthy(not struck, "struck on without a pause")
+		return string.format("%d limbs, moved %.1f studs meanwhile", lost, moved)
+	end)
+
+	t.test("Assassin: rolls out of blows as long as he has breath, strikes, and is gone again", function()
+		local r = Bouts.fight({ kind = "Assassin", style = "Masher", seed = 2, seconds = 25, distance = 12, sparring = true })
+		local own = 0
+		for _, b in r.blows do own += if b.own then 1 else 0 end
+		local report = string.format("%d rolls, %d blows, giving ground %.0f%% of the time, gap %.1f", r.rolls, own, r.retreat * 100, r.distance)
+		expect.truthy(r.rolls >= 2 and r.rolls <= 3 + 25 * 22 / 30, report)
+		expect.truthy(own >= 4 and r.retreat > 0.08, report)
+		return report
+	end)
+
+	t.test("Sentinel: keeps the distance of his spear, and shoves with the shield whoever gets past it", function()
+		local far, n, bashes = 0, 0, 0
+		local r = Bouts.fight({ kind = "Sentinel", style = "Masher", seed = 1, seconds = 25, distance = 12, sparring = true, each = function(_, opponent, person)
+			n += 1
+			local gap = ((opponent.fighter.character.now.frame.Position - person.fighter.character.now.frame.Position) * FLAT).Magnitude
+			far += if gap > 4.2 then 1 else 0
+		end })
+		for _, b in r.blows do bashes += if b.own and b.move == "Bash" then 1 else 0 end
+		local report = string.format("%d%% of the time beyond 4.2 studs, %d bashes", 100 * far / n, bashes)
+		expect.truthy(far / n > 0.6 and bashes >= 1, report)
+		return report
+	end)
+
+	t.test("Executioner: walks on, slowly, and never gives ground of his own accord", function()
+		local back, fastest, n = 0, 0, 0
+		Bouts.fight({ kind = "Executioner", style = "Wanderer", seed = 1, seconds = 20, distance = 14, sparring = true, each = function(_, opponent, person)
+			local me, legs = opponent.fighter, opponent.legs
+			n += 1
+			back += if opponent.brain.move:Dot(towards(me, person.fighter)) < -0.3 then 1 else 0
+			fastest = math.max(fastest, (legs.state.velocity * FLAT).Magnitude)
+		end })
+		local report = string.format("backwards %.0f%% of the time, at most %.1f studs/s", 100 * back / n, fastest)
+		expect.truthy(back / n < 0.02 and fastest < 9, report)
+		return report
+	end)
+
+	t.test("Champion: uses an ultimate he has earned, and shows somebody who repeats himself that he has read him", function()
+		local used, nodded = nil :: string?, nil :: number?
+		Bouts.fight({ kind = "Champion", style = "Still", seed = 1, seconds = 8, distance = 13, sparring = true, each = function(clock, opponent)
+			if clock < 0.05 then opponent.fighter.vitals.meters.Longsword = 1 end
+			local action = opponent.fighter.machine.action
+			if action and action.move == "AirSlash" then used = used or string.format("%.1f s", clock) end
+		end })
+		expect.truthy(used, "never used it")
+		Bouts.fight({ kind = "Champion", style = "Repeater", seed = 2, seconds = 25, distance = 10, sparring = true, each = function(clock, opponent, person)
+			if opponent.brain.nodded[person.fighter] then nodded = nodded or clock end
+		end })
+		expect.truthy(nodded, "never showed it")
+		return string.format("AirSlash after %s, the nod after %.0f s", used :: string, nodded :: number)
 	end)
 end

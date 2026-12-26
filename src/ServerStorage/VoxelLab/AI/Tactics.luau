@@ -16,18 +16,27 @@ local EVADED = 0.12 -- seconds into a roll from which its end can be judged
 local HEAD, LEGS = 0.1, 0.3 -- shares of blows aimed there
 local AIM_PITCH = 0.6 -- beyond this the guard and the arcs clamp anyway
 
+local bodies: { [any]: Body } = setmetatable({}, { __mode = "k" }) :: any -- by kit: it does not change in a fight
+
+-- The measures of a whole body of that kind.
 function Tactics.body(f: any): Body
 	local kit = f.character.kit
+	local known = bodies[kit]
+	if known then
+		return known
+	end
 	local unit = kit.unit or Config.BaseVoxelSize
 	local arm, leg = kit.limbs.RightArm, kit.limbs.RightLeg
 	local grid = f.character.structure.grid
-	return {
+	local body = {
 		shoulder = arm.root.Y * unit,
 		arm = ((arm.root - arm.mid).Magnitude + (arm.mid - arm.tip).Magnitude) * unit,
 		hip = leg.root.Y * unit,
 		leg = ((leg.root - leg.mid).Magnitude + (leg.mid - leg.tip).Magnitude) * unit,
 		radius = grid.sx * grid.voxelSize * 0.2,
 	}
+	bodies[kit] = body
+	return body
 end
 
 -- Gap between the two ground points up to which a blow is worth starting.

@@ -78,7 +78,7 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 		self.state, self.move = "Retreat", -direction * 0.8 + strafe
 	else
 		self.state = if punishing and turn then "Punish" elseif off > 1 then "Approach" else "Circle"
-		self.move = if punishing and turn then direction * math.clamp(off, -0.7, 1) else radial + strafe
+		self.move = if punishing and turn then direction * math.clamp(off, if self.archetype.relentless then 0 else -0.7, 1) else radial + strafe
 	end
 	-- stands clear of an ally's swing
 	for _, ally in self.io.allies() do

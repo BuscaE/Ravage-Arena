@@ -16,13 +16,14 @@ export type Skill = {
 	rest: { number }, -- between two own attacks
 	aim: number, -- radians the height of a blow scatters by
 	depth: number, -- studs the distance is misjudged by, at most
-	reads: number, -- chance to see which side a raised guard leaves open, and to strike there or to kick
+	reads: number, -- chance to use an opening at once, and to see which side a raised guard leaves open and strike there
 }
 export type StandIn = {
 	fighter: any, legs: any, rng: Random, style: string, skill: Skill, clock: number,
 	history: { Perception.Seen }, reaction: number,
 	nextAttack: number, side: number, sideAt: number, depth: number,
 	judged: number, answer: string?, answerUntil: number, -- the swing last weighed, and what is being done about it
+	used: number, -- the last action of the other that was weighed as an opening
 	riposte: number, combo: number, height: number, turn: number,
 	rolls: number, -- how often it rolled
 }
@@ -79,7 +80,7 @@ function StandIns.new(arena: any, fighter: any, style: string, skill: string, se
 			return list
 		end }),
 		history = {}, reaction = draw(rng, s.reaction), nextAttack = 0, side = 1, sideAt = 0, depth = 0,
-		judged = 0, answer = nil, answerUntil = 0, riposte = 0, combo = 0, height = 0, turn = 0, rolls = 0,
+		used = 0, judged = 0, answer = nil, answerUntil = 0, riposte = 0, combo = 0, height = 0, turn = 0, rolls = 0,
 	}
 end
 
@@ -190,6 +191,12 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	local coming = seen.action == "Attack" and not seen.stopped and not recovering(seen) and distance < theirs + 1.8
 		and seen.look:Dot(-direction) > 0.2
 	local open = recovering(seen)
+	if open and self.used ~= seen.actionId then
+		self.used = seen.actionId
+		if rng:NextNumber() < self.skill.reads then
+			self.nextAttack = math.min(self.nextAttack, now) -- the other cannot answer now: no resting
+		end
+	end
 
 	-- one decision for every swing seen coming
 	if coming and seen.actionId ~= self.judged then

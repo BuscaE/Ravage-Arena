@@ -90,7 +90,12 @@ function Mastery.nod(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local _, blow = Adaptation.likely(memory, view.target, "Blow", now)
 	local _, answer = Adaptation.likely(memory, view.target, "Answer", now)
 	local _, theirs = Weapons.reach(Weapons.get(view.seen.weapon or "Kick"), 2.5)
-	if math.max(blow, answer) < SURE or view.distance < theirs + 1.5 or view.seen.action == "Attack" then
+	if math.max(blow, answer) < SURE or view.seen.action == "Attack" then
+		return false
+	elseif view.distance < theirs + 1 then
+		if now >= self.retreatUntil + 2 then
+			self.retreatUntil = now + 0.7 -- steps out for it
+		end
 		return false
 	end
 	if self.io.request({ kind = "GuardUp", move = "High", pitch = 0.3 }) then
