@@ -341,6 +341,11 @@ function Character.act(self: Character, action: Pose.Action?, options: SwingOpti
 			gripAt = function(alpha: number): CFrame
 				return self:stateAt(alpha).frame * at
 			end
+		elseif move.rush then
+			gripAt = function(alpha: number): CFrame
+				local state = self:stateAt(alpha)
+				return state.frame * CFrame.new(0, state.air, 0)
+			end
 		end
 		self.attack = Attack.held({
 			id = action.id, move = move, boxes = Weapons.boxes(weapon, action.move), gripAt = gripAt,

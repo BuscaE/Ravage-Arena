@@ -178,18 +178,35 @@ function Locomotion.fall(height: number): number
 	return math.sqrt(2 * math.max(height, 0) / GRAVITY)
 end
 
--- Height of the feet at action time t of such a fall, studs; 0 for every other action. Thrown: in an arc, and straight down
--- from where a wall stopped it (stopAt). Dropped: its duration says from how high.
+-- The move of a blow that carries its body through its active window, how far, and how high its feet get.
+local function dashing(action: Pose.Action): (Weapons.Move?, number, number)
+	local weapon = if action.kind == "Attack" then Weapons.all[action.weapon] else nil
+	local move = weapon and weapon.moves[action.move :: string]
+	if move and move.rush then
+		return move, move.rush.distance, move.rush.lift
+	elseif move and move.ultimate and move.ultimate.kind == "Dash" then
+		return move, move.ultimate.distance, 0
+	end
+	return nil, 0, 0
+end
+
+-- Height of the feet at action time t of such a fall or of a leap, studs; 0 for every other action. In an arc, and straight down
+-- from where something stopped it (stopAt). Dropped: its duration says from how high.
 function Locomotion.lifted(action: Pose.Action?, t: number): number
-	if not action or not Locomotion.airborne(action) then
+	if not action then
 		return 0
 	end
 	t = math.max(t, 0)
-	if action.move == "Dropped" then
+	local stop = action.stopAt or math.huge
+	local at = math.min(t, stop)
+	if not Locomotion.airborne(action) then
+		local move, _, lift = dashing(action)
+		local u = if move and lift > 0 then math.clamp((at - action.startup) / move.active, 0, 1) else 0
+		return if u > 0 then math.max(0, 4 * lift * u * (1 - u) - GRAVITY / 2 * (t - at) ^ 2) else 0
+	elseif action.move == "Dropped" then
 		return math.max(0, GRAVITY / 2 * (action.duration ^ 2 - t * t))
 	end
-	local throw, stop = Locomotion.THROW, action.stopAt or math.huge
-	local at = math.min(t, stop)
+	local throw = Locomotion.THROW
 	local height = (throw.time - at) * (throw.height / throw.time + GRAVITY / 2 * at)
 	return if t < action.duration then math.max(0, height - GRAVITY / 2 * (t - at) ^ 2) else 0
 end
@@ -203,13 +220,11 @@ function Locomotion.carried(action: Pose.Action?, t: number): (number, number, b
 		local at, speed = Locomotion.roll(t)
 		return at, speed, t < Locomotion.ROLL.time
 	elseif action.kind == "Attack" then
-		local weapon = Weapons.all[action.weapon]
-		local move = weapon and weapon.moves[action.move :: string]
-		local dash = move and move.ultimate
-		if move and dash and dash.kind == "Dash" then
+		local move, distance = dashing(action)
+		if move then
 			local u = (math.min(t, action.stopAt or math.huge) - action.startup) / move.active
 			local under = u > 0 and u < 1 and t < (action.stopAt or math.huge)
-			return dash.distance * math.clamp(u, 0, 1), if under then dash.distance / move.active else 0, under
+			return distance * math.clamp(u, 0, 1), if under then distance / move.active else 0, under
 		end
 	elseif Locomotion.airborne(action) then
 		local throw = Locomotion.THROW
@@ -351,12 +366,7 @@ end
 
 -- Whether an action is one that Locomotion.carried knows a distance for.
 local function rides(action: Pose.Action): boolean
-	if action.kind ~= "Attack" then
-		return action.kind == "Roll" or Locomotion.airborne(action)
-	end
-	local weapon = Weapons.all[action.weapon]
-	local move = weapon and weapon.moves[action.move :: string]
-	return move ~= nil and move.ultimate ~= nil and move.ultimate.kind == "Dash"
+	return action.kind == "Roll" or Locomotion.airborne(action) or dashing(action) ~= nil
 end
 
 -- t: action time at the start of this slice; negative while the action has not begun.
