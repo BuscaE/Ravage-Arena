@@ -499,7 +499,10 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 		out[5] += 0.10 * math.max(0, handPitch - 0.3) - 0.10 * math.max(0, -handPitch - 0.2)
 		out[8] += 0.12 * math.max(0, handPitch - 0.3) - 0.18 * math.max(0, -handPitch - 0.2)
 		out[9] -= 0.10 * turn * side
+		local aside, ahead = out[1], out[3]
 		ground(scene, out, legs)
+		-- a step throws the hips about; behind a blade that stays where it is they do not go with it
+		out[1], out[3] = aside + 0.3 * (out[1] - aside), ahead + 0.3 * (out[3] - ahead)
 		-- The weapon is where the guard line puts it, seen from the shoulder of a body that stands like that, whatever else
 		-- moves this one.
 		local shoulder = k.pelvis - Vector3.new(0, sink * k.leg, 0) + CFrame.Angles(0, -turn * side, 0) * (k.torso + arm.shoulder)

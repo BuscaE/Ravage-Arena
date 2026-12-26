@@ -12,6 +12,7 @@
 # side by side; run them all before "apply", and again when a strike path, a Guard clip or Moves.braced changes.
 # $GUARDFIT_SHAPE (default 0.08): the share of the blows that a squared radian away from the shape has to win.
 # $GUARDFIT_FROM: a folder with earlier results to go on from instead of the shapes, for a second pass.
+# $GUARDFIT_LOOK: six numbers with commas, a shape to try instead of the one in the table.
 # Hammer has no LeftOff/RightOff/HighOff: its defender needs both arms.
 import os, re, subprocess, sys, tempfile
 
@@ -64,7 +65,9 @@ def shape(weapon, line):
     if os.environ.get("GUARDFIT_FROM") and os.path.exists(before):
         rows = re.findall(ROW, read(before), re.M)
         return [tuple(float(v) for v in re.findall(r"-?[\d.]+", row)) for row in rows]
-    yaw, pitch, *rest, follows = SHAPES[weapon][line.replace("Off", "")]
+    look = os.environ.get("GUARDFIT_LOOK")
+    yaw, pitch, *rest, follows = [float(v) for v in look.split(",")] if look else \
+        SHAPES[weapon].get(line) or SHAPES[weapon][line.replace("Off", "")]
     return [(yaw, round(pitch + follows * aim, 2), *rest) for aim in PITCHES]
 
 def seed():

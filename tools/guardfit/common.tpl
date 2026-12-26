@@ -43,6 +43,10 @@ local PARTNER = { Left = "Right", Right = "Left", LeftOff = "RightOff", RightOff
 local LOW = { -1.6, -1.0, -2.6, -1.55, 0.1 }
 local HIGH = { 1.6, 1.35, 2.6, 1.55, 1.8 }
 local GRAZE, HAFT = 0.09, 0.29 -- a little inside the limits of the test (0.1, 0.3)
+local WALKS = {}
+for _, vel in { Vector3.new(0, 0, -7), Vector3.new(7, 0, 0), Vector3.new(-7, 0, 0) } do
+	for i = 0, 3 do table.insert(WALKS, { vel, i * math.pi / 2 }) end
+end
 local function clearance(weapon, line)
 	local probes = {}
 	for _, name in { "Player", "Raider", "Brute" } do
@@ -63,6 +67,20 @@ local function clearance(weapon, line)
 					-- the other arm is where the clips put it: measured by "clear", no condition here
 					sum += math.max(0, d.core - GRAZE) + math.max(0, d.behind - GRAZE)
 					if t == 1 then sum += math.max(0, d.offhand - HAFT) end
+					if sum > most then return sum end
+				end
+			end
+		end
+		if i == 3 then -- and on the move, level: ahead and to both sides, at the worst moments of the stride
+			for _, probe in probes do
+				for _, use in uses do
+					for _, step in WALKS do
+						probe.walk(step[1], step[2])
+						local d = probe.measure(use[2], 0, use[1], 1, if most == 0 then GRAZE else nil)
+						sum += math.max(0, d.core - GRAZE) + math.max(0, d.behind - GRAZE)
+						if sum > most then break end
+					end
+					probe.walk(Vector3.zero, 0)
 					if sum > most then return sum end
 				end
 			end
