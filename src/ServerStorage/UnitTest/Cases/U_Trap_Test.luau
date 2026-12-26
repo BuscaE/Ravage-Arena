@@ -24,9 +24,9 @@ return function(t)
 
 	t.test("trap: every state in its order and as long as its data say, round after round", function()
 		local trap = Trap.new(site(), kind(), CFrame.identity, 100)
-		local now, log, near = 100, {}, false
+		local now, log = 100, {}
 		while now < 100 + Trap.CALM + 2 * trap:period() + 0.1 do
-			for _, state in trap:step(now, near) do table.insert(log, { state, trap.since }) end
+			for _, state in trap:step(now, true) do table.insert(log, { state, trap.since }) end
 			now += DT
 		end
 		local want, at = {}, 100 + Trap.CALM
@@ -44,10 +44,10 @@ return function(t)
 
 	t.test("trap: a long step leaves no state out", function()
 		local trap = Trap.new(site(), kind(), CFrame.identity, 0)
-		trap:step(Trap.CALM, false)
+		trap:step(Trap.CALM, true)
 		expect.equal(trap.state, "Warning")
-		expect.equal(table.concat(trap:step(Trap.CALM + 3.9, false), " "), "Activation Active Deactivation Cooldown")
-		expect.equal(table.concat(trap:step(Trap.CALM + 30, false), " "), "Idle")
+		expect.equal(table.concat(trap:step(Trap.CALM + 3.9, true), " "), "Activation Active Deactivation Cooldown")
+		expect.equal(table.concat(trap:step(Trap.CALM + 30, true), " "), "Idle")
 		expect.equal(trap.round, 1)
 	end)
 
@@ -71,7 +71,7 @@ return function(t)
 		for _, turn in { 0, 0.5 } do
 			local trap = Trap.new(site({ turn = turn }), kind(), CFrame.identity, 0)
 			local now = 0
-			while #trap:step(now, false) == 0 do now += DT end
+			while #trap:step(now, true) == 0 do now += DT end
 			expect.truthy(now >= Trap.CALM - 1e-6)
 			if first then expect.near(now - first, trap:period() / 2, 0.05) else first = now end
 		end
@@ -79,14 +79,14 @@ return function(t)
 
 	t.test("trap: asleep no round begins, and one that runs ends as always", function()
 		local trap = Trap.new(site(), kind(), CFrame.identity, 0)
-		trap:step(Trap.CALM, false)
+		trap:step(Trap.CALM, true)
 		trap:sleep()
 		local seen, now = {}, Trap.CALM
 		while now < 60 do for _, s in trap:step(now, true) do table.insert(seen, s) end; now += DT end
 		expect.equal(table.concat(seen, " "), "Activation Active Deactivation Cooldown Idle")
 		trap:wake(now)
-		expect.equal(#trap:step(now + Trap.CALM - 0.1, false), 0)
-		expect.equal(trap:step(now + Trap.CALM, false)[1], "Warning")
+		expect.equal(#trap:step(now + Trap.CALM - 0.1, true), 0)
+		expect.equal(trap:step(now + Trap.CALM, true)[1], "Warning")
 	end)
 
 	t.test("trap: one that waits for somebody begins when they step on it, not before and not again at once", function()
@@ -114,7 +114,7 @@ return function(t)
 	end)
 
 	t.test("motion: parts go without a jump, and are out exactly while it harms", function()
-		for _, name in { "Spikes", "FallingPillar", "Test" } do
+		for _, name in { "Spikes", "FallingPillar", "FallingStone", "RingGate", "Test" } do
 			local times = { Warning = 1.2, Activation = 0.6, Active = 1, Deactivation = 0.7, Cooldown = 0.5 }
 			local last, now = 0, 0
 			while now < 4 do
