@@ -35,6 +35,7 @@ export type StandIn = {
 local StandIns = {}
 
 local FLAT = Vector3.new(1, 0, 1)
+local GIANT = 2.3 -- studs of radius of the great opponents
 local EVADED, ARRIVES = 0.17, 0.05 -- seconds: the middle of what nothing can hit in a roll; from a blow being live to its touch
 
 StandIns.skills = {
@@ -60,6 +61,7 @@ local AIMS = { -0.15, -0.6, 0.02 }
 
 local QUICK = 0.4 -- seconds of windup up to which a swing slips by as often as `slip` says; hardly anybody misses a slow one
 
+local QUAKES = 0.15 -- seconds earlier when the ground will shake: it spares whoever has rolled already
 local RUSHED = 0.12 -- seconds earlier for a whole body that comes running: it has to be let past
 
 local function draw(rng: Random, range: { number }): number
@@ -251,6 +253,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 				if rush and struck then
 					remaining += math.max(distance - 3.5, 0) / rush.distance * struck.active - RUSHED
 				end
+				if move.quake then
+					remaining -= QUAKES
+				end
 				self.rollAt = now + math.max(remaining + ARRIVES - EVADED + rng:NextNumber(-1, 1) * self.skill.timing, 0)
 				self.answerUntil = math.max(self.answerUntil, self.rollAt :: number + 0.3)
 			end
@@ -301,6 +306,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	local wish = direction * math.clamp(off / 0.8, -0.9, 1)
 	if math.abs(off) < 1.5 and self.style ~= "Masher" and self.style ~= "Spammer" and self.style ~= "Repeater" then
 		wish += across * 0.35
+	end
+	if not going and (enemy.character.kit.radius or 0) >= GIANT then
+		wish += across * 0.8 -- nobody stays before something that size
 	end
 	self.legs:steer(wish, face)
 
