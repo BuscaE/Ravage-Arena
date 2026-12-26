@@ -7,6 +7,7 @@
 -- Between two of them there is time for an answer. Whose turn it is goes by who has waited longest, and to whom the target
 -- is not looking if that is what they live by. A turn that leads to nothing is lost.
 
+local CombatState = require(game:GetService("ReplicatedStorage").VoxelCore.CombatState)
 local Obstacles = require(script.Parent.Parent.Obstacles)
 local Legs = require(script.Parent.Parent.Legs)
 local Adaptation = require(script.Parent.Adaptation)
@@ -253,6 +254,15 @@ local function legsFor(self: Director, fighter: any): Legs.Legs
 	})
 end
 
+-- May it fight that one? Nobody goes for whom his blows would only go past.
+local function wants(self: Director, fighter: any, other: any): boolean
+	if CombatState.spares(fighter, other) then
+		return false
+	end
+	local isTarget = self.options.isTarget
+	return if isTarget then isTarget(other) else not self:owns(other)
+end
+
 local function enter(self: Director, o: Opponent)
 	local archetype = Skill.at(assert(Archetypes[o.spawn.kind], `there is no archetype {o.spawn.kind}`), o.spawn.skill or Skill.AVERAGE, o.spawn.elite)
 	local arena = self.arena
@@ -299,7 +309,7 @@ local function enter(self: Director, o: Opponent)
 		targets = function(): { any }
 			local list = {}
 			for _, f in arena.fighters do
-				local wanted = if self.options.isTarget then (self.options.isTarget :: (any) -> boolean)(f) else not self:owns(f)
+				local wanted = wants(self, fighter, f)
 				if f ~= fighter and wanted and f.character.active then
 					table.insert(list, f)
 				end
@@ -410,7 +420,7 @@ local function nearest(self: Director, fighter: any): (any?, number)
 	local best, least = nil, math.huge
 	for _, f in self.arena.fighters do
 		if f ~= fighter and f.status.alive and f.character.active then
-			local wanted = if self.options.isTarget then (self.options.isTarget :: (any) -> boolean)(f) else not self:owns(f)
+			local wanted = wants(self, fighter, f)
 			local away = (f.character.now.frame.Position - fighter.character.now.frame.Position).Magnitude
 			if wanted and away < least then
 				best, least = f, away

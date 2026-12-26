@@ -69,6 +69,27 @@ return function(t)
 		return report
 	end)
 
+	t.test("safe: nobody strikes at whom his blows would go past, and everybody does again afterwards", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local arena: any = Arena.new(folder, {})
+		local blows = { 0, 0 }
+		local player = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.identity, weapon = "Longsword", safe = true })
+		local director: any = Director.new(arena, { seed = 1, rouse = true, visible = function() return true end, onRequest = function(_, intent, ok)
+			if ok and intent.kind == "Attack" then blows[if player.safe then 1 else 2] += 1 end
+		end })
+		director:add({ kind = "Raider", frame = CFrame.lookAt(Vector3.new(0, 0, 8), Vector3.zero) })
+		for step = 1, 16 * 60 do
+			if step == 6 * 60 then player.safe = false end
+			director:step(1 / 60)
+			arena:step(1 / 60)
+		end
+		director:clear(); arena:clear(); folder:Destroy()
+		local report = string.format("%d blows in 6 s while safe, %d in the 10 s after", blows[1], blows[2])
+		expect.truthy(blows[1] == 0 and blows[2] >= 2, report)
+		return report
+	end)
+
 	-- Somebody waits right inside the gate: who comes in must not turn the gateway into the arena.
 	for kind, deep in { Ravager = 13, Raider = 8 } do
 		t.test(`gate: a {kind} comes well out of it before it stays anywhere`, function()
