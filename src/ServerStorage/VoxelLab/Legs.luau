@@ -95,7 +95,8 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		action = action, actionT = c.now.actionT + dt,
 	}, dt)
 	local from = frame.Position
-	local wanted = apart(self, from, moved, dt)
+	local dashing = action ~= nil and action.kind == "Attack" and select(3, Locomotion.carried(action, c.now.actionT + dt)) == true
+	local wanted = if dashing then moved else apart(self, from, moved, dt) -- a dash goes through the others
 	local result = allowed(self, from, wanted)
 	if (result - wanted).Magnitude > 1e-4 then
 		s.velocity, s.knock = Vector3.zero, Vector3.zero -- it ran into something

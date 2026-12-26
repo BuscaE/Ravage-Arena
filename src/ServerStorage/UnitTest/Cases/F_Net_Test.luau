@@ -607,6 +607,29 @@ return function(t)
 		world:receive(blow(2, 31)); world:render(11.01); expect.equal(#told, 4, "a clock that is wrong swallows nothing")
 	end)
 
+	t.test("own vitals: stamina runs on between messages, a roll is taken off at once and exactly once", function()
+		local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
+		local v = OwnVitals.new({ MAX = 100, REGEN = 22, DELAY = 0.7, ROLL = 30 })
+		expect.equal(v:current(0), 100); expect.equal(v:meter("Katana"), 0); expect.equal(v:meter(nil), 0)
+		v:receive({ stamina = 40, rest = 0.7, meters = { Katana = 1 } }, 10)
+		expect.equal(v:meter("Katana"), 1)
+		expect.near(v:current(10.7), 40, 1e-6, "it rests first"); expect.near(v:current(11.7), 62, 1e-6); expect.equal(v:current(30), 100)
+		-- a roll: shown at once, the server's message changes nothing on screen
+		v:receive({ stamina = 100, rest = 0, meters = {} }, 40)
+		v:spend(5, 30, 41); expect.near(v:current(41), 70, 1e-6)
+		v:receive({ stamina = 100, rest = 0, meters = { Katana = 0.5 } }, 41.05)
+		expect.near(v:current(41.05), 70, 1e-6, "a message about something else does not give it back")
+		v:receive({ stamina = 70, rest = 0.7, meters = {} }, 41.1)
+		expect.near(v:current(41.1), 70, 1e-6, "not taken twice")
+		-- two quick ones, the first refused
+		v:spend(6, 30, 41.2); v:spend(7, 30, 41.3)
+		expect.near(v:current(41.3), 10, 1e-6); expect.truthy(not v:affords(30, 41.3)); expect.truthy(v:affords(11, 41.3), "a close call is the server's")
+		v:refused(6); v:refused(99)
+		expect.near(v:current(41.3), 40, 1e-6)
+		expect.near(v:current(43), 70 + (43 - 41.8) * 22, 1e-6, "never answered, forgotten")
+		expect.equal(#v.pending, 0)
+	end)
+
 	-- The whole server path without sockets: a real Arena, the real Replicator, its bytes decoded by real ClientWorlds.
 	local function session(count, options)
 		local Core = ReplicatedStorage.VoxelCore

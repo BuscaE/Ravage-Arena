@@ -122,6 +122,12 @@ arena.listener = {
 	shove = function(f: any, velocity: Vector3)
 		binding:shove(f, velocity)
 	end,
+	impact = function(e: any)
+		replicator:impact(e)
+	end,
+	vitals = function(f: any)
+		replicator:vitals(f)
+	end,
 }
 
 -- Opponents ----------------------------------------------------------------------------------------------------
@@ -191,7 +197,11 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if not intent or not fighter then
 		return
 	end
-	arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	-- Only what a client shows before it is told needs a no.
+	if not ok and (intent.kind == "Attack" or intent.kind == "Roll") then
+		replicator:refused(player, intent.seq, why or "")
+	end
 end)
 helloRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if Protocol.decodeHello(payload) == Protocol.VERSION then
