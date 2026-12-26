@@ -93,6 +93,57 @@ return function(t)
 		P.stop()
 	end)
 
+	t.test("menu: who is ready brings the next wave sooner, with a key, a click or the button for a feint, which stays one in a swing", function()
+		local P = open()
+		P.press("CombatMenu", "Easy"); P.press("CombatMenu", "Alone"); P.press("CombatMenu", "Enter the arena")
+		until_(P, 20, "a body in the arena", fighting(P))
+		local function phase() return P.state().course.phase end
+		local function left() return P.state().course.ends - workspace:GetServerTimeNow() end
+		local flash = P.gui("CombatHud").Ready
+		until_(P, 10, "the first fight", function()
+			expect.equal(flash.Visible, false, "not for a moment only, in the short breath before the first")
+			return phase() == "Fight"
+		end)
+		local told = {}
+		for _, how in { "key", "click", "pad" } do
+			P.game.binding:mend(); P.run(0.2)
+			until_(P, 30, "the wave is won", function()
+				for _, f in P.arena.fighters do
+					if f ~= P.fighter() and f.status.alive then P.game.probe("cut", f.id, "Neck") end
+				end
+				return phase() ~= "Fight"
+			end)
+			P.client.device(if how == "pad" then Enum.PreferredInput.Gamepad else Enum.PreferredInput.KeyboardAndMouse)
+			until_(P, 10, "a breath", function() return phase() == "Breath" end)
+			P.run(0.5)
+			local before = left()
+			expect.truthy(before > 8, `{before} s are left`)
+			local button = P.find("CombatHud", if how == "pad" then "Ready  L1" else "Ready  N")
+			expect.truthy(button, `offered to a {how}`)
+			if how == "pad" then
+				P.client.press("Attack1"); P.run(0.15)
+				expect.truthy(P.own().state.action ~= nil, "a swing for practice")
+				P.client.press("Feint"); P.run(0.3)
+				expect.equal(SessionModel.person(P.state(), 1).ready, false, "a feint is a feint")
+				until_(P, 2, "at rest", function() return P.own().state.action == nil end)
+				P.client.press("Feint")
+			elseif how == "key" then
+				P.client.press("Ready")
+			else
+				here.touch(button, "Activated")
+			end
+			P.run(0.3)
+			local after = left()
+			expect.truthy(after <= SessionModel.HURRY and after > 1, `{after} s are left after a {how}`)
+			expect.equal(flash.Visible, false, "nothing more to press")
+			P.client.press("Ready")
+			until_(P, 5, "the fight", function() return phase() == "Fight" end)
+			table.insert(told, string.format("%s %.1f -> %.1f s", how, before, after))
+		end
+		P.stop()
+		return table.concat(told, ", ")
+	end)
+
 	t.test("menu: with others: an open run, a Free For All and a duel gather; arenas are voted for, one gets ready, and one can go", function()
 		local P = open()
 		P.press("CombatMenu", "Together"); P.press("CombatMenu", "Gather players")

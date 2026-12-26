@@ -6,6 +6,7 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Protocol = require(ReplicatedStorage:WaitForChild("VoxelNet").Protocol)
@@ -222,18 +223,19 @@ for _, kind in { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Health, Enum.Core
 end
 GuiService.AutoSelectGuiEnabled = false -- what a gamepad begins with is chosen by the menu
 
+-- How the session stands, as the server last said: read again once in a frame in which something of it has changed.
+local state: SessionModel.State = SessionModel.read({})
 sessionRemote.OnClientEvent:Connect(function(payload: unknown)
 	local why = if type(payload) == "table" then (payload :: any).why else nil
-	if type(why) == "string" then
+	if type(why) == "string" and not (why == "begun" and state.stage == "Match") then -- the wave was quicker than the key
 		menu:refused(why)
 		results:refused(why)
 	end
 end)
 
--- How the session stands, as the server last said: read again once in a frame in which something of it has changed.
-local state: SessionModel.State = SessionModel.read({})
 local gates: { Vector3 } = {}
 -- Before a fight against others nobody leaves their place, and that goes for what this client shows before it is told.
+local canReady = false -- whether the server would hear now that one is ready for the next wave
 local rooted = false
 local changed = true
 local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at the gate itself it would be lost
@@ -404,7 +406,9 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	local busy = curtain.at > 0.5 or results.open or (menu.open and menu.view ~= nil)
 	mover.still = busy or rooted
 	if hud and controls then
-		controls.use(own ~= nil and own.alive and not busy, watched ~= nil and not busy)
+		local ready = HudModel.ready(state, me, now)
+		canReady = ready ~= nil and ready.offer and not busy
+		controls.use(own ~= nil and own.alive and not busy, watched ~= nil and not busy, canReady)
 		hud:frame({
 			own = own, fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
 			loadout = loadout, weapons = Weapons.all, now = now, state = state, me = me,
@@ -502,6 +506,13 @@ local function keepGuard()
 end
 RunService.Heartbeat:Connect(keepGuard)
 
+local function sayReady()
+	if canReady then
+		screenSound("Press")
+		ask({ kind = "ready", yes = true })
+	end
+end
+
 local actions = {
 	attack = attack,
 	-- An attack button names a move of whatever is in hand; during a swing, one that can follow it.
@@ -547,7 +558,12 @@ local actions = {
 		end
 	end,
 	feint = function()
-		send("Feint", 0)
+		local own = world.fighters[world.yourId]
+		if canReady and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not (own and own.state.action) then
+			sayReady() -- between two waves there is nothing to call off
+		else
+			send("Feint", 0)
+		end
 	end,
 	guard = function(raised: boolean)
 		guarding = raised
@@ -586,10 +602,11 @@ local actions = {
 			screenSound("Pick")
 		end
 	end,
+	ready = sayReady,
 }
 local keys = CombatInput(actions)
 controls = keys
-hud = CombatHud.new(screens, { key = keys.key, glow = keys.glow, menu = actions.menu, watch = actions.watch })
+hud = CombatHud.new(screens, { key = keys.key, glow = keys.glow, menu = actions.menu, watch = actions.watch, ready = actions.ready })
 
 -- Studio only: the server's probe asks what this client has received and is showing, and in automated tests drives a
 -- bot through the same handlers the keys use.
