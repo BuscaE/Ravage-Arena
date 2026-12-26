@@ -22,6 +22,7 @@ local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
 local CombatHud = require(script.Parent.CombatHud)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
 local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
@@ -189,11 +190,14 @@ helloRemote:FireServer(Protocol.encodeHello())
 
 -- How the game stands, as the server last said.
 local course, gates = HudModel.course(net:GetAttributes()), HudModel.gates(net:GetAttributes())
+-- Before a fight against others nobody leaves their place, and that goes for what this client shows before it is told.
+local rooted = SessionModel.still(SessionModel.read(net:GetAttributes()), player.UserId)
 local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at the gate itself it would be lost
 net.AttributeChanged:Connect(function()
 	local before = #gates
 	local attributes = net:GetAttributes()
 	course, gates = HudModel.course(attributes), HudModel.gates(attributes)
+	rooted = SessionModel.still(SessionModel.read(attributes), player.UserId)
 	local camera = workspace.CurrentCamera
 	if before == 0 and #gates > 0 and camera then -- somebody is behind the bars
 		for _, gate in gates do
@@ -297,6 +301,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 	end
+	mover.still = rooted
 	local frame, air = mover:read()
 	if frame then
 		world:moveOwn(frame, dt, air)
@@ -366,7 +371,7 @@ end
 
 local function attack(move: string)
 	local index = table.find(Protocol.MOVES, move)
-	if not index then
+	if not index or rooted then
 		return
 	end
 	local seq = send("Attack", index)
@@ -376,7 +381,7 @@ end
 
 local function roll()
 	local now = workspace:GetServerTimeNow()
-	if not world:canRoll() then
+	if rooted or not world:canRoll() then
 		return
 	elseif not vitals:affords(Vitals.ROLL, now) then
 		if hud then
@@ -464,7 +469,9 @@ local actions = {
 		end
 	end,
 	pickup = function()
-		send("Pickup", 0)
+		if not rooted then
+			send("Pickup", 0)
+		end
 	end,
 	roll = roll,
 	ultimate = function()
