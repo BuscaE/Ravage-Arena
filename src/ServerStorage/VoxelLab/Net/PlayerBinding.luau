@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config: any = require(ReplicatedStorage.VoxelCore.Config)
 local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
+local Follow = require(script.Parent.Follow)
 local MovementGuard = require(script.Parent.MovementGuard)
 local Replicator = require(script.Parent.Replicator)
 
@@ -113,6 +114,20 @@ function PlayerBinding.capsule(name: string, frame: CFrame): (Model, BasePart, H
 	return model, root, humanoid
 end
 
+-- What takes the body along with a capsule that this guard watches.
+function PlayerBinding.follow(arena: any, fighter: any, guard: MovementGuard.MovementGuard): Follow.Follow
+	return Follow.new(fighter.character, guard, {
+		exclude = arena.walls, group = arena.group,
+		others = function(): { any }
+			local list = {}
+			for _, f in arena.fighters do
+				table.insert(list, f.character)
+			end
+			return list
+		end,
+	})
+end
+
 -- A whole body for the capsule, where that stands. meters: what an earlier body had earned.
 local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: MovementGuard.MovementGuard, frame: CFrame, weapon: string, meters: { [string]: number }?)
 	local options = self.options
@@ -121,8 +136,9 @@ local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: Move
 		fighter.vitals.meters = table.clone(meters)
 	end
 	guard.ride = nil -- a new body counts its actions from the start
+	local follow = PlayerBinding.follow(options.arena, fighter, guard)
 	local last, air = frame, 0
-	fighter.character.drive = function(_dt: number): (CFrame, number)
+	fighter.character.drive = function(dt: number): (CFrame, number)
 		-- A client can delete or move anything in its own character; only the root position is read.
 		if root.Parent then
 			local status, state = fighter.status, fighter.character.now
@@ -131,7 +147,10 @@ local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: Move
 			if studs > 0 then
 				guard:grant(state.action.id, studs, seconds, now)
 			end
-			last, air = guard:step(root, now, PlayerBinding.speedFor(status, state.action, state.actionT), options.groundAt, status ~= nil and status.locomotion == "Hop")
+			last, air = follow:step(dt, {
+				root = root, now = now, speedCap = PlayerBinding.speedFor(status, state.action, state.actionT),
+				groundAt = options.groundAt, hop = status ~= nil and status.locomotion == "Hop",
+			})
 		end
 		return last, air
 	end

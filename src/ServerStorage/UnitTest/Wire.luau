@@ -118,12 +118,20 @@ function Wire.player(latency, options)
 	local root = { CFrame = f.character.now.frame + Vector3.new(0, MovementGuard.ROOT_HEIGHT, 0), AssemblyLinearVelocity = Vector3.zero }
 	local guard = MovementGuard.new(root.CFrame.Position, 0)
 	local clock, up, P = 0, {}, { S = S, fighter = f, guard = guard, refusals = {}, wish = Vector3.zero, position = f.character.now.frame.Position, frames = {}, seq = 0 }
+	local follow = PlayerBinding.follow(S.arena, f, guard)
 	f.character.drive = function(dt)
 		clock += dt
 		local state = f.character.now
+		-- options.drawn: the capsule arrives as over a real connection, drawn out to this many studs/s at the most
+		local arrived = P.arrived
+		if arrived then
+			local to = arrived.Position - root.CFrame.Position
+			root.CFrame = arrived.Rotation + root.CFrame.Position + (if to.Magnitude > options.drawn * dt then to.Unit * options.drawn * dt else to)
+		end
 		local studs, seconds = PlayerBinding.ride(state.action)
 		if studs > 0 then guard:grant(state.action.id, studs, seconds, clock) end
-		return guard:step(root, clock, PlayerBinding.speedFor(f.status, state.action, state.actionT), nil, false)
+		if options.old then return guard:step(root, clock, PlayerBinding.speedFor(f.status, state.action, state.actionT), nil, false) end
+		return follow:step(dt, { root = root, now = clock, speedCap = PlayerBinding.speedFor(f.status, state.action, state.actionT), hop = false })
 	end
 	S.replicator:assign("me", f.id)
 	S.join("me", latency)
@@ -161,10 +169,14 @@ function Wire.player(latency, options)
 			local action, t = own.state.action, S.clock - own.startTime
 			local moved = if P.travel then P.travel(dt, action, math.max(0, t)) else Locomotion.step(legs, Locomotion.params("Humanoid"), { wish = P.wish, face = face, mode = "Normal", action = action, actionT = math.max(0, t) + dt }, dt)
 			P.position += if options.pinned then Vector3.zero else moved
+			face = P.face or face -- a test may turn it
 			c.world:moveOwn(CFrame.new(P.position) * CFrame.Angles(0, face, 0), dt, 0)
 		end
 		local at = CFrame.new(P.position + Vector3.new(0, MovementGuard.ROOT_HEIGHT, 0)) * CFrame.Angles(0, face, 0)
-		table.insert(up, { at = S.clock + latency, run = function() root.CFrame = at end })
+		table.insert(up, { at = S.clock + latency + (options.behind or 0), run = function()
+			if options.drawn then P.arrived = at else root.CFrame = at end
+		end })
+		table.sort(up, function(a, b) return a.at < b.at end)
 		while up[1] and up[1].at <= S.clock + 1e-9 do table.remove(up, 1).run() end
 		S.step(dt)
 		local drawn = c.world.fighters[f.id]
