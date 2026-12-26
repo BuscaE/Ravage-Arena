@@ -6,58 +6,62 @@ from .stances import breathing
 
 SLASH = [
     (0.00, IDLE),
-    # wind up: weight onto the back foot, chest turned away, blade drawn back over the shoulder
-    (0.10, dict(hips=(0.05, -0.13, -0.09), hips_r=(-44, 0, 3))),
-    (0.12, dict(chest=(-30, 0, 5), head=(-4, 3, 0))),
-    (0.14, dict(R=(0.62, 0.10, -0.10), RE=35, RB=(-128, 38, "R"), L=(0.02, 0.0, 0.92), LE=30, arc=0)),
-    (0.14, dict(LF=(0.05, 0.26, 4, 0, 0.035), RF=(0.09, -0.27, 42))),
-    # the step lands as the blade comes through; hips are already on their way
-    (0.20, dict(LF=(0.06, 0.34, 2, -14, 0.03), RB=(-105, 12, "F"), arc=0.7)),
-    (0.255, dict(LF=(0.06, 0.40, 2, 0, 0), hips=(0.0, -0.15, 0.08), hips_r=(-10, 4, 0), arc=1)),
-    (0.26, dict(chest=(-22, 6, 2), R=(0.66, -0.06, 0.52), RE=25, L=(0.46, -0.44, 0.40))),
+    # wind up: sink onto the back leg, chest turned away behind the free hand, blade drawn back over the shoulder
+    (0.09, dict(hips=(0.06, -0.19, -0.12), hips_r=(-52, 5, 4))),
+    (0.12, dict(chest=(-32, 7, 7), head=(-5, 5, 0))),
+    (0.14, dict(R=(0.58, 0.14, -0.12), RE=35, RB=(-130, 36, "R"), L=(0.0, 0.05, 0.94), LE=30, arc=0)),
+    (0.13, dict(LF=(0.05, 0.30, 4, 0, 0.045), RF=(0.10, -0.31, 48, 4))),
+    # the step reaches out, the hips fly open under a chest that is still behind them
+    (0.19, dict(LF=(0.06, 0.41, 2, -16, 0.045), RB=(-108, 14, "F"), arc=0.7, hips_r=(-36, 6, 3))),
+    (0.255, dict(LF=(0.06, 0.49, 2, 0, 0), hips=(0.0, -0.20, 0.07), hips_r=(-8, 6, -1), arc=1)),
+    (0.26, dict(chest=(-28, 9, 4), R=(0.66, -0.06, 0.50), RE=25, L=(0.44, -0.40, 0.44))),
     # square to the opponent while the blade is on them; the chest goes on after it
-    (0.34, dict(hips=(-0.02, -0.16, 0.15), hips_r=(8, 6, -2), R=(0.05, -0.05, 0.97), RE=20)),
-    (0.35, dict(chest=(-2, 7, -2), head=(2, 2, 0))),
-    (0.40, dict(RF=(0.09, -0.27, 30, 38), L=(0.62, -0.42, -0.40), LE=40)),
-    (0.42, dict(hips=(-0.03, -0.155, 0.18), hips_r=(26, 8, -4), R=(-0.62, -0.13, 0.62), RE=30)),
-    # follow through and hang there for a moment
-    (0.47, dict(chest=(36, 8, -5), R=(-0.74, -0.22, 0.40), RE=38, RB=(118, -8, "B"), head=(4, 3, 0))),
+    (0.34, dict(hips=(-0.02, -0.22, 0.14), hips_r=(9, 7, -3), R=(0.05, -0.05, 0.97), RE=20)),
+    (0.35, dict(chest=(-3, 8, -2), head=(3, 4, 0))),
+    (0.39, dict(RF=(0.09, -0.29, 28, 46), L=(0.64, -0.40, -0.42), LE=40)),
+    (0.42, dict(hips=(-0.03, -0.225, 0.19), hips_r=(30, 10, -5), R=(-0.62, -0.13, 0.62), RE=30)),
+    # follow through: the shoulder ends under the chin, and there it hangs for a moment
+    (0.48, dict(chest=(42, 16, -9), R=(-0.74, -0.20, 0.42), RE=38, RB=(124, -10, "B"), head=(8, 6, 0))),
     (0.44, dict(arc=1)),
-    (0.54, dict(arc=0)),
-    (0.52, dict(hips=(-0.03, -0.145, 0.18), hips_r=(35, 7, -4), L=(0.60, -0.46, -0.36))),
-    # recover: the front foot pushes back
-    (0.47, dict(RF=(0.09, -0.27, 30, 36))),
-    (0.53, dict(RF=(0.09, -0.27, 34, 12, 0.05))),
-    (0.59, dict(RF=IDLE["RF"], LF=(0.06, 0.40, 2, 0, 0))),
-    (0.65, dict(LF=(0.055, 0.32, 4, 0, 0.035))),
-    (0.63, dict(hips=(0.0, -0.11, 0.05), hips_r=(-4, 4, 0), chest=(8, 7, -1), R=(-0.12, -0.42, 0.56), RE=34, RB=(35, 30))),
-    (0.71, dict(LF=IDLE["LF"])),
+    (0.55, dict(arc=0)),
+    (0.50, dict(hips=(-0.04, -0.225, 0.22))),
+    (0.53, dict(hips_r=(41, 11, -6), L=(0.62, -0.44, -0.40))),
+    (0.555, dict(chest=(39, 14, -8), R=(-0.72, -0.24, 0.42), RB=(120, -14, "B"))),
+    # recover: the front foot pushes back, the blade comes up last
+    (0.48, dict(RF=(0.09, -0.29, 28, 44))),
+    (0.54, dict(RF=(0.10, -0.31, 36, 16, 0.05))),
+    (0.60, dict(RF=IDLE["RF"], LF=(0.06, 0.49, 2, 0, 0))),
+    (0.66, dict(LF=(0.06, 0.38, 4, 0, 0.04))),
+    (0.65, dict(hips=(0.01, -0.15, 0.06), hips_r=(-6, 7, -1), chest=(12, 11, -2), R=(-0.10, -0.42, 0.56), RE=34, RB=(40, 26), head=(2, 4, 0), L=(0.32, -0.34, 0.16))),
+    (0.72, dict(LF=IDLE["LF"])),
     (0.76, IDLE),
 ]
 
 # Back the way it came: the right foot passes, the back of the shoulder leads.
 BACKSLASH = [
     (0.00, IDLE),
-    (0.10, dict(hips=(-0.03, -0.13, -0.05), hips_r=(12, 2, -3))),
-    (0.12, dict(chest=(40, 2, -4), head=(5, 3, 0))),
-    (0.14, dict(R=(-0.66, 0.04, 0.42), RE=62, RB=(128, 34, "L"), L=(0.24, -0.52, 0.02), LE=30, arc=0)),
-    (0.10, dict(RF=(0.09, -0.24, 30, 24, 0))),
-    (0.19, dict(RF=(0.06, 0.14, 8, 0, 0.055), RB=(100, 14, "F"), arc=0.7)),
-    (0.255, dict(RF=(0.07, 0.36, 4, 0, 0), hips=(0.0, -0.15, 0.09), hips_r=(0, 5, 0), arc=1)),
-    (0.26, dict(chest=(28, 6, 0), R=(-0.62, -0.02, 0.66), RE=48)),
-    (0.34, dict(hips=(0.02, -0.16, 0.18), hips_r=(-24, 7, 2), R=(0.02, -0.04, 0.97), RE=24)),
-    (0.35, dict(chest=(-8, 8, 2), head=(0, 2, 0))),
-    (0.40, dict(LF=(0.05, 0.22, 10, 34), L=(0.52, -0.40, -0.18), LE=44)),
-    (0.42, dict(hips=(0.03, -0.155, 0.20), hips_r=(-38, 6, 3), R=(0.70, -0.02, 0.62), RE=24)),
-    (0.47, dict(chest=(-30, 5, 4), R=(0.88, 0.02, 0.30), RE=26, RB=(-116, 6, "B"), arc=1, head=(-3, 3, 0))),
-    (0.52, dict(hips=(0.03, -0.145, 0.19), hips_r=(-40, 6, 3), L=(0.54, -0.36, -0.22), arc=0.8)),
-    (0.47, dict(LF=(0.05, 0.22, 9, 30))),
-    (0.53, dict(LF=(0.05, 0.23, 8, 10, 0.045))),
-    (0.59, dict(LF=IDLE["LF"], RF=(0.07, 0.36, 4, 0, 0))),
-    (0.60, dict(arc=0)),
-    (0.65, dict(RF=(0.08, 0.04, 18, 0, 0.05))),
-    (0.63, dict(hips=(0.02, -0.11, 0.05), hips_r=(-30, 4, 0), chest=(-14, 7, 1), R=(0.42, -0.36, 0.52), RE=30, RB=(-30, 34))),
-    (0.72, dict(RF=IDLE["RF"])),
+    (0.10, dict(hips=(-0.04, -0.19, -0.05), hips_r=(20, 6, -5))),
+    (0.12, dict(chest=(44, 9, -8), head=(9, 5, 0))),
+    (0.14, dict(R=(-0.66, 0.06, 0.42), RE=62, RB=(130, 32, "L"), L=(0.26, -0.50, 0.02), LE=30, arc=0)),
+    (0.10, dict(RF=(0.10, -0.27, 32, 30, 0))),
+    (0.19, dict(RF=(0.06, 0.18, 8, 0, 0.065), RB=(102, 14, "F"), arc=0.7, hips_r=(18, 8, -3))),
+    (0.255, dict(RF=(0.08, 0.43, 4, 0, 0), hips=(0.0, -0.20, 0.10), hips_r=(-2, 9, 0), arc=1)),
+    (0.26, dict(chest=(32, 11, -3), R=(-0.62, -0.02, 0.66), RE=48)),
+    (0.33, dict(hips=(0.02, -0.22, 0.20), hips_r=(-28, 11, 4), R=(0.02, -0.04, 0.97), RE=24)),
+    (0.35, dict(chest=(-8, 13, 4), head=(-2, 4, 0))),
+    (0.39, dict(LF=(0.06, 0.24, 12, 42), L=(0.44, -0.62, -0.34), LE=36)),
+    (0.42, dict(hips=(0.04, -0.215, 0.23), hips_r=(-44, 10, 6), R=(0.70, 0.0, 0.62), RE=24)),
+    # the arm is thrown open, the free hand answers low behind the back
+    (0.48, dict(chest=(-36, 6, 8), R=(0.88, 0.12, 0.26), RE=26, RB=(-124, 14, "B"), arc=1, head=(-7, 4, 0))),
+    (0.53, dict(hips=(0.04, -0.20, 0.215), hips_r=(-48, 9, 6), L=(0.42, -0.66, -0.36), arc=0.8)),
+    (0.55, dict(chest=(-34, 5, 7), R=(0.88, 0.06, 0.24))),
+    (0.48, dict(LF=(0.06, 0.24, 11, 38))),
+    (0.54, dict(LF=(0.06, 0.27, 8, 14, 0.05))),
+    (0.60, dict(LF=IDLE["LF"], RF=(0.08, 0.43, 4, 0, 0))),
+    (0.62, dict(arc=0)),
+    (0.66, dict(RF=(0.09, 0.06, 24, 4, 0.06))),
+    (0.65, dict(hips=(0.03, -0.15, 0.06), hips_r=(-38, 6, 2), chest=(-18, 9, 3), R=(0.46, -0.30, 0.50), RE=30, RB=(-26, 30), head=(-2, 3, 0), L=(0.20, -0.42, 0.20))),
+    (0.73, dict(RF=IDLE["RF"])),
     (0.76, IDLE),
 ]
 
@@ -86,26 +90,28 @@ CHOP = [
     (0.90, IDLE),
 ]
 
-GUARD = merged(IDLE, dict(hips=(0.02, -0.16, -0.05), hips_r=(-26, 4, 0), chest=(-4, 6, 0), head=(0, 4, 0),
-                          L=(0.02, -0.40, 0.42), LE=20, RF=(0.11, -0.31, 40), LF=(0.07, 0.25, 6)))
+GUARD = merged(IDLE, dict(hips=(0.02, -0.19, -0.03), hips_r=(-28, 6, 0), chest=(-4, 9, 0), head=(0, 5, 0),
+                          L=(0.02, -0.40, 0.42), LE=20, RF=(0.13, -0.34, 46, 6), LF=(0.08, 0.29, 6)))
+COMBAT = dict(hips=(0, -0.045, 0.01), hips_r=(-12, 3, 0), chest=(-6, 6, 1), head=(0, 2, 0))
 
 CLIPS = [
-    Clip("Longsword_Idle", (3.2,), breathing(IDLE, 3.2), loop=True),
+    Clip("Longsword_Idle", (3.6,), breathing(IDLE, 3.6, 4.0, 0.016, shift=0.035, point=4), loop=True),
+    # the shoulders roll over the stride, the point hangs back and swings after them
     carried("Longsword_Walk", WALK, WALK_KEYS, IDLE, [
-        (0.05, dict(R=(0.04, -0.54, 0.44), RE=32, RB=(6, 40), L=(0.02, -0.58, 0.40), LE=26)),
-        (0.30, dict(R=(0.02, -0.51, 0.47), RE=32, RB=(8, 45))),
-        (0.55, dict(R=(0.02, -0.55, 0.50), RE=32, RB=(8, 40), L=(0.06, -0.66, 0.22), LE=24)),
-        (0.80, dict(R=(0.03, -0.51, 0.47), RE=32, RB=(7, 45))),
-    ]),
-    # the blade leans back over the shoulder and beats time
+        (0.05, dict(R=(0.16, -0.46, 0.48), RE=34, RB=(18, 28), L=(0.04, -0.40, 0.52), LE=28)),
+        (0.30, dict(R=(0.14, -0.40, 0.53), RE=34, RB=(12, 38), L=(0.08, -0.48, 0.40), LE=26)),
+        (0.55, dict(R=(0.12, -0.46, 0.56), RE=34, RB=(6, 28), L=(0.14, -0.62, 0.20), LE=26)),
+        (0.80, dict(R=(0.14, -0.40, 0.53), RE=34, RB=(12, 38), L=(0.08, -0.48, 0.38), LE=26)),
+    ], **COMBAT),
+    # the blade lies back over the shoulder, clear of the head, and beats time
     carried("Longsword_Run", RUN, RUN_KEYS, IDLE, [
-        (0.04, dict(R=(0.12, -0.50, 0.24), RE=30, RB=(-158, 50, "F"))),
-        (0.24, dict(R=(0.10, -0.57, 0.36), RE=30, RB=(-156, 60, "F"))),
-        (0.54, dict(R=(0.08, -0.50, 0.44), RE=30, RB=(-154, 52, "F"))),
-        (0.74, dict(R=(0.10, -0.57, 0.34), RE=30, RB=(-156, 60, "F"))),
-    ]),
+        (0.04, dict(R=(0.20, -0.50, 0.14), RE=34, RB=(-142, 40, "F"))),
+        (0.24, dict(R=(0.16, -0.60, 0.34), RE=32, RB=(-146, 56, "F"))),
+        (0.54, dict(R=(0.10, -0.44, 0.50), RE=30, RB=(-154, 46, "F"))),
+        (0.74, dict(R=(0.16, -0.60, 0.32), RE=32, RB=(-148, 58, "F"))),
+    ], hips=(0, -0.01, 0.01), hips_r=(-3, 1, 0)),
     Clip("Longsword_Guard", (2.4,), breathing(GUARD, 2.4), loop=True),
-    Clip("Longsword_Slash", (0.26, 0.42, 0.76), SLASH, lunge=0.8, left=(0.12, 0.25), right=(0.47, 0.59)),
-    Clip("Longsword_Backslash", (0.26, 0.42, 0.76), BACKSLASH, lunge=0.8, right=(0.11, 0.25), left=(0.47, 0.59)),
+    Clip("Longsword_Slash", (0.26, 0.42, 0.76), SLASH, lunge=0.8, left=(0.11, 0.25), right=(0.48, 0.60)),
+    Clip("Longsword_Backslash", (0.26, 0.42, 0.76), BACKSLASH, lunge=0.8, right=(0.11, 0.25), left=(0.48, 0.60)),
     Clip("Longsword_Chop", (0.32, 0.48, 0.90), CHOP, lunge=1.1, left=(0.18, 0.31), right=(0.58, 0.72)),
 ]
