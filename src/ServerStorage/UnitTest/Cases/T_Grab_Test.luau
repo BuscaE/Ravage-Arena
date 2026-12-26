@@ -164,7 +164,7 @@ return function(t)
 			s = stage()
 			s.seize()
 			s.run(1.4, function(i)
-				if i == 42 then expect.truthy(s.arena:request(s.man, { kind = "Roll", yaw = yaw, facing = math.pi })) end
+				if i == 54 then expect.truthy(s.arena:request(s.man, { kind = "Roll", yaw = yaw, facing = math.pi })) end
 				return nil
 			end)
 			expect.equal(#s.told, 0, `roll to {yaw}`); expect.equal(s.count("Grab"), 0)

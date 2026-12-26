@@ -9,8 +9,8 @@ local Rig = require(script.Parent.Rig)
 -- One thing a fighter is doing. Never mutated: a change (stopped, released) is a clone with the same id.
 export type Action = {
 	id: number,
-	-- Roll: over the shoulder along `yaw`. Held: nobody starts it any more, see State.held.
-	kind: "Attack" | "Guard" | "Stagger" | "Roll" | "Held" | "Death",
+	-- Roll: over the shoulder along `yaw`.
+	kind: "Attack" | "Guard" | "Stagger" | "Roll" | "Death",
 	weapon: string, move: string?, limb: string, -- Stagger: move names the cause (LimbLost, Knockdown, Parried, ...)
 	pitch: number, -- aim, radians, positive = up
 	startup: number, -- effective windup; shorter when chained
@@ -20,7 +20,6 @@ export type Action = {
 	from: Action?, fromT: number?, -- the action whose pose this one blends out of, and its frozen time
 	-- Stagger, Death: where the blow pushes, seen from the body (0 = backwards, positive = to the left). Roll: where it goes.
 	yaw: number?,
-	by: number?, -- Held: id of the fighter that holds it
 }
 -- The last blow that cut or struck the body. It moves the pose for a moment and changes nothing else.
 export type Flinch = {
