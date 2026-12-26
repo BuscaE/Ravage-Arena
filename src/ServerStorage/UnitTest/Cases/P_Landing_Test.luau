@@ -83,6 +83,7 @@ return function(t)
 		t.test(`landing: the {id} commits its cut as it leaves the body, standing and moving`, function()
 			local n, touch, leave, worst, late = 0, 0, 0, 0, {}
 			for name, move in Weapons.get(id).moves do
+				if move.ultimate then continue end -- see P_Ultimate_Test
 				for stance, wish in STANCES do
 					for _, distance in if id == "Kick" then { 2.4, 2.8 } else { 2.5, 3.3, 4.2 } do
 						local row = strike({ weapon = if id == "Kick" then "Longsword" else id, move = name, at = straight(distance), wish = wish })[1]

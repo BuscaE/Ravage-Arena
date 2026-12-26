@@ -37,6 +37,7 @@ return function(t)
 			local w = Weapons.get(id)
 			local rows, short = {}, {}
 			for name, move in w.moves do
+				if move.ultimate then continue end -- needs a full meter, see P_Ultimate_Test
 				for i, want in WANTED do
 					local cells, status = strike(attacker, id, name, want[1])
 					local crippled = not status.alive or status.arms < 2 or status.legs < 2
