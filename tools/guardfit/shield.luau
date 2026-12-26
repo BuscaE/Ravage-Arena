@@ -128,7 +128,7 @@ return function(here)
 		end
 		return if met then #blow.path - met else -1
 	end
-	local FACING = 0.85 -- how much it looks to the front at least
+	local FACING = 0.77 -- how much it looks to the front at least
 	local rng = Random.new(7)
 	local LOW, HIGH = { -1.6, -1.4, -0.9, -0.4, 0.2 }, { 2.6, 0.9, 1.0, 1.0, 2.2 }
 	local function judge(k, list, near)
@@ -139,7 +139,7 @@ return function(here)
 		if near and near.over then v = -0.4 * own - 2 * math.max(0, 0.6 - at.UpVector.Y) end -- over the head it lies as it likes
 		if near then for j = 1, 5 do v -= 0.03 * math.abs(k[j] - near[j]) end end
 		v -= 1.2 * through
-		if not (near and near.over) then v -= 0.9 * math.max(0, -0.9 - at.X) + 2 * math.max(0, math.abs(at.LookVector.X) - 0.35) end -- before him, not beside him
+		if not (near and near.over) then v -= 2.5 * math.max(0, -0.85 - at.X) + 2 * math.max(0, at.LookVector.X - 0.2) end -- before him, not beside him
 		if v < -3 then return v end
 		local held, let, holds, lets = 0, 0, 0, 0
 		for _, b in list do
@@ -182,7 +182,7 @@ return function(here)
 		best.over = above
 		return best
 	end
-	local mid = fit("Front", "Front", 3, { 1.1, -0.87, -0.1, 0, 2.15 })
+	local mid = fit("Front", "Front", 3, { -0.35, -0.9, 0.5, 0.1, 1.95 })
 	fit("Front", "Front", 1, fit("Front", "Front", 2, mid))
 	fit("Front", "Front", 5, fit("Front", "Front", 4, mid))
 	local over = fit("High", "High", 3, { 0.6, 0.1, 0.1, 0.65, 2.1, over = true })

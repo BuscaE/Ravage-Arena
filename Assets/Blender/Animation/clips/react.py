@@ -160,6 +160,34 @@ REFUSED = [
     (T, READY),
 ]
 
+# No ground any more. The arms go round like the sails of a mill, one behind the other, the legs run on nothing, the head looks
+# for something to hold on to. It has no end: the abyss or the ground is that (Moves.falling turns the body over meanwhile).
+FALLING = [
+    (0.00, dict(chest=(14, -14, 8), hips=(0, 0, 0), hips_r=(-6, -8, -4), head=(-10, -22, 0),
+        R=(0.42, 0.74, 0.44), RE=20, RT=0, L=(0.66, 0.24, -0.46), LE=20, LT=0,
+        RF=(0.14, 0.44, 12, 10, 0.34), LF=(0.12, -0.42, 8, 44, 0.20), arc=0, both=0)),
+    (0.10, dict(R=(0.80, 0.46, 0.10), L=(0.76, -0.20, 0.10))),
+    (0.18, dict(chest=(-2, -20, 0), hips_r=(0, -10, 0), head=(6, -26, 0),
+        R=(0.76, 0.06, -0.38), L=(0.56, 0.22, 0.62), RF=(0.20, 0.06, 14, 30, 0.44), LF=(0.18, 0.04, 10, 20, 0.12))),
+    (0.36, dict(chest=(-14, -14, -8), hips_r=(6, -8, 4), head=(10, -22, 0),
+        R=(0.66, 0.24, -0.46), L=(0.42, 0.74, 0.44), RF=(0.12, -0.42, 8, 44, 0.20), LF=(0.14, 0.44, 12, 10, 0.34))),
+    (0.46, dict(R=(0.76, -0.20, 0.10), L=(0.80, 0.46, 0.10))),
+    (0.54, dict(chest=(2, -20, 0), hips_r=(0, -10, 0), head=(-6, -26, 0),
+        R=(0.56, 0.22, 0.62), L=(0.76, 0.06, -0.38), RF=(0.18, 0.04, 10, 20, 0.12), LF=(0.20, 0.06, 14, 30, 0.44))),
+    (0.72, dict()),
+]
+# Down again from high up: the legs take it, deep, a hand on the ground; then up, slower the higher it was.
+LANDING = [
+    (0.00, dict(chest=(-6, 6, 0), hips=(0, -0.10, 0.0), hips_r=(-10, 6, 0), head=(0, 16, 0), R=(0.70, 0.10, 0.20), RE=30, RT=0, L=(0.74, 0.16, 0.24), LE=30, LT=0,
+        RF=(0.12, -0.20, 26, 8, 0), LF=(0.09, 0.24, 8, 0, 0), arc=0, both=0)),
+    (0.10, dict(chest=(4, 34, 0), hips=(0, -0.46, 0.04), hips_r=(-8, 24, 0), head=(0, 6, 0), R=(0.66, 0.06, -0.20), L=(0.32, -0.62, 0.52), LE=36, RF=(0.13, -0.24, 30, 40, 0), LF=(0.10, 0.27, 8, 0, 0))),
+    (0.16, dict(chest=(8, 42, 0), hips=(0, -0.52, 0.06), hips_r=(-8, 28, 0), head=(0, -6, 0), L=(0.26, -0.78, 0.44), LE=30)),
+    (0.28, dict(chest=(6, 38, 0), hips=(0, -0.49, 0.05), head=(0, -12, 0), R=(0.56, -0.20, 0.0))),
+    (0.44, dict(chest=(-2, 24, 0), hips=(0, -0.30, 0.04), hips_r=(-12, 14, 0), head=(0, 0, 0), R=(0.36, -0.44, 0.30), L=(0.24, -0.50, 0.50), RF=(0.10, -0.27, 32, 18, 0))),
+    (T, READY),
+]
+
 CLIPS = [Clip("React_" + name, (keys[-1][0],), keys) for name, keys in dict(
     DownBack=DOWN_BACK, DownFront=DOWN_FRONT, Back=BACK, Front=FRONT, Side=SIDE, Parried=PARRIED, ShieldOpen=SHIELD_OPEN, ArmLost=ARM, LegLost=LEG, WeaponLost=DISARMED, Draw=DRAW,
-    Refused=REFUSED).items()]
+    Refused=REFUSED, Land=LANDING).items()]
+CLIPS.append(Clip("React_Fall", (0.72,), FALLING, loop=True))

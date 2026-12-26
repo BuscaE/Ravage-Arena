@@ -590,11 +590,11 @@ Weapons.all.Shield = {
 			-- Fitted to the body of the clip Shield_Guard and to the ways of all light blows (tools/guardfit/shield.luau): met before
 			-- the body by those from the front and the shield's side, after it by those from the side of the spear.
 			Front = {
-				{ 1.47, -0.96, -0.39, -0.33, 1.81 },
-				{ 1.07, -0.97, -0.01, -0.01, 2.02 },
-				{ 1.08, -0.87, -0.04, 0.02, 2.14 },
-				{ 1.30, -0.66, -0.07, -0.02, 2.17 },
-				{ 1.20, -0.44, 0.02, 0.05, 2.20 },
+				{ -0.48, -1.03, 0.64, -0.11, 1.97 },
+				{ -0.47, -1.03, 0.64, -0.13, 1.96 },
+				{ -0.37, -0.95, 0.58, -0.07, 2.05 },
+				{ -0.55, -0.80, 0.52, -0.12, 2.12 },
+				{ -0.53, -0.40, 0.48, -0.10, 2.03 },
 			},
 			High = {
 				{ -0.62, 0.20, 0.30, 0.67, 2.00 },

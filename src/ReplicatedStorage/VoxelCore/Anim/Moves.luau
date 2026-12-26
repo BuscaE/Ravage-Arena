@@ -514,7 +514,7 @@ end
 
 local REACTIONS: { [string]: string } = {
 	Parried = "React_Parried", ArmLost = "React_ArmLost", LegLost = "React_LegLost", WeaponLost = "React_WeaponLost",
-	Draw = "React_Draw", Refused = "React_Refused", ShieldOpen = "React_ShieldOpen",
+	Draw = "React_Draw", Refused = "React_Refused", ShieldOpen = "React_ShieldOpen", Landing = "React_Land",
 }
 
 -- Knocked off its feet: turned over in the direction it is pushed until it lies on whatever is lowest, and up again. A push
@@ -587,8 +587,36 @@ local function knockdown(scene: Scene, action: Action, t: number, out: Posture.P
 	end
 end
 
+-- No ground under it any more (action.move "Falling"; the abyss or the ground ends it, its duration says nothing). It tips
+-- over the way it was going or was pushed, slower and slower, and never gets quite round.
+local TIPS = 1.45 -- radians it comes to in the end
+local function falling(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
+	local k, state = scene.k, scene.state
+	local clip = Library.get("React_Fall", state.hand == "LeftArm")
+	Clip.sample(clip, t / clip.length, out)
+	if k.kind then
+		for c = 1, 12 do out[c] += scene.base[c] end -- its trunk has another shape
+	end
+	if state.weapon then
+		-- the hand that has something does not let go of it, and swings it less; the other lets go
+		local arm = k.arms[if state.hand == "LeftArm" then 2 else 1]
+		Posture.blend(out, scene.base, 0.45, out, arm.first, arm.first + 3)
+		Posture.blend(out, scene.base, 1, out, arm.first + 4, arm.first + 6)
+	end
+	local way = action.yaw or math.pi
+	local over = TIPS * (1 - math.exp(-1.1 * t))
+	out[39], out[40], out[41] = math.cos(way) * over, math.sin(way) * over, 0
+	if t < 0.16 then
+		pass(scene, origin(scene, action, t, depth), out, t / 0.16, out)
+	end
+end
+
 local function stagger(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local why = action.move
+	if why == "Falling" then
+		falling(scene, action, t, out, depth)
+		return
+	end
 	if why == "Feint" then
 		pass(scene, origin(scene, action, t, depth), scene.base, math.min(1, t / action.duration), out)
 		return
