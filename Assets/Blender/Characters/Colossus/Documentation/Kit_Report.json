@@ -3,7 +3,7 @@
  "budget": 3200,
  "result": {
   "voxel": 0.5,
-  "occupied": 3196,
+  "occupied": 3198,
   "exposed": 1817,
   "carved_for_gaps": {},
   "specks_removed": 0,
@@ -24,14 +24,14 @@
    "LeftUpperArm": 274,
    "LeftForearm": 120,
    "LeftHand": 196,
-   "RightUpperArm": 242,
+   "RightUpperArm": 238,
    "RightForearm": 72,
    "RightHand": 95,
    "LeftThigh": 176,
-   "LeftShin": 130,
+   "LeftShin": 133,
    "LeftFoot": 93,
    "RightThigh": 176,
-   "RightShin": 130,
+   "RightShin": 133,
    "RightFoot": 93,
    "Core": 36
   },
@@ -47,11 +47,11 @@
   "plates": {
    "Back": 257,
    "Chest": 84,
-   "LeftShin": 76,
+   "LeftShin": 79,
    "LeftShoulder": 122,
    "LeftThigh": 70,
-   "RightShin": 76,
-   "RightShoulder": 90,
+   "RightShin": 79,
+   "RightShoulder": 86,
    "RightThigh": 70
   },
   "grid": [
@@ -60,7 +60,7 @@
    11
   ],
   "palette": 21,
-  "parts": 194,
+  "parts": 190,
   "height_studs": 17.0
  },
  "other_sizes": []

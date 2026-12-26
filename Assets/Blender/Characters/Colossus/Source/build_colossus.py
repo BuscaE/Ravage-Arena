@@ -100,7 +100,7 @@ def arm(b, side, s):
         # The other slab broke off long ago; what is left covers the joint.
         b.box(x(7.5, 12.5), (-2, 4), (21, 25), upper, stone)
         b.box(x(9.5, 12.5), (-2, 4), (20, 21), upper, edge)
-        b.box(x(9.5, 11.5), (-1, 3), (25, 26), upper, edge)
+        b.box(x(9.5, 11.5), (0, 2), (25, 26), upper, edge)
 
 
 def leg(b, side, s):
@@ -125,7 +125,8 @@ def leg(b, side, s):
     for bone, bars in cracks.items():
         for x0, x1, z0, z1 in bars:
             b.box(x(x0, x1), (-3, 2), (z0, z1), bone, "edge" + bone, layer=1)
-    b.box(x(2.5, 5.5), (-4, -3), (4, 6), shin, "stone" + shin)
+    # The kneecap rises over the joint, or a bent leg would show a bare gap in front.
+    b.box(x(2.5, 5.5), (-4, -3), (5, 8), shin, "stone" + shin)
 
 
 def chest(b):
