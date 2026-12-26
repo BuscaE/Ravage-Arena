@@ -27,6 +27,10 @@ ground, front to -Z, which is into the arena.
 - **Named points** are lit by `ArenaLight.points`: `Flame`, `Lamp...`, `Glow...`, `Smoke...`, `Shine`. The hazards use `Mouth`, `Leak` and `Nozzle`.
 - **Spikes and stakes** stand where `HazardMotion.SPIKE` and `STAKE` say, because the server harms there. After a change of those numbers build `Spikes` and
   `SpikePit` again.
+- **Whatever slides into a wall** needs room in it: its own module's wall, not that of the neighbour, where there may be a window or a door. Nothing of a
+  leaf sticks out of its outline (`P_Doors_Test` looks for it with rays over the whole way). `HallDock` has two leaves to each side for that reason,
+  `BlastDoor` opens up and down, the bars of `FortGate` sink into the ground. Only the bars of the Colosseum look out over their gate when they are up.
+  Bodies pass after 1.5 of 2 seconds, so what sinks has farther to go than its own height.
 - **Everything flat has its own height**, or it flickers (`P_Sign_Test`): paint on the ground up to 0.055, plates of the traps from 0.06 to 0.115, the
   teeth of the sign of danger at 0.13.
 
@@ -57,7 +61,8 @@ To see a layout without Studio, from exactly the parts the game builds (the ligh
 ```
 OUT=<folder> bash view.sh Nexus TheGrid 4 0.5 plan,eye --cast "Player:Longsword:0,16,10; Colossus::0,-26,180"
 WITHOUT=HallCeiling ...                          # leaves a piece out, to look in from above
+DOORS=0.6 ...                                    # opens all doors so far
 ```
 
 Under a roof no sky may show: `find_sky.py` searches for it with rays. And there the engine lights the shade with `Ambient`, not with `OutdoorAmbient`;
-`measure_wounds.py` reckons with that. What stands between two lamps of the Underground is painted lighter than the rest.
+`measure_wounds.py` reckons with that.

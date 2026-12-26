@@ -25,7 +25,7 @@ local SMALL = 500 -- points of the shorter side below which a screen has no room
 
 export type Controls = {
 	key: (action: string) -> string?, glow: (action: string, amount: number) -> (),
-	menu: () -> (), watch: (turn: number) -> (), -- what the plates here do that can be pressed
+	menu: () -> (), watch: (turn: number) -> (), ready: () -> (), -- what the plates here do that can be pressed
 }
 export type Input = {
 	own: any, -- the own fighter as ClientWorld keeps it, nil without one
@@ -48,6 +48,7 @@ type Fields = {
 	figure: Frame, limbs: Limbs,
 	foe: Frame, title: TextLabel, parts: { PartView },
 	word: Frame, loud: TextLabel, below: TextLabel, top: number, -- scale of what is at the top
+	ready: Look.Button, readyNote: TextLabel, readyScale: UIScale,
 	header: Frame, back: Frame, line: TextLabel, place: TextLabel, sides: { SideView },
 	list: Frame, rows: { RowView },
 	watch: Frame, who: TextLabel, wait: TextLabel, before: Look.Button, next: Look.Button,
@@ -69,7 +70,8 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 	self.middle = HudModel.middle(viewport, BAR.X * scale, touch)
 	self.lower.Position = UDim2.new(0, self.middle, 1, -18)
 	self.top = scale
-	self.word.Position = UDim2.new(0.5, 0, 0, math.max(viewport.Y * 0.2, 118 * scale))
+	local words = math.max(viewport.Y * 0.2, 118 * scale)
+	self.word.Position = UDim2.new(0.5, 0, 0, words)
 	-- the left thumb steers where the silhouette would stand
 	self.figure.AnchorPoint = if touch then Vector2.zero else Vector2.new(0, 1)
 	self.figure.Position = if touch then UDim2.fromOffset(12, 8) else UDim2.new(0, 22, 1, -22)
@@ -79,8 +81,10 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 	for _, s in self.menuScales do
 		s.Scale = press
 	end
+	self.readyScale.Scale = press
+	self.ready.frame.Position = UDim2.new(0.5, 0, 0, words + 88 * scale)
 	self.strip.frame.Position = if self.small then UDim2.new(1, -12, 0, 8 + 46 * press) else UDim2.new(1, -12 - 46 * press, 0, 8)
-	self.strip.frame.Size = UDim2.fromOffset(230, if self.small then 30 else 40)
+	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 30) else UDim2.fromOffset(230, 40)
 end
 
 local function bodyOf(parent: Instance, at: UDim2, scale: number): (Frame, Limbs)
@@ -187,6 +191,11 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local loud = text(word, "Title", UDim2.new(), UDim2.new(1, 0, 0, 48), 44, MIDDLE)
 	local below = text(word, "Below", UDim2.fromOffset(0, 46), UDim2.new(1, 0, 0, 32), 30, MIDDLE)
 
+	local ready = Look.button(gui, "Ready", UDim2.new(), UDim2.fromOffset(150, 38), 20, controls.ready)
+	ready.frame.AnchorPoint, ready.frame.Visible = Vector2.new(0.5, 0), false
+	local readyNote = text(gui, "ReadyNote", UDim2.new(), UDim2.fromOffset(300, 24), 20, MIDDLE)
+	readyNote.AnchorPoint = Vector2.new(0.5, 0)
+
 	local watch = box(gui, "Watch", UDim2.new(0.5, 0, 1, -18), UDim2.fromOffset(440, 60), NIGHT, 0.3)
 	watch.AnchorPoint, watch.Visible = Vector2.new(0.5, 1), false
 	edge(watch, IRON, 1.5)
@@ -198,7 +207,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 		end)
 	end
 
-	local marks, scaled = {}, { lower, figure, foe, word, header, list, watch }
+	local marks, scaled = {}, { lower, figure, foe, word, header, list, watch, readyNote }
 	for i = 1, MARKS do
 		local frame = box(gui, `Gate{i}`, UDim2.new(), UDim2.fromOffset(34, 34))
 		frame.AnchorPoint, frame.Visible = Vector2.one / 2, false
@@ -231,6 +240,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local self: CombatHud = setmetatable({
 		model = HudModel.new(), controls = controls, gui = gui, scales = scales, lower = lower, stamina = stamina, spent = spent, slots = slots,
 		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts, word = word, loud = loud, below = below,
+		ready = ready, readyNote = readyNote, readyScale = Look.scaler(ready.frame),
 		header = header, back = back, line = line, place = place, sides = sides, list = list, rows = rows,
 		watch = watch, who = who, wait = wait, before = turn("Before", 8, -1), next = turn("Next", 352, 1),
 		menu = menu, strip = strip, menuScales = menuScales, marks = marks,
@@ -260,7 +270,12 @@ function CombatHud.over(self: CombatHud): boolean
 	if not self.gui.Enabled or UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse then
 		return false
 	end
-	return (self.menu.over and self.menu.frame.Visible) or (self.strip.over and self.strip.frame.Visible)
+	for _, b in { self.menu, self.strip, self.ready } do
+		if b.over and b.frame.Visible then
+			return true
+		end
+	end
+	return false
 end
 
 -- Something was asked for and there was not enough for it.
@@ -471,6 +486,14 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	showHeader(self, HudModel.header(state, input.now), foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
 	showRows(self, input)
 	showWatch(self, if alive or (own ~= nil and not watched) then nil else HudModel.watch(state, input.me, input.watched, if watched then HudModel.names({ watched.kit.name }) else nil, input.several, input.fell))
+	local ready = HudModel.ready(state, input.me, input.now)
+	self.ready.frame.Visible, self.readyNote.Visible = ready ~= nil and ready.offer, ready ~= nil and ready.note ~= ""
+	if ready then
+		local key = self.controls.key("Ready")
+		Look.show(self.ready, if key and key ~= "" and not self.touch then `READY  {key}` else "READY", true, false, false)
+		self.readyNote.Text = ready.note
+		self.readyNote.Position = self.ready.frame.Position + UDim2.fromOffset(0, if ready.offer then 44 * self.readyScale.Scale else 0)
+	end
 	self.menu.frame.Visible = known
 	if known then
 		Look.show(self.menu, "", true, false, false)
@@ -480,7 +503,9 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 		local key = self.controls.key("Menu")
 		Look.show(self.strip, if key and key ~= "" and not self.touch then `{input.strip}  {key}` else input.strip, true, true, false)
 	end
-	self.menu.frame.Selectable, self.strip.frame.Selectable = false, false -- a gamepad has a button for it
+	for _, b in { self.menu, self.strip, self.ready } do
+		b.frame.Selectable = false -- a gamepad has a button for it
+	end
 end
 
 return CombatHud

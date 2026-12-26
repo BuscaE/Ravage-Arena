@@ -29,7 +29,7 @@ export type Shape = { x: number, y: number, w: number, h: number, turn: number?,
 export type Figure = { title: string, value: string }
 export type Result = {
 	title: string, below: string, grave: boolean, record: string?, -- record: said in ember, when there is one
-	figures: { Figure }, columns: { string }, rows: { { name: string, cells: { string }, own: boolean, first: boolean } },
+	figures: { Figure }, columns: { string }, rows: { { name: string, note: string, cells: { string }, own: boolean, first: boolean } },
 	clock: number?, actions: { Action },
 }
 
@@ -366,7 +366,7 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 			for k, n in cells do
 				words[k] = tostring(n)
 			end
-			out.rows[i] = { name = line.name, cells = words, own = line.id == me, first = line.id == r.winner or (endless and i == 1) }
+			out.rows[i] = { name = line.name, note = if endless and line.wave < r.wave then `until wave {line.wave}` else "", cells = words, own = line.id == me, first = line.id == r.winner or (endless and i == 1) }
 		end
 	end
 	local own = SessionModel.person(state, me)

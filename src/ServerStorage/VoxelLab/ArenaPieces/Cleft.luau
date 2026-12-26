@@ -5,7 +5,7 @@ return {
 	points = {
 	},
 	moves = {
-		Leaf = { by = { 0, -9.4, 0 } },
+		Leaf = { by = { 0, -11, 0 } },
 	},
 	parts = {
 		{ name = "RockLeft", shape = "Block", size = { 8, 24, 7 }, cf = { -7, 11, 3.9, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 100, 86, 80 }, material = "Slate", solid = true },
