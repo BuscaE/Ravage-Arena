@@ -306,6 +306,20 @@ another line stays up on the way and cannot parry again. An attacker with latenc
 - A kick (any profile marked `unblockable`) goes past a raised guard, and the stagger ends the guard: the answer to somebody
   who only guards. It still meets a live swing.
 
+**With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
+else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need
+no field for it. A weapon with `strapped` sits on the lower bone of its limb whatever the wrist does (`Weapons.strap`); its box is
+the shield one sees and 0.1 studs more on every side, so that a blade is stopped before it touches a voxel.
+- It has two lines: `Front`, at the height of the blow, and `High` over the head. The names of a blade's lines mean one of them.
+- It holds light blows from the front and from its own side. It is told, heard and seen as `Shield`, a parry as `Parried`.
+- It leaves open the side of the weapon hand, also from straight ahead (`Weapons.open`), and the back. That is geometry, not a rule: the
+  lines are fitted so that such blades meet the body first (`tools/guardfit/shield.luau`).
+- It does not hold heavy blows (`CombatState.holds`). They go into its voxels, which crack and break as any iron, and push it aside: for
+  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready.
+
+Four blows of a longsword at a Sentinel, voxels lost without his guard and with it: Slash 59 and 0, Backslash 72 and 35, Chops with a
+Slash among them 47 and 160 (the shield is gone).
+
 ### Sides, and who answers for a death
 Whoever runs a match sets two fields of a fighter, between any two steps: `side` (two of one side cannot harm each other; nil:
 everybody can) and `safe` (no fighter can harm it: just back, countdown, hall). One rule reads them, `CombatState.spares(by, on)`, on
@@ -358,7 +372,7 @@ Taken by the lead where the specification left room; none was confirmed by the u
 | question | decision |
 |---|---|
 | Who aims the guard? | The server, in line and height; the player only times it |
-| What beats a guard? | A kick, a second attacker, coming from the side or behind |
+| What beats a guard? | A kick, a second attacker, coming from the side or behind; a shield also a heavy blow, and any from the side of the weapon hand |
 | Does a flesh hit interrupt the victim? | Its blow, yes: a wound of `steady` cubic studs (the opponent's, else its kit's, else 0.25) or the loss of a limb breaks a windup or a swing for 0.25 s, unless that blow touched the other within 20 ms. Not twice in a row: no blow is broken for 1 s after that stagger, and the first one begun within 3 s is struck however slow it is (`CombatState.SPARED`). The stagger is divided by weight, so a giant strikes on; `steady` is a value of its own because weight would shorten the stagger of a parry as well, and the parry is the answer to the heavy ones. It ends no guard and no walk. Else only by consequence: losing the hand, dying, or a profile with stagger (kick) |
 | When have two blades met? | When their flanks pass within 0.4 studs, for two who face each other and have not touched each other yet; else only when they touch |
 | Kick with one leg? | Yes, a hop kick. The survival contract says kick is available while alive |

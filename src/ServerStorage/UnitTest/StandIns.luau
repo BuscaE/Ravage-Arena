@@ -60,6 +60,8 @@ local AIMS = { -0.15, -0.6, 0.02 }
 
 local QUICK = 0.4 -- seconds of windup up to which a swing slips by as often as `slip` says; hardly anybody misses a slow one
 
+local RUSHED = 0.12 -- seconds earlier for a whole body that comes running: it has to be let past
+
 local function draw(rng: Random, range: { number }): number
 	return rng:NextNumber(range[1], range[2])
 end
@@ -216,7 +218,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 
 	local mine = reachOf(held, 1.9) + 0.1 + self.depth -- where the outer third of the blade arrives, a step included
 	local theirs = reachOf(seen.weapon, 2.5)
-	local coming = seen.action == "Attack" and not seen.stopped and not recovering(seen) and distance < theirs + 1.8
+	local struck = if seen.action == "Attack" and seen.move then Weapons.get(seen.actionWeapon :: string).moves[seen.move] else nil
+	local rush = struck and struck.rush -- comes from far off, and all the way
+	local coming = seen.action == "Attack" and not seen.stopped and not recovering(seen) and distance < (if rush then rush.distance + 3 else theirs + 1.8)
 		and seen.look:Dot(-direction) > 0.2
 	local open = recovering(seen)
 	if open and self.used ~= seen.actionId then
@@ -242,8 +246,11 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 			if self.answer == "Roll" then
 				-- aside, away, or past the other; and not at once if the blow is slow
 				local way = rng:NextNumber()
-				self.rollWay = if way < 0.4 then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
+				self.rollWay = if way < 0.4 or rush then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
 				local remaining = seen.startup - seen.t - (now - seen.at)
+				if rush and struck then
+					remaining += math.max(distance - 3.5, 0) / rush.distance * struck.active - RUSHED
+				end
 				self.rollAt = now + math.max(remaining + ARRIVES - EVADED + rng:NextNumber(-1, 1) * self.skill.timing, 0)
 				self.answerUntil = math.max(self.answerUntil, self.rollAt :: number + 0.3)
 			end

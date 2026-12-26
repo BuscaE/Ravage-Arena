@@ -105,6 +105,19 @@ local Strikes: { [string]: { Strike } } = {
 		{ move = "Maul", pitch = -0.4, yaw = 0, near = 3.4, far = 7.2, weight = 1, beside = true },
 		{ move = "Seize", pitch = 0, yaw = 0, near = 4, far = 7.8, weight = 0.25, beside = false, grab = true },
 	},
+	-- Every one of them costs a leg or an arm of whoever stands there, none of them the life.
+	StalkerClaws = {
+		{ move = "Claw", pitch = 0.1, yaw = 0, near = 2.6, far = 6.2, weight = 2 },
+		{ move = "Claw", pitch = -0.2, yaw = 0, near = 2.6, far = 6.4, weight = 1 }, -- a leg
+		{ move = "Bite", pitch = -0.2, yaw = 0, near = 2.6, far = 7.2, weight = 1 },
+	},
+	-- All of them kill. The foot is for its feet; one step out from there the arms come down.
+	ColossusFists = {
+		{ move = "Stomp", pitch = 0, yaw = 0, near = 0, far = 5.4, weight = 2.5 },
+		{ move = "Sweep", pitch = 0, yaw = 0, near = 4.6, far = 8.4, weight = 2 },
+		{ move = "Strike", pitch = 0, yaw = 0, near = 5, far = 8.2, weight = 2, beside = false },
+		{ move = "Crush", pitch = 0, yaw = 0, near = 5.4, far = 9.4, weight = 1.5, beside = false },
+	},
 	Cleaver = { -- between the two rims everything it meets is cut in half
 		strike("Execute", -0.6, 20, 3.2, 5.6, 4), -- an arm
 		strike("Execute", -0.6, -20, 3.2, 7.4, 4), -- a leg
