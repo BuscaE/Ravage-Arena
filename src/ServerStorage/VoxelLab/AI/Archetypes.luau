@@ -136,8 +136,8 @@ local Archetypes: { [string]: Archetype } = {
 		insight = 0, rage = 0.2,
 		temper = {
 			bold = 1, aggression = 0.6, cooldown = { 2, 3.2 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
-			feint = 0, heavy = 0, mistake = 0.1, kick = 0, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
-			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.75, circle = 0, probe = 0,
+			feint = 0, heavy = 0, mistake = 0.1, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
+			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.8, circle = 0, probe = 0,
 		},
 		strikes = Strikes, respite = { 1.2, 2 },
 	},
