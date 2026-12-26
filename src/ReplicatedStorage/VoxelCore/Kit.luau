@@ -206,13 +206,15 @@ function Kit.load(data: Data): Pose.Kit
 		outline = Outline.of(whole, rig),
 	}) else still(limbs)
 	local head = boundsOf(anatomy.eyes)
-	local dense: { [number]: number }? = nil
-	if anatomy.dense then
+	local function byBone(values: { [string]: number }?): { [number]: number }?
+		if not values then
+			return nil
+		end
 		local by = {}
-		for bone, times in anatomy.dense do
+		for bone, times in values do
 			by[assert(index[bone], `{data.name} has no bone {bone}`)] = times
 		end
-		dense = by
+		return by
 	end
 	return {
 		name = data.name, unit = data.voxel, anatomy = anatomy.name,
@@ -224,7 +226,7 @@ function Kit.load(data: Data): Pose.Kit
 		beats = animator.beats, crash = animator.crash,
 		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
 		radius = anatomy.radius, weight = anatomy.weight, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
-		clings = anatomy.clings, dense = dense,
+		clings = anatomy.clings, firm = byBone(anatomy.firm), dense = byBone(anatomy.dense),
 	}
 end
 

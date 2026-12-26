@@ -47,6 +47,7 @@ export type Machine = {
 	steady: number?, -- until then it cannot be knocked down (again)
 	firm: number?, -- until then no wound breaks a blow of it (again)
 	owed: number?, -- and until then its next blow is struck, however slow it is; nil once it has begun
+	swatted: boolean?, -- struck out of its leap: it will not land on its feet
 }
 
 -- An attacker as the defender could see them: pass their frame and action from that moment, not the newest.
@@ -174,8 +175,9 @@ function CombatState.spares(by: Party, on: Party): boolean
 	return by.id ~= on.id and (on.safe == true or (by.side ~= nil and by.side == on.side))
 end
 
--- Nothing can hit the body at this time of its action: in the window of a roll, and while a dash carries it. It follows from
--- the action alone, so nothing has to be switched off again and nothing can be left on.
+-- Nothing can hit the body at this time of its action: in the window of a roll, while the dash of an ultimate carries it, and
+-- while it falls out of a hand. A monster that charges or leaps can be hit all the way. It follows from the action alone, so
+-- nothing has to be switched off again and nothing can be left on.
 function CombatState.evading(a: Pose.Action?, t: number): boolean
 	if not a then
 		return false
@@ -183,7 +185,9 @@ function CombatState.evading(a: Pose.Action?, t: number): boolean
 		return t >= Locomotion.ROLL.evadeFrom and t <= Locomotion.ROLL.evadeTo
 	end
 	local _, _, carried = Locomotion.carried(a, t)
-	return carried
+	local w = Weapons.all[a.weapon]
+	local move = if a.kind == "Attack" and w then w.moves[a.move :: string] else nil
+	return carried and not (move and move.rush)
 end
 
 local function anyArm(caps: Caps): boolean
@@ -325,6 +329,12 @@ local function stagger(m: Machine, now: number, duration: number, label: string?
 		fromT = now - m.since
 		from = frozen(a, fromT :: number)
 	end
+	-- whatever breaks its leap, it has to come down first, and does so on its back
+	local high = if a and not Locomotion.airborne(a) then Locomotion.lifted(a, now - m.since) else 0
+	m.swatted = high > 0.1
+	if m.swatted then
+		label, duration = "Dropped", Locomotion.fall(high)
+	end
 	m.buffered, m.riposte = nil, nil
 	set(m, {
 		id = m.nextId, kind = "Stagger", weapon = weapon or (if from then from.weapon else ""), move = label,
@@ -424,7 +434,7 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		end
 	end
 	if t + 1e-9 >= a.duration then
-		if a.move == "Thrown" then -- it does not land on its feet
+		if a.move == "Thrown" or (a.move == "Dropped" and m.swatted) then -- it does not land on its feet
 			m.steady = now + CombatState.KNOCKDOWN + STEADY
 			stagger(m, now, CombatState.KNOCKDOWN, "Knockdown", nil, nil, a.yaw)
 			return

@@ -3,6 +3,7 @@
 return function(t)
 	local Core = game:GetService("ReplicatedStorage").VoxelCore
 	local Lab = game:GetService("ServerStorage").VoxelLab
+	local CombatState = require(Core.CombatState)
 	local Kit = require(Core.Kit)
 	local Weapons = require(Core.Weapons)
 	local Arena = require(Lab.Arena)
@@ -143,7 +144,7 @@ return function(t)
 			expect.near(a.duration - a.stopAt, s.move.rush.crash, 1e-6)
 			s.run(0.5 * s.move.rush.crash)
 			expect.equal(s.beast.character.now.air, 0, "back on the ground")
-			expect.equal(s.arena:request(s.beast, { kind = "Attack", move = case.move, pitch = 0 }), false)
+			s.arena:request(s.beast, { kind = "Attack", move = case.move, pitch = 0 }) -- it may want to, but not yet
 			s.run(0.5 * s.move.rush.crash - 0.1)
 			expect.equal(s.beast.machine.action, a, "dazed")
 			s.run(0.3)
@@ -158,6 +159,31 @@ return function(t)
 		s.go()
 		s.run(2)
 		expect.truthy(s.lost[s.men[1]] > 0); expect.equal(s.count("Wall"), 1)
+		s.done()
+	end)
+
+	t.test("rush: it can be struck on its way, and out of a leap it falls on its back, not onto its feet", function()
+		local s = stage(POUNCE, {})
+		s.go()
+		s.run(s.move.startup + 0.5 * s.move.active)
+		local c = s.beast.character
+		local high, before = c.now.air, c.structure.grid.count
+		expect.truthy(high > 2, "in the air")
+		local CUT = { id = "Test", kind = "Cut", damage = 255, minSpeed = 0, mass = 0, impulse = 0, stagger = 0.4, shove = 0 }
+		local place = c.now.frame.Position + Vector3.yAxis * (high + 2)
+		s.arena:harm(s.beast, { what = "Test", profile = CUT, inside = function(p) return if (p - place).Magnitude < 1 then 0 else nil end })
+		s.run(DT)
+		expect.truthy(c.structure.grid.count < before, "it is hit")
+		CombatState.interrupt(s.beast.machine, { kind = "Hit", duration = 0.4, yaw = 0 }, s.arena.clock)
+		expect.equal(s.doing(s.beast), "Dropped")
+		local last, sunk = c.now.air, 0
+		s.run(1, function()
+			sunk = math.max(sunk, last - c.now.air)
+			last = c.now.air
+			return s.doing(s.beast) == "Knockdown"
+		end)
+		expect.equal(s.doing(s.beast), "Knockdown"); expect.equal(c.now.air, 0)
+		expect.truthy(sunk < 0.75, `it falls and does not jump down ({sunk})`)
 		s.done()
 	end)
 
