@@ -25,7 +25,7 @@ def read_kit(path):
     voxel = float(re.search(r"voxel = ([\d.]+)", text).group(1))
     size = [int(v) for v in re.search(r"size = \{ (\d+), (\d+), (\d+) \}", text).groups()]
     palette = [(int(r), int(g), int(b), m) for r, g, b, m in
-               re.findall(r'\{ (\d+), (\d+), (\d+), "(\w+)" \}', text)]
+               re.findall(r'\{ (\d+), (\d+), (\d+), "(\w+)"(?:, \d+)?(?:, "\w+")? \}', text)]
     bones = [m for m in re.findall(r'\{ "(\w+)", "\w*", ([\d.-]+), ([\d.-]+), ([\d.-]+) \}', text)]
     runs = [int(v) for v in re.search(r'cells = "([^"]*)"', text).group(1).split()]
     cells, index = {}, 0
@@ -69,8 +69,8 @@ def kit_object(kit, label, offset=0.0, hide=(), ember=True):
             mats.append((kit["flesh"] if ember and n in kit["cells"] else paint) - 1)
     mesh = bpy.data.meshes.new(label)
     mesh.from_pydata(verts, [], faces)
-    for i, (r, g, b, material) in enumerate(kit["palette"]):
-        mesh.materials.append(voxparts.material(f"{label}_{i}", (r, g, b), material))
+    for r, g, b, material in kit["palette"]:
+        mesh.materials.append(voxparts.material(f"K_{r}_{g}_{b}_{material}", (r, g, b), material))
     mesh.polygons.foreach_set("material_index", mats)
     ob = bpy.data.objects.new(label, mesh)
     bpy.context.scene.collection.objects.link(ob)
@@ -107,6 +107,25 @@ def stack(paths, out):
     bpy.data.images.remove(img)
 
 
+def beside(paths, out):
+    """Images of one height next to each other."""
+    import numpy as np
+    tiles = []
+    for path in paths:
+        img = bpy.data.images.load(path)
+        w, h = img.size
+        px = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        tiles.append(px.reshape(h, w, 4))
+        bpy.data.images.remove(img)
+    canvas = np.concatenate(tiles, axis=1)
+    img = bpy.data.images.new("row", canvas.shape[1], canvas.shape[0])
+    img.pixels.foreach_set(canvas.ravel())
+    img.filepath_raw, img.file_format = out, "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kit", required=True)
@@ -119,37 +138,41 @@ def main():
     height = kit["size"][1] * kit["voxel"]
     col = bpy.data.collections.new("Review")
     bpy.context.scene.collection.children.link(col)
-    render.setup({"Reference": col}, max(height, 6))
+    render.setup({"Reference": col}, 30)
     tmp = tempfile.mkdtemp()
     main_ob = kit_object(kit, name)
     shots = []
-    centre, frame = (0, 0, height * 0.5), max(height, kit["size"][0] * kit["voxel"]) * 1.12
+    centre, frame = (0, 0, height * 0.5), max(height, kit["size"][0] * kit["voxel"], kit["size"][2] * kit["voxel"]) * 1.12
     for view, azimuth in (("front", 0), ("three_quarter", 35), ("side", 90), ("back", 180)):
         shots.append(os.path.join(tmp, view + ".png"))
         render.shot(shots[-1], azimuth, centre, frame, 8, (600, 800))
-    rows = [os.path.join(tmp, n + ".png") for n in ("views", "distance", "cuts")]
+    rows = [os.path.join(tmp, n + ".png") for n in ("views", "below")]
     render.sheet(shots, rows[0], 4)
 
     # Second row: a distant view beside the other kits, and the cut surfaces.
     main_ob.hide_render = True
-    lineup, x = [], 0.0
+    lineup, x, tall = [], 0.0, 0.0
     for i, path in enumerate([args.kit, *args.others]):
         other = read_kit(os.path.abspath(path))
+        half = other["size"][0] * other["voxel"] / 2
+        x += half + 1.2 if i else 0
         lineup.append(kit_object(other, f"line{i}", x))
-        x += 6.5
+        x += half + 1.2
+        tall = max(tall, other["size"][1] * other["voxel"])
+    first = kit["size"][0] * kit["voxel"] / 2
     shots = [os.path.join(tmp, "line.png")]
-    mid = (x - 6.5) / 2
-    render.shot(shots[0], 0, (mid, 0, 3.6), 30, 12, (1200, 500))
-    render.sheet(shots, rows[1], 1)
+    render.shot(shots[0], 0, ((x - first - 1.2) / 2, 0, tall * 0.5), max(30, x + first + 2), 12, (1200, 800))
     for ob in lineup:
         ob.hide_render = True
-    cut = kit_object(kit, "cut", 0.0, ("Head", "Neck", "RightForearm", "RightHand", "LeftShin", "LeftFoot"))
-    shots = []
+    gone = [b for b in ("Head", "Neck", "Jaw", "RightForearm", "RightHand", "RightFingers", "LeftShin", "LeftFoot") if b in kit["bones"]]
+    if "FrontLeftLower" in kit["bones"]:
+        gone += ["FrontLeftLower", "FrontLeftPaw", "BackRightLower", "BackRightPaw", "Tail2", "Tail3"]
+    cut = kit_object(kit, "cut", 0.0, gone)
     for view, azimuth, elevation in (("cut_front", 25, 30), ("cut_top", -30, 55)):
         shots.append(os.path.join(tmp, view + ".png"))
         render.shot(shots[-1], azimuth, centre, frame, elevation, (600, 800))
     cut.hide_render = True
-    render.sheet(shots, rows[2], 2)
+    beside(shots, rows[1])
     stack(rows, os.path.abspath(args.out))
     print("RENDER_OK", args.out)
 

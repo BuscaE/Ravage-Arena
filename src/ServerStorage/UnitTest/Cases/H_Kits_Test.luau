@@ -12,7 +12,14 @@ return function(t)
 		{ "LeftThigh", "Pelvis" }, { "LeftShin", "LeftThigh" }, { "LeftFoot", "LeftShin" },
 		{ "RightThigh", "Pelvis" }, { "RightShin", "RightThigh" }, { "RightFoot", "RightShin" },
 	}
-	local BUDGET = { Player = 1600, Raider = 1600, Brute = 3200 }
+	-- cells at most, height in studs with everything that stands up from the head
+	local ROSTER = {
+		{ name = "Player", budget = 1600, low = 5.8, high = 6.2 },
+		{ name = "Raider", budget = 1600, low = 6, high = 6.6 },
+		{ name = "Brute", budget = 3200, low = 7, high = 7.8 },
+		{ name = "Gladiator", budget = 1600, low = 5.5, high = 6 },
+		{ name = "Assassin", budget = 1200, low = 5.3, high = 5.8 },
+	}
 	local JOINT_REACH = 0.45 -- studs below a shoulder or hip pivot where the limb may still touch the trunk
 
 	local function chain(bone: string): string
@@ -58,7 +65,8 @@ return function(t)
 		return out
 	end
 
-	for _, name in { "Player", "Raider", "Brute" } do
+	for _, entry in ROSTER do
+		local name, budget = entry.name, entry.budget
 		local function load()
 			local data = require(Kits:FindFirstChild(name))
 			local cells, paints = decode(data)
@@ -86,6 +94,8 @@ return function(t)
 					expect.truthy(p[k] >= 0 and p[k] <= 255, "colour range")
 				end
 				expect.truthy((Enum.Material :: any)[p[4]], `material {p[4]}`)
+				expect.truthy(p[5] == nil or (p[5] % 1 == 0 and p[5] >= 1 and p[5] <= 255), `toughness {p[5]}`)
+				expect.truthy(p[6] == nil or (p[5] and string.match(p[6], "^%w+$")), `plate {p[6]}`)
 			end
 			expect.truthy(data.palette[data.flesh], "flesh is a palette entry")
 			local total, perBone = 0, {}
@@ -93,7 +103,9 @@ return function(t)
 				total += 1
 				perBone[bone] = (perBone[bone] or 0) + 1
 			end
-			expect.truthy(total <= BUDGET[name], `{total} cells, budget {BUDGET[name]}`)
+			expect.truthy(total <= budget, `{total} cells, budget {budget}`)
+			local tall = data.size[2] * data.voxel
+			expect.truthy(tall >= entry.low and tall <= entry.high, `{tall} studs tall`)
 			for _, b in BONES do
 				expect.truthy(perBone[b[1]], `{b[1]} carries cells`)
 			end
@@ -149,6 +161,42 @@ return function(t)
 			end
 		end)
 
+		-- A plate falls off as one piece and takes nothing with it.
+		t.test(`kits: {name}: every plate is one patch on one bone with a whole body under it`, function()
+			local data, cells, paints = load()
+			local function pieces(keep: (number) -> boolean): number
+				local seen, count = {}, 0
+				for start in cells do
+					if keep(start) and not seen[start] then
+						count += 1
+						seen[start] = true
+						local stack = { start }
+						while #stack > 0 do
+							for _, n in neighbours(data, table.remove(stack) :: number) do
+								if cells[n] and not seen[n] and keep(n) then
+									seen[n] = true
+									table.insert(stack, n)
+								end
+							end
+						end
+					end
+				end
+				return count
+			end
+			local bones = {}
+			for i, bone in cells do
+				local plate = data.palette[paints[i]][6]
+				if plate then
+					expect.equal(bones[plate] or bone, bone, `{plate} on two bones`)
+					bones[plate] = bone
+				end
+			end
+			for plate in bones do
+				expect.equal(pieces(function(i) return data.palette[paints[i]][6] == plate end), 1, `{plate}: patches`)
+				expect.equal(pieces(function(i) return data.palette[paints[i]][6] ~= plate end), 1, `body without {plate}`)
+			end
+		end)
+
 		t.test(`kits: {name} has its grips in its fists and stands on the ground`, function()
 			local data, cells = load()
 			local sx, sy = data.size[1], data.size[2]
@@ -173,12 +221,11 @@ return function(t)
 		end)
 	end
 
-	t.test("kits: the brute is the big one, about 7.4 studs, and every cut shows the same ember", function()
+	t.test("kits: the brute is the big one, and every cut shows the same ember", function()
 		local brute, raider, player = require(Kits.Brute), require(Kits.Raider), require(Kits.Player)
-		local tall = brute.size[2] * brute.voxel
-		expect.truthy(tall > 7 and tall < 7.8, `brute is {tall} studs`)
 		expect.truthy(brute.size[1] > raider.size[1] and brute.size[1] > player.size[1], "wider")
-		for _, kit in { brute, raider, player } do
+		for _, entry in ROSTER do
+			local kit = require(Kits:FindFirstChild(entry.name))
 			local flesh = kit.palette[kit.flesh]
 			expect.equal(`{flesh[1]} {flesh[2]} {flesh[3]} {flesh[4]}`, "255 92 36 Neon")
 		end

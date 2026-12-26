@@ -27,7 +27,7 @@ Look at both after any change. Budgets at 0.2 studs: Player and Raider 1600 cell
 ## Tests (repo root)
 
 ```
-lune run tools/localtest.luau H_Kits_Test
+tools/test.sh kits:
 tools/check.sh
 ```
 

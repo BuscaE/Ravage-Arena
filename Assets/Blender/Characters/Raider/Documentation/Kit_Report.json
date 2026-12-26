@@ -35,6 +35,7 @@
    "RightFoot": 30
   },
   "broken": [],
+  "plates": {},
   "joint_cores": {
    "LeftForearm": 12,
    "RightForearm": 2,
@@ -49,6 +50,7 @@
    10
   ],
   "palette": 9,
+  "parts": 133,
   "height_studs": 6.4
  },
  "other_sizes": [
@@ -86,6 +88,7 @@
     "RightFoot": 16
    },
    "broken": [],
+   "plates": {},
    "joint_cores": {
     "LeftForearm": 4,
     "RightForearm": 2,
@@ -129,6 +132,7 @@
     "RightFoot": 84
    },
    "broken": [],
+   "plates": {},
    "joint_cores": {
     "LeftForearm": 40,
     "RightForearm": 8,

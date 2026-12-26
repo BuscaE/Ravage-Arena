@@ -1,0 +1,155 @@
+{
+ "name": "Assassin",
+ "budget": 1200,
+ "result": {
+  "voxel": 0.2,
+  "occupied": 837,
+  "exposed": 712,
+  "carved_for_gaps": {},
+  "specks_removed": 0,
+  "components": 1,
+  "cross_sections": {
+   "LeftShoulder": 13,
+   "LeftHip": 8,
+   "RightShoulder": 13,
+   "RightHip": 10,
+   "Neck": 9,
+   "HeadOnNeck": 9
+  },
+  "cells_per_bone": {
+   "Pelvis": 43,
+   "Torso": 202,
+   "Neck": 9,
+   "Head": 181,
+   "LeftUpperArm": 45,
+   "LeftForearm": 30,
+   "LeftHand": 18,
+   "RightUpperArm": 45,
+   "RightForearm": 30,
+   "RightHand": 18,
+   "LeftThigh": 56,
+   "LeftShin": 36,
+   "LeftFoot": 16,
+   "RightThigh": 56,
+   "RightShin": 36,
+   "RightFoot": 16
+  },
+  "broken": [],
+  "plates": {},
+  "joint_cores": {
+   "LeftForearm": 0,
+   "RightForearm": 0,
+   "LeftShin": 0,
+   "RightShin": 0,
+   "LeftThigh": 0,
+   "RightThigh": 0
+  },
+  "grid": [
+   11,
+   28,
+   19
+  ],
+  "palette": 7,
+  "parts": 72,
+  "height_studs": 5.6
+ },
+ "other_sizes": [
+  {
+   "voxel": 0.25,
+   "occupied": 464,
+   "exposed": 410,
+   "carved_for_gaps": {
+    "rarm-rleg": 15,
+    "trunk-rarm": 6
+   },
+   "specks_removed": 0,
+   "components": 2,
+   "cross_sections": {
+    "LeftShoulder": 13,
+    "LeftHip": 4,
+    "RightShoulder": 9,
+    "RightHip": 5,
+    "Neck": 9,
+    "HeadOnNeck": 9
+   },
+   "cells_per_bone": {
+    "Pelvis": 26,
+    "Torso": 104,
+    "Neck": 9,
+    "Head": 85,
+    "LeftUpperArm": 39,
+    "LeftForearm": 24,
+    "LeftHand": 12,
+    "RightUpperArm": 30,
+    "RightForearm": 24,
+    "RightHand": 12,
+    "LeftThigh": 20,
+    "LeftShin": 12,
+    "LeftFoot": 6,
+    "RightThigh": 25,
+    "RightShin": 24,
+    "RightFoot": 12
+   },
+   "broken": [
+    "body is not one 6-connected piece: 6 cells (Torso at (1, 6, 8))",
+    "LeftHip cross-section is 4 faces (need 6)",
+    "RightHip cross-section is 5 faces (need 6)",
+    "LeftHip has 4 faces of flesh under the plates (need 6)",
+    "RightHip has 5 faces of flesh under the plates (need 6)"
+   ],
+   "plates": {},
+   "joint_cores": {
+    "LeftForearm": 0,
+    "RightForearm": 0,
+    "LeftShin": 0,
+    "RightShin": 0,
+    "LeftThigh": 0,
+    "RightThigh": 0
+   }
+  },
+  {
+   "voxel": 0.15,
+   "occupied": 2152,
+   "exposed": 1549,
+   "carved_for_gaps": {},
+   "specks_removed": 0,
+   "components": 1,
+   "cross_sections": {
+    "LeftShoulder": 22,
+    "LeftHip": 28,
+    "RightShoulder": 22,
+    "RightHip": 34,
+    "Neck": 16,
+    "HeadOnNeck": 16
+   },
+   "cells_per_bone": {
+    "Pelvis": 100,
+    "Torso": 514,
+    "Neck": 16,
+    "Head": 442,
+    "LeftUpperArm": 116,
+    "LeftForearm": 80,
+    "LeftHand": 48,
+    "RightUpperArm": 116,
+    "RightForearm": 80,
+    "RightHand": 48,
+    "LeftThigh": 159,
+    "LeftShin": 92,
+    "LeftFoot": 45,
+    "RightThigh": 159,
+    "RightShin": 92,
+    "RightFoot": 45
+   },
+   "broken": [],
+   "plates": {},
+   "joint_cores": {
+    "LeftForearm": 4,
+    "RightForearm": 4,
+    "LeftShin": 4,
+    "RightShin": 4,
+    "LeftThigh": 4,
+    "RightThigh": 4
+   }
+  }
+ ]
+}
