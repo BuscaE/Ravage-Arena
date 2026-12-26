@@ -252,7 +252,7 @@ roblox.implementMethod("Model", "ScaleTo", function() end)
 roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
 roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 
-local game_ = setmetatable({ IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
+local game_ = setmetatable({ BindToClose = function() end, IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
 
 local Random_ = {}

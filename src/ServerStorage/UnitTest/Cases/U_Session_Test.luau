@@ -37,7 +37,7 @@ return function(t)
 		}, auto)
 		W.session = S
 		function W.join(id, loading)
-			local p = { id = id, name = `P{id}`, loaded = not loading, fighter = 0, alive = false, fellAt = nil }
+			local p = { id = id, name = `P{id}`, loaded = not loading, fighter = 0, alive = false, whole = 1, fellAt = nil }
 			table.insert(W.people, p)
 			return p
 		end

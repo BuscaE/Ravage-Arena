@@ -387,6 +387,12 @@ function PlayerBinding.standing(self: PlayerBinding, player: Player): boolean
 	return b ~= nil and b.fighter ~= nil and b.fighter.status.alive
 end
 
+-- Share of the body that is left, 0 for none.
+function PlayerBinding.whole(self: PlayerBinding, player: Player): number
+	local b = self.bound[player]
+	return if b and b.fighter and b.voxels > 0 then b.fighter.character.structure.grid.count / b.voxels else 0
+end
+
 -- Whether this player's game has loaded.
 function PlayerBinding.loaded(self: PlayerBinding, player: Player): boolean
 	local b = self.bound[player]
