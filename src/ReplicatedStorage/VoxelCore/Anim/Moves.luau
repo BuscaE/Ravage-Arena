@@ -160,10 +160,19 @@ end
 
 -- out = a -> b as k runs from 0 to 1 (limbs: the same for them, if they take longer). A foot that has to go somewhere else
 -- is lifted there, one after the other; a hand that has to go to the other side goes around in front of the body.
-local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: number, out: Posture.Posture, limbs: number?)
+-- around: so does the weapon, level all the way, instead of whirling through straight below the hand. Neither a nor b may have
+-- it upright or right behind the body, where the sides meet.
+local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: number, out: Posture.Posture, limbs: number?, around: boolean?)
 	k = math.min(k, 1)
 	local late = math.min(limbs or k, 1)
 	local w, v = smooth(k), smooth(late)
+	local held = if around then scene.k.arms[if scene.state.hand == "LeftArm" then 2 else 1] else nil
+	local way: CFrame? = nil
+	if held then
+		local ax, ay, az = Skeleton.holding(held, a, Skeleton.trunk(scene.k, a)):ToEulerAnglesYXZ()
+		local bx, by, bz = Skeleton.holding(held, b, Skeleton.trunk(scene.k, b)):ToEulerAnglesYXZ()
+		way = CFrame.fromEulerAnglesYXZ(ax + (bx - ax) * v, ay + (by - ay) * v, az + wrapped(bz - az) * v)
+	end
 	for _, arm in scene.k.arms do
 		local c = arm.first
 		local ax, ay, az, bx, by, bz = a[c], a[c + 1], a[c + 2], b[c], b[c + 1], b[c + 2]
@@ -185,6 +194,11 @@ local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: num
 	Posture.blend(a, b, w, out, 1, 12)
 	Posture.blend(a, b, v, out, 37, 38)
 	Posture.blend(a, b, w, out, 39, 41)
+	if held and way then
+		Skeleton.point(held, out, Skeleton.trunk(scene.k, out), 1, function(): CFrame
+			return way :: CFrame
+		end)
+	end
 end
 
 local posture
@@ -423,13 +437,14 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 	Skeleton.point(arm, out, trunk, 1, function(): CFrame
 		return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
 	end)
+	local trailing = (w.heft or 0) > 0.9 -- its stance has it behind the body
 	local released = action.releasedAt
 	local up = math.min(t, released or math.huge) / g.raise
 	if up < 1 then
-		pass(scene, origin(scene, action, t, depth), out, up, out)
+		pass(scene, origin(scene, action, t, depth), out, up, out, nil, trailing and not action.from)
 	end
 	if released and t > released then
-		pass(scene, out, scene.base, (t - released) / g.lower, out)
+		pass(scene, out, scene.base, (t - released) / g.lower, out, nil, trailing)
 	end
 end
 
@@ -520,7 +535,7 @@ local function knockdown(scene: Scene, action: Action, t: number, out: Posture.P
 		end
 		Skeleton.point(arm, out, Skeleton.trunk(scene.k, out), smooth((u - FALL) / (SETTLED - FALL)), function(): CFrame
 			return held
-		end, true)
+		end)
 	end
 end
 
@@ -571,6 +586,8 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		if (action.fromT or 0) > from.startup + move.active then
 			into *= 1.5
 		end
+	elseif not name and from and from.move == "Knockdown" then
+		into *= 2 -- half on the ground still: no blow brings it upright at once
 	end
 	if t < 3 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (3 * into))
@@ -595,20 +612,21 @@ local function roll(scene: Scene, action: Action, t: number, out: Posture.Postur
 	local front = (1 + math.cos(ahead)) / 2
 	local from = 0.12 * front
 	local u = math.clamp((s - from) / (LANDED - from), 0, 1)
-	u += (smooth(u) - u) * (0.35 + 0.45 * front)
+	u += (smooth(u) - u) * (0.35 + 0.38 * front)
 	-- more than half over is the same as less than half before
 	local over = wrapped(TAU * u)
 	out[39], out[40] = math.cos(way) * over, math.sin(way) * over
 	local shoulder = 0.7 * (if behind then wrapped(ahead - math.pi) else ahead)
 	out[41] = shoulder * smooth(s / 0.2) * (1 - smooth((s - 0.6) / 0.35))
-	out[38] = scene.base[38]
+	out[38] = scene.base[38] * smooth((s - 0.5) / 0.5) -- one hand is enough while it is a ball; the other arm tucks in
 	if scene.state.weapon then
 		-- along the line about which the body turns over: there the ground never comes near it. Of its two ends the one
-		-- towards the opponent, or else to the side of the hand.
+		-- towards the opponent, or for a heavy one that trails behind the one away from them, or else to the side of the hand.
 		local k = scene.k
 		local arm = k.arms[if scene.state.hand == "LeftArm" then 2 else 1]
 		local axis = Vector3.new(math.cos(way), 0, math.sin(way))
-		if axis:Dot(Vector3.new(0.6 * arm.side, 0, -1)) < 0 then
+		local heavy = (Weapons.get(scene.state.weapon).heft or 0) > 0.9
+		if axis:Dot(Vector3.new(0.6 * arm.side, 0, if heavy then 1 else -1)) < 0 then
 			axis = -axis
 		end
 		axis = CFrame.Angles(0, -shoulder, 0) * axis

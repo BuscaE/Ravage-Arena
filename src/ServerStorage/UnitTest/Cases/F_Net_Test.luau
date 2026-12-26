@@ -1290,6 +1290,18 @@ return function(t)
 		far, time, back = Checks.ride(samples)
 		expect.equal(far, 9); expect.equal(back, 3)
 		expect.equal((Checks.ride({})), 0)
+		-- the server goes the same way 0.1 s later, and stops half a stud short or not at all
+		local shown, server = {}, {}
+		for i = 0, 40 do
+			table.insert(shown, { t = 0, clock = 100 + i / 20, p = Vector3.new(math.min(i, 9), 0, 0) })
+			table.insert(server, { t = 0, clock = 100.1 + i / 20, p = Vector3.new(math.min(i, 8.5), 0, 0) })
+		end
+		local behind, rest = Checks.behind(server, shown, 1)
+		expect.near(behind, 0.05, 1e-6); expect.near(rest, 0.5, 1e-6)
+		server[41].p = Vector3.new(3, 0, 0)
+		behind, rest = Checks.behind(server, shown, 1)
+		expect.near(behind, 1.7, 1e-6); expect.near(rest, 6, 1e-6)
+		expect.equal((Checks.behind({}, shown, 1)), 0)
 	end)
 
 	t.test("end to end: a held guard moved from Left to High is drawn like the server's", function()

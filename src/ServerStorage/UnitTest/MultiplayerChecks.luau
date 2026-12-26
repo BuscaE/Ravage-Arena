@@ -29,7 +29,7 @@ function Checks.compare(server: { [string]: Body }, client: { [string]: Body }):
 	return out
 end
 
-export type Sample = { t: number, p: Vector3 }
+export type Sample = { t: number, p: Vector3, clock: number? } -- clock: server time, where two machines are compared
 
 -- Largest amount, in studs, by which the horizontal travel between any two samples exceeds rate * time + allowance.
 -- Zero or less = never outside the legal range.
@@ -65,6 +65,32 @@ function Checks.ride(samples: { Sample }): (number, number, number)
 		end
 	end
 	return far, 0, back
+end
+
+-- After a ride: seconds from the moment the body on the player's screen has arrived until the one on the server stays within
+-- `near` studs of it, and how far apart the two are at the end. Whoever is hit in between is hit where they no longer stand.
+-- Both lists with the same clock.
+function Checks.behind(server: { Sample }, shown: { Sample }, near: number): (number, number)
+	local last, final = shown[#shown], server[#server]
+	if not last or not final then
+		return 0, 0
+	end
+	local function off(s: Sample): number
+		return ((s.p - last.p) * Vector3.new(1, 0, 1)).Magnitude
+	end
+	local arrived, there = last.clock or 0, server[1].clock or 0
+	for i = #shown, 1, -1 do
+		if off(shown[i]) > near then
+			break
+		end
+		arrived = shown[i].clock or 0
+	end
+	for _, s in server do
+		if off(s) > near then
+			there = s.clock or 0
+		end
+	end
+	return math.max(0, there - arrived), off(final)
 end
 
 -- The most intents a token bucket lets through in this many seconds.

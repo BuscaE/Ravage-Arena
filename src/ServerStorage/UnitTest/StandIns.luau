@@ -231,6 +231,10 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		local answers = ANSWERS[self.style]
 		if rng:NextNumber() >= self.skill.slip then
 			local roll = rng:NextNumber() * (answers.guard + answers.roll)
+			local move = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
+			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < 0.5 + self.skill.reads / 2 then
+				roll = answers.guard + answers.roll -- most people know what no guard holds
+			end
 			self.answer = if answers.guard + answers.roll == 0 then nil elseif roll < answers.guard then "Guard" else "Roll"
 			self.answerUntil = now + 0.75
 			if self.answer == "Roll" then

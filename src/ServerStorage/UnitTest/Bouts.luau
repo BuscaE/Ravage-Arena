@@ -15,7 +15,7 @@ export type Options = {
 	seed: number, seconds: number?, distance: number?, ring: number?,
 	spawn: { [string]: any }?, -- more fields of Director.Spawn
 	sparring: boolean?, -- bodies that no weapon can cut: the bout lasts until time is up
-	each: ((clock: number, opponent: any, player: any) -> ())?, -- every step
+	each: ((clock: number, opponent: any, player: any) -> ...any)?, -- every step; true: that is enough
 }
 -- One blow: whose, when it began and what became of it.
 export type Blow = { at: number, own: boolean, move: string, landed: boolean, blocked: boolean, parried: boolean }
@@ -157,8 +157,8 @@ function Bouts.fight(o: Options): Result
 			r.distance += gap
 		end
 		r.retreat += if opponent.brain and opponent.brain.state == "Retreat" then 1 else 0
-		if o.each then
-			o.each(r.time, opponent, person)
+		if o.each and o.each(r.time, opponent, person) == true then
+			break
 		end
 		if not fighter.status.alive or not enemy.status.alive then
 			break
