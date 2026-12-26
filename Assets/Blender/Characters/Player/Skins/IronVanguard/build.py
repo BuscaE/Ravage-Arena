@@ -58,12 +58,12 @@ s.fill("steel", "LeftShin", y=(2, 9), z=(0, 3), **both)
 s.fill("bright", "LeftShin", y=(7, 9), z=(0, 2), **both)
 s.fill("strap", "LeftFoot", **both)
 
-# The crest: seven brushes in a fan over a brass bar.
+# The crest: seven brushes in a fan over a brass bar. No higher: it stands before the belly of an opponent 8 studs ahead (dressviews, hides).
 s.block("CrestBar", "Head", (5.5, 0.5, 1.9), (9.5, 30.1, 3.6), "brass")
 for i in range(7):
     way = (i - 3) * 21.5
-    out = turn("Z", -way) @ Vector((0, 4.2, 0))
-    s.block(f"Crest{i + 1}", "Head", (1.7, 4.4, 1.2 if i % 2 else 1.0), (9.5 + out.x, 27.45 + out.y, 3.6), "cloth" if i % 2 else "black", turn("Z", -way), kind="crest")
+    out = turn("Z", -way) @ Vector((0, 3.85, 0))
+    s.block(f"Crest{i + 1}", "Head", (1.6, 3.7, 1.2 if i % 2 else 1.0), (9.5 + out.x, 27.45 + out.y, 3.6), "cloth" if i % 2 else "black", turn("Z", -way), kind="crest")
 s.wedge("Nape", "Head", (5.6, 1.3, 1.2), (9.5, 24.9, 7.35), "steel", turn("X", 180))
 
 # Shoulders: three plates that lie over one another.

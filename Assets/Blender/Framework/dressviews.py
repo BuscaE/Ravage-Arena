@@ -8,6 +8,7 @@ far     as others see it from 40 studs, from the front and from behind, beside t
 line    beside all opponents, front and back
 cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back
 hilt    a weapon alone: both flats, the edge, hilt and point near by
+hides   no picture: how much of the own blade and of an opponent the ornaments take from the player's view, beyond what the body hides anyway
 
 A .jpg takes all views on one sheet, a folder a .png for each. It needs LUNE, because the poses are played by the game's modules. Always the software
 renderer (charkit/soft.py), with the light of an arena: --arena Colosseum (default), Underground, Nexus, Wasteland.
@@ -26,6 +27,7 @@ os.environ["REVIEW"] = "fast"
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
+from mathutils.bvhtree import BVHTree  # noqa: E402
 import moods  # noqa: E402
 import preview  # noqa: E402
 import render_kit  # noqa: E402
@@ -151,6 +153,41 @@ def camera(fighter, weapon, kit, shot):
         clear(made)
 
 
+def tree(objects):
+    points, faces = [], []
+    for ob in objects:
+        at = len(points)
+        points += [ob.matrix_world @ v.co for v in ob.data.vertices]
+        faces += [[at + i for i in p.vertices] for p in ob.data.polygons]
+    return BVHTree.FromPolygons(points, faces)
+
+
+def hides(fighter, weapon, kit, shot):
+    name, eye = weapon.partition("+")[0], Vector((-ASIDE, BEHIND * math.cos(math.radians(DOWN)), ABOVE + BEHIND * math.sin(math.radians(DOWN))))
+    blow = BLOW.get(name, "Slash")
+    stages = [("standing", [], 1.0), ("running", [(0, "Move", None, RUN)], 1.3), ("guard left", [(0, GUARD, "Left")], 0.6),
+              ("guard right", [(0, GUARD, "Right")], 0.6), ("guard high", [(0, GUARD, "High")], 0.6)]
+    stages += [(f"{blow} {t:.2f}", [(0, "Attack", blow)], t) for t in (0.1, 0.2, 0.3, 0.4, 0.5)]
+    marks = [Vector((x, 0, -0.8 - 0.1 * i)) for i in range(31) for x in (-0.2, 0, 0.2)]
+    for (label, _, _), moment in zip(stages, poses(fighter, name, [(e, t) for _, e, t in stages]), strict=True):
+        made = actor(kit, None, moment)
+        body, worn = (tree([o for o in made if o.name.startswith("Dress") == w]) for w in (False, True))
+        clouds = {"blade": [stance.SWAP @ (moment["grip"] @ m) for m in marks]}
+        for ahead in (8, 16, 32):  # an opponent straight ahead, as wide and high as a player
+            clouds[f"opponent at {ahead}"] = [Vector((0.2 * i - 1.5, -ahead, 0.25 * j)) for i in range(16) for j in range(1, 24)]
+        line = []
+        for what, points in clouds.items():
+            by = [0, 0]
+            for p in points:
+                way = p - eye
+                hit = [t.ray_cast(eye, way.normalized(), way.length - 0.05)[0] is not None for t in (body, worn)]
+                by[0] += hit[0]
+                by[1] += hit[1] and not hit[0]
+            line.append(f"{what}: body {100 * by[0] / len(points):.0f} %, ornaments {100 * by[1] / len(points):.0f} %")
+        print(f"HIDES {label:12} " + "; ".join(line))
+        clear(made)
+
+
 def turned(fighter, weapon, kit, shot):
     [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
     made = actor(kit, weapon, moment)
@@ -253,7 +290,7 @@ def main():
             hilt(weapon, shot)
             bpy.data.objects["Review_Floor"].hide_render = False
         else:
-            {"camera": camera, "turn": turned, "far": far, "line": line, "cut": cut}[view](name, weapon or None, kit, shot)
+            {"camera": camera, "turn": turned, "far": far, "line": line, "cut": cut, "hides": hides}[view](name, weapon or None, kit, shot)
         if args.out.endswith(".jpg"):
             wide = [p for p in views[view] if "line_" in p or "hilt_flat" in p or "hilt_edge" in p]
             strips += wide
