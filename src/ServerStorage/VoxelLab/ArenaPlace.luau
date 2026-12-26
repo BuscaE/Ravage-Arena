@@ -243,13 +243,17 @@ local function raise(self: Place, b: Barricade)
 end
 
 -- Lets the frame go on when it has worked for so long.
-local function pacer(budget: number?): () -> ()
-	local started = os.clock()
+-- second result: seconds worked so far, without the waiting.
+local function pacer(budget: number?): (() -> (), () -> number)
+	local started, before = os.clock(), 0
 	return function()
 		if budget and os.clock() - started >= budget then
+			before += os.clock() - started
 			task.wait()
 			started = os.clock()
 		end
+	end, function()
+		return before + os.clock() - started
 	end
 end
 
@@ -264,7 +268,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		radius = Within.depth(configuration.within, Vector3.zero), gates = {}, thresholds = {}, fences = fences, starts = {}, solids = {}, loose = loose,
 		named = {}, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil,
 	} :: Fields, ArenaPlace)
-	local breathe = pacer(o.budget)
+	local breathe, worked = pacer(o.budget)
 	loose.Parent, fences.Parent = model, model
 	if o.budget then
 		model.Parent = parent -- piece by piece over the wire too
@@ -315,6 +319,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 	if o.light ~= false then
 		self:shine(if type(o.light) == "string" then o.light else nil)
 	end
+	model:SetAttribute("BuildMs", math.round(worked() * 10000) / 10) -- to be read off in Studio
 	return self
 end
 
