@@ -66,7 +66,7 @@ return function(t)
 			end
 			return until_ == nil
 		end
-		function P.course() return HudModel.course(G.net:GetAttributes()) end
+		function P.course() return SessionModel.read(G.net:GetAttributes()).course end
 		function P.state() return SessionModel.read(G.net:GetAttributes()) end
 		function P.role(c) local p = SessionModel.person(P.state(), c.player.UserId); return p and p.role end
 		function P.phase() return G.net:GetAttribute("Phase") end
