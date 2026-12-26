@@ -16,8 +16,9 @@ return function(t)
 	local expect = t.expect
 
 	local DT = 1 / 60
-	local kits = { Ravager = Kit.get("Ravager"), Colossus = Kit.load(Monsters.Colossus()), Stalker = Kit.load(Monsters.Stalker()), Player = Kit.get("Player") }
-	-- Where a blow lands: nearest = the two bodies touch. pitch: as it is aimed at a man.
+	local kits = { Ravager = Kit.get("Ravager"), Colossus = Kit.load(Monsters.Colossus()), Stalker = Kit.get("Stalker"), Player = Kit.get("Player") }
+	-- Where a blow lands: nearest = the two bodies touch, for a claw where its head no longer is in the way. pitch: as it is aimed
+	-- at a man. limb: without its side; a jaw there is only one of.
 	local BLOWS = {
 		{ kit = "Ravager", move = "Maul", limb = "Arm", pitch = -0.4, from = 3.6, to = 7.6, windup = 0.65 },
 		{ kit = "Ravager", move = "Slam", limb = "Arm", pitch = 0, from = 3.6, to = 8, windup = 0.65 },
@@ -25,7 +26,12 @@ return function(t)
 		{ kit = "Colossus", move = "Strike", limb = "Arm", pitch = 0, from = 4.2, to = 8.4, windup = 0.65 },
 		{ kit = "Colossus", move = "Crush", limb = "Arm", pitch = 0, from = 4.2, to = 8.4, windup = 0.65 },
 		{ kit = "Colossus", move = "Stomp", limb = "Leg", pitch = 0, from = 4.2, to = 6.6, windup = 0.65 },
+		{ kit = "Stalker", move = "Claw", limb = "Leg", pitch = 0, from = 4.8, to = 6.6, windup = 0.45 },
+		{ kit = "Stalker", move = "Bite", limb = "Jaw", pitch = 0, from = 3, to = 6.6, windup = 0.45 },
 	}
+	local function limbOf(blow, side)
+		return if blow.limb == "Jaw" then "Jaw" elseif blow.kit == "Stalker" then `Front{side}Leg` else side .. blow.limb
+	end
 	local function moveOf(blow)
 		return Weapons.get(kits[blow.kit].natural[1]).moves[blow.move]
 	end
@@ -101,6 +107,7 @@ return function(t)
 				expect.equal(s.lost[s.men[2]], 0, `behind it, {distance}`)
 				expect.equal(s.lost[s.men[3]], 0, `out of reach, {distance}`)
 				expect.equal(s.lost[s.monster] or 0, 0, "itself")
+				expect.truthy(move.startup >= blow.windup, "announced")
 				s.done()
 			end
 			return string.format("voxels from %.1f to %.1f studs: %s", blow.from, blow.to, table.concat(row, "/"))
@@ -138,7 +145,7 @@ return function(t)
 			assert(s.arena:request(s.monster, { kind = "Attack", move = blow.move, pitch = blow.pitch }))
 			s.run(0.5 * move.startup)
 			local limb = body.now.action.limb
-			expect.equal(limb, "Right" .. blow.limb)
+			expect.equal(limb, limbOf(blow, "Right"))
 			local l = body.kit.limbs[limb]
 			Support.cutCells(s.arena.world, body.structure, Support.boneCells(body, body.rig.bones[l.lower].name))
 			s.run(DT)
@@ -149,8 +156,12 @@ return function(t)
 			expect.equal(s.lost[man], 0, `{blow.move}: the man is unhurt`)
 			s.run(1.5)
 			local ok, why = s.arena:request(s.monster, { kind = "Attack", move = blow.move, pitch = blow.pitch })
-			expect.truthy(ok, `{blow.move}: {why}`)
-			expect.equal(body.now.action.limb, "Left" .. blow.limb)
+			if blow.limb == "Jaw" then
+				expect.truthy(not ok, "nothing left to bite with")
+			else
+				expect.truthy(ok, `{blow.move}: {why}`)
+				expect.equal(body.now.action.limb, limbOf(blow, "Left"))
+			end
 			s.done()
 		end
 	end)
@@ -220,8 +231,8 @@ return function(t)
 				{ "feinted", { { 0.1 + 0.2 * move.startup, function(g) g:ask("Feint") end } }, 1 },
 			}
 			for _, case in cases do
-				for _, missing in { {}, { "Right" .. blow.limb } } do
-					if blow.limb == "Leg" and #missing > 0 then continue end -- on one leg it does not stamp but kneels
+				for _, missing in { {}, { limbOf(blow, "Right") } } do
+					if #missing > 0 and (blow.move == "Stomp" or blow.move == "Bite") then continue end -- it kneels, or has no other
 					local g = Gauge.new(kit, missing)
 					local script = { { 0.1, function() g:ask("Attack", blow.move, blow.pitch) end } }
 					table.move(case[2], 1, #case[2], 2, script)
@@ -231,7 +242,7 @@ return function(t)
 					expect.truthy(r.jump < voxel, `{name}: a step stands out by {r.jump}: {r.jumpAt}`)
 					if r.jump / voxel > worst then worst, where = r.jump / voxel, `{name}: {r.jumpAt}` end
 					for bone, low in r.low do
-						if string.find(bone, "Hand") or string.find(bone, "Fingers") or string.find(bone, "Foot") then
+						if string.find(bone, "Hand") or string.find(bone, "Fingers") or string.find(bone, "Foot") or string.find(bone, "Paw") then
 							expect.truthy(low > -1.5 * voxel, `{name}: {bone} is {-low} studs in the ground`)
 							if -low / voxel > deepest then deepest, whereDeep = -low / voxel, `{name}: {bone}` end
 						end

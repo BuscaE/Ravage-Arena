@@ -62,7 +62,8 @@ local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
 local ARMS = { "RightArm", "LeftArm" }
 local KICK = { "Kick" }
-local LOSABLE = { "LeftLeg", "RightLeg", "LeftArm", "RightArm" } -- a leg names a double loss
+-- What can be lost, of any body; a leg names a double loss.
+local LOSABLE = { "LeftLeg", "RightLeg", "FrontLeftLeg", "FrontRightLeg", "BackLeftLeg", "BackRightLeg", "LeftArm", "RightArm", "Jaw" }
 local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to tell whether a swing can arrive
 
 local CombatState = {}

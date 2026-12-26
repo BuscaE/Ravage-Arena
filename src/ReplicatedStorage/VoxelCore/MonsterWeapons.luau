@@ -88,9 +88,9 @@ local all = {
 			box(0.12, 0.5, 0.75, Vector3.new(0.28, 0, -0.2)),
 		},
 		moves = {
-			Claw = move("Claw", 0.45, 0.14, 0.4, 2, arc(60, 60, -60, -40, 35), CLAW, { next = { "Claw", "Bite" } }),
+			Claw = move("Claw", 0.45, 0.14, 0.4, 1, arc(60, 60, -60, -40, 35), CLAW, { next = { "Claw", "Bite" } }),
 			-- For whoever has got inside the reach of its paws.
-			Bite = move("Bite", 0.5, 0.12, 0.55, 2.4, arc(90, 20, -20, -45, 40), BITE, { limbs = { "Jaw" }, boxes = { box(1.1, 1, 1.1, Vector3.new(0, 0.1, 0.35)) } }),
+			Bite = move("Bite", 0.5, 0.12, 0.55, 1, arc(90, 20, -20, -45, 40), BITE, { limbs = { "Jaw" }, boxes = { box(1.1, 1, 1.1, Vector3.new(0, 0.1, 0.35)) } }),
 		},
 		openers = { "Claw", "Bite" },
 		clashRecoil = 0.45, clashWeight = 0.9, heft = 0.35,
