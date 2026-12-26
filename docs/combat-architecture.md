@@ -271,6 +271,9 @@ for each part cost 14 times as much. The camera does not step aside for a body: 
 can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
 lie over others, `tools/look.sh` makes pictures. What a player presses is asked of the server (`Ask`); the page changes only when the
 session does. While the menu lies over a fight the keys of the fight are off and the feet stand (`Mover.still`).
+Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad has no button left for it: the one
+for a feint says it as long as the own body does nothing. `InputContext.Sink` is not used for that, its reference leaves open whether it
+takes only the shared key from the fight or all of them.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
