@@ -34,6 +34,7 @@ local real = ClashSweep.resolve
 local defenders = {}
 local VoxelGrid = require(Core.VoxelGrid)
 local function loseRightArm(arena, f)
+	local name = f.character.now.weapon
 	local st = f.character.structure
 	local cut = { map = {}, at = {}, order = {}, duplicates = 0 }
 	for _, idx in st.grid:occupied() do
@@ -41,7 +42,7 @@ local function loseRightArm(arena, f)
 	end
 	arena.world:cut(st, cut, 255)
 	for _ = 1, 150 do arena:step(1 / 60) end
-	assert(arena:request(f, { kind = "Pickup" }))
+	if not arena:request(f, { kind = "Pickup" }) then assert(f.character:equip(name)) end -- it may have flown too far
 	for _ = 1, 60 do arena:step(1 / 60) end
 end
 -- leftSide "defender": the guard is in the left hand; "attacker": the blow is left-handed. Both use DiagonalOff.

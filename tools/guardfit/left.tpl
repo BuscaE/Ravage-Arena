@@ -1,6 +1,7 @@
 local VoxelGrid = require(Core.VoxelGrid)
 local DEF, WEAPON, MODE = "@K@", "@W@", "@M@"
 local function loseRightArm(arena, f)
+	local name = f.character.now.weapon
 	local s = f.character.structure
 	local cut = { map = {}, at = {}, order = {}, duplicates = 0 }
 	for _, idx in s.grid:occupied() do
@@ -8,7 +9,7 @@ local function loseRightArm(arena, f)
 	end
 	arena.world:cut(s, cut, 255)
 	for _ = 1, 150 do arena:step(1 / 60) end
-	assert(arena:request(f, { kind = "Pickup" }))
+	if not arena:request(f, { kind = "Pickup" }) then assert(f.character:equip(name)) end -- it may have flown too far
 	for _ = 1, 60 do arena:step(1 / 60) end
 	assert(f.character.now.hand == "LeftArm")
 end
