@@ -20,6 +20,8 @@ return {
 		{ name = "RoomBack", shape = "Block", size = { 44.73506, 16, 1 }, cf = { 0, 11, 16, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 18, 19, 22 }, material = "SmoothPlastic" },
 		{ name = "RoomFloor", shape = "Block", size = { 44.73506, 1, 12 }, cf = { 0, 4.5, 10, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 50, 51, 56 }, material = "SmoothPlastic" },
 		{ name = "RoomRoof", shape = "Block", size = { 44.73506, 1, 12 }, cf = { 0, 17.5, 10, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 18, 19, 22 }, material = "SmoothPlastic" },
+		{ name = "RoomSide", shape = "Block", size = { 1, 14, 16.4 }, cf = { -21.86753, 11, 8.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 18, 19, 22 }, material = "SmoothPlastic" },
+		{ name = "RoomSide", shape = "Block", size = { 1, 14, 16.4 }, cf = { 21.86753, 11, 8.5, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 18, 19, 22 }, material = "SmoothPlastic" },
 		{ name = "Coil1", shape = "Cylinder", size = { 8, 6.4, 6.4 }, cf = { -13, 9, 10, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 150, 118, 72 }, material = "Metal" },
 		{ name = "CoilBand1", shape = "Cylinder", size = { 1, 7, 7 }, cf = { -13, 9.9, 10, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 160, 160, 158 }, material = "Metal" },
 		{ name = "CoilHead1", shape = "Cylinder", size = { 3, 3, 3 }, cf = { -13, 14.5, 10, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 98, 98, 103 }, material = "Metal" },

@@ -6,9 +6,9 @@ return {
 	},
 	body = { size = { 9, 3.7, 2.4 }, offset = { 0, 1.85, 0 } },
 	parts = {
-		{ name = "Low", shape = "Block", size = { 9, 1.4, 2.8 }, cf = { 0, 0.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "Concrete" },
-		{ name = "High", shape = "Block", size = { 9, 2.2, 1.5 }, cf = { 0, 2.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 146, 147, 146 }, material = "Concrete" },
-		{ name = "Ring1", shape = "Block", size = { 0.9, 0.4, 0.9 }, cf = { -2.7, 3.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
-		{ name = "Ring2", shape = "Block", size = { 0.9, 0.4, 0.9 }, cf = { 2.7, 3.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
+		{ name = "Low", shape = "Block", size = { 9, 1.4, 2.8 }, cf = { 0, 0.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 106, 108, 112 }, material = "Concrete" },
+		{ name = "High", shape = "Block", size = { 9, 2.2, 1.5 }, cf = { 0, 2.5, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 164, 165, 162 }, material = "Concrete" },
+		{ name = "Ring1", shape = "Block", size = { 0.9, 0.4, 0.9 }, cf = { -2.7, 3.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
+		{ name = "Ring2", shape = "Block", size = { 0.9, 0.4, 0.9 }, cf = { 2.7, 3.7, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 116, 120, 127 }, material = "Metal" },
 	},
 }

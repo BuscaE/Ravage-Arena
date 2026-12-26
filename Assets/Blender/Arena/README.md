@@ -58,3 +58,6 @@ To see a layout without Studio, from exactly the parts the game builds (the ligh
 OUT=<folder> bash view.sh Nexus TheGrid 4 0.5 plan,eye --cast "Player:Longsword:0,16,10; Colossus::0,-26,180"
 WITHOUT=HallCeiling ...                          # leaves a piece out, to look in from above
 ```
+
+Under a roof no sky may show: `find_sky.py` searches for it with rays. And there the engine lights the shade with `Ambient`, not with `OutdoorAmbient`:
+the walls of the Underground were nearly black before its light took that into account.

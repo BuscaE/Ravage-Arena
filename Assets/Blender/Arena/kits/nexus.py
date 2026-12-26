@@ -72,6 +72,8 @@ def shaft_glass():
     p.box("RoomBack", (SIDE, 16, 1), (0, 3, 16), BLACK)
     p.box("RoomFloor", (SIDE, 1, 12), (0, 4, 10), DEEP)
     p.box("RoomRoof", (SIDE, 1, 12), (0, 17, 10), BLACK)
+    for side in (-1, 1):  # or the sky shows between two windows
+        p.box("RoomSide", (1, 14, 16.4), (side * (SIDE / 2 - 0.5), 4, 8.5), BLACK)
     for k, x in enumerate((-13, 0, 13)):
         p.post(f"Coil{k + 1}", (6.4, 8), (x, 5, 10), WIRE, "Metal")
         p.post(f"CoilBand{k + 1}", (7, 1), (x, 9.4, 10), EDGE, "Metal")
