@@ -4,8 +4,9 @@ from .kit import FRONT, Piece, axes, turn, v
 
 RAW, LIGHT, DEEP = (122, 124, 126), (146, 147, 146), (92, 94, 98)  # concrete: wall, pillars and edges, foot of the wall
 STEEL, EDGE, BLACK = (70, 76, 88), (112, 118, 130), (30, 31, 35)
-PIPE, PAINT, RUST = (96, 110, 104), (62, 84, 82), (92, 76, 68)
-LAMP = (232, 238, 236)
+PIPE, PAINT, RUST = (92, 112, 104), (52, 100, 88), (126, 74, 66)  # green and rust red: the only colours of the house
+LAMP, DEAD = (232, 238, 236), (112, 118, 118)  # a lamp that burns, and one that has gone out
+EMBER = (255, 214, 140)
 WHITE = (176, 178, 174)  # worn marks on the floor: white, because yellow means danger
 FLAT = dict(shadow=False)
 WIDE, HIGH, DEPTH = 24, 26, 4
@@ -37,8 +38,8 @@ def hall_wall():
     p.finish()
 
 
-def hall_window():
-    p = Piece("HallWindow", "A wall with a wide opening behind bars, 8 above the floor: the machines are there, and nobody gets to them.")
+def _window(p):
+    """A wall with a wide opening behind bars, 8 above the floor, and the empty room behind it."""
     p.box("BodyLow", (WIDE, 8, DEPTH), (0, 0, DEPTH / 2), RAW, "Concrete", solid=True)
     p.box("BodyHigh", (WIDE, 5, DEPTH), (0, 21, DEPTH / 2), RAW, "Concrete", solid=True)
     p.box("Foot", (WIDE, 3, 0.6), (0, 0, -0.1), DEEP, "Concrete")
@@ -52,6 +53,11 @@ def hall_window():
     p.box("RoomRoof", (30, 1, 14), (0, 23, 11), BLACK)
     for side in (-1, 1):
         p.box("RoomSide", (1, 18, 14), (side * 14.4, 6, 11), BLACK)
+
+
+def hall_window():
+    p = Piece("HallWindow", "A wall with a wide opening behind bars, 8 above the floor: the machines are there, and nobody gets to them.")
+    _window(p)
     p.cylinder("Wheel", 1.6, 12, (-4.5, 14, 11), PAINT, "Metal", FRONT)["group"] = "Wheel"
     p.cylinder("Hub", 2.2, 3, (-4.5, 14, 11), EDGE, "Metal", FRONT)["group"] = "Wheel"
     for k in range(2):
@@ -59,7 +65,21 @@ def hall_window():
     p.box("Engine", (8, 9, 6), (7, 7, 12), PAINT, "Metal")
     p.box("EngineHead", (6, 2.4, 4), (7, 16, 12), STEEL, "Metal")
     p.cylinder("Axle", 12, 1.2, (1, 14, 12.4), EDGE, "Metal", axes())
-    p.points["Lamp"] = (0, 19, 7)
+    _pilaster(p)
+    p.finish()
+
+
+def hall_furnace():
+    p = Piece("HallFurnace", "A HallWindow behind which a furnace burns: the one warm light of the house.")
+    _window(p)
+    p.box("Furnace", (15, 13, 7), (-2, 7, 14.4), (58, 56, 60), "Metal")
+    p.box("Brow", (12, 1.6, 1.4), (-2, 15.4, 10.6), STEEL, "Metal")
+    for k, x in enumerate((-5.6, 1.6)):
+        p.box(f"Mouth{k + 1}", (5, 4.6, 0.4), (x, 9.6, 10.8), EMBER, "Neon")
+        p.box(f"Grate{k + 1}", (0.7, 5, 0.6), (x, 9.4, 10.5), BLACK, "Metal")
+    p.post("Flue", (4, 5), (8.6, 17.6, 12), RUST, "Metal")
+    p.box("Coal", (6, 4, 6), (9, 7, 11.6), BLACK, "Slate")
+    p.points["Glow"] = (-2, 12, 8)
     _pilaster(p)
     p.finish()
 
@@ -141,7 +161,10 @@ def hall_ceiling():
         p.box(f"Beam{k + 1}", (3, 3, 74), (24 * k - 60, HIGH - 3, 0), RAW, "Concrete", solid=True, **FLAT)
     for k in range(5):
         for m, z in enumerate((-15, 15)):
-            p.box(f"Lamp{2 * k + m + 1}", (1.2, 0.5, 14), (24 * k - 48, HIGH - 1, z), LAMP, "Neon", **FLAT)
+            burns = (k, m) in ((0, 0), (1, 1), (2, 0), (2, 1), (3, 0), (4, 1))  # six of ten, the same from both sides
+            p.box(f"Lamp{2 * k + m + 1}", (1.6, 0.6, 14), (24 * k - 48, HIGH - 1, z), LAMP if burns else DEAD, "Neon" if burns else "Metal", **FLAT)
+            if burns:
+                p.points[f"Lamp{2 * k + m + 1}"] = (24 * k - 48, HIGH - 1.2, z)
     p.finish()
 
 
@@ -306,5 +329,5 @@ def steam():
     p.finish()
 
 
-PIECES = (hall_wall, hall_window, hall_dock, dock_room, hall_door, hall_upper_door, service_room, hall_ceiling, hall_floor, gallery, conveyor, pump,
+PIECES = (hall_wall, hall_window, hall_furnace, hall_dock, dock_room, hall_door, hall_upper_door, service_room, hall_ceiling, hall_floor, gallery, conveyor, pump,
           pipe_run, container, container_worn, concrete_pillar, barrier_block, press, crusher, bulkhead, steam)
