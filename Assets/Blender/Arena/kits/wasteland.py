@@ -7,8 +7,8 @@ from .kit import FRONT, Piece, axes, turn, v
 ROCK, DARK, PALE = (100, 86, 80), (70, 60, 60), (158, 144, 128)  # rock that has been in a fire; pale where ash lies on it
 ASH, CRUST = (142, 124, 110), (84, 70, 66)
 STONE, SEAM, SOOT = (164, 148, 126), (112, 98, 86), (56, 48, 48)  # the fortress: bone-coloured, black from below
-IRON, BURNT, BLACK = (72, 70, 76), (112, 72, 70), (28, 24, 27)  # iron, and iron that has rusted
-EMBER, SLAG = (255, 232, 150), (255, 212, 128)  # slag glows only where nobody can stand: on the ground a glow would speak of danger
+IRON, BURNT, BLACK = (72, 70, 76), (108, 74, 62), (28, 24, 27)  # iron, and iron that has rusted
+EMBER, SLAG = (255, 232, 150), (255, 190, 110)  # slag: as far from a wound as from the yellow of danger (CIEDE2000 26 and 21). It glows only where nobody can stand: on the ground a glow would speak of danger
 FLAT = dict(shadow=False)
 
 
@@ -104,8 +104,11 @@ def skyline():
 def slag_fall():
     p = Piece("SlagFall", "Slag that runs down the rock into a pool at its foot, 3 studs deep before the wall: behind the edge where nobody gets.")
     p.box("Notch", (9, 5, 5), (0, 16, 2), SOOT, "Slate", rotation=turn("Z", 4))
-    p.box("Stream", (2.6, 13.4, 0.6), (0.2, 11, -1.4), SLAG, "Neon", rotation=turn("X", 3), **FLAT)
-    p.box("StreamLow", (3.6, 5, 0.6), (-0.2, 2.6, -1.8), SLAG, "Neon", rotation=turn("X", 9), **FLAT)
+    p.box("Stream", (1.7, 8, 0.6), (0.9, 13.4, -1.3), SLAG, "Neon", rotation=turn("Z", 4) @ turn("X", 3), **FLAT)
+    p.box("StreamSide", (0.8, 5.6, 0.6), (-1.2, 8.4, -1.4), SLAG, "Neon", rotation=turn("Z", -7), **FLAT)
+    p.box("StreamLow", (2.6, 9.6, 0.6), (0.2, 5, -1.7), SLAG, "Neon", rotation=turn("Z", -5) @ turn("X", 6), **FLAT)
+    for k, (x, y, w, h, r) in enumerate(((-0.4, 11, 1.6, 2.6, 16), (1.5, 7, 1.5, 3, -12), (-0.8, 4, 1.3, 2, 30))):  # where it has set
+        p.box(f"Set{k + 1}", (w, h, 1), (x, y, -1.6 - 0.1 * k), BLACK, "Slate", rotation=turn("Z", r), **FLAT)
     for side, x, h, r in ((-1, -2.8, 15, -4), (1, 3, 13, 5)):
         p.box("Bank" + ("Left" if side < 0 else "Right"), (3, h, 2.4), (x, h / 2 - 0.6, -0.9), SOOT, "Slate", rotation=turn("Z", r))
     p.box("Pool", (11, 0.5, 2.8), (0, 0, -1.4), SLAG, "Neon", **FLAT)
@@ -148,7 +151,8 @@ def wreck():
     p = Piece("Wreck", "A burned siege engine, 12 long, 7 high.")
     p.box("Bed", (12, 1.4, 5), (0, 1.8, 0), BURNT, "Metal", rotation=turn("Z", 6))
     p.box("Boiler", (6, 4.4, 4.6), (-2, 3, 0), IRON, "Metal", rotation=turn("Z", 6))
-    p.box("Stack", (1.6, 4, 1.6), (-3.6, 7.8, 0.4), BURNT, "Metal", rotation=turn("Z", 16))
+    p.post("Stack", (1.7, 3.6), (-3.7, 8.2, 0.4), BURNT, "Metal", rotation=turn("Z", 16))
+    p.post("StackRim", (2.3, 0.7), (-4.2, 9.9, 0.4), IRON, "Metal", rotation=turn("Z", 16))
     for k, (x, z) in enumerate(((-4, -2.9), (4, -2.9), (4, 2.9))):
         p.cylinder(f"Wheel{k + 1}", 0.9, 4, (x, 1.8, z), BURNT, "Metal", FRONT)
     p.box("Arm", (6, 0.9, 0.9), (2.9, 4, 0.6), IRON, "Metal", rotation=turn("Z", -22))

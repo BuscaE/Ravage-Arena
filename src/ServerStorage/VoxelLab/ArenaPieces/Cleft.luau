@@ -15,6 +15,6 @@ return {
 		{ name = "CragRight", shape = "Block", size = { 5, 12, 4 }, cf = { 5.8, 5, 1.6, 0.98163, -0.19081, 0, 0.19081, 0.98163, 0, 0, 0, 1 }, color = { 84, 70, 66 }, material = "Slate" },
 		{ name = "CragTop", shape = "Block", size = { 9, 4, 4 }, cf = { 0, 12.4, 1.4, 0.99452, -0.10453, 0, 0.10453, 0.99452, 0, 0, 0, 1 }, color = { 100, 86, 80 }, material = "Slate" },
 		{ name = "Plate", shape = "Block", size = { 6, 9, 0.6 }, cf = { 0, 4.5, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 72, 70, 76 }, material = "Metal", group = "Leaf" },
-		{ name = "PlateBar", shape = "Block", size = { 6, 0.9, 1 }, cf = { 0, 6.45, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 72, 70 }, material = "Metal", group = "Leaf" },
+		{ name = "PlateBar", shape = "Block", size = { 6, 0.9, 1 }, cf = { 0, 6.45, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 74, 62 }, material = "Metal", group = "Leaf" },
 	},
 }
