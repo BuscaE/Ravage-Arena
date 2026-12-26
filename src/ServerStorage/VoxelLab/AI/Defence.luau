@@ -16,7 +16,8 @@ local Defence = {}
 
 local GUARD_HOLD = 0.3 -- keeps a guard up this long after the last threat
 local GUARD_MOST = 1.8
-local STEP = 0.7 -- share of its speed at which it steps back
+local STEP = 0.8 -- share of its speed at which it steps back
+local LUNGE = 0.6 -- studs by which a blow carries whoever strikes it
 local GUARDED = 4.8 -- studs at which a guard covers best
 local CAUGHT = 0.8 -- how surely the wrong expectation misleads
 local AGAIN = 2 -- seconds within which the same blow counts as the same again
@@ -56,7 +57,8 @@ local function clearance(self: Mind.Mind, seen: Perception.Seen, swing: Weapons.
 	local _, far = Weapons.reach(Weapons.get(seen.actionWeapon :: string), 2.5)
 	local time = math.max(remaining, 0) + swing.active * 0.5
 	local coming = math.max(-seen.velocity:Dot(to.Unit), 0)
-	return to.Magnitude - far + (Locomotion.params(self.fighter.character.kit.name).walk * STEP - coming) * time
+	local params = Locomotion.params(self.fighter.character.kit.name)
+	return to.Magnitude - far - LUNGE + (params.walk * params.back * STEP - coming) * time
 end
 
 -- A swing coming this way is judged once: guard it, step out of it, or take the chance.
@@ -68,7 +70,8 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, weapon:
 	end
 	local swing = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
 	self.threatAt = now + math.max(remaining, 0) -- the guard stays up past the moment the blow is due
-	-- it has been attacked: no more sizing up
+	-- it has been attacked: no more sizing up, and no more respite
+	self.respiteUntil = math.min(self.respiteUntil, now)
 	self.nextAttack, self.met[by] = math.min(self.nextAttack, now + 0.15), math.min(self.met[by] or math.huge, now + 0.15)
 	local temper, roll = self.temper, self.rng:NextNumber()
 	local fresh = Defence.fresh(self)
