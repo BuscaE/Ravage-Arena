@@ -103,10 +103,10 @@ return function(t)
 	end
 	local SWING = { roll = 0, height = 3.05, startAngle = 1.1, endAngle = -1.1 }
 	-- One swing, as the arena runs it. Its owner stands behind the post (+Z) and looks at it.
-	local function swing(w, move: string, rate: number?, distance: number?, weapon: string?)
+	local function swing(w, move: string, rate: number?, distance: number?, weapon: string?, active: number?)
 		local spec = Weapons.get(weapon or "Longsword")
 		local a = Attack.new(1, SWING, AT * CFrame.new(0.8, 0, distance or 2.6))
-		a.boxes, a.profile = spec.boxes, spec.moves[move].profile
+		a.boxes, a.profile, a.active = spec.boxes, spec.moves[move].profile, active or a.active
 		while true do
 			local segments, done = a:advance(1 / (rate or 60))
 			w:sweep(a, segments)
@@ -196,6 +196,26 @@ return function(t)
 			wanted = state
 			close(w, folder)
 		end
+	end)
+
+	t.test("armour: iron stops a blade that leans on it near the hand, where it is too slow to cut", function()
+		local near = function(_, _, z) return z >= SIZE - 2 end -- the side towards the attacker
+		local cut, slow = {}, false
+		for i, iron in { false, near } :: { any } do
+			local w, s, folder = lab(post(iron or nil))
+			local sweep = w.sweep
+			w.sweep = function(self, attack, segments)
+				sweep(self, attack, segments)
+				local hits = (self.contacts[attack] or {})[s]
+				slow = slow or (hits ~= nil and hits.pressed ~= nil)
+			end
+			local reports, _, why = swing(w, "Slash", 60, 2.6, nil, 0.3)
+			cut[i] = if reports[1] then reports[1].destroyed else 0
+			expect.equal(why, if iron then "Armor" else nil)
+			close(w, folder)
+		end
+		expect.truthy(slow, "the blade pressed on it"); expect.truthy(cut[1] >= 20 and cut[2] <= cut[1] / 2, `{cut[1]} without, {cut[2]} with iron`)
+		return `{cut[1]} voxels cut without iron, {cut[2]} with`
 	end)
 
 	t.test("armour: a loose piece of iron holds no blade", function()

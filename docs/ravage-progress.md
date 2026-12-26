@@ -6,7 +6,7 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | check | where | result |
 |---|---|---|
 | types (`tools/check.sh`) | local | 5 findings, all in `GuardClearance.luau` |
-| tests (`tools/test.sh`, 8 jobs) | local, no physics | 252 of 253 passed; `a guard does not pass through the body that holds it` fails (818 of 1665 poses) |
+| tests (`tools/test.sh`, 8 jobs) | local, no physics | 306 of 307 passed; `a guard does not pass through the body that holds it` fails (818 of 1665 poses) |
 | slowest tests | local | that guard test 125 s; the three `random: attacks` blocks 50 to 56 s each |
 | Studio against the repo | Studio, Edit | was 9 modules behind; synced, 94 of 94 identical |
 | one player, two Raiders, one Brute, 12 s | Studio, solo play, server | script time per frame (Stats.HeartbeatTime) p50 2.3, p95 5.7, p99 8.8, max 10.3 ms; 672 parts; no errors in the output |

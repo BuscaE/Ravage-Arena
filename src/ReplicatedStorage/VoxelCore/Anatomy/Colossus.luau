@@ -27,5 +27,5 @@ Colossus.parts = parts
 Colossus.rests = { "Pelvis" }
 Colossus.gaits = { [2] = "Normal", [1] = "Kneel", [0] = "Kneel" }
 Colossus.natural = { "ColossusFists" }
-Colossus.radius = 3
+Colossus.radius, Colossus.weight = 3, 10
 return Colossus

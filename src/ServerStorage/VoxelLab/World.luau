@@ -40,6 +40,9 @@ export type Structure = {
 	place: ((alpha: number, rewind: number?) -> Vector3)?,
 	reach: number,
 	stepDt: number, -- duration of the current step, for pose velocities
+	-- With sample: whether nothing can hit it at that instant (it rolls out of the way). A weapon that would have touched it
+	-- then has missed it for good.
+	evades: ((alpha: number, rewind: number?) -> boolean)?,
 	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
 	collapses: ((Integrity.Status) -> boolean)?,
 }
@@ -71,6 +74,7 @@ export type Options = {
 }
 type Batch = { hits: BladeSweep.Hits, profile: Weapons.DamageProfile, attack: number }
 type Piece = { s: Structure, dx: number, dy: number, dz: number } -- a component on its own, and where its grid was cropped
+export type Evasion = { structure: Structure, point: Vector3, velocity: Vector3 } -- where and how the weapon went by
 export type Drop = { model: Model, weapon: string, at: number }
 
 local FLAT = Vector3.new(1, 0, 1)
@@ -139,6 +143,12 @@ end
 -- World position of a cell in the current pose.
 function World.cellPosition(s: Structure, idx: number): Vector3
 	return posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)) * s.grid:center(idx)
+end
+
+-- World direction and speed of a motion through a voxel, as contacts record it.
+function World.cellMotion(s: Structure, idx: number, velocity: Vector3): Vector3
+	local world = posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)):VectorToWorldSpace(velocity)
+	return world
 end
 
 function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, standing: boolean, isFragment: boolean?, poses: VoxelView.Poses?, coreRegion: number?, body: Integrity.Body?): Structure
@@ -240,11 +250,13 @@ local function ahead(self: World, attack: Attack.Attack, s: Structure, seg: Atta
 	return found
 end
 
--- Tests this step's weapon path against every structure, in each structure's own moving frame.
-function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segment })
+-- Tests this step's weapon path against every structure, in each structure's own moving frame. Returns the bodies that
+-- got out of its way in this step.
+function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segment }): { Evasion }?
 	if #segments == 0 then
-		return
+		return nil
 	end
+	local evasions: { Evasion }? = nil
 	local contacts = self.contacts[attack]
 	if not contacts then
 		contacts = {}
@@ -322,7 +334,18 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 					end
 				end
 				local now = seg.time + seg.dt
-				if #hits.order >= most then
+				if #hits.order > known and s.evades and s.evades(seg.alpha1, rewind) then
+					local idx = hits.order[known + 1]
+					local frame = posed(corner1, poses1, buffer.readu8(grid.bone, idx))
+					local list = evasions or {}
+					evasions = list
+					table.insert(list, { structure = s, point = frame * grid:center(idx), velocity = frame:VectorToWorldSpace(hits.map[idx]) })
+					for i = #hits.order, known + 1, -1 do
+						local late = hits.order[i]
+						hits.order[i], hits.map[late], hits.at[late] = nil :: any, nil :: any, nil :: any
+					end
+					gone = true -- what it had cut before stays cut
+				elseif #hits.order >= most then
 					gone = true -- it takes no more than that, first contacted first
 				elseif passes and #hits.order > known then
 					hits.due = nil
@@ -337,15 +360,16 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 			end
 			corner0, poses0, sampled = corner1, poses1, seg.alpha1
 		end
-		if #hits.order > 0 then
+		if #hits.order > 0 or hits.pressed then
 			contacts[s] = hits
-			if gone then
-				left = left or {}
-				self.left[attack] = left :: any;
-				(left :: any)[s] = false
-			end
+		end
+		if gone then
+			left = left or {}
+			self.left[attack] = left :: any;
+			(left :: any)[s] = #hits.order == 0 -- nothing to commit: it is over
 		end
 	end
+	return evasions
 end
 
 -- Whether the weapon has left a body whose cut has not been committed yet.
@@ -921,9 +945,15 @@ local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
 			continue
 		end
 		local times: { number } = {}
+		local pressed: { [number]: number } = hits.pressed or {}
 		for _, idx in hits.order do
 			if grid:endures(idx, damage) then
-				table.insert(times, hits.at[idx] or 0)
+				table.insert(times, math.min(hits.at[idx] or 0, pressed[idx] or math.huge))
+			end
+		end
+		for idx, touched in pressed do
+			if not hits.map[idx] and grid:endures(idx, damage) then
+				table.insert(times, touched)
 			end
 		end
 		local holds = math.max(2, math.ceil(Config.BladeJam / grid.voxelSize ^ 2 - 1e-6))
@@ -953,8 +983,15 @@ end
 -- there: the edge has not been in those voxels. Followed back along the blade's path from voxel to voxel.
 local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, damage: number): { [number]: boolean }
 	local order = table.clone(hits.order)
+	local at = table.clone(hits.at)
+	for idx, touched in hits.pressed or {} :: { [number]: number } do
+		if not hits.map[idx] then
+			table.insert(order, idx)
+		end
+		at[idx] = math.min(at[idx] or math.huge, touched)
+	end
 	table.sort(order, function(a: number, b: number): boolean
-		local ta, tb = hits.at[a] or 0, hits.at[b] or 0
+		local ta, tb = at[a] or 0, at[b] or 0
 		return ta < tb or (ta == tb and a < b)
 	end)
 	local solid: { [number]: boolean }, covered: { [number]: boolean } = {}, {}
@@ -964,7 +1001,7 @@ local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, dam
 			continue
 		end
 		local v = hits.map[idx]
-		if v.Magnitude > 1e-6 then
+		if v and v.Magnitude > 1e-6 then
 			local x, y, z = grid:coords(idx)
 			local from = Vector3.new(x + 0.5, y + 0.5, z + 0.5) - v.Unit
 			local fx, fy, fz = math.floor(from.X), math.floor(from.Y), math.floor(from.Z)

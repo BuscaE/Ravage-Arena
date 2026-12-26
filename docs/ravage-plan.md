@@ -20,7 +20,7 @@ unless a line here says otherwise. State of the work: `ravage-progress.md`.
 ## Decisions
 | question | decision | why |
 |---|---|---|
-| When does a cut land? | When the weapon **leaves** a body (or the swing ends). First contact is reported at once | pieces part as the blade comes out; still one mutation batch, one connectivity pass and one verdict per body and swing |
+| When does a cut land? | When the weapon **leaves** a body (or the swing ends); its motion is followed 50 ms ahead, so a gap between arm and chest is not the end. First contact is reported at once | pieces part as the blade comes out; still one mutation batch, one connectivity pass and one verdict per body and swing |
 | Armour, shields, plates | One mechanism: **toughness per paint**. A weapon that meets a voxel it cannot destroy stops there | the Brute's iron, the Sentinel's shield and the Colossus' plates are the same rule, and it is geometry, not a damage multiplier |
 | A shield | Voxels of its bearer, on the forearm bone | it blocks where it is, breaks piece by piece, and goes with the arm, without any code that says so |
 | Monsters | the same Arena, state machine, sweeps and integrity; their limbs are natural weapons, like the kick | no second combat system |
@@ -35,14 +35,16 @@ Types are in `Pose.luau` and `Weapons.luau` already. Change a contract only thro
 **Actions.** `Attack`, `Guard`, `Stagger`, `Roll`, `Held`, `Death`. A stagger's `move` names its cause: `LimbLost`, `WeaponLost`, `Feint`,
 `Draw`, `Parried`, `Knockdown`, `ArmorBreak`, nil for a plain blow. Knocked down is a stagger with a prone pose: 1.3 s, may be hit, cannot act.
 A roll: 0.55 s, travel 7 studs, evades from 0.06 to 0.30 s; the curve is one pure function `Locomotion.roll(t)` used by client, guard and
-server. Evading means: no weapon contact counts, tested at the instant the attacker saw.
+server. Evading means: no weapon contact counts, if the body was evading in the attacker's view or in its own (as with a guard).
+A stagger is divided by `kit.weight`; below 0.12 s there is none. A lost limb staggers everybody.
 
 **Vitals** (`VoxelCore/Vitals.luau`, pure): stamina and meters of one fighter. `max 100, roll 30, regen 22/s after 0.7 s without use`; hooks for
 guard and parry costs exist and are 0. `charge` = share of the meter per cubic stud destroyed by validated contacts on living, hostile
 bodies; at 1 it stays until used. Server only; the owner's client gets a `vitals` message on change and extrapolates regeneration.
 
 **Impact events.** `Listener.impact(e)` with
-`{ kind, point: Vector3, direction: Vector3, power: 0..1, by: number?, on: number?, weapon: string? }`, sent to clients as `impact`.
+`{ kind, point: Vector3, direction: Vector3, power: 0..1, by: number?, on: number?, weapon: string?, swing: number? }`, sent to clients as `impact`.
+`swing` is the attacker's action id, by which a client recognises its own blow.
 Kinds: `Flesh, Heavy, Crush, Armor, ArmorBreak, Shield, Blocked, Parried, Clash, Wall, Sever, Evaded, Quake, Grab, Ultimate`. At most one per
 attack, body and kind. The client may show its own swing's contact before the server says so and must then not show it twice.
 

@@ -298,6 +298,17 @@ local function posture(base: Posture, action: Pose.Action, t: number): Posture
 	end
 	if action.move == "Feint" then
 		return blend(start, base, smooth(t / action.duration))
+	elseif action.kind == "Roll" then
+		-- curled up small; a block figure does not turn over
+		local bones = table.clone(base.bones)
+		bones[B.Torso] = X(-0.9)
+		bones[B.LeftThigh], bones[B.RightThigh] = X(1.5), X(1.5)
+		bones[B.LeftShin], bones[B.RightShin] = X(-1.9), X(-1.9)
+		local curled = { bones = bones, grip = base.grip }
+		if t < 0.1 then
+			return blend(start, curled, smooth(t / 0.1))
+		end
+		return blend(curled, base, smooth((t - 0.35) / (action.duration - 0.35)))
 	end
 	-- A flinch: thrown back, then recovering.
 	local bones = table.clone(base.bones)
