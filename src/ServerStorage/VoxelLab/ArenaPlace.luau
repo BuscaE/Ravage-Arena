@@ -1,38 +1,57 @@
 --!strict
--- The arena as a place: builds it from the set pieces (ArenaPlan says what stands where) and moves what moves in it. The
--- gates open and shut on call, the barricades break under heavy blows, charges and giants, and stand again after mend.
+-- The arena as a place: builds a Configuration (Arenas/Schema) from the set pieces and moves what moves in it. The gates open
+-- and shut on call, the barricades break under heavy blows, charges and giants, and stand again after mend.
 --
--- What bodies and blades meet is few and plain: the walls, one box for every pillar, barricade, brazier and shut gate. All
--- the rest can neither be touched nor be hit by a ray. The server does not move a gate's bars, because an anchored part
--- that it moves arrives in jerks: it writes down when the gate began to move (attributes Up and Since of the gate), and the
--- clients slide the bars by GateMotion.
+-- What bodies and blades meet is few and plain: the ground, the walls, one box for every pillar, barricade, brazier and shut
+-- gate. All the rest can neither be touched nor be hit by a ray. The server does not move a gate's bars, because an anchored
+-- part that it moves arrives in jerks: it writes down when the gate began to move (attributes Up and Since of the gate), and
+-- the clients slide the bars by GateMotion.
+-- What only players meet are the fences: across every threshold, because entrances are for opponents, and along an edge that
+-- has no wall. They cannot be seen and lie in a collision group of their own (Options.fence); `holds` says the same in numbers,
+-- for the server, which does not believe a capsule.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GateMotion = require(ReplicatedStorage.VoxelNet.GateMotion)
+local Veil = require(ReplicatedStorage.VoxelNet.Veil)
+local Footprint = require(script.Parent.Arenas.Footprint)
+local Schema = require(script.Parent.Arenas.Schema)
+local Within = require(script.Parent.Arenas.Within)
 local Places = require(script.Parent.Encounters.Places)
 local ArenaLight = require(script.Parent.ArenaLight)
+local ArenaLook = require(script.Parent.ArenaLook)
 local ArenaPiece = require(script.Parent.ArenaPiece)
-local ArenaPlan = require(script.Parent.ArenaPlan)
 
--- Something that whoever walks has to go round. breaks: it may be gone later, and with it its entry in the list.
-export type Solid = { position: Vector3, radius: number, height: number, breaks: boolean, top: CFrame? }
+-- Something that whoever walks has to go round. breaks: it may be gone later, and with it its entry in the list. box: what is
+-- solid of it, `at` its middle; position, on the ground, and radius: a circle round it. top: where somebody can sit on it.
+export type Solid = {
+	position: Vector3, radius: number, height: number, breaks: boolean, top: CFrame?,
+	box: Footprint.Box, piece: string, id: string?,
+}
 export type Gate = {
+	entrance: Schema.Entrance,
 	model: Model,
-	frame: CFrame, -- its threshold on the ground, looking to the middle
-	chamber: CFrame, -- the middle of the chamber behind it, looking the same way
+	frame: CFrame, -- its threshold on the ground, looking into the arena
 	bar: Part, -- stands for the bars while they are down
 	up: boolean, closing: boolean, since: number,
 }
-type Barricade = { at: CFrame, site: Part, model: Model?, solid: Solid, strength: number, wanted: boolean }
+type Barricade = { at: CFrame, piece: string, site: Part, model: Model?, solid: Solid, strength: number, wanted: boolean }
 type Splinters = { parts: { BasePart }, age: number, sinking: boolean }
 export type Options = {
 	group: string?, -- collision group of what flies about
-	light: (string | boolean)?, -- a name of ArenaLight.LIGHTS; nil: the first of them, false: leaves Lighting alone
+	light: (string | boolean)?, -- a name of ArenaLight.LIGHTS; nil: the configuration's, false: leaves Lighting alone (see shine)
+	fence: string?, -- collision group of what only players meet; nil: nothing of that kind is built
+	budget: number?, -- seconds of work after which build waits for the next frame; nil: all in one go
 }
 type Fields = {
-	center: CFrame, folder: Instance, model: Model, floor: Part, options: Options,
-	radius: number, gates: { Gate }, starts: { CFrame }, solids: { Solid },
+	configuration: Schema.Configuration,
+	center: CFrame, folder: Instance, model: Model, ground: { Part }, options: Options,
+	radius: number, -- of the largest circle round the middle that bodies may be in
+	gates: { Gate }, -- the entrances that open, in the order of the configuration
+	thresholds: { { frame: CFrame, wide: number, deep: number } }, -- of all entrances, for holds
+	fences: Folder,
+	starts: { CFrame }, solids: { Solid },
 	loose: Folder, -- splinters: no wall and no ground to anybody
+	named: { [string]: { model: Model, solid: Solid } }, -- obstacles with an id
 	barricades: { Barricade }, splinters: { Splinters }, last: { [any]: Vector3 }, bodies: { any }, restore: (() -> ())?,
 }
 
@@ -41,17 +60,13 @@ ArenaPlace.__index = ArenaPlace
 export type Place = typeof(setmetatable({} :: Fields, ArenaPlace))
 
 local FLAT = Vector3.new(1, 0, 1)
-local GROUND = Vector3.new(154, 20, 154) -- studs; reaches under the chambers
--- The ground: a few large quiet shapes. Feet and shadows are read on it, and a pattern would flicker under a moving camera.
-local SAND, PAVING, SEAM = Color3.fromRGB(172, 148, 114), Color3.fromRGB(132, 120, 108), Color3.fromRGB(80, 72, 70)
-local KERB = 0.7 -- studs, width of the seams in the ground
 local DARK = Color3.fromRGB(34, 29, 32)
-
--- What stands for a piece that is not one plain box itself: size, and its middle seen from the piece.
-local BODY: { [string]: { size: Vector3, offset: Vector3 } } = {
-	Barricade = { size = Vector3.new(9.6, 5, 1.6), offset = Vector3.new(0, 2.5, 0.1) },
-	Brazier = { size = Vector3.new(2.4, 4.8, 2.4), offset = Vector3.new(0, 2.4, 0) },
-}
+local GROUND, THICK = "Paving", 20 -- look and thickness of a floor nobody has described
+local BAR, INTO = 1.2, 1.4 -- thickness of what stands for shut bars, and how far behind the threshold (Schema.Entrance)
+local FENCE = { thick = 2, high = 30, off = 1.1, under = 6 } -- studs; off: from `within` to its face, a capsule's half width
+local SLIP = 0.3 -- studs that a capsule's middle keeps at least from the plane of a fence: its half depth, less what the engine lets it sink in
+local WALL = 3.5 -- studs outside `within` at which walls stand at most (Schema.Edge)
+local PERCH = { wide = 5, low = 6, high = 14 } -- studs: a top that somebody on four paws can sit on, and jump to
 local HEAVY = 0.75 -- power of a blow that breaks a barricade at once (Impacts.stopped: a weapon of heft 0.65 or more)
 local CHIP = 0.2 -- share of a lighter blow's power that it loses to it; whole it has 1
 local QUAKE = 7 -- studs at which a shaking ground breaks it
@@ -82,60 +97,24 @@ local function hollow(model: Instance)
 	end
 end
 
+-- Real parts, because feet are held by rays and by the engine. They lie in the folder itself.
 local function ground(self: Place)
-	local center, model = self.center, self.model
-	self.floor = box("Floor", GROUND, center * CFrame.new(0, -GROUND.Y / 2, 0), PAVING, true)
-	self.floor.Parent = self.folder
-	local function disc(name: string, radius: number, lift: number, color: Color3, material: Enum.Material?)
-		local p = box(name, Vector3.new(0.2, radius * 2, radius * 2), center * CFrame.new(0, lift - 0.1, 0) * CFrame.Angles(0, 0, math.pi / 2), color, false, material)
-		p.Shape = Enum.PartType.Cylinder
-		p.CastShadow = false
-		p.Parent = model
-	end
-	disc("Kerb", 43.5, 0.02, SEAM)
-	disc("Sand", 42.5, 0.04, SAND, Enum.Material.Sand)
-	-- The way in from every gate, between two kerbs: without them its bare edge is a hair of shadow that breaks up at a flat
-	-- angle. Both end under the ring round the middle.
-	for i = 1, ArenaPlan.GATES do
-		local at, long = center * ArenaPlan.gate(i), ArenaPlan.INSIDE - 9
-		local way = box("Way", Vector3.new(ArenaPlan.PATH * 2, 0.2, long), at * CFrame.new(0, -0.04, -long / 2), PAVING, false)
-		way.CastShadow = false
-		way.Parent = model
-		for _, side in { -1, 1 } do
-			local kerb = box("WayKerb", Vector3.new(KERB, 0.2, long), at * CFrame.new(side * (ArenaPlan.PATH + KERB / 2), -0.03, -long / 2), SEAM, false)
-			kerb.CastShadow = false
-			kerb.Parent = model
+	local slabs = self.configuration.ground
+	if not slabs then
+		local x, z = 0 :: number, 0 :: number
+		for _, corner in self.configuration.within do
+			x = math.max(x, math.abs(corner.X))
+			z = math.max(z, math.abs(corner.Z))
 		end
+		slabs = { { at = CFrame.identity, size = Vector3.new(2 * x + 60, THICK, 2 * z + 60), look = nil } }
 	end
-	disc("Ring", 12, 0.08, SEAM)
-	disc("Middle", 11.2, 0.1, PAVING)
-end
-
-local function chamber(self: Place, i: number)
-	local model, at, size = self.model, self.center * ArenaPlan.gate(i), ArenaPlan.CHAMBER
-	local middle = at * CFrame.new(0, 0, ArenaPlan.DEEP + size.Z / 2)
-	for _, side in { -1, 1 } do
-		box("Side", Vector3.new(1, size.Y, size.Z), middle * CFrame.new(side * (size.X + 1) / 2, size.Y / 2, 0), DARK, true).Parent = model
+	for _, slab in slabs :: { Schema.Slab } do
+		local look = ArenaLook[slab.look or GROUND] or error(`there is no look {slab.look}`)
+		local size = slab.size
+		local p = box("Floor", size, self.center * slab.at * CFrame.new(0, -size.Y / 2, 0), look.color, true, look.material)
+		p.Parent = self.folder
+		table.insert(self.ground, p)
 	end
-	box("Back", Vector3.new(size.X + 2, size.Y, 1), middle * CFrame.new(0, size.Y / 2, (size.Z + 1) / 2), DARK, true).Parent = model
-	box("Roof", Vector3.new(size.X + 2, 1, size.Z + 1), middle * CFrame.new(0, size.Y + 0.5, 0.5), DARK, false).Parent = model
-	local under = box("Ground", Vector3.new(size.X, 0.2, size.Z + ArenaPlan.DEEP), middle * CFrame.new(0, -0.06, -ArenaPlan.DEEP / 2), DARK, false)
-	under.CastShadow = false
-	under.Parent = model
-	return middle
-end
-
-local function gate(self: Place, i: number)
-	local at = self.center * ArenaPlan.gate(i)
-	local model = ArenaPiece.build("Gate", at)
-	hollow((model :: any).Grille)
-	local bar = unseen("Bar", Vector3.new(ArenaPlan.OPENING, ArenaPlan.HIGH, 1.2), at * CFrame.new(0, ArenaPlan.HIGH / 2, 1.4))
-	bar.Parent = model
-	model:SetAttribute("Up", false)
-	model:SetAttribute("Since", 0)
-	model:AddTag(GateMotion.TAG)
-	model.Parent = self.model
-	table.insert(self.gates, { model = model, frame = at, chamber = chamber(self, i), bar = bar, up = false, closing = false, since = -math.huge })
 end
 
 -- Marks a place by a tag: where somebody enters (Places), or where a barricade belongs.
@@ -147,30 +126,105 @@ local function spot(self: Place, tag: string, at: CFrame): Part
 	return p
 end
 
-local function solidOf(piece: string, at: CFrame, model: Model): Solid
-	local body = BODY[piece]
-	local size = if body then body.size else ((model :: any).Shaft :: BasePart).Size
-	return {
-		position = at.Position, radius = (size * FLAT).Magnitude / 2, height = size.Y, breaks = piece == "Barricade",
-		top = if piece == "Pillar" then at * CFrame.new(0, size.Y, 0) else nil,
-	}
-end
-
+-- A set piece. Fire is for the clients to draw: particles are not sent, only the emitter is.
 local function put(self: Place, piece: string, at: CFrame): Model
 	local model = ArenaPiece.build(piece, at)
-	local body = BODY[piece]
-	if body then
+	local body, own = Footprint.body(piece)
+	if body and not own then
 		hollow(model)
-		unseen("Body", body.size, at * CFrame.new(body.offset)).Parent = model
+		unseen("Body", body.size, at * body.at).Parent = model
+	end
+	local flame = (model.PrimaryPart :: BasePart):FindFirstChild("Flame")
+	if flame then
+		ArenaLight.fire(flame :: Attachment)
 	end
 	model.Parent = self.model
 	return model
 end
 
--- Fire, for the clients to draw: particles are not sent, only the emitter is.
-local function kindle(brazier: Model)
-	local flame = (brazier.PrimaryPart :: any).Flame :: Attachment
-	ArenaLight.fire(flame)
+-- A set piece that stands about: the camera may look through it. Not through walls and gates, inside of which it stays.
+local function cover(self: Place, piece: string, at: CFrame): Model
+	local model = put(self, piece, at)
+	model:AddTag(Veil.TAG)
+	return model
+end
+
+-- The one box round all that is solid of a piece.
+local function whole(piece: string): Footprint.Box
+	local boxes = Footprint.of(piece)
+	assert(boxes[1], `{piece} has nothing solid and is no obstacle`)
+	if #boxes == 1 then
+		return boxes[1]
+	end
+	local low: Vector3, high: Vector3 = boxes[1].at.Position, boxes[1].at.Position
+	for _, b in boxes do
+		local r, u, l = b.at.RightVector * b.size.X / 2, b.at.UpVector * b.size.Y / 2, b.at.LookVector * b.size.Z / 2
+		local half = Vector3.new(math.abs(r.X) + math.abs(u.X) + math.abs(l.X), math.abs(r.Y) + math.abs(u.Y) + math.abs(l.Y), math.abs(r.Z) + math.abs(u.Z) + math.abs(l.Z))
+		low = low:Min(b.at.Position - half)
+		high = high:Max(b.at.Position + half)
+	end
+	return { at = CFrame.new((low + high) / 2), size = high - low }
+end
+
+local function solidOf(o: Schema.Obstacle, at: CFrame): Solid
+	local b = whole(o.piece)
+	local size, height = b.size, b.at.Position.Y + b.size.Y / 2
+	local perch = math.min(size.X, size.Z) >= PERCH.wide and height >= PERCH.low and height <= PERCH.high
+	return {
+		position = at.Position, radius = (size * FLAT).Magnitude / 2, height = height, breaks = o.breaks == true,
+		top = if perch then at * CFrame.new(0, height, 0) else nil,
+		box = { at = at * b.at, size = size }, piece = o.piece, id = o.id,
+	}
+end
+
+-- Stops players only. at: the middle of its lower edge, its face towards -Z.
+local function fence(self: Place, at: CFrame, wide: number, high: number, thick: number)
+	local group = self.options.fence
+	if group then
+		local p = unseen("Fence", Vector3.new(wide, high, thick), at * CFrame.new(0, high / 2, thick / 2))
+		p.CollisionGroup = group
+		p.Parent = self.fences
+	end
+end
+
+-- Along every edge of the ground, a little longer than it, so that the corners are shut.
+local function enclose(self: Place)
+	local corners = self.configuration.within
+	for i, corner in corners do
+		local before = corners[(i - 2) % #corners + 1]
+		local along = corner - before
+		local middle = (corner + before) / 2
+		local out = Vector3.new(along.Z, 0, -along.X).Unit
+		if Within.depth(corners, middle + out * 0.1) > 0 then
+			out = -out
+		end
+		local foot = middle * FLAT + out * FENCE.off - Vector3.yAxis * FENCE.under
+		fence(self, self.center * CFrame.lookAlong(foot, -out), along.Magnitude + 2 * FENCE.thick, FENCE.high + FENCE.under, FENCE.thick)
+	end
+end
+
+-- What shuts an entrance, and what lies behind it.
+local function entrance(self: Place, e: Schema.Entrance): Gate
+	local at = self.center * e.at
+	local model = ArenaPiece.build(e.piece, at)
+	for _, name in Footprint.moves(e.piece) do
+		local group = model:FindFirstChild(name)
+		if group then
+			hollow(group)
+		end
+	end
+	local bar = unseen("Bar", Vector3.new(e.width, e.height, BAR), at * CFrame.new(0, e.height / 2, INTO))
+	bar.Parent = model
+	model:SetAttribute("Up", false)
+	model:SetAttribute("Since", 0)
+	model:AddTag(GateMotion.TAG)
+	model.Parent = self.model
+	if e.room then
+		put(self, e.room, at)
+	end
+	fence(self, at, e.width + 1, e.height, 1)
+	table.insert(self.thresholds, { frame = at, wide = e.width, deep = e.behind.Z })
+	return { entrance = e, model = model, frame = at, bar = bar, up = false, closing = false, since = -math.huge }
 end
 
 -- Written down for the clients, which show and sound it (ArenaView).
@@ -180,65 +234,147 @@ local function tell(b: Barricade)
 end
 
 local function raise(self: Place, b: Barricade)
-	b.model, b.strength, b.wanted = put(self, "Barricade", b.at), 1, false
+	b.model, b.strength, b.wanted = cover(self, b.piece, b.at), 1, false
 	table.insert(self.solids, b.solid)
+	if b.solid.id then
+		self.named[b.solid.id] = { model = b.model :: Model, solid = b.solid }
+	end
 	tell(b)
 end
 
+-- Lets the frame go on when it has worked for so long.
+local function pacer(budget: number?): () -> ()
+	local started = os.clock()
+	return function()
+		if budget and os.clock() - started >= budget then
+			task.wait()
+			started = os.clock()
+		end
+	end
+end
+
 -- center: the middle of the arena on the ground. parent: must not be a folder whose parts count for nothing (Arena.walls).
-function ArenaPlace.build(center: CFrame, parent: Instance, options: Options?): Place
+-- Two arenas can stand at the same time, so that the next one is built while the last one is still played in.
+function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, parent: Instance, options: Options?): Place
 	local o: Options = options or {}
-	local model, loose = Instance.new("Model"), Instance.new("Folder")
-	model.Name, loose.Name = "Arena", "Splinters"
+	local model, loose, fences = Instance.new("Model"), Instance.new("Folder"), Instance.new("Folder")
+	model.Name, loose.Name, fences.Name = "Arena", "Splinters", "Fences"
 	local self: Place = setmetatable({
-		center = center, folder = parent, model = model, floor = nil :: any, options = o, radius = ArenaPlan.RADIUS, gates = {}, starts = {},
-		solids = {}, loose = loose, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil,
+		configuration = configuration, center = center, folder = parent, model = model, ground = {}, options = o,
+		radius = Within.depth(configuration.within, Vector3.zero), gates = {}, thresholds = {}, fences = fences, starts = {}, solids = {}, loose = loose,
+		named = {}, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil,
 	} :: Fields, ArenaPlace)
+	local breathe = pacer(o.budget)
+	loose.Parent, fences.Parent = model, model
+	if o.budget then
+		model.Parent = parent -- piece by piece over the wire too
+	end
 	ground(self)
-	for _, item in ArenaPlan.items() do
+	for _, item in configuration.items do
+		put(self, item.piece, center * item.at)
+		breathe()
+	end
+	for _, item in configuration.obstacles do
 		local at = center * item.at
-		if item.piece == "Barricade" then
-			local b: Barricade = { at = at, site = spot(self, GateMotion.BARRICADE, at), model = nil, solid = solidOf("Barricade", at, model), strength = 1, wanted = false }
+		if item.breaks then
+			local b: Barricade = {
+				at = at, piece = item.piece, site = spot(self, GateMotion.BARRICADE, at), model = nil, solid = solidOf(item, at), strength = 1, wanted = false,
+			}
 			table.insert(self.barricades, b)
 			raise(self, b)
-			continue
+		else
+			local made, solid = cover(self, item.piece, at), solidOf(item, at)
+			table.insert(self.solids, solid)
+			if item.id then
+				self.named[item.id] = { model = made, solid = solid }
+			end
 		end
-		local made = put(self, item.piece, at)
-		if item.piece == "Pillar" or item.piece == "Brazier" then
-			table.insert(self.solids, solidOf(item.piece, at, made))
-		end
-		if item.piece == "Brazier" then
-			kindle(made)
-		end
+		breathe()
 	end
-	for i = 1, ArenaPlan.GATES do
-		gate(self, i)
-		for _, w in ArenaPlan.WAITING do
+	for i, e in configuration.entrances do
+		self.gates[i] = entrance(self, e)
+		for _, w in e.waiting do
 			local p = spot(self, Places.OPPONENT, self.gates[i].frame * w.at)
-			p:SetAttribute("Gate", i)
+			p:SetAttribute(Places.GATE, i)
 			p:SetAttribute(Places.LARGE, w.large)
 		end
+		breathe()
 	end
-	for i, at in ArenaPlan.starts() do
+	for _, e in configuration.closed do
+		entrance(self, e)
+		breathe()
+	end
+	if configuration.edge == "Fence" then
+		enclose(self)
+	end
+	for i, at in configuration.starts do
 		self.starts[i] = center * at
 		spot(self, Places.PLAYER, self.starts[i])
 	end
-	loose.Parent = model
 	model.Parent = parent
 	if o.light ~= false then
-		self.restore = ArenaLight.set(if type(o.light) == "string" then o.light else nil)
+		self:shine(if type(o.light) == "string" then o.light else nil)
 	end
 	return self
 end
 
+-- An obstacle that a trap belongs to (Trap.of): its model, to do with as the trap pleases (one that breaks gets a new one with
+-- mend), and what it counts as.
+function ArenaPlace.obstacle(self: Place, id: string): { model: Model, solid: Solid }?
+	return self.named[id]
+end
+
+-- What stands there is no longer in anybody's way, or is again (stands). The model is the caller's business.
+function ArenaPlace.count(self: Place, id: string, stands: boolean)
+	local o = assert(self.named[id], `there is no obstacle {id}`)
+	local at = table.find(self.solids, o.solid)
+	if stands and not at then
+		table.insert(self.solids, o.solid)
+	elseif not stands and at then
+		table.remove(self.solids, at)
+	end
+end
+
+-- Sets the arena's light until clear. While another arena still stands: build with light = false, clear the other one, then this;
+-- or that one's clear would put back a light of long ago.
+function ArenaPlace.shine(self: Place, name: string?)
+	if not self.restore then
+		self.restore = ArenaLight.set(name or self.configuration.light)
+	end
+end
+
+-- May the middle of a body be there, seen from above? For opponents: beyond that they do not go of their own will.
+function ArenaPlace.within(self: Place, at: Vector3): boolean
+	return Within.has(self.configuration.within, self.center:PointToObjectSpace(at))
+end
+
+-- May the capsule of a player have its middle there? What the fences and walls allow, in numbers.
+function ArenaPlace.holds(self: Place, at: Vector3): boolean
+	local edge = self.configuration.edge
+	if edge ~= "Drop" then
+		local depth = Within.depth(self.configuration.within, self.center:PointToObjectSpace(at))
+		if depth < -(if edge == "Wall" then WALL else FENCE.off - SLIP) then
+			return false
+		end
+	end
+	for _, t in self.thresholds do
+		local p = t.frame:PointToObjectSpace(at)
+		if p.Z > -SLIP and p.Z < t.deep + WALL and math.abs(p.X) < t.wide / 2 + 1 then
+			return false
+		end
+	end
+	return true
+end
+
 -- Gates --------------------------------------------------------------------------------------------------------
--- Does somebody who lives stand in the gateway or in the chamber behind it?
+-- Does somebody who lives stand in the gateway or in the room behind it?
 local function occupied(self: Place, g: Gate): boolean
+	local behind = g.entrance.behind
 	for _, f in self.bodies do
 		if f.status.alive then
 			local p = g.frame:PointToObjectSpace(f.character.now.frame.Position)
 			local room = f.character.kit.radius or 1
-			if math.abs(p.X) < ArenaPlan.CHAMBER.X / 2 + 1 and p.Z > -room - 1 and p.Z < ArenaPlan.DEEP + ArenaPlan.CHAMBER.Z + 1 then
+			if math.abs(p.X) < behind.X / 2 + 1 and p.Z > -room - 1 and p.Z < behind.Z + 1 then
 				return true
 			end
 		end
@@ -285,7 +421,7 @@ local function shatter(self: Place, b: Barricade, from: Vector3, away: Vector3)
 	if at then
 		table.remove(self.solids, at)
 	end
-	local parts = ArenaPiece.release(model, "Breaks")
+	local parts = ArenaPiece.release(model, if model:FindFirstChild("Breaks") then "Breaks" else nil)
 	local way = away * FLAT
 	way = if way.Magnitude > 1e-3 then way.Unit else -b.at.LookVector
 	for i, p in parts do
@@ -306,8 +442,8 @@ end
 
 -- Studs from a point to the box that stands for a barricade.
 local function gap(b: Barricade, point: Vector3): number
-	local body = BODY.Barricade
-	local p, half = b.at:PointToObjectSpace(point) - body.offset, body.size / 2
+	local body = b.solid.box
+	local p, half = body.at:PointToObjectSpace(point), body.size / 2
 	return Vector3.new(math.max(0, math.abs(p.X) - half.X), math.max(0, math.abs(p.Y) - half.Y), math.max(0, math.abs(p.Z) - half.Z)).Magnitude
 end
 
@@ -404,14 +540,22 @@ function ArenaPlace.step(self: Place, dt: number, fighters: { any })
 	end
 end
 
--- Takes everything away and gives the light back.
-function ArenaPlace.clear(self: Place)
+-- Takes everything away and gives the light back. budget: as in build; what bodies stand on goes last.
+function ArenaPlace.clear(self: Place, budget: number?)
+	local breathe = pacer(budget)
+	if budget then
+		for _, child in self.model:GetChildren() do
+			child:Destroy()
+			breathe()
+		end
+	end
 	self.model:Destroy()
-	self.floor:Destroy()
-	table.clear(self.solids)
-	table.clear(self.barricades)
-	table.clear(self.splinters)
-	table.clear(self.gates)
+	for _, slab in self.ground do
+		slab:Destroy()
+	end
+	for _, list in { self.ground, self.solids, self.barricades, self.splinters, self.gates, self.thresholds, self.named, self.starts, self.last, self.bodies } :: { { [any]: any } } do
+		table.clear(list)
+	end
 	if self.restore then
 		self.restore()
 		self.restore = nil

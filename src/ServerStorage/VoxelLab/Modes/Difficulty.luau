@@ -1,0 +1,65 @@
+--!strict
+-- Easy, Normal, Hard: every number that makes a run easier or harder, and nothing else decides about that. All three get
+-- harder with every wave until each of their limits is reached. What grows is who comes, how many, how good they are and
+-- how dangerous the ground is; never what a body withstands or what a blow does.
+-- The numbers are set by simulated runs (tools/ai/runs.luau).
+
+export type Rising = (wave: number) -> number
+export type Profile = {
+	title: string, about: string, -- for the menu
+	breath: number, -- seconds of rest before a wave
+	rotate: number, -- waves in one arena
+	purse: Rising, -- what a wave for one player may cost (Waves.KINDS has the prices)
+	skill: Rising, -- how good they are, 0..1 (AI/Skill)
+	elite: Rising, -- share of masters among them
+	together: Rising, -- how many stand at once against one player
+	attackers: Rising, -- how many go in at one player at the same time
+	danger: Rising, -- of the arena, 0..1
+	unlock: { [string]: number }, -- the first wave in which a kind may come
+	tempers: { [string]: { number } }, -- personality -> how often in the first wave, and once skill has reached its most
+}
+
+local function rises(first: number, growth: number, most: number): Rising
+	return function(wave: number): number
+		return math.min(first + growth * (wave - 1), most)
+	end
+end
+-- first, and from the named wave on second
+local function turns(first: number, wave: number, second: number): Rising
+	return function(now: number): number
+		return if now < wave then first else second
+	end
+end
+
+local Difficulty = {}
+
+Difficulty.ORDER = { "Easy", "Normal", "Hard" }
+
+Difficulty.all = {
+	Easy = {
+		title = "Easy", about = "They come one by one and forgive mistakes. For a while.",
+		breath = 14, rotate = 5,
+		purse = rises(1, 0.5, 10), skill = rises(0.15, 0.025, 0.8), elite = rises(-0.36, 0.02, 0.3),
+		together = rises(1, 0.15, 4), attackers = turns(1, 1, 1), danger = rises(0, 0.025, 0.5),
+		unlock = { Gladiator = 1, Raider = 4, Assassin = 8, Brute = 9, Sentinel = 14, Executioner = 16, Champion = 22, Ravager = 15, Stalker = 20, Colossus = 30 },
+		tempers = { Balanced = { 5, 2 }, Cowardly = { 2, 0.5 }, Defensive = { 2, 1 }, Aggressive = { 0, 1 }, Tactical = { 0, 1 }, Berserker = { 0, 1 } },
+	},
+	Normal = {
+		title = "Normal", about = "The arena as it is meant to be.",
+		breath = 10, rotate = 5,
+		purse = rises(1, 0.7, 12), skill = rises(0.35, 0.03, 0.95), elite = rises(-0.22, 0.02, 0.5),
+		together = rises(1.5, 0.2, 5), attackers = turns(1, 1, 1), danger = rises(0.05, 0.04, 0.8),
+		unlock = { Gladiator = 1, Raider = 2, Assassin = 6, Brute = 7, Sentinel = 11, Executioner = 13, Champion = 16, Ravager = 10, Stalker = 15, Colossus = 20 },
+		tempers = { Balanced = { 5, 1 }, Cowardly = { 1, 0.3 }, Defensive = { 1.5, 1 }, Aggressive = { 0.5, 1.5 }, Tactical = { 0.5, 2 }, Berserker = { 0, 1.5 } },
+	},
+	Hard = {
+		title = "Hard", about = "They know what they are doing, and they come together.",
+		breath = 7, rotate = 5,
+		purse = rises(2, 1, 15), skill = rises(0.6, 0.04, 1), elite = rises(-0.04, 0.03, 0.7),
+		together = rises(2, 0.3, 6), attackers = turns(1, 15, 2), danger = rises(0.2, 0.06, 1),
+		unlock = { Gladiator = 1, Raider = 1, Assassin = 3, Brute = 4, Sentinel = 7, Executioner = 8, Champion = 11, Ravager = 5, Stalker = 10, Colossus = 15 },
+		tempers = { Balanced = { 3, 0.5 }, Cowardly = { 0, 0 }, Defensive = { 1, 0.7 }, Aggressive = { 2, 2 }, Tactical = { 1, 3 }, Berserker = { 0.5, 2 } },
+	},
+} :: { [string]: Profile }
+
+return Difficulty

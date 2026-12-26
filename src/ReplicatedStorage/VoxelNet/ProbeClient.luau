@@ -336,6 +336,7 @@ return function(probe: RemoteEvent, client: Client)
 			fighters[tostring(id)] = {
 				alive = f.alive, occupancy = occupancy, missing = table.concat(missing, ","),
 				weapon = f.state.weapon, hand = f.state.hand, corner = if f.view then f.corner else nil, poses = poses,
+				clock = f.state.time, own = id == world.yourId,
 			}
 		end
 		local models, blades = {}, 0
