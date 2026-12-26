@@ -145,7 +145,7 @@ return function(t)
 			local rtt, first, rewind = case[1], case[2], case[3]
 			local windows = {}
 			local row = {}
-			for wait = first, first + 20 + math.ceil(rewind / DT) do
+			for wait = first, first + 24 + math.ceil(rewind / DT) do -- some to spare at the end: where the window begins depends on the stances
 				local what = rolled("Chop", 0, wait, rtt)
 				table.insert(row, what)
 				if what == "o" then table.insert(windows, wait) end
