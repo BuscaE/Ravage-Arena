@@ -63,7 +63,7 @@ type Fighter = {
 	ownClock: boolean, -- the current action runs on this client's own start time
 	elite: boolean?, -- one of the better ones of its kind
 	side: string?, safe: boolean?, -- whom blows go past, see CombatState.spares
-	held: { start: number, at: number, length: number, since: number }?, -- see hold: of the action that began at `start`
+	held: { start: number, at: number, length: number, since: number, pace: number }?, -- see hold: of the action that began at `start`
 	beyond: { id: number, at: number, since: number }?, -- how far your swing `id` was drawn when it turned out to have been stopped
 	trace: { start: number, limb: string, render: number, from: CFrame?, to: CFrame }?, -- of its grip, see path
 	weaponId: string?, weapon: Model?,
@@ -143,8 +143,8 @@ function ClientWorld.clear(self: ClientWorld)
 end
 
 -- A swing of yours that was stopped has gone on here until the word of it came. It is thrown back from where it was drawn to
--- where it really ended, in so many seconds, instead of being there in the next frame.
-local THROWN = 0.07
+-- where it really ended: the recoil begins at the first, and the difference goes in so many seconds, unseen in it.
+local THROWN = 0.2
 local function shownState(self: ClientWorld, f: Fighter): any
 	local s, b = f.state, f.beyond
 	if not b then
@@ -158,7 +158,7 @@ local function shownState(self: ClientWorld, f: Fighter): any
 		return s
 	end
 	local drawn = table.clone(swing)
-	drawn.stopAt = math.max(swing.stopAt, swing.stopAt + (b.at - swing.stopAt) * left * left)
+	drawn.stopAt = math.max(swing.stopAt, swing.stopAt + (b.at - swing.stopAt) * left)
 	local out, shown = table.clone(s), drawn
 	if swing ~= a then
 		shown = table.clone(a)
@@ -694,7 +694,7 @@ end
 local GIANT = 2 -- times its own size from which on a weapon is larger than what it strikes
 
 -- Lets a fighter's weapon hang where it is for a moment and then catch up. On screen only.
-local CATCH_UP = 1.5
+local CATCH_UP, RECOIL = 1.5, 1.2 -- times its own pace; what was thrown back does not hurry, or it would be thrown harder
 local function hanging(f: Fighter): boolean
 	local h = f.held
 	return h ~= nil and h.start == f.startTime and f.state.actionT <= h.at
@@ -708,7 +708,7 @@ function ClientWorld.hold(self: ClientWorld, id: number, seconds: number)
 	if h and hanging(f) then
 		h.length = math.max(h.length, now - h.since + seconds)
 	else
-		f.held = { start = f.startTime, at = f.state.actionT, length = seconds, since = now }
+		f.held = { start = f.startTime, at = f.state.actionT, length = seconds, since = now, pace = CATCH_UP }
 	end
 end
 
@@ -720,6 +720,7 @@ function ClientWorld.settle(self: ClientWorld, id: number, seconds: number): boo
 		return false
 	end
 	h.length = math.max(seconds, (self.now or h.since) - h.since)
+	h.pace = if f.state.action.stopAt then RECOIL else CATCH_UP
 	return true
 end
 
@@ -729,11 +730,11 @@ local function shownTime(f: Fighter, t: number): number
 		return t
 	end
 	local since = t - h.at
-	if h.start ~= f.startTime or since < 0 or since >= h.length * CATCH_UP / (CATCH_UP - 1) then
+	if h.start ~= f.startTime or since < 0 or since >= h.length * h.pace / (h.pace - 1) then
 		f.held = nil
 		return t
 	end
-	return h.at + math.max(0, since - h.length) * CATCH_UP
+	return h.at + math.max(0, since - h.length) * h.pace
 end
 
 -- A body gives way under a blow that took nothing off it: on a guard, on iron. On screen only; what the server says about a

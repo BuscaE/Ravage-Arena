@@ -97,6 +97,104 @@ return function(t)
 		end
 	end)
 
+	-- Your slash at a Brute who is iron all over, frame by frame. word: called once, as soon as the blade is seen to touch.
+	local function atIron(word, frames)
+		local world, feel = scene()
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:render(10); feel:frame(1 / 60)
+		local own, other = world.fighters[1], world.fighters[2]
+		for _, s in other.samples do s.pos = Vector3.new(0, 0, -3.4) end
+		for _, idx in other.grid:occupied() do buffer.writeu8(other.grid.tough, idx, 200); buffer.writeu8(other.grid.durability, idx, 200) end
+		expect.truthy(world:predict("Slash", 0, 10))
+		local tips, touched, box = {}, nil, Weapons.all.Longsword.boxes[1]
+		for i = 1, frames do
+			local now = 10 + i / 60
+			world:render(now); feel:frame(1 / 60)
+			table.insert(tips, world:gripOf(own, "RightArm") * (box.offset * Vector3.new(0, 0, -box.size.Z / 2)))
+			if not touched and feel.tracks[1].touched[2] then
+				touched = i
+				if word then word(world, own, own.state.actionT, now) end
+			end
+		end
+		expect.truthy(touched, "the blade met him")
+		return world, feel, tips, touched, own, other
+	end
+	local function stopped(world, own, at, id)
+		local a = table.clone(own.state.action)
+		a.id, a.stopAt = id, at
+		world:receive({ type = "action", id = 1, time = own.startTime + at, startTime = own.startTime, action = a })
+	end
+
+	t.test("client: your blade hangs at iron until the server speaks, but not for long, and then goes on where it would have been", function()
+		local _, feel, tips, touched, own, other = atIron(nil, 60)
+		expect.equal(feel.seen.swings[1].shown[2][1], "Armor", "seen as what it is")
+		local hung = 0
+		for i = touched + 1, #tips do
+			if (tips[i] - tips[i - 1]).Magnitude > 0.05 then break end
+			hung += 1
+		end
+		expect.truthy(hung >= 6 and hung <= 8, `{hung} frames at the plate`)
+		expect.near(own.state.actionT, 1, 1e-3, "the time that was held is made good")
+		local flinch = other.state.flinch
+		expect.truthy(flinch and flinch.power > 0 and flinch.power < 0.3, "the Brute feels it, a little")
+		return `{hung} frames`
+	end)
+
+	t.test("client: a blade that was stopped is thrown back from where it was drawn, it does not jump there", function()
+		local at
+		-- the word comes 50 ms after the touch: it ended 30 ms before what is drawn
+		local due
+		local world, _, tips, touched, own = atIron(function(_, _, t, now) at, due = t - 0.03, now + 0.05 end, 30)
+		expect.truthy(at and due)
+		local plain = 0
+		for i = 2, touched do plain = math.max(plain, (tips[i] - tips[i - 1]).Magnitude) end
+		-- once more, now with the answer
+		local answered = false
+		local scene2, feel, _, _, mine = atIron(nil, 1 + touched)
+		local box = Weapons.all.Longsword.boxes[1]
+		local last, most = nil, 0
+		for i = touched + 2, touched + 22 do
+			local now = 10 + i / 60
+			if not answered and now >= due then answered = true; stopped(scene2, mine, at, 7) end
+			scene2:render(now); feel:frame(1 / 60)
+			local tip = scene2:gripOf(mine, "RightArm") * (box.offset * Vector3.new(0, 0, -box.size.Z / 2))
+			if last then most = math.max(most, (tip - last).Magnitude) end
+			last = tip
+		end
+		expect.truthy(answered); expect.equal(mine.beyond, nil, "over")
+		-- a recoil whose stop was known at once: 2.0; set back in one frame it was 4.6
+		expect.near(mine.state.action.stopAt, at, 1e-6, "what counts is what the server said")
+		expect.truthy(most <= 1.8 * plain, `{most} studs in a frame, {plain} in the swing itself`)
+		return string.format("at most %.1f studs in a frame, the swing itself %.1f", most, plain)
+	end)
+
+	t.test("client: a limb on the ground is heard, but neither holds the blade nor jolts, and a blocked body gives way for a moment", function()
+		local world, feel = scene()
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:render(10); feel:frame(1 / 60)
+		expect.truthy(world:predict("Slash", 0, 10)); world:render(10.1); feel:frame(1 / 60)
+		local own, other = world.fighters[1], world.fighters[2]
+		local function blow(kind, on, power)
+			table.clear(here.played); feel.rate = Vector3.zero
+			feel:blow({ type = "impact", kind = kind, stamp = 0, point = Vector3.new(0, 3, -2), direction = Vector3.xAxis, power = power or 1, by = 1, on = on, swing = 9, weapon = "Longsword" })
+			local loud = 0
+			for _, sound in here.played do loud = math.max(loud, sound.Volume) end
+			return loud, feel.rate.Magnitude
+		end
+		own.held = nil
+		local quiet, still = blow("Heavy", nil)
+		expect.truthy(quiet > 0); expect.equal(still, 0); expect.equal(own.held, nil, "through it")
+		local loud, jolted = blow("Heavy", 2)
+		expect.near(quiet, loud / 2, 1e-3); expect.truthy(jolted > 0 and own.held)
+		other.state.flinch = nil
+		blow("Blocked", 2)
+		local flinch = other.state.flinch
+		expect.truthy(flinch and flinch.power > 0.2 and flinch.power < 0.5)
+		-- what the server says about a wound is stronger, and stays
+		other.state.flinch = { at = other.state.time, yaw = 0, power = 1 }
+		blow("Blocked", 2); expect.equal(other.state.flinch.power, 1)
+	end)
+
 	t.test("client: a guard goes up and comes down with the key, and the server's word on it moves the blade over", function()
 		local world = scene()
 		world:motion({ seq = 1, time = 10, records = {} }, 10); world:render(10)
