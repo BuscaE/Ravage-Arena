@@ -35,15 +35,15 @@ return function(t)
 			{ type = "spawn", id = 7, rev = 3, kit = "Humanoid", resolution = 1, occupancy = occupancy, cracks = cracks, supports = supports,
 				missing = { "LeftArm" }, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(7),
 				time = 1000.25, startTime = 999.5, action = action(2, action(1)), grown = { startTime = 998.125, weapon = "Hammer", move = "Titan" } },
-			{ type = "body", id = 7, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3) },
-			{ type = "body", id = 7, rev = 5, occupancy = occupancy, cracks = cracks, supports = supports, destroyed = {}, velocity = Vector3.zero, flinch = { at = 12.25, yaw = -1.5, power = 0.5 } },
+			{ type = "body", id = 7, stamp = 100, by = 3, rev = 4, occupancy = occupancy, cracks = buffer.create(0), supports = supports, destroyed = { 1, 2, 65535 }, velocity = Vector3.new(1, 2, 3) },
+			{ type = "body", id = 7, stamp = 65535, rev = 5, occupancy = occupancy, cracks = cracks, supports = supports, destroyed = {}, velocity = Vector3.zero, flinch = { at = 12.25, yaw = -1.5, power = 0.5 } },
 			{ type = "action", id = 7, time = 7, startTime = 7, action = { id = 4, kind = "Death", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0, duration = 0.75, yaw = 0.5 } },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 3, kind = "Guard", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0.1, duration = math.huge, releasedAt = 0.5 } },
 			{ type = "action", id = 7, time = 6, startTime = 6 },
-			{ type = "status", id = 7, alive = false, missing = { "Head" } },
-			{ type = "equipped", id = 7 },
+			{ type = "status", id = 7, stamp = 100, by = 3, alive = false, missing = { "Head" } },
+			{ type = "equipped", id = 7, stamp = 100 },
 			{ type = "removed", id = 7 },
-			{ type = "shove", velocity = Vector3.new(0, 0, -20) },
+			{ type = "shove", stamp = 9, velocity = Vector3.new(0, 0, -20) },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 5, kind = "Roll", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.5, yaw = -0.5, from = action(4), fromT = 0.25 } },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 6, kind = "Held", weapon = "", limb = "", pitch = 0, startup = 0, duration = 1, by = 9 } },
 			impact(),
@@ -131,7 +131,7 @@ return function(t)
 		for _, word in Protocol.WORDS do
 			expect.truthy(not seen[word], `{word} is listed twice`)
 			seen[word] = true
-			expect.equal(Protocol.decode(Protocol.encode({ type = "equipped", id = 1, weapon = word, hand = word })).weapon, word)
+			expect.equal(Protocol.decode(Protocol.encode({ type = "equipped", id = 1, stamp = 0, weapon = word, hand = word })).weapon, word)
 		end
 		local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 		for id, w in Weapons.all do
@@ -142,12 +142,12 @@ return function(t)
 			end
 		end
 		for _, name in { "Zweihander", "x", string.rep("y", 32) } do
-			local m = Protocol.decode(Protocol.encode({ type = "status", id = 1, alive = true, missing = { name, "Head" } }))
+			local m = Protocol.decode(Protocol.encode({ type = "status", id = 1, stamp = 0, alive = true, missing = { name, "Head" } }))
 			expect.equal(m.missing[1], name); expect.equal(m.missing[2], "Head")
 		end
 		-- one thing has one spelling
-		local plain = buffer.tostring(Protocol.encode({ type = "equipped", id = 1, weapon = "Sword" }))
-		local spelled = buffer.fromstring(string.sub(plain, 1, 3) .. "\255\5Sword\0")
+		local plain = buffer.tostring(Protocol.encode({ type = "equipped", id = 1, stamp = 0, weapon = "Sword" }))
+		local spelled = buffer.fromstring(string.sub(plain, 1, 7) .. "\255\5Sword\0")
 		expect.equal(Protocol.decode(spelled), nil, "a known word spelled out")
 		for i, name in { "Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash", "AirSlash", "FlashDash", "Titan" } do
 			expect.equal(Protocol.MOVES[i], name, "MOVES is append only")
@@ -216,8 +216,8 @@ return function(t)
 			end
 			expect.equal(Protocol.decode(buffer.fromstring(whole .. "x")), nil, m.type .. " with a trailing byte")
 		end
-		local nan = Protocol.encode({ type = "shove", velocity = Vector3.zero })
-		buffer.writef32(nan, 1, 0 / 0)
+		local nan = Protocol.encode({ type = "shove", stamp = 9, velocity = Vector3.zero })
+		buffer.writef32(nan, 3, 0 / 0)
 		expect.equal(Protocol.decode(nan), nil, "NaN")
 	end)
 
@@ -630,6 +630,15 @@ return function(t)
 		expect.equal(#v.pending, 0)
 	end)
 
+	-- What of a fighter is told by messages and must be the same on every screen.
+	local function lookOf(f)
+		local now = f.character.now
+		return {
+			alive = f.status.alive and f.character.active, occupancy = buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)),
+			weapon = now.weapon, hand = now.hand, missing = now.missing, supports = now.supports,
+		}
+	end
+
 	-- The whole server path without sockets: a real Arena, the real Replicator, its bytes decoded by real ClientWorlds.
 	local function session(count, options)
 		local Core = ReplicatedStorage.VoxelCore
@@ -655,7 +664,7 @@ return function(t)
 		arena.listener = {
 			spawned = function(f) replicator:spawned(f) end,
 			removed = function(f) replicator:removed(f) end,
-			damaged = function(f, cells, velocity) replicator:damaged(f, cells, velocity) end,
+			damaged = function(f, cells, velocity, by) replicator:damaged(f, cells, velocity, by) end,
 		}
 		local function receive(c)
 			while c.queue[1] and c.queue[1].at <= S.clock + 1e-9 do
@@ -681,6 +690,7 @@ return function(t)
 				}),
 			}
 			replicator:ready(name)
+			S.clients[name].joined = S.clock
 			receive(S.clients[name]) -- with no latency the snapshots are there at once
 		end
 		function S.step(dt)
@@ -691,9 +701,9 @@ return function(t)
 			S.clock += dt
 			arena:step(dt)
 			replicator:step(dt)
-			local states = {}
-			for _, f in S.fighters do states[f.id] = f.character.now end
-			table.insert(S.history, { time = S.clock, states = states })
+			local states, looks = {}, {}
+			for _, f in S.fighters do states[f.id], looks[f.id] = f.character.now, lookOf(f) end
+			table.insert(S.history, { time = S.clock, states = states, looks = looks })
 			S.steps += 1
 			for _, c in S.clients do
 				receive(c)
@@ -702,7 +712,7 @@ return function(t)
 		end
 		for i = 1, count do
 			local frame, drive = options.place(i)
-			local f = arena:spawn({ kit = Humanoid, frame = frame, weapon = "Sword" })
+			local f = arena:spawn({ kit = Humanoid, frame = frame, weapon = options.weapon or "Sword" })
 			if drive then f.character.drive = drive end
 			S.fighters[i] = f
 		end
@@ -771,19 +781,107 @@ return function(t)
 		end
 	end)
 
-	-- Everything that must be identical the moment a client has read what was sent.
+	t.test("client world: a wound appears with the blade that made it, on every screen and at any latency", function()
+		-- Two clients per latency: one only watches, one is the victim. When does the blade first touch on screen, when is
+		-- the body cut, when does the struck body react?
+		for _, case in {
+			{ latency = 0, weapon = "Sword", move = "Slash" }, { latency = 0.05, weapon = "Sword", move = "Slash" },
+			{ latency = 0.12, weapon = "Sword", move = "Slash" }, { latency = 0.05, weapon = "Hammer", move = "Swing", staggers = true },
+		} do
+			local latency = case.latency
+			local S = session(2, { weapon = case.weapon, place = function(i)
+				return if i == 1 then CFrame.new(0, 0, 0) else CFrame.new(0, 0, -3.2) * CFrame.Angles(0, math.pi, 0)
+			end })
+			S.join("watcher", latency); S.join("victim", latency); S.join("attacker", latency)
+			for _ = 1, 20 do S.step() end
+			local striker, struck = S.fighters[1], S.fighters[2]
+			S.clients.victim.world.yourId, S.clients.attacker.world.yourId = struck.id, striker.id
+			local whole = struck.character.structure.grid.count
+			expect.truthy(S.arena:request(striker, { kind = "Attack", move = case.move, pitch = -0.1 }))
+			local cutAt, seen = nil, { watcher = {}, victim = {}, attacker = {} }
+			for _ = 1, 60 do
+				S.step()
+				if not cutAt and struck.character.structure.grid.count < whole then cutAt = S.clock end
+				for name, c in S.clients do
+					local w, at = c.world, seen[name]
+					local a, b = w.fighters[striker.id], w.fighters[struck.id]
+					local action = a.state.action
+					if not at.wound and b.grid.count < whole then at.wound = S.clock end
+					if not at.touch and action and action.kind == "Attack" and a.state.actionT >= action.startup and w:contact(a) then at.touch = S.clock end
+					if not at.stagger and b.state.action and b.state.action.kind == "Stagger" then at.stagger = S.clock end
+				end
+			end
+			expect.truthy(cutAt, "the server cut")
+			local label = `{case.weapon}, latency {latency}`
+			for _, name in { "watcher", "victim" } do
+				local at = seen[name]
+				expect.truthy(at.wound and at.touch, `{label}: {name} saw it`)
+				expect.truthy(at.wound >= at.touch, `{label}: {name} sees the blade first ({at.touch} then {at.wound})`)
+				expect.truthy(at.wound - at.touch < 0.1, `{label}: {name} does not wait for the wound`)
+				expect.near(at.wound, cutAt + 0.07 + latency, 0.034, `{label}: {name} on the timeline of the others`)
+			end
+			expect.equal(seen.victim.stagger ~= nil, case.staggers == true, `{label}: staggers`)
+			if case.staggers then
+				expect.near(seen.victim.stagger, seen.victim.wound, 0.034, `{label}: the victim staggers with the wound`)
+			end
+			expect.near(seen.attacker.wound, cutAt + latency, 0.02, `{label}: your own blow shows as soon as it is known`)
+			-- severed pieces, which the engine brings, follow the same rule
+			local stamp = Protocol.stamp(cutAt)
+			local now = cutAt + latency
+			expect.near(S.clients.watcher.world:wait(stamp, struck.id, striker.id, now), 0.07, 0.02, `{label}: a piece waits for the blade`)
+			expect.near(S.clients.victim.world:wait(stamp, struck.id, striker.id, now), 0.07, 0.02, `{label}: also your own limb`)
+			expect.equal(S.clients.attacker.world:wait(stamp, struck.id, striker.id, now), 0, `{label}: not what you cut off`)
+			expect.equal(S.clients.victim.world:wait(stamp, struck.id, nil, now), 0, `{label}: nor what fell from you by itself`)
+			expect.equal(S.clients.watcher.world:wait(Protocol.stamp(now + 20), struck.id, nil, now), 0, `{label}: a wrong clock hides nothing`)
+			S.destroy()
+		end
+	end)
+
+	t.test("replicator: a severed piece is marked once with its owner, the striker and the time", function()
+		local clock = 5
+		local r = Replicator.new({ send = function() end, sendMotion = function() end }, function() return clock end)
+		local function at(id, x)
+			return { id = id, character = { now = { frame = CFrame.new(x, 0, 0) } } }
+		end
+		r.fighters = { { fighter = at(11, 0) }, { fighter = at(12, 4) }, { fighter = at(13, 4.5) } }
+		local folder = Instance.new("Folder")
+		local function piece(x)
+			local m, p = Instance.new("Model"), Instance.new("Part")
+			p.CFrame = CFrame.new(x, 1, 0); p.Parent = m; m.PrimaryPart = p; m.Parent = folder
+			return m
+		end
+		local limb = piece(4.4)
+		r:damaged({ id = 12 }, { 1 }, Vector3.zero, 11)
+		r:mark(folder)
+		expect.equal(limb:GetAttribute("Of"), 12, "the one who was struck, not the one who stands nearer")
+		expect.equal(limb:GetAttribute("By"), 11); expect.equal(limb:GetAttribute("Stamp"), Protocol.stamp(5))
+		clock = 6
+		r:mark(folder)
+		expect.equal(limb:GetAttribute("Stamp"), Protocol.stamp(5), "once")
+		r.destroyed, r.by = {}, {}
+		local dropped = piece(0.5)
+		r:mark(folder)
+		expect.equal(dropped:GetAttribute("Of"), 11); expect.equal(dropped:GetAttribute("By"), nil)
+	end)
+
+	-- A client shows every body exactly as the server had it at the moment the client is showing: not later, or the blade
+	-- trails behind its wounds, and not earlier. A snapshot is never older than the moment of joining.
 	local function agree(S, c, label)
+		local at = math.max(S.clock + (c.world.offset or 0) - 0.07, c.joined)
+		local then_ = S.history[1]
+		for _, h in S.history do
+			if h.time <= at + 1e-6 then then_ = h end
+		end
 		for _, f in S.arena.fighters do
-			local shown = c.world.fighters[f.id]
+			local shown, look = c.world.fighters[f.id], then_.looks[f.id]
 			expect.truthy(shown, `{label}: fighter {f.id} known`)
-			local alive = f.status.alive and f.character.active
-			expect.equal(shown.alive, alive, `{label}: {f.id} alive`)
-			if not alive then
+			expect.equal(shown.alive, look.alive, `{label}: {f.id} alive`)
+			if not look.alive then
 				expect.equal(shown.view, nil, `{label}: {f.id} corpse not drawn twice`)
 				continue
 			end
-			local now = f.character.now
-			expect.equal(buffer.tostring(Protocol.packOccupancy(shown.grid)), buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)), `{label}: {f.id} occupancy`)
+			local now = look
+			expect.truthy(buffer.tostring(Protocol.packOccupancy(shown.grid)) == look.occupancy, `{label}: {f.id} occupancy`)
 			expect.equal(shown.state.weapon, now.weapon, `{label}: {f.id} weapon`)
 			expect.equal(shown.state.hand, now.hand, `{label}: {f.id} hand`)
 			if shown.view and now.weapon and now.hand then

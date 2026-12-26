@@ -17,6 +17,7 @@ local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
 local CombatSound = require(script.Parent.CombatSound)
 local Mover = require(script.Parent.Mover)
+local Pieces = require(script.Parent.Pieces)
 
 local net = ReplicatedStorage:WaitForChild(Protocol.FOLDER)
 local intentRemote = net:WaitForChild("Intent") :: RemoteEvent
@@ -66,8 +67,12 @@ workspace.ChildAdded:Connect(guardAgainst)
 
 local shown = CombatEffects.new(particles)
 
+local mover: Mover.Mover
 local world = ClientWorld.new({
 	parent = bodies,
+	shove = function(velocity: Vector3)
+		mover:shove(velocity)
+	end,
 	pose = Pose,
 	kit = Kit.get,
 	weapons = Weapons,
@@ -78,6 +83,16 @@ local world = ClientWorld.new({
 	end,
 })
 
+task.spawn(function()
+	local folder: Instance = workspace
+	for _, name in Protocol.PIECES do
+		folder = folder:WaitForChild(name)
+	end
+	Pieces(folder, function(stamp: number, of: number?, by: number?): number
+		return world:wait(stamp, of, by, workspace:GetServerTimeNow())
+	end)
+end)
+
 local feel = CombatFeel.new(world, shown, CombatSound.new(particles))
 
 local function ownHumanoid(): Humanoid?
@@ -85,7 +100,7 @@ local function ownHumanoid(): Humanoid?
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
-local mover = Mover.new(function(): Mover.Self?
+mover = Mover.new(function(): Mover.Self?
 	local own = world.fighters[world.yourId]
 	if not own then
 		return nil
@@ -107,10 +122,6 @@ worldRemote.OnClientEvent:Connect(function(payload: unknown)
 	local message = Protocol.decode(payload)
 	if not message then
 		warn("unreadable message from the server")
-		return
-	end
-	if message.type == "shove" then
-		mover:shove(message.velocity)
 		return
 	end
 	world:receive(message)

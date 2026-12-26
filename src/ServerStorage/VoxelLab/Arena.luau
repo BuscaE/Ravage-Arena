@@ -37,7 +37,7 @@ export type Intent = {
 }
 export type Listener = {
 	spawned: ((Fighter) -> ())?, removed: ((Fighter) -> ())?,
-	damaged: ((Fighter, cells: { number }, velocity: Vector3) -> ())?, -- once per batch
+	damaged: ((Fighter, cells: { number }, velocity: Vector3, by: number?) -> ())?, -- once per batch; by: whose blow
 	shove: ((Fighter, velocity: Vector3) -> ())?,
 	clash: ((point: Vector3, a: Fighter, b: Fighter?) -> ())?, -- b is nil for a wall
 	dropped: ((Fighter, model: Model) -> ())?,
@@ -394,8 +394,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					continue
 				end
 				local damaged = listener.damaged
-				if damaged and r.destroyed > 0 then
-					damaged(victim, r.cells, r.velocity)
+				local striker = owners[r.attacks[1]]
+				if damaged and r.destroyed + r.cracked > 0 then
+					damaged(victim, r.cells, r.velocity, if striker then striker.id else nil)
 				end
 				local c = victim.character
 				if c:dying() and (not c.now.action or c.now.action.kind ~= "Death") then

@@ -27,7 +27,7 @@ type Sent = {
 type Fields = {
 	transport: Transport, clock: () -> number,
 	fighters: { Sent }, clients: { any }, owner: { [number]: any }, ownId: { [any]: number },
-	destroyed: { [number]: { number } }, velocity: { [number]: Vector3 },
+	destroyed: { [number]: { number } }, velocity: { [number]: Vector3 }, by: { [number]: number }, -- since the last flush
 	seq: number, since: number,
 }
 export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
@@ -35,7 +35,7 @@ export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
 function Replicator.new(transport: Transport, clock: () -> number): Replicator
 	return setmetatable({
 		transport = transport, clock = clock, fighters = {}, clients = {}, owner = {}, ownId = {},
-		destroyed = {}, velocity = {}, seq = 0, since = 0,
+		destroyed = {}, velocity = {}, by = {}, seq = 0, since = 0,
 	} :: Fields, Replicator)
 end
 
@@ -131,12 +131,35 @@ function Replicator.removed(self: Replicator, f: any)
 		self.ownId[client] = nil
 		self.owner[f.id] = nil
 	end
-	self.destroyed[f.id], self.velocity[f.id] = nil :: any, nil :: any
+	self.destroyed[f.id], self.velocity[f.id], self.by[f.id] = nil :: any, nil :: any, nil :: any
 	broadcast(self, { type = "removed", id = f.id })
 end
 
--- Optional hint from the simulation: which cells were destroyed (not merely detached), for effects.
-function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocity: Vector3?)
+-- Pieces the engine replicates by itself (severed parts, corpses, dropped weapons) are marked with when they came off, whom
+-- they belonged to and whose blow it was, so that clients can show them together with the wound. Call before flushing.
+-- A piece belongs to whoever was struck nearest to it since the last flush, or else to the nearest fighter.
+function Replicator.mark(self: Replicator, folder: Instance)
+	for _, piece in folder:GetChildren() do
+		if not piece:IsA("Model") or piece:GetAttribute(Protocol.PIECE.stamp) then
+			continue
+		end
+		local at = piece:GetPivot().Position
+		local owner: number?, best = nil, math.huge
+		for _, sent in self.fighters do
+			local id = sent.fighter.id
+			local away = (sent.fighter.character.now.frame.Position - at).Magnitude + (if self.destroyed[id] then 0 else 1000)
+			if away < best then
+				owner, best = id, away
+			end
+		end
+		piece:SetAttribute(Protocol.PIECE.stamp, Protocol.stamp(self.clock()))
+		piece:SetAttribute(Protocol.PIECE.of, owner)
+		piece:SetAttribute(Protocol.PIECE.by, if owner then self.by[owner] else nil)
+	end
+end
+
+-- Optional hint from the simulation: which cells were destroyed (not merely detached), for effects, and by whom.
+function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocity: Vector3?, by: number?)
 	local list = self.destroyed[f.id] or {}
 	for _, idx in cells do
 		if #list >= Protocol.MAX_DESTROYED then
@@ -146,13 +169,14 @@ function Replicator.damaged(self: Replicator, f: any, cells: { number }, velocit
 	end
 	self.destroyed[f.id] = list
 	self.velocity[f.id] = velocity or self.velocity[f.id] or Vector3.zero
+	self.by[f.id] = by or self.by[f.id]
 end
 
 -- The capsule is client-owned, so a push has to be carried out by its owner.
 function Replicator.shove(self: Replicator, f: any, velocity: Vector3)
 	local client = self.owner[f.id]
 	if client ~= nil and table.find(self.clients, client) then
-		self.transport.send(client, Protocol.encode({ type = "shove", velocity = velocity }))
+		self.transport.send(client, Protocol.encode({ type = "shove", stamp = Protocol.stamp(self.clock()), velocity = velocity }))
 	end
 end
 
@@ -236,8 +260,11 @@ end
 -- Sends every change since the last call.
 function Replicator.flush(self: Replicator)
 	local now = self.clock()
+	local stamp = Protocol.stamp(now)
 	for _, sent in self.fighters do
 		local f = sent.fighter
+		local by = self.by[f.id]
+		self.by[f.id] = nil :: any
 		local s = f.character.now
 		local grid = f.character.structure.grid
 		local flinched = s.flinch ~= sent.flinch and s.flinch ~= nil
@@ -259,7 +286,7 @@ function Replicator.flush(self: Replicator)
 			sent.supports, sent.flinch = s.supports, s.flinch
 			sent.rev = (sent.rev + 1) % 65536
 			broadcast(self, {
-				type = "body", id = f.id, rev = sent.rev, occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {},
+				type = "body", id = f.id, stamp = stamp, by = by, rev = sent.rev, occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {},
 				destroyed = self.destroyed[f.id] or {}, velocity = self.velocity[f.id] or Vector3.zero,
 				flinch = if flinched then s.flinch else nil,
 			})
@@ -268,11 +295,11 @@ function Replicator.flush(self: Replicator)
 		local isAlive = alive(f)
 		if isAlive ~= sent.alive or s.missing ~= sent.missing then
 			sent.alive, sent.missing = isAlive, s.missing
-			broadcast(self, { type = "status", id = f.id, alive = isAlive, missing = missingLimbs(f) })
+			broadcast(self, { type = "status", id = f.id, stamp = stamp, by = by, alive = isAlive, missing = missingLimbs(f) })
 		end
 		if s.weapon ~= sent.weapon or s.hand ~= sent.hand then
 			sent.weapon, sent.hand = s.weapon, s.hand
-			broadcast(self, { type = "equipped", id = f.id, weapon = s.weapon, hand = s.hand })
+			broadcast(self, { type = "equipped", id = f.id, stamp = stamp, by = by, weapon = s.weapon, hand = s.hand })
 		end
 		-- Actions are never mutated (a change is a clone), so identity is enough.
 		if s.action ~= sent.action then

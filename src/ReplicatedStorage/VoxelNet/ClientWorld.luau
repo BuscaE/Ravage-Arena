@@ -3,8 +3,9 @@
 -- bitmap and posed with the same Pose.solve the server hit-tests with. Nothing here decides anything.
 --
 -- Your own fighter is posed from your own capsule, immediately, and your own swing or roll starts when you press. Everyone
--- else is shown slightly in the past (DELAY behind the newest data), interpolated between motion packets; what their blows
--- did is told when the blow arrives on this screen.
+-- else is shown slightly in the past (DELAY behind the newest data), interpolated between motion packets. Whatever happens
+-- to a body follows the timeline of who did it: your blow shows its result at once, everybody else's when the blade gets
+-- there on this screen, also when the body is your own.
 
 local Protocol = require(script.Parent.Protocol)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
@@ -28,6 +29,7 @@ export type Options = {
 	durability: number,
 	effects: ((Wound) -> ())?,
 	impact: ((Protocol.Impact) -> ())?, -- a blow has just arrived on this screen; your own: as soon as the server says so
+	shove: ((velocity: Vector3) -> ())?, -- a blow has just pushed your own body
 	refused: ((reason: string) -> ())?, -- something this client had already begun to show did not happen
 }
 -- A blow that was just shown on a body, in the world.
@@ -49,6 +51,7 @@ type Fighter = {
 	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
 	view: VoxelView.VoxelView?, alive: boolean, state: any,
 	samples: { Sample }, actions: { any }, startTime: number,
+	changes: { any }, -- body, status, equipped and shove messages whose time has not come on this screen
 	predicted: Prediction?,
 	ownClock: boolean, -- the current action runs on this client's own start time
 	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
@@ -149,7 +152,7 @@ local function spawn(self: ClientWorld, m: any)
 			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports, grown = nil,
 		},
 		samples = { sampleOf(m.time, mo) },
-		actions = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
+		actions = {}, changes = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
 		off = nil, growth = m.grown, scale = 1,
 		corner = CFrame.identity, poses = {},
 	}
@@ -174,7 +177,7 @@ local function body(self: ClientWorld, m: any)
 	f.state.supports = m.supports
 	if m.flinch then
 		-- Your own body runs on this client's clock, everyone else's on the one their motion arrives with.
-		local at = if m.id == self.yourId then f.state.time else m.flinch.at
+		local at = if m.id == self.yourId or m.by == self.yourId then f.state.time else m.flinch.at
 		f.state.flinch = { at = at, yaw = m.flinch.yaw, power = m.flinch.power }
 	end
 	-- World positions of destroyed cells, in the pose on screen.
@@ -203,9 +206,56 @@ local function body(self: ClientWorld, m: any)
 	end
 end
 
+-- A body, status, equipped or shove message, now.
+local function change(self: ClientWorld, f: Fighter, m: any)
+	if m.type == "body" then
+		body(self, m)
+	elseif m.type == "status" then
+		f.state.missing = set(m.missing)
+		f.alive = m.alive
+		if not f.alive then
+			destroyBody(f)
+		end
+	elseif m.type == "equipped" then
+		f.state.weapon, f.state.hand = m.weapon, m.hand
+	elseif self.options.shove then
+		self.options.shove(m.velocity)
+	end
+end
+
+-- Seconds until something the server stamped is due on this screen. More than a second is no delay but a clock that is wrong.
+local function ahead(self: ClientWorld, stamp: number, now: number): number
+	local wait = Protocol.unstamp(stamp, now) - (now + (self.offset or 0) - ClientWorld.DELAY)
+	return if wait < 1 then math.max(0, wait) else 0
+end
+
+-- Whether what happened to fighter `id` through a blow of `by` belongs to what you did, which is shown without delay.
+local function yours(self: ClientWorld, id: number?, by: number?): boolean
+	return self.yourId ~= 0 and (by or id) == self.yourId
+end
+
+-- The same for things that do not come as messages, like severed pieces: how long to keep them out of sight.
+function ClientWorld.wait(self: ClientWorld, stamp: number, id: number?, by: number?, now: number): number
+	return if yours(self, id, by) then 0 else ahead(self, stamp, now)
+end
+
+-- What happened to a fighter, in the order in which it happened. now = nil: all of it, whatever its time.
+local function catchUp(self: ClientWorld, f: Fighter, now: number?)
+	while f.changes[1] and not (now and ahead(self, f.changes[1].stamp, now) > 0) do
+		change(self, f, table.remove(f.changes, 1))
+	end
+end
+
 local function applyAction(f: Fighter, action: any, startTime: number)
 	f.state.action = action
 	f.startTime = startTime
+end
+
+-- What somebody else's blow makes of your own body: it begins when the blow is seen, not when it is heard of. A swing of
+-- yours that was parried or stopped is your own affair and shows at once.
+local OWN_AFFAIR = { Feint = true, Draw = true, Parried = true }
+local function suffered(a: any): boolean
+	return a ~= nil and (a.kind == "Held" or (a.kind == "Stagger" and not OWN_AFFAIR[a.move or ""]))
 end
 
 local function actionChange(self: ClientWorld, m: any)
@@ -213,7 +263,7 @@ local function actionChange(self: ClientWorld, m: any)
 	if not f then
 		return
 	end
-	if m.id ~= self.yourId then
+	if m.id ~= self.yourId or suffered(m.action) or #f.actions > 0 then
 		table.insert(f.actions, m) -- applied when the displayed time reaches it
 		return
 	end
@@ -282,26 +332,19 @@ function ClientWorld.receive(self: ClientWorld, message: any)
 		end
 	elseif kind == "spawn" then
 		spawn(self, message)
-	elseif kind == "body" then
-		body(self, message)
+	elseif kind == "body" or kind == "status" or kind == "equipped" or kind == "shove" then
+		local id = if kind == "shove" then self.yourId else message.id
+		local f = self.fighters[id]
+		if f then
+			table.insert(f.changes, message)
+			if kind ~= "shove" and yours(self, id, message.by) then
+				catchUp(self, f, nil)
+			end
+		end
 	elseif kind == "action" then
 		actionChange(self, message)
 	elseif kind == "removed" then
 		self:remove(message.id)
-	elseif kind == "status" then
-		local f = self.fighters[message.id]
-		if f then
-			f.state.missing = set(message.missing)
-			f.alive = message.alive
-			if not f.alive then
-				destroyBody(f)
-			end
-		end
-	elseif kind == "equipped" then
-		local f = self.fighters[message.id]
-		if f then
-			f.state.weapon, f.state.hand = message.weapon, message.hand
-		end
 	end
 end
 
@@ -559,8 +602,7 @@ function ClientWorld.render(self: ClientWorld, now: number)
 		local waiting = self.impacts
 		self.impacts = {}
 		for _, m in waiting do
-			local wait = Protocol.unstamp(m.stamp, now) - shown
-			if wait > 0 and wait < 1 then -- longer than that is no delay but a clock that is wrong
+			if ahead(self, m.stamp, now) > 0 then
 				table.insert(self.impacts, m)
 			elseif self.options.impact then
 				self.options.impact(m)
@@ -568,11 +610,17 @@ function ClientWorld.render(self: ClientWorld, now: number)
 		end
 	end
 	for id, f in self.fighters do
+		catchUp(self, f, now)
 		if not f.view then
 			continue
 		end
 		local s = f.state
 		if id == self.yourId then
+			while f.actions[1] and f.actions[1].time <= shown do
+				local m = table.remove(f.actions, 1) :: any
+				f.predicted, f.ownClock = nil, false
+				applyAction(f, m.action, m.startTime + now - shown) -- it lasts as long here as it does there
+			end
 			local p = f.predicted
 			if p and now > p.expires then
 				undo(f)

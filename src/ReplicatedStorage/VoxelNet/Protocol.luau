@@ -14,6 +14,8 @@ local Protocol = {}
 
 Protocol.VERSION = 3
 Protocol.FOLDER = "CombatNet"
+Protocol.PIECES = { "Combat", "Structures" } -- where in workspace severed parts, corpses and dropped weapons lie
+Protocol.PIECE = table.freeze({ stamp = "Stamp", of = "Of", by = "By" }) -- attributes of each, see Replicator.mark
 -- Move names by wire index. Fixed, so it does not depend on which weapon is held; append only.
 Protocol.MOVES = table.freeze({
 	"Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash",
@@ -83,18 +85,20 @@ export type Spawn = {
 	weapon: string?, hand: string?, motion: Motion,
 	time: number, startTime: number, action: Action?, grown: Growth?,
 }
+-- stamp: when it happened, see Protocol.stamp. by: the fighter whose blow it follows from. A client shows such a change when
+-- that blow arrives on its screen.
 export type Body = {
-	type: "body", id: number, rev: number, occupancy: buffer, cracks: buffer, supports: { Support },
+	type: "body", id: number, stamp: number, by: number?, rev: number, occupancy: buffer, cracks: buffer, supports: { Support },
 	destroyed: { number }, velocity: Vector3, flinch: Flinch?,
 }
 -- time: server time of the change; startTime: server time at which actionT was 0.
 export type ActionChange = { type: "action", id: number, time: number, startTime: number, action: Action? }
 -- alive: the fighter is still a posed body; false once it has been left to physics.
-export type StatusChange = { type: "status", id: number, alive: boolean, missing: { string } }
-export type Equipped = { type: "equipped", id: number, weapon: string?, hand: string? }
+export type StatusChange = { type: "status", id: number, stamp: number, by: number?, alive: boolean, missing: { string } }
+export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string? }
 export type Removed = { type: "removed", id: number }
-export type Shove = { type: "shove", velocity: Vector3 }
--- What a blow did. stamp: when, see Protocol.stamp. by, on: fighters. swing: low byte of the id of the attacker's action,
+export type Shove = { type: "shove", stamp: number, velocity: Vector3 }
+-- What a blow did. by, on: fighters. swing: low byte of the id of the attacker's action,
 -- so that a client recognises the swing whose contact it has already shown.
 export type Impact = {
 	type: "impact", kind: string, stamp: number, point: Vector3, direction: Vector3, power: number,
@@ -502,7 +506,8 @@ function Protocol.encode(message: Message): buffer
 		word(w, m.weapon); word(w, m.hand); writeMotion(w, m.motion)
 		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action); writeGrowth(w, m.grown)
 	elseif m.type == "body" then
-		u16(w, m.id); u16(w, m.rev % 65536); blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u16(w, m.rev % 65536)
+		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
 		local n = math.min(#m.destroyed, Protocol.MAX_DESTROYED)
 		u8(w, n)
 		for i = 1, n do
@@ -517,13 +522,13 @@ function Protocol.encode(message: Message): buffer
 	elseif m.type == "action" then
 		u16(w, m.id); f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action)
 	elseif m.type == "status" then
-		u16(w, m.id); u8(w, if m.alive then 1 else 0); writeNames(w, m.missing)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u8(w, if m.alive then 1 else 0); writeNames(w, m.missing)
 	elseif m.type == "equipped" then
-		u16(w, m.id); word(w, m.weapon); word(w, m.hand)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); word(w, m.weapon); word(w, m.hand)
 	elseif m.type == "removed" then
 		u16(w, m.id)
 	elseif m.type == "shove" then
-		vec(w, m.velocity)
+		u16(w, m.stamp); vec(w, m.velocity)
 	elseif m.type == "impact" then
 		u8(w, index(Protocol.IMPACTS, m.kind)); u16(w, m.stamp)
 		i24(w, m.point.X * POINT); i24(w, m.point.Y * POINT); i24(w, m.point.Z * POINT)
@@ -578,8 +583,13 @@ function readers.spawn(r)
 		time = time, startTime = startTime, action = action, grown = readGrowth(r),
 	}
 end
+-- The id of a fighter, 0 for none.
+local function rfighter(r: Reader): number?
+	local id = ru16(r)
+	return if id > 0 then id else nil
+end
 function readers.body(r)
-	local id, rev = ru16(r), ru16(r)
+	local id, stamp, by, rev = ru16(r), ru16(r), rfighter(r), ru16(r)
 	local occupancy = rblob(r)
 	local cracks = rblob(r)
 	local supports = readSupports(r)
@@ -597,7 +607,7 @@ function readers.body(r)
 		flinch = { at = at, yaw = yaw, power = rf32(r) }
 	end
 	return {
-		type = "body", id = id, rev = rev, occupancy = occupancy, cracks = cracks, supports = supports,
+		type = "body", id = id, stamp = stamp, by = by, rev = rev, occupancy = occupancy, cracks = cracks, supports = supports,
 		destroyed = destroyed, velocity = velocity, flinch = flinch,
 	}
 end
@@ -606,19 +616,20 @@ function readers.action(r)
 	return { type = "action", id = id, time = time, startTime = startTime, action = readOptionalAction(r) }
 end
 function readers.status(r)
-	local id, alive = ru16(r), ru8(r) == 1
-	return { type = "status", id = id, alive = alive, missing = readNames(r) }
+	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
+	local alive = ru8(r) == 1
+	return { type = "status", id = id, stamp = stamp, by = by, alive = alive, missing = readNames(r) }
 end
 function readers.equipped(r)
-	local id = ru16(r)
+	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
 	local weapon = rword(r)
-	return { type = "equipped", id = id, weapon = weapon, hand = rword(r) }
+	return { type = "equipped", id = id, stamp = stamp, by = by, weapon = weapon, hand = rword(r) }
 end
 function readers.removed(r)
 	return { type = "removed", id = ru16(r) }
 end
 function readers.shove(r)
-	return { type = "shove", velocity = rvec(r) }
+	return { type = "shove", stamp = ru16(r), velocity = rvec(r) }
 end
 function readers.impact(r)
 	local kind = assert(Protocol.IMPACTS[ru8(r)], "unknown impact")
@@ -628,11 +639,11 @@ function readers.impact(r)
 	local yaw = ru16(r) / 65536 * TAU
 	local pitch = (ru16(r) / 65535 - 0.5) * math.pi
 	local flat = math.cos(pitch)
-	local power, by, on, swing = ru8(r) / 255, ru16(r), ru16(r), ru8(r)
+	local power, by, on, swing = ru8(r) / 255, rfighter(r), rfighter(r), ru8(r)
 	return {
 		type = "impact", kind = kind, stamp = stamp, point = point,
 		direction = Vector3.new(-math.sin(yaw) * flat, math.sin(pitch), -math.cos(yaw) * flat),
-		power = power, by = if by > 0 then by else nil, on = if on > 0 then on else nil, swing = swing, weapon = rword(r),
+		power = power, by = by, on = on, swing = swing, weapon = rword(r),
 	}
 end
 function readers.vitals(r)
