@@ -295,9 +295,10 @@ return function(t)
 		local fast = Impact.strike(g, swipe(g, HAMMER, 60), profile)
 		for speed, blows in { [25] = slow, [60] = fast } do
 			local energy = 0.5 * profile.mass * speed * speed
-			expect.truthy(spent(blows) <= energy / profile.impact.cost + 1e-6, `{speed}: {spent(blows)}`)
+			local worth = math.min(energy / profile.impact.cost, profile.impact.limit or math.huge)
+			expect.truthy(spent(blows) <= worth + 1e-6, `{speed}: {spent(blows)}`)
 		end
-		expect.truthy(spent(fast) > 2 * spent(slow), `{spent(slow)} -> {spent(fast)} cubic studs`)
+		expect.truthy(spent(fast) > 1.5 * spent(slow), `{spent(slow)} -> {spent(fast)} cubic studs`)
 		-- The order in which contacts were recorded does not matter.
 		local hits = swipe(g, HAMMER, 60)
 		local reversed = { map = hits.map, at = hits.at, order = {}, duplicates = 0 }

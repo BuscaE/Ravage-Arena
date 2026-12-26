@@ -114,7 +114,8 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 
 Ultimates (`Ultimates.luau`) take part in the same step. A wave is an attack without a hand: it is swept like a blade, meets no
 weapon, and ends at its third body, at its range or at anything solid. A dash is a swing whose blade goes with the body. A
-grown weapon is tested against each body as a capsule and destroys a bounded ball of its voxels. All three go past guards.
+grown weapon is tested against each body as a capsule and destroys a bounded ball of its voxels; whoever dies of that bursts
+into chunks (`World:shatter`) in the next step, one body in a step. All three go past guards.
 
 ### Integrity
 A plan lists parts. Each has a region, the fraction of it that must remain, a working end (hand, foot) and a link: two cell
@@ -190,7 +191,7 @@ Taken by the lead where the specification left room; none was confirmed by the u
 |---|---|
 | Who aims the guard? | The server, in line and height; the player only times it |
 | What beats a guard? | A kick, a second attacker, coming from the side or behind |
-| Does a flesh hit interrupt the victim? | Its blow, yes: a wound of 0.25 cubic studs breaks a windup or a swing for 0.25 s, unless that blow touched the other within 20 ms. Divided by weight, so a giant strikes on. It ends no guard and no walk. Else only by consequence: losing the hand, dying, or a profile with stagger (kick) |
+| Does a flesh hit interrupt the victim? | Its blow, yes: a wound of `kit.steady` cubic studs (0.25 for most) or the loss of a limb breaks a windup or a swing for 0.25 s, unless that blow touched the other within 20 ms. Not twice in a row: no blow is broken for 1 s after that stagger, and the first one begun within 3 s is struck however slow it is. The stagger is divided by weight, so a giant strikes on; `steady` is a value of its own because weight would shorten the stagger of a parry as well, and the parry is the answer to the heavy ones. It ends no guard and no walk. Else only by consequence: losing the hand, dying, or a profile with stagger (kick) |
 | When have two blades met? | When their flanks pass within 0.4 studs, for two who face each other and have not touched each other yet; else only when they touch |
 | Kick with one leg? | Yes, a hop kick. The survival contract says kick is available while alive |
 | One-handed sword after losing the right arm? | It drops; it can be picked up with the other hand |

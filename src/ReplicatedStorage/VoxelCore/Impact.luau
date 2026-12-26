@@ -105,7 +105,7 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 		return away[a] < away[b] or (away[a] == away[b] and a < b)
 	end)
 
-	local budget = energy / spec.cost * coarse ^ 3 -- cubic studs crushed
+	local budget = math.min(energy / spec.cost, spec.limit or math.huge) * coarse ^ 3 -- cubic studs crushed
 	local crush = math.min(budget * CRUSH_SHARE, spec.most * coarse ^ 3)
 	local volume = grid.voxelSize ^ 3
 	for _, idx in found do
