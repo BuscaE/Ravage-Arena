@@ -57,6 +57,7 @@ local ABYSS = 40 -- studs under the middle of the arena at which somebody is out
 local INSIDE, STEP_IN = 4, 9 -- studs beyond its threshold at which somebody is through a gate, and to which they walk
 local BARS = 3.5 -- studs behind it at which they wait for the bars to rise
 local GIANT = 2 -- Kit.weight of a body that goes through barricades instead of round them, as ArenaPlace has it
+local SOON = 4 -- seconds within which a danger counts where somebody enters
 local LARGE = 1.5 -- radius of a body that needs a place of its own size
 local NEAR, STIR = 12, 4 -- studs from a player, and seconds after a wound, in which an opponent is in the fight
 local STAYS, SETTLED = 15, 20 -- a player who has kept within so many studs for so many seconds runs from nobody
@@ -145,6 +146,10 @@ local function settle(self: Scene, built: Built)
 		end
 		return out
 	end
+	local hazards = built.hazards;
+	(d :: any).danger = function(position: Vector3, radius: number, seconds: number): any
+		return hazards:danger(position, radius, seconds)
+	end
 	if self.options.light ~= false then
 		place:shine(if type(self.options.light) == "string" then self.options.light else nil)
 	end
@@ -200,8 +205,8 @@ function Scene.build(self: Scene, configuration: Schema.Configuration)
 	settle(self, raise(self, configuration, self.site, nil))
 end
 
--- Begins to build the next arena beside the one that stands.
-function Scene.prepare(self: Scene, configuration: Schema.Configuration)
+-- Begins to build the next arena beside the one that stands. choose: says which, and calls breathe while it thinks.
+function Scene.prepare(self: Scene, choose: (breathe: () -> ()) -> Schema.Configuration)
 	self.building += 1
 	local mine, before = self.building, self.coming
 	self.coming = nil
@@ -212,6 +217,8 @@ function Scene.prepare(self: Scene, configuration: Schema.Configuration)
 		while self.taking do
 			task.wait() -- the site is not free yet
 		end
+		local breathe = ArenaPlace.pacer(BUDGET)
+		local configuration = choose(breathe)
 		if mine ~= self.building then
 			return
 		end
@@ -262,15 +269,32 @@ local function middle(self: Scene): CFrame
 	return if self.place then self.place.center else self.options.center
 end
 
--- Where a player enters: far from the opponents and beside the others.
-function Scene.start(self: Scene): CFrame
-	local places: { Places.Place } = {}
-	if self.place then
-		for i, frame in self.place.starts do
+-- Where a player enters: where no danger is due, far from the opponents, and beside the other players; against each other:
+-- far from all of them. seat: in a duel the first or the second of its two places.
+function Scene.start(self: Scene, against: boolean?, seat: number?): CFrame
+	local place, hazards = self.place, self.hazards
+	local duel = if place and seat then place.configuration.duel else nil
+	if place and duel and duel[seat :: number] then
+		return place.center * duel[seat :: number]
+	end
+	local places: { Places.Place }, safe: { Places.Place } = {}, {}
+	if place then
+		for i, frame in place.starts do
 			places[i] = { frame = frame, large = false }
 		end
 	else
 		places = Places.ring(middle(self), 30, 12)
+	end
+	for _, p in places do
+		if not hazards or not hazards:danger(p.frame.Position, 1, SOON) then
+			table.insert(safe, p)
+		end
+	end
+	if #safe > 0 then
+		places = safe
+	end
+	if against then
+		return Places.choose(places, standing(self, true), {})
 	end
 	return Places.choose(places, standing(self, false), standing(self, true))
 end

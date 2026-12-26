@@ -62,7 +62,7 @@ export type Course = {
 	wave: number, left: number, -- opponents who stand or are still to come
 	kinds: { string }, -- who comes; "Raider*" is an elite one
 	boss: boolean, -- the first of them is a great opponent
-	returns: number, -- seconds after which the fallen come back; 0: with the next wave or round
+	returns: number, -- seconds after which the fallen come back; 0: with the next wave or round, or, in "Last", not at all
 	round: number, goal: number, -- goal: kills or rounds that win, 0: none
 	won: number, -- UserId of who won the last round
 }

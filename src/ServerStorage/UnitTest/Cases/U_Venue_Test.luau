@@ -1,0 +1,44 @@
+-- Which arena a match gets: what is wished for, that it fits, and that it is not the same one again.
+return function(t)
+	local expect = t.expect
+	local Modes = game:GetService("ServerStorage").VoxelLab.Modes
+	local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
+	local Difficulty, Venue, Waves = require(Modes.Difficulty), require(Modes.Venue), require(Modes.Waves)
+
+	t.test("venue: a run: another layout every time, as dangerous as the wave allows, with room and gates for those who come", function()
+		local venue, seen, worst = Venue.new(3), {}, 0
+		local match = SessionModel.describe({ kind = "open", mode = "Endless", difficulty = "Normal" }, nil, 1)
+		local source, profile = Waves.new("Normal", 11), Difficulty.all.Normal
+		local last
+		for wave = 1, 1 + 11 * profile.rotate, profile.rotate do
+			local wish = Venue.wish(match, wave, source, Random.new(1))
+			expect.near(wish.danger, profile.danger(wave), 1e-6)
+			for w = wave, wave + profile.rotate - 1 do expect.truthy(source(w, 4).entrances <= wish.entrances) end
+			local t0 = os.clock(); local c = venue:pick(match, wave, source); worst = math.max(worst, os.clock() - t0)
+			expect.truthy(c.layout ~= last, `{c.layout} twice`); expect.truthy(c.danger <= wish.danger + 1e-6 or #c.traps == 0); last = c.layout
+			seen[c.layout] = (seen[c.layout] or 0) + 1
+		end
+		local names = {}
+		for name in seen do table.insert(names, name) end
+		expect.truthy(#names >= 3, table.concat(names, " "))
+		return string.format("%s; the slowest choice took %.0f ms", table.concat(names, " "), worst * 1000)
+	end)
+
+	t.test("venue: a duel is played where neither has the better end, and without dangers unless they want them; free for all has them", function()
+		local venue = Venue.new(5)
+		local duel = SessionModel.describe({ kind = "open", mode = "Duel" }, nil, 1); expect.equal(duel.hazards, false)
+		for _ = 1, 12 do local c = venue:pick(duel, 1); expect.equal(#c.duel, 2, c.layout); expect.equal(#c.traps, 0, c.layout) end
+		local risky, all = 0, SessionModel.describe({ kind = "open", mode = "FreeForAll" }, nil, 1)
+		for _ = 1, 12 do risky += #venue:pick(all, 1).traps end
+		expect.truthy(risky > 5, `{risky} traps in twelve`)
+	end)
+
+	t.test("venue: the arena that was voted for; one alone is no choice; an unknown one is any", function()
+		local one = Venue.ARENAS[1]; local other = table.clone(one); other.name, other.title = "Other", "The Other"
+		expect.equal(#Venue.new(1):choices(), 0)
+		local venue = Venue.new(1, { one, other }); expect.equal(#venue:choices(), 2); expect.equal(venue:titled("Other"), "The Other")
+		local match = SessionModel.describe({ kind = "open", mode = "FreeForAll" }, nil, 1)
+		for _ = 1, 3 do expect.equal(venue:pick(match, 1, nil, "Other").arena, "Other") end
+		expect.equal(venue:pick(match, 1, nil, nil).arena, one.name, "not the same again"); expect.equal(venue:pick(match, 1, nil, "Nowhere").arena, "Other")
+	end)
+end
