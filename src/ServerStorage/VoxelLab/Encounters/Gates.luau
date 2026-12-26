@@ -1,7 +1,8 @@
 --!strict
 -- Which gate opens for whom, and when. The gates of a fight are called a moment before it begins: those who come stand
 -- behind the bars, whoever watches turns to them, and with the fight the bars rise. They fall again behind the last one.
--- Never the gate behind a lone player's back as long as there is another. Pure; how a gate moves is ArenaPlace's.
+-- Never the gate behind a lone player's back as long as there is another, and rather one at the side than one on the far
+-- side of the arena, from which the way is long. Pure; how a gate moves is ArenaPlace's.
 
 export type Io = {
 	frames: { CFrame }, -- the thresholds, looking to the middle
@@ -20,6 +21,7 @@ export type Gates = typeof(setmetatable({} :: Fields, Gates))
 
 local FLAT = Vector3.new(1, 0, 1)
 local NEAR = 24 -- studs: who comes out so close to somebody gives them no time
+local FROM, TO, REST = 40, 60, 25 -- studs from the players that are best, and how many beyond that weigh as much as 90 degrees
 local BEHIND = -0.5 -- cosine: farther round than 120 degrees is behind them
 
 function Gates.new(io: Io): Gates
@@ -35,7 +37,8 @@ function Gates.pick(frames: { CFrame }, eyes: { CFrame }, many: number): { numbe
 			local to = (frame.Position - eye.Position) * FLAT
 			local look = eye.LookVector * FLAT
 			local facing = if to.Magnitude > 1e-3 and look.Magnitude > 1e-3 then look.Unit:Dot(to.Unit) else 0
-			sum += facing + (if facing < BEHIND then -2 else 0) + (if to.Magnitude < NEAR then -2 else 0)
+			local off = math.max(0, to.Magnitude - TO, FROM - to.Magnitude)
+			sum += facing - off / REST + (if facing < BEHIND then -2 else 0) + (if to.Magnitude < NEAR then -2 else 0)
 		end
 		value[i], order[i] = sum, i
 	end

@@ -438,7 +438,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 			if humanoid.EvaluateStateMachine then
 				root.CFrame += walk * humanoid.WalkSpeed * dt
 			else
-				root.CFrame += (root.AssemblyLinearVelocity - roblox.Vector3.yAxis * workspaceInstance.Gravity * dt) * dt
+				root.CFrame += (root.AssemblyLinearVelocity - roblox.Vector3.yAxis * workspaceInstance.Gravity * (dt + 1 / 240) / 2) * dt -- 240 steps a second
 			end
 			root.Position = root.CFrame.Position
 		end

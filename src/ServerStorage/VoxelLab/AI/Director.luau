@@ -28,8 +28,10 @@ export type Options = {
 -- Somebody who waits behind a gate and comes in through it when it is open. Until then nothing else counts.
 export type Entrance = {
 	to: Vector3, -- a point on the ground inside
+	bars: () -> Vector3?, -- where to wait for it to open; nil: stay (nobody has called yet)
 	passes: () -> boolean, -- it can be walked through
 	inside: (at: Vector3) -> boolean, -- it is through
+	runs: boolean?, -- and hurries on to the nearest target; nil: walks in, and is itself from there on
 }
 export type Spawn = {
 	entrance: Entrance?,
@@ -46,6 +48,7 @@ export type Opponent = {
 	turnAt: number, -- when it last had a turn, or lost one
 	struckAt: number, -- when it last was seen striking during its turn
 	entrance: Entrance?, -- not through it yet
+	hurry: number?, -- on the run to its target; the voxels it had when it set out
 	alone: number, -- since when it has known of nobody
 }
 export type Stats = { thinks: number, thinkTime: number, steps: number, stepTime: number, worstStep: number }
@@ -62,6 +65,8 @@ local WAITED, UNSEEN = 30, 3 -- most seconds of waiting that count, and what a f
 local ARC, APART = math.rad(150), math.rad(70) -- the part of the circle in front of a target that is shared, and the most that one takes
 local GREETED = 10 -- studs at which somebody in its way is dealt with in the gate
 local ROOM = 1.5 -- studs between it and its target that no way round has to look into
+local RUN, SLOWEST = 1.5, 1.25 -- times its own speed for whoever hurries, and what even the slow ones manage: times full speed
+local ARRIVED = 25 -- studs from its target at which it stops running and does things its own way
 local ALONE = 1.5 -- seconds without a target after which it hears of one (Options.rouse)
 local BLIND = 12 -- studs ahead that matter for the way, when it goes nowhere in particular
 local LINGER = 8 -- a dead body stays this long when nothing respawns
@@ -255,6 +260,7 @@ local function enter(self: Director, o: Opponent)
 	o.nextThink = self.clock + (self.spawned % 4) * THINK / 4
 	o.turnAt, o.struckAt = self.clock, self.clock
 	o.entrance, o.alone = o.spawn.entrance, -math.huge
+	o.hurry = if o.entrance and o.entrance.runs then fighter.character.structure.grid.count else nil
 	o.brain = Brain.new(fighter, archetype, Random.new(self.seed * 7919 + self.spawned), {
 		request = function(intent: any): (boolean, string?)
 			local ok, why = arena:request(fighter, intent)
@@ -319,7 +325,7 @@ end
 
 -- A lasting place for one opponent; it is there at once and, with `respawn`, comes back after dying.
 function Director.add(self: Director, spawn: Spawn): Opponent
-	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, entrance = nil, alone = 0 }
+	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, entrance = nil, hurry = nil, alone = 0 }
 	table.insert(self.opponents, o)
 	enter(self, o)
 	return o
@@ -405,6 +411,10 @@ local function nearest(self: Director, fighter: any): (any?, number)
 	return best, least
 end
 
+local function paceOf(o: Opponent): number
+	return math.max((o.brain :: any).archetype.temper.walk * RUN, SLOWEST)
+end
+
 -- Whether it is still on its way in and does nothing else.
 local function entering(self: Director, o: Opponent): boolean
 	local entrance, fighter = o.entrance, o.fighter
@@ -422,7 +432,30 @@ local function entering(self: Director, o: Opponent): boolean
 		return false -- somebody stands in the gateway
 	end
 	local way = (entrance.to - at) * Vector3.new(1, 0, 1)
-	;(o.legs :: Legs.Legs):steer(if passes then way.Unit else Vector3.zero, math.atan2(-way.X, -way.Z))
+	local wish = way.Unit
+	if not passes then
+		local bars = if o.hurry then entrance.bars() else nil -- whoever is in a hurry stands at the bars while they rise
+		local left = if bars then ((bars - at) * Vector3.new(1, 0, 1)).Magnitude else 0
+		wish = if bars and left > 0.3 then (bars - at) * Vector3.new(1, 0, 1) / left * math.min(1, left / 2) else Vector3.zero
+	end
+	;(o.legs :: Legs.Legs):steer(wish, math.atan2(-way.X, -way.Z), nil, if o.hurry then paceOf(o) else nil)
+	return true
+end
+
+-- Through the gate and still far from everybody: it runs there, so that a fight begins with a fight and not with a walk. It
+-- is itself again as soon as somebody is near or has struck it. It looks and thinks meanwhile, only its legs do not listen.
+local function hurrying(self: Director, o: Opponent): boolean
+	local whole, fighter = o.hurry, o.fighter
+	if not whole then
+		return false
+	end
+	local target, away = nearest(self, fighter)
+	if not target or away < ARRIVED or fighter.character.structure.grid.count < whole or fighter.status.locomotion ~= "Normal" then
+		o.hurry = nil
+		return false
+	end
+	local way = (target.character.now.frame.Position - fighter.character.now.frame.Position) * Vector3.new(1, 0, 1)
+	;(o.legs :: Legs.Legs):steer(way.Unit, math.atan2(-way.X, -way.Z), away - ROOM, paceOf(o))
 	return true
 end
 
@@ -487,6 +520,9 @@ function Director.step(self: Director, dt: number)
 		end
 		brain:react(now)
 		local move, facing = brain:steer(dt)
+		if hurrying(self, o) then
+			continue
+		end
 		local target = brain.target
 		local away = if target then (target.character.now.frame.Position - fighter.character.now.frame.Position).Magnitude - ROOM else BLIND
 		legs:steer(move, math.atan2(-facing.X, -facing.Z), if self.options.within then away else nil)
