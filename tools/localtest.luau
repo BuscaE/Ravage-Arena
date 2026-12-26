@@ -484,6 +484,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 			local root, humanoid = model and model:FindFirstChild("HumanoidRootPart"), model and model:FindFirstChildOfClass("Humanoid")
 			if root then root.Position, humanoid.MoveDirection = root.CFrame.Position, wish or roblox.Vector3.zero end
 			for _, name in { "Mover", "CombatViewLevel", "CombatView" } do steps[name](dt) end
+			if root then root.Position = root.CFrame.Position end -- one and the same in the engine
 			steps.PreSimulation(dt)
 			if not root then return end
 			if humanoid.EvaluateStateMachine then

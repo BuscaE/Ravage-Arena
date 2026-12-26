@@ -195,12 +195,14 @@ the player looks (protocol 5), and the ride starts where the player is by then, 
 long as the clock says, so a ride's time never goes back, and the capsule goes back to the Humanoid only in a step that holds
 nothing of the ride any more: either mistake was worth a stud and more on a busy machine.
 
-**A player in somebody's hand** (`Grabs`, message `held` of protocol 6): the server alone says where the body is. The client
+**A player in somebody's hand** (`Grabs`, message `held`): the server alone says where the body is. The client
 draws its own body from the server's motion, like everybody else's, and puts its capsule there every frame (`Mover.hang`), so
 the camera goes along and a throw begins from the right place. `Follow` takes the capsule for where it is (`MovementGuard.trust`)
 as long as the body is held, thrown or falling: it comes a round trip later. A throw is a ride like a dash and ends the same
 way; whoever is more than 4 studs off then is put where the body is. A body whose capsule is gone falls all the same
-(`Follow.alone`).
+(`Follow.alone`). When it is let go of, the server says where that was and which way it looked (`held` without a hand, `from`,
+protocol 7), together with the fall: the way of a throw is told from the body's own facing, and in the hand that turns half
+round in a tenth of a second. A client that went by its own picture, one long frame old, threw the capsule 32 studs away.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client

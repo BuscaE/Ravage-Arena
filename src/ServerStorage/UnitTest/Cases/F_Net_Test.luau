@@ -46,7 +46,7 @@ return function(t)
 			{ type = "shove", stamp = 9, velocity = Vector3.new(0, 0, -20) },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 5, kind = "Roll", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.5, yaw = -0.5, from = action(4), fromT = 0.25 } },
 			{ type = "action", id = 7, time = 5, startTime = 4.5, action = { id = 6, kind = "Stagger", move = "Thrown", weapon = "", limb = "", pitch = 0, startup = 0, duration = 0.7, yaw = 1 } },
-			{ type = "held", id = 7, stamp = 12, by = 9, held = { by = 9, limb = "LeftArm", at = 77.5 } }, { type = "held", id = 7, stamp = 13, by = 9 },
+			{ type = "held", id = 7, stamp = 12, by = 9, held = { by = 9, limb = "LeftArm", at = 77.5 } }, { type = "held", id = 7, stamp = 13, by = 9, from = { pos = Vector3.new(1.5, 0, -2.25), yaw = -2.5, air = 4.75, t = 0.125 } },
 			impact(),
 			impact({ by = false, on = false, weapon = false, kind = "Quake", power = 0, point = Vector3.new(-9000.5, 1200, 0.25) }),
 			{ type = "vitals", stamp = 77, stamina = 40, rest = 0.7, meters = { Katana = 1, Hammer = 0.5, Longsword = 0 } },
@@ -83,6 +83,7 @@ return function(t)
 		local seized = Protocol.decode(Protocol.encode(messages()[14]))
 		expect.equal(seized.held.by, 9); expect.equal(seized.held.limb, "LeftArm"); expect.equal(seized.held.at, 77.5)
 		local freed = Protocol.decode(Protocol.encode(messages()[15])); expect.equal(freed.by, 9); expect.equal(freed.held, nil)
+		expect.equal(freed.from.pos, Vector3.new(1.5, 0, -2.25)); expect.equal(freed.from.yaw, -2.5); expect.equal(freed.from.air, 4.75); expect.equal(freed.from.t, 0.125)
 		expect.equal(spawn.grown.move, "Titan"); expect.equal(spawn.grown.startTime, 998.125)
 		return `an action is {buffer.len(Protocol.encode(messages()[5]))} B, one that blends out of another {buffer.len(Protocol.encode(messages()[12]))} B`
 	end)
