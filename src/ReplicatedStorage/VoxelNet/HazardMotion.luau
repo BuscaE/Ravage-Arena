@@ -85,6 +85,9 @@ local CURVES: { [string]: Curve } = {
 		go = function(u) return LEAN + (1 - LEAN) * u ^ 2.3 end, hits = 0.6,
 	},
 	FallingStone = { go = function(u) return u * u end, hits = 0.7 },
+	Ruin = { go = function(u) return u * u end, hits = 0.7 },
+	CrumblingGround = { warn = function(u, seconds) return (0.03 + 0.02 * math.sin(seconds * 40)) * u end, go = function(u) return math.max(0.05, u * u) end, hits = 1 },
+	Sweep = { go = function(u) return u end, back = away, hits = 0 }, -- a steady pace, so that the roll can be timed
 	SpikePit = { -- the bolts rattle, then the leaves drop
 		warn = function(u, seconds) return if u < 0.3 then 0 else 0.012 + 0.012 * math.sin(seconds * 50) end,
 		go = function(u) return math.max(0.024, u * u) end, back = away, hits = 0,
