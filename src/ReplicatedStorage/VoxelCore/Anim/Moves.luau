@@ -614,8 +614,8 @@ local function lunge(action: Action, accel: number, t: number, ended: number): n
 	if t <= from or stop <= from then
 		return 0
 	end
-	local rise = math.min(studs / (full - from) / accel, stop - from) -- seconds until it is up to speed
-	return (ramp(accel, t - from) - ramp(accel, t - from - rise) - ramp(accel, t - stop) + ramp(accel, t - stop - rise))
+	local rise = math.min(math.abs(studs) / (full - from) / accel, stop - from) -- seconds until it is up to speed
+	return math.sign(studs) * (ramp(accel, t - from) - ramp(accel, t - from - rise) - ramp(accel, t - stop) + ramp(accel, t - stop - rise))
 		* (1 - smooth((t - stop - rise) / 0.22))
 end
 
