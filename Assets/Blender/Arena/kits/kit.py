@@ -21,6 +21,7 @@ class Piece(Weapon):
         super().__init__(name)
         self.note, self.points = note, {}
         self.body = None  # (size, offset): the one plain box that stands for the whole piece; no other part is solid then
+        self.hidden = ()  # groups that are not to be seen at first: what comes out when it breaks
         self.moves = {}  # group -> {"by": studs it slides, "about", "axis", "turn": degrees it turns}, from rest to the end
 
     def put(self, kind, name, size, at, color, material="SmoothPlastic", rotation=None, solid=False, group=None, shadow=True):
@@ -51,7 +52,7 @@ class Piece(Weapon):
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "Source", self.name + ".blend"), compress=True)
         lines = []
         for ob in sorted(bpy.context.scene.collection.all_objects, key=lambda o: o["order"]):
-            more = (", solid = true" if ob.get("solid") else "") + (", shadow = false" if ob.get("dull") else "") + (f', group = "{ob["group"]}"' if ob.get("group") else "")
+            more = (", solid = true" if ob.get("solid") else "") + (", shadow = false" if ob.get("dull") else "") + (", hidden = true" if ob.get("group") in self.hidden else "") + (f', group = "{ob["group"]}"' if ob.get("group") else "")
             lines.append(export_weapon.part_line(ob, more))
         assert len(lines) <= BUDGET, f"{self.name}: {len(lines)} parts; the budget is {BUDGET}"
         points = "".join(f"\t\t{n} = {{ {', '.join(map(export_weapon.number, p))} }},\n" for n, p in self.points.items())

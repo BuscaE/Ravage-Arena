@@ -1,24 +1,17 @@
 """The Colosseum: warm stone held together by cold iron."""
-from .kit import Piece, axes, turn, v
+from .kit import FRONT, Piece, axes, turn, v
 
 STONE, PALE, DARK, SHADE = (190, 162, 124), (212, 186, 146), (142, 118, 92), (52, 44, 46)
 FACE = (170, 143, 110)  # the lower wall, behind the bodies: quieter than what lies above it
 BASALT, ASH, SOOT = (108, 101, 101), (148, 138, 130), (76, 70, 73)  # the pillars: darker than sand and wall, to be found at a glance
 IRON, EDGE = (66, 72, 88), (116, 124, 142)
 WOOD, SPLIT, ROPE = (104, 70, 46), (142, 102, 66), (158, 142, 112)
+DRUM, PLATE, NIGHT = (134, 126, 120), (86, 82, 86), (34, 29, 32)  # every second drum of a column; iron let into the ground; rooms behind doors
 CLOTH, FOLD, IVORY = (132, 30, 36), (96, 22, 30), (228, 214, 182)
 COAL, EMBER, FLAME = (40, 34, 36), (255, 190, 84), (255, 222, 138)  # golden: orange is the colour of wounds, and only theirs
 
 
-def wall():
-    p = Piece("Wall", "20 wide, 26 high. Its front face is z = 0; the buttress stands on its right end and hides the seam.")
-    p.box("Body", (20, 14, 6), (0, 0, 3), FACE, solid=True)
-    p.box("Plinth", (20, 2.6, 1), (0, 0, -0.3), DARK, solid=True)
-    p.box("Ledge", (20, 1.2, 7), (0, 14, 2.6), PALE, solid=True)
-    p.box("Band", (20, 0.7, 0.4), (0, 11.8, -0.1), IRON, "Metal")
-    # A few stones stand out of the face; enough to give it a scale, too few to flicker.
-    for k, (x, y, w, c) in enumerate(((-5.4, 8.6, 3.4, PALE), (3.6, 9.4, 2.6, DARK), (-1.2, 4.6, 3, DARK), (6.6, 5.4, 3.2, PALE))):
-        p.box(f"Stone{k + 1}", (w, 1.5, 0.3), (x, y, -0.05), c)
+def _upper(p):
     # Behind the ledge two arches in the shade, and a cornice. Two segments of a ring part behind their front faces, so what
     # is seen up there reaches over the seam: the right pier stands on it.
     p.box("Shade", (23, 9, 1), (0, 15.2, 5.5), SHADE)
@@ -34,6 +27,18 @@ def wall():
     p.box("ButtressFoot", (4.4, 2.8, 3.2), (10, 0, 0), DARK, solid=True)
     p.slope("ButtressTop", (3.4, 2.2, 2.4), (10, 14.4, 0), PALE)
     p.box("Clamp", (3.8, 1, 2.8), (10, 11.6, 0), IRON, "Metal")
+
+
+def wall():
+    p = Piece("Wall", "20 wide, 26 high. Its front face is z = 0; the buttress stands on its right end and hides the seam.")
+    p.box("Body", (20, 14, 6), (0, 0, 3), FACE, solid=True)
+    p.box("Plinth", (20, 2.6, 1), (0, 0, -0.3), DARK, solid=True)
+    p.box("Ledge", (20, 1.2, 7), (0, 14, 2.6), PALE, solid=True)
+    p.box("Band", (20, 0.7, 0.4), (0, 11.8, -0.1), IRON, "Metal")
+    # A few stones stand out of the face; enough to give it a scale, too few to flicker.
+    for k, (x, y, w, c) in enumerate(((-5.4, 8.6, 3.4, PALE), (3.6, 9.4, 2.6, DARK), (-1.2, 4.6, 3, DARK), (6.6, 5.4, 3.2, PALE))):
+        p.box(f"Stone{k + 1}", (w, 1.5, 0.3), (x, y, -0.05), c)
+    _upper(p)
     p.finish()
 
 
@@ -148,4 +153,225 @@ def banner():
     p.finish()
 
 
-PIECES = (wall, gate, pillar, barricade, brazier, banner)
+# What the further layouts are made of ---------------------------------------------------------------------------
+
+def side_door():
+    p = Piece("SideDoor", "A wall with a door 6 wide, 9 high, for men only. The wings LeafA and LeafB swing inwards.")
+    for side, x in (("Left", -6.5), ("Right", 6.5)):
+        p.box("Body" + side, (7, 14, 6), (x, 0, 3), FACE, solid=True)
+        p.box("Plinth" + side, (6.6, 2.6, 1), (x * 1.03, 0, -0.3), DARK, solid=True)
+        p.box("Jamb" + side, (1.3, 9.2, 1.9), (x * 0.56, 0, -0.1), PALE)
+    p.box("BodyTop", (6, 5, 6), (0, 9, 3), FACE, solid=True)
+    p.box("Ledge", (20, 1.2, 7), (0, 14, 2.6), PALE, solid=True)
+    p.box("Lintel", (9.4, 1.5, 2.2), (0, 9.2, -0.1), DARK)
+    p.box("Band", (20, 0.7, 0.4), (0, 11.8, -0.1), IRON, "Metal")
+    for leaf, side in (("LeafA", -1), ("LeafB", 1)):
+        p.box(leaf + "Wood", (2.95, 8.9, 0.5), (side * 1.5, 0.1, 1.4), WOOD, "Wood", group=leaf)
+        for k, y in enumerate((1.6, 6.4)):
+            p.box(f"{leaf}Iron{k + 1}", (2.95, 0.7, 0.7), (side * 1.5, y, 1.4), IRON, "Metal", group=leaf)
+        p.moves[leaf] = {"about": (side * 3, 0, 1.4), "axis": (0, 1, 0), "turn": side * 88}
+    _upper(p)
+    p.finish()
+
+
+def cell():
+    p = Piece("Cell", "The room behind a SideDoor: 8 wide, 10 high, 12 deep behind the wall. Three men wait in it.")
+    for side in (-1, 1):
+        p.box("Side" + ("Left" if side < 0 else "Right"), (1, 10, 12), (side * 4.5, 0, 12), NIGHT, solid=True)
+    p.box("Back", (10, 10, 1), (0, 0, 18.5), NIGHT, solid=True)
+    p.box("Roof", (10, 1, 13), (0, 10, 12.5), NIGHT)
+    p.box("Ground", (8, 0.2, 18), (0, -0.16, 9), NIGHT, shadow=False)
+    p.finish()
+
+
+def _drum(p, name, d, h, y, color, **kw):
+    return p.post(name, (d, h), (0, y, 0), color, "Slate" if color == DRUM else "SmoothPlastic", **kw)
+
+
+def falling_pillar():
+    p = Piece("FallingPillar", "A column 16 high that can be brought down. Falls turns about the front edge of the foot; Cracks show after the first "
+                               "heavy blow; Rubble lies where it came down, low enough to walk over.")
+    p.box("Plinth", (5.4, 1.2, 5.4), (0, 0, 0), SOOT)
+    p.post("Stub", (4.3, 0.5), (0, 1.2, 0), DRUM)
+    kw = dict(group="Falls")
+    p.post("Base", (5, 0.8), (0, 1.2, 0), ASH, **kw)
+    for k, (h, y) in enumerate(((4.2, 2), (4.2, 6.2), (3.8, 10.4))):
+        p.post(f"Drum{k + 1}", (4.4 - 0.12 * k, h), (0, y, 0), (ASH, DRUM, ASH)[k], **kw)
+    for k, y in enumerate((6.1, 10.3)):
+        p.post(f"Joint{k + 1}", (4.52, 0.2), (0, y, 0), SHADE, **kw)
+    p.post("Neck", (4.9, 0.5), (0, 14.2, 0), IRON, "Metal", **kw)
+    p.box("Capital", (5.2, 1.5, 5.2), (0, 14.7, 0), ASH, **kw)
+    for k in range(4):  # two on every side, because it may be struck from any
+        around = turn("Y", 90 * k)
+        for m, (x, y, h, tilt) in enumerate(((-0.35, 3.6, 2.4, 24), (0.3, 5.3, 1.8, -34))):
+            p.box(f"Crack{2 * k + m + 1}", (0.26, h, 0.3), tuple(around @ v(x, y, -2.14)), SHADE, rotation=around @ turn("Z", tilt), group="Cracks")
+    for k, (x, z, yaw, long) in enumerate(((0.2, -5, 4, 3.5), (-0.3, -9, -7, 3.6), (0.4, -13, 9, 3.4))):
+        p.cylinder(f"Lying{k + 1}", long, 4.5, (x, -1.1, z), (ASH, DRUM, ASH)[k], "SmoothPlastic", turn("Y", yaw) @ FRONT)["group"] = "Rubble"
+    p.box("LyingCapital", (5, 1.5, 3), (0.2, 0.4, -17), ASH, rotation=turn("Y", -12) @ turn("X", 7), group="Rubble")
+    for k, (x, z, s, a) in enumerate(((-2.2, -7, 1.1, 20), (2.3, -11, 1.3, 50), (-1.9, -15, 1, 70))):
+        p.box(f"Chip{k + 1}", (s, 0.9, s * 1.4), (x, 0.3, z), DRUM, rotation=turn("Y", a) @ turn("Z", 12), group="Rubble")
+    p.hidden = ("Cracks", "Rubble")
+    p.body = ((5, 16.2, 5), (0, 8.1, 0))
+    p.moves["Falls"] = {"about": (0, 0, -2.7), "axis": (1, 0, 0), "turn": -90}
+    p.finish()
+
+
+def falling_stone():
+    p = Piece("FallingStone", "Scars where stones have come down before. Stone waits 45 above and comes down; Shards lie there afterwards.")
+    p.box("Scar1", (4.6, 0.2, 3.4), (0.2, -0.13, 0.1), DARK, rotation=None, shadow=False)
+    p.box("Scar2", (3, 0.2, 4.8), (-0.3, -0.12, 0.3), DARK, shadow=False)
+    kw = dict(group="Stone")
+    p.box("Block", (4.4, 3.8, 4), (0, 47.2, 0), FACE, rotation=turn("Y", 20) @ turn("X", 24), **kw)
+    p.box("Course", (4.5, 0.9, 4.1), (0, 47.6, 0), PALE, rotation=turn("Y", 20) @ turn("X", 24), **kw)
+    p.box("Corner", (3, 3.2, 4.8), (0.3, 47, 0.2), STONE, rotation=turn("Y", -28) @ turn("Z", 31), **kw)
+    for k, (x, z, w, h, a) in enumerate(((-1.6, -1.2, 2.2, 1.2, 15), (1.5, -1.5, 1.8, 1, 62), (1.7, 1.4, 2.3, 1.2, -25), (-1.4, 1.7, 1.7, 0.9, 40), (0, 0.1, 2, 1.1, 80))):
+        p.slope(f"Shard{k + 1}", (w, h, w * 1.2), (x, h / 2 - 0.1, z), (FACE, STONE, PALE)[k % 3], rotation=turn("Y", a), group="Shards")
+    p.hidden = ("Stone", "Shards")
+    p.moves["Stone"] = {"by": (0, -45, 0)}
+    p.finish()
+
+
+def spikes():
+    p = Piece("Spikes", "An iron plate 8 x 8 in the ground; sixteen spikes 2.6 high come up through it.")
+    p.box("Plate", (8, 0.2, 8), (0, -0.14, 0), PLATE, "Metal", shadow=False)
+    for i in range(4):
+        for j in range(4):
+            p.slope(f"Spike{4 * i + j + 1}", (0.7, 2.6, 0.7), (2 * i - 3, -1.4, 2 * j - 3), EDGE, "Metal",
+                    rotation=turn("Y", 90 * ((i + j) % 4)), group="Spikes")
+    p.moves["Spikes"] = {"by": (0, 2.7, 0)}
+    p.finish()
+
+
+def ring_gate():
+    p = Piece("RingGate", "A grille 16 wide, 8 high that comes up out of a slot and parts the ring.")
+    p.box("Slot", (17, 0.2, 2.2), (0, -0.14, 0), PLATE, "Metal", shadow=False)
+    p.box("Gap", (16, 0.2, 0.9), (0, -0.12, 0), NIGHT, shadow=False)
+    kw = dict(group="Grille")
+    for k in range(6):
+        x = 3 * k - 7.5
+        p.box(f"Bar{k + 1}", (0.7, 7.1, 0.7), (x, -8.1, 0), IRON, "Metal", **kw)
+        p.slope(f"Tip{k + 1}", (0.7, 0.9, 0.7), (x, -0.55, 0), EDGE, "Metal", rotation=turn("Y", 90 * (k % 2)), **kw)
+    for k, y in enumerate((-6.9, -4.2, -1.9)):
+        p.box(f"Rail{k + 1}", (16, 0.6, 0.5), (0, y, 0), EDGE, "Metal", **kw)
+    p.moves["Grille"] = {"by": (0, 8.1, 0)}
+    p.finish()
+
+
+def spike_pit():
+    p = Piece("SpikePit", "A pit 12 x 9 and 7 deep under two trapdoors. The ground has to leave it open; shut, the doors are the ground.")
+    for name, size, at in (("Front", (13, 7, 0.5), (0, -7.05, -4.7)), ("Rear", (13, 7, 0.5), (0, -7.05, 4.7)),
+                           ("Left", (0.5, 7, 9), (-6.2, -7.05, 0)), ("Right", (0.5, 7, 9), (6.2, -7.05, 0))):
+        p.box("Lining" + name, size, at, SHADE)
+    p.box("Bottom", (12, 0.3, 9), (0, -7.2, 0), NIGHT)
+    for name, size, at in (("Front", (13.6, 0.2, 0.9), (0, -0.12, -4.9)), ("Rear", (13.6, 0.2, 0.9), (0, -0.12, 4.9)),
+                           ("Left", (0.9, 0.2, 9), (-6.4, -0.12, 0)), ("Right", (0.9, 0.2, 9), (6.4, -0.12, 0))):
+        p.box("Rim" + name, size, at, IRON, "Metal", shadow=False)
+    for k in range(12):
+        p.slope(f"Spike{k + 1}", (0.8, 3.4, 0.8), (3 * (k % 4) - 4.5, -5.3, 3 * (k // 4) - 3), EDGE, "Metal", rotation=turn("Y", 90 * (k % 4)))
+    for leaf, side in (("LeafA", -1), ("LeafB", 1)):
+        p.box(leaf + "Wood", (11.9, 0.45, 4.45), (0, -0.45, side * 2.24), WOOD, "Wood", group=leaf)
+        for k, x in enumerate((-3.6, 3.6)):
+            p.box(f"{leaf}Iron{k + 1}", (0.8, 0.2, 4.45), (x, -0.15, side * 2.24), PLATE, "Metal", group=leaf)
+        p.moves[leaf] = {"about": (0, -0.2, side * 4.48), "axis": (1, 0, 0), "turn": -side * 86}
+    p.finish()
+
+
+def stump():
+    p = Piece("Stump", "What stands of a broken column, 6 high.")
+    p.box("Plinth", (5.4, 1.2, 5.4), (0, 0, 0), SOOT)
+    p.post("Drum1", (4.4, 3), (0, 1.2, 0), DRUM)
+    p.post("Joint", (4.52, 0.2), (0, 4.1, 0), SHADE)
+    p.post("Drum2", (4.3, 1), (0, 4.2, 0), ASH)
+    p.slope("Break1", (3, 1.2, 2.9), (-0.1, 5.75, 0.1), ASH, rotation=turn("Y", 25))
+    p.slope("Break2", (1.7, 0.7, 1.7), (0.5, 5.5, -0.8), DRUM, rotation=turn("Y", 150))
+    p.box("Fallen", (1.6, 1, 1.3), (2.9, 0.4, -2.6), ASH, rotation=turn("Y", 30) @ turn("X", 14))
+    p.body = ((4.6, 6.2, 4.6), (0, 3.1, 0))
+    p.finish()
+
+
+def lying_column():
+    p = Piece("LyingColumn", "A column that fell long ago, 15 long, sunk into the sand; 3.8 high: one looks over it and has to walk round it.")
+    for k, (x, long, d, yaw, z) in enumerate(((-4.7, 5.2, 4.3, 0, 0), (0.6, 5, 4.2, 2, 0.05), (5.4, 3.6, 4.2, -7, -0.15))):
+        p.cylinder(f"Drum{k + 1}", long, d, (x, 1.65, z), (ASH, DRUM, ASH)[k], "SmoothPlastic", turn("Y", yaw))
+    for k, x in enumerate((-2.05, 3.35)):
+        p.cylinder(f"Joint{k + 1}", 0.3, 3.9, (x, 1.62, 0), SHADE, "SmoothPlastic")
+    p.box("Capital", (1.4, 4.9, 4.9), (-7.9, 1.5, 0), ASH, rotation=turn("X", 12))
+    p.box("Chip1", (1.7, 1.1, 1.4), (6.2, 0.35, -2.6), DRUM, rotation=turn("Y", 35) @ turn("X", 12))
+    p.box("Chip2", (1.2, 0.8, 1), (2.2, 0.3, 2.6), ASH, rotation=turn("Y", 65))
+    p.body = ((15.8, 3.8, 4.1), (-0.7, 1.9, 0))
+    p.finish()
+
+
+def low_wall():
+    p = Piece("LowWall", "A stone barrier 12 long, 4.2 high, 1.9 thick.")
+    p.box("Foot", (12.2, 1, 2.5), (0, 0, 0), SOOT)
+    p.box("Course1", (12, 1.6, 1.8), (0, 1, 0), BASALT)
+    p.box("Course2", (11.6, 1, 1.7), (-0.1, 2.6, 0), DRUM)
+    for k, (x, w, h, c) in enumerate(((-4.2, 3.2, 0.7, ASH), (-0.6, 3.6, 0.6, BASALT), (3.2, 3.4, 0.7, ASH))):
+        p.box(f"Cap{k + 1}", (w, h, 2.1), (x, 3.6, 0), c)
+    p.slope("Broken", (1.9, 1.2, 1.2), (5.4, 4, 0), DRUM, rotation=turn("Y", 90))
+    for k, x in enumerate((-2.4, 2.4)):
+        p.box(f"Clamp{k + 1}", (0.7, 1.9, 2.1), (x, 1.3, 0), IRON, "Metal")
+    p.body = ((12, 4.2, 2), (0, 2.1, 0))
+    p.finish()
+
+
+def execution_post():
+    p = Piece("ExecutionPost", "A post 8 high with shackles and what is left of a red cloth.")
+    p.box("Stone", (3.4, 0.7, 3.4), (0, 0, 0), SOOT)
+    p.box("Post", (1.2, 7.6, 1.2), (0, 0.6, 0), WOOD, "Wood")
+    p.box("Head", (1.5, 0.8, 1.5), (0, 7.8, 0), IRON, "Metal")
+    p.box("Beam", (4.6, 0.8, 0.8), (0, 6.3, 0), SPLIT, "Wood")
+    for k, x in enumerate((-1.9, 1.9)):
+        p.box(f"Chain{k + 1}", (0.18, 1.7, 0.18), (x, 4.6, -0.1), EDGE, "Metal", rotation=None)
+        p.box(f"Shackle{k + 1}", (0.75, 0.5, 0.55), (x, 4.2, -0.1), IRON, "Metal")
+    p.box("Cloth", (1.3, 1.6, 1.3), (0, 2.5, 0), CLOTH, "Fabric")
+    p.body = ((1.6, 8.4, 1.6), (0, 4.2, 0))
+    p.finish()
+
+
+def rubble():
+    p = Piece("Rubble", "A heap of broken stone, 7 wide, 3 high: too high to step on, low enough to look over.")
+    for k, (x, y, z, size, yaw, tilt, c) in enumerate(((-1.6, 0.9, 0.3, (3.4, 2.2, 3), 18, 10, BASALT), (1.5, 0.8, -0.6, (3, 2, 3.2), -32, -12, DRUM),
+                                                       (0.2, 2, 0.4, (2.8, 1.6, 2.4), 55, 14, ASH), (-2.6, 0.4, -1.8, (1.6, 1.2, 1.4), 40, 0, SOOT))):
+        p.box(f"Block{k + 1}", size, (x, y, z), c, rotation=turn("Y", yaw) @ turn("Z", tilt))
+    p.slope("Slope1", (3, 1.6, 2.4), (0.3, 0.7, -2.2), SOOT, rotation=turn("Y", 8))
+    p.slope("Slope2", (2.6, 1.8, 2), (2.7, 0.8, 1.6), BASALT, rotation=turn("Y", 215))
+    p.body = ((6.4, 2.8, 4.8), (0, 1.4, 0))
+    p.finish()
+
+
+def collapse():
+    p = Piece("Collapse", "The front of a gate that has come down: fills the opening, 18 wide, 13 high. Nobody comes through any more.")
+    for k, (x, y, z, size, yaw, tilt, c) in enumerate((
+            (-5, 2.6, -2, (7, 6, 6), 8, 8, DARK), (4.6, 2.4, -2.4, (7.4, 5.6, 6), -12, -7, FACE), (0, 5, -1, (8, 5, 5), 20, 12, STONE),
+            (-4.4, 8, 0, (6, 4.4, 5), -14, -16, FACE), (4.6, 7.6, 0, (6.4, 4.6, 5), 16, 14, STONE), (0.4, 10.6, 0.6, (7, 4, 4.4), -6, 7, STONE),
+            (-7.6, 1.2, -6, (3.4, 2.8, 3), 34, 9, BASALT), (1.4, 1.2, -6.4, (3.6, 2.6, 3.2), 60, -10, SOOT))):
+        p.box(f"Block{k + 1}", size, (x, y, z), c, rotation=turn("Y", yaw) @ turn("Z", tilt))
+    p.box("Lintel", (2.6, 15, 3), (-1.6, 6.2, -4.4), PALE, rotation=turn("Z", 58) @ turn("Y", 10))
+    p.box("Iron", (0.7, 12, 0.7), (4.6, 6, -4.6), IRON, "Metal", rotation=turn("Z", -28) @ turn("X", 14))
+    for k, (x, z, w, h, a) in enumerate(((5.8, -6, 4, 2.6, 25), (-3.6, -7, 4.4, 2, -12), (8, -3.4, 3, 3.4, 70))):
+        p.slope(f"Slope{k + 1}", (w, h, w * 0.8), (x, h / 2 - 0.1, z), (DARK, STONE, FACE)[k], rotation=turn("Y", a))
+    p.body = ((17, 12, 9), (0, 6, -2.4))
+    p.finish()
+
+
+def dais():
+    p = Piece("Dais", "The stone edge of a platform 20 x 14, 5 high, with its ramp 16 long towards +X. Looks only: the ground has the slabs.")
+    for side, z in (("Front", -7.1), ("Rear", 7.1)):
+        p.box("Cornice" + side, (20.8, 0.8, 0.5), (0, 4.25, z), ASH)
+        p.box("Foot" + side, (20.6, 1, 0.4), (0, 0, z), SOOT)
+    p.box("CorniceEnd", (0.5, 0.8, 14.6), (-10.15, 4.25, 0), ASH)
+    p.box("FootEnd", (0.4, 1, 14.4), (-10.1, 0, 0), SOOT)
+    for k, z in enumerate((-6, 6)):  # beside the ramp, which is 10 wide
+        p.box(f"CorniceRamp{k + 1}", (0.5, 0.8, 2.4), (10.15, 4.25, z), ASH)
+    slope = turn("Z", -17.354)
+    for k, z in enumerate((-5.2, 5.2)):
+        p.box(f"Kerb{k + 1}", (16.9, 0.9, 0.5), (18, 2.35, z), ASH, rotation=slope)
+    for k, (x, y, w, z) in enumerate(((-5, 2.4, 3.4, -7), (3.6, 1.6, 2.8, -7), (5, 2.6, 3, 7), (-3, 1.7, 3.2, 7))):
+        p.box(f"Stone{k + 1}", (w, 1.3, 0.35), (x, y, z), DRUM)
+    p.finish()
+
+
+PIECES = (wall, gate, pillar, barricade, brazier, banner, side_door, cell, falling_pillar, falling_stone, spikes, ring_gate, spike_pit, stump,
+          lying_column, low_wall, execution_post, rubble, collapse, dais)
