@@ -3,7 +3,9 @@
 return {
 	name = "Drum",
 	points = {
+		Leak = { 0, 3.7, 0 },
 	},
+	body = { size = { 2.8, 3.7, 2.8 }, offset = { 0, 1.85, 0 } },
 	parts = {
 		{ name = "Barrel", shape = "Cylinder", size = { 3.6, 2.6, 2.6 }, cf = { 0, 1.8, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 74, 74, 82 }, material = "Metal", group = "Drum" },
 		{ name = "Hoop1", shape = "Cylinder", size = { 0.4, 2.8, 2.8 }, cf = { 0, 0.9, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 255, 236, 40 }, material = "SmoothPlastic", group = "Drum" },

@@ -3,6 +3,7 @@
 return {
 	name = "FireVent",
 	points = {
+		Mouth = { 0, 0.1, 0 },
 	},
 	parts = {
 		{ name = "Frame", shape = "Block", size = { 6, 0.2, 6 }, cf = { 0, -0.04, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 74, 74, 82 }, material = "Metal", shadow = false },

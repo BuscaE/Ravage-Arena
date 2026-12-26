@@ -18,6 +18,8 @@ return {
 		{ name = "RoomBack", shape = "Block", size = { 30, 18, 1 }, cf = { 0, 15, 18, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
 		{ name = "RoomFloor", shape = "Block", size = { 30, 1, 14 }, cf = { 0, 6.5, 11, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "SmoothPlastic" },
 		{ name = "RoomRoof", shape = "Block", size = { 30, 1, 14 }, cf = { 0, 23.5, 11, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
+		{ name = "RoomSide", shape = "Block", size = { 1, 18, 14 }, cf = { -14.4, 15, 11, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
+		{ name = "RoomSide", shape = "Block", size = { 1, 18, 14 }, cf = { 14.4, 15, 11, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 30, 31, 35 }, material = "SmoothPlastic" },
 		{ name = "Wheel", shape = "Cylinder", size = { 1.6, 12, 12 }, cf = { -4.5, 14, 11, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 62, 84, 82 }, material = "Metal", group = "Wheel" },
 		{ name = "Hub", shape = "Cylinder", size = { 2.2, 3, 3 }, cf = { -4.5, 14, 11, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 118, 130 }, material = "Metal", group = "Wheel" },
 		{ name = "Spoke1", shape = "Block", size = { 0.9, 11.4, 1.9 }, cf = { -4.5, 14, 11, 0.93969, -0.34202, 0, 0.34202, 0.93969, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal", group = "Wheel" },
