@@ -100,6 +100,39 @@ function Look.selection(): Frame
 	return selection :: Frame
 end
 
+-- A ground plan (MenuModel.plan) in the middle of a frame that has a size in points. Returns its lines, in their order.
+function Look.plan(frame: Frame, shapes: { any }): { Frame }
+	for _, child in frame:GetChildren() do
+		child:Destroy()
+	end
+	local size = math.min(frame.Size.X.Offset, frame.Size.Y.Offset)
+	local out: { Frame } = {}
+	for i, s in shapes do
+		local f = Look.box(frame, `Shape{i}`, UDim2.new(0.5, (s.x - 0.5) * size, 0.5, (s.y - 0.5) * size), UDim2.fromOffset(s.w * size, s.h * size), Look.BONE, if s.line then 1 else 0.25)
+		f.AnchorPoint, f.Rotation = Vector2.one / 2, s.turn or 0
+		if s.line then
+			Look.edge(f, Look.BONE, 1.5).Transparency = 0.25
+		end
+		if s.round then
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(s.round, 0)
+			corner.Parent = f
+		end
+		out[i] = f
+	end
+	return out
+end
+
+-- A figure in one colour, standing with its feet at `at`. scale: 1 is 90 points high; wide: how much broader than a man.
+function Look.shadow(parent: Instance, name: string, at: UDim2, scale: number, wide: number, color: Color3, transparency: number): Frame
+	local frame = Look.box(parent, name, at, UDim2.fromOffset(64 * scale * wide, 90 * scale))
+	frame.AnchorPoint = Vector2.new(0.5, 1)
+	for part, r in Look.FIGURE do
+		Look.box(frame, part, UDim2.fromScale(r[1] / 64, r[2] / 90), UDim2.fromScale(r[3] / 64, r[4] / 90), color, transparency)
+	end
+	return frame
+end
+
 function Look.scaler(frame: Instance): UIScale
 	local s = Instance.new("UIScale")
 	s.Parent = frame

@@ -82,42 +82,81 @@ return function(t)
 		expect.equal(HudModel.after({ "Longsword" }, "Longsword"), nil); expect.equal(HudModel.after({ nil, "Katana" }, nil), 2); expect.equal(HudModel.after({}, nil), nil)
 	end)
 
-	t.test("hud: the course of the game in words: who comes, the fight, its end, and what a fallen player waits for", function()
+	local Sessions = require(game:GetService("ServerStorage").UnitTest.Sessions)
+	local NOW = Sessions.NOW
+
+	t.test("hud: a run in words: who comes and when, the fight, its end, and what a fallen player waits for", function()
 		local model = HudModel.new()
-		local function course(phase, extra)
-			local a = { Phase = phase, Title = "The Pit", Wave = 1, Waves = 6, Left = 2, Kinds = "Gladiator,Raider,Raider", Until = 0, Return = 20, Boss = false }
-			for k, v in extra or {} do a[k] = v end
-			return HudModel.course(a)
+		local function run(phase, extra, n)
+			local c = { phase = phase, title = "The Pit", wave = 1, left = 2, kinds = { "Gladiator", "Raider", "Raider*", "Raider" } }
+			for k, v in extra or {} do c[k] = v end
+			return Sessions.endless(n or 1, { course = c })
 		end
-		expect.equal(HudModel.course({}), nil, "a server without encounters"); expect.equal(course("Empty"), nil)
-		local word, count = model:word(course("Breath", { Until = 108 }), true, 100)
-		expect.equal(word.strength, 0, "it comes up"); expect.equal(count, nil)
-		word = model:word(course("Breath", { Until = 108 }), true, 101.5)
-		expect.equal(word.title, "THE PIT"); expect.equal(word.below, "Gladiator, Raider x2 in 7"); expect.equal(word.strength, 1)
-		expect.equal(model:word(course("Breath", { Wave = 3 }), true, 102).title, "WAVE 3 OF 6")
-		expect.equal(model:word(course("Breath", { Boss = true, Kinds = "Ravager,Gladiator" }), true, 102).title, "THE RAVAGER")
-		word, count = model:word(course("Fight"), true, 108); expect.equal(count, "WAVE 1 / 6   2 LEFT")
-		word = model:word(course("Fight"), true, 109); expect.equal(word.title, "FIGHT")
-		expect.equal(model:word(course("Fight"), true, 111), nil, "it goes again")
-		-- fallen: first the own end, then how long it lasts
-		expect.equal(model:word(course("Fight"), false, 120), nil); expect.equal(model:word(course("Fight"), false, 122), nil)
-		word, count = model:word(course("Fight"), false, 125)
-		expect.equal(word.title, "FALLEN"); expect.equal(word.below, "Back in 15, or with the next wave"); expect.truthy(count)
-		expect.equal(model:word(course("Fight"), true, 141), nil, "back")
-		expect.equal(model:word(course("Won"), true, 150).title, "WAVE CLEARED")
-		expect.equal(model:word(course("Won", { Boss = true, Kinds = "Brute" }), true, 151).title, "BRUTE HAS FALLEN")
-		word = model:word(course("Lost"), false, 160); expect.equal(word.title, "DEFEATED"); expect.equal(word.grave, true)
+		expect.equal(model:word(nil, 1, true, NOW), nil, "a server without a session"); expect.equal(model:word(Sessions.hall(1), 1, true, NOW), nil)
+		local word = model:word(run("Breath", { ends = NOW + 8 }), 1, true, NOW)
+		expect.equal(word, nil, "it comes up")
+		word = model:word(run("Breath", { ends = NOW + 8 }), 1, true, NOW + 1.5)
+		expect.equal(word.title, "THE PIT"); expect.equal(word.below, "Gladiator, Raider x2, Elite Raider in 7"); expect.equal(word.strength, 1)
+		expect.equal(model:word(run("Breath", { wave = 3 }), 1, true, NOW + 2).title, "WAVE 3", "there is no last one")
+		expect.equal(model:word(run("Breath", { boss = true, kinds = { "Ravager", "Gladiator" } }), 1, true, NOW + 2).title, "THE RAVAGER")
+		model:word(run("Fight"), 1, true, NOW + 8)
+		expect.equal(model:word(run("Fight"), 1, true, NOW + 9).title, "FIGHT"); expect.equal(model:word(run("Fight"), 1, true, NOW + 11), nil, "it goes again")
+		-- fallen: first the own end, then that and when they are back, then the watching says so
+		expect.equal(model:word(run("Fight", nil, 2), 1, false, NOW + 20), nil)
+		word = model:word(run("Fight", nil, 2), 1, false, NOW + 21); expect.equal(word.title, "FALLEN"); expect.equal(word.below, "Back with the next wave"); expect.equal(word.grave, true)
+		expect.equal(model:word(run("Fight", nil, 2), 1, false, NOW + 24), nil)
+		expect.equal(HudModel.watch(run("Fight", nil, 2), 1, 2, nil, true, 4).below, "Back with the next wave")
+		expect.equal(HudModel.watch(run("Fight", nil, 2), 1, 2, nil, true, 4).title, Sessions.person(2).name)
+		expect.equal(HudModel.watch(run("Fight", nil, 2), 1, 9, "Raider", true, 4).title, "Raider", "somebody no player plays")
+		expect.equal(model:word(run("Fight"), 1, true, NOW + 41), nil, "back")
+		model:word(run("Won"), 1, true, NOW + 50); expect.equal(model:word(run("Won"), 1, true, NOW + 51).title, "WAVE CLEARED")
+		expect.equal(model:word(run("Won", { boss = true, kinds = { "Brute" } }), 1, true, NOW + 51).title, "BRUTE HAS FALLEN")
+		model:word(run("Lost"), 1, false, NOW + 60)
+		word = model:word(run("Lost", { wave = 7 }), 1, false, NOW + 61); expect.equal(word.title, "DEFEATED"); expect.equal(word.grave, true); expect.equal(word.below, "Wave 7", "and nothing begins again")
+		expect.equal(model:word(run("Move"), 1, true, NOW + 70), nil, "the curtain says that")
 	end)
 
-	t.test("hud: a fallen player watches the others, players first, and can go through them", function()
+	t.test("hud: the line at the top: waves without end, the clock of a match, the rounds of a duel", function()
+		local function header(state) return HudModel.header(state, NOW) end
+		expect.equal(header(nil), nil); expect.equal(header(Sessions.hall(2)), nil); expect.equal(header(Sessions.gather("Duel", 2)), nil)
+		expect.equal(header(Sessions.endless(1)).line, "WAVE 7   5 LEFT")
+		expect.equal(header(Sessions.endless(3, { each = { [2] = { alive = false } } })).line, "WAVE 7   5 LEFT   2 OF 3 STAND")
+		expect.equal(header(Sessions.endless(1)).below, "Hard, The Colosseum: The Old Ring")
+		expect.equal(header(Sessions.endless(1, { course = { phase = "Breath" } })).line, "WAVE 7"); expect.equal(header(Sessions.endless(1, { course = { phase = "Move" } })), nil)
+		local free = header(Sessions.free(4)); expect.equal(free.line, "3:07"); expect.equal(free.hurry, false); expect.equal(free.sides, nil)
+		expect.equal(header(Sessions.free(4, { phase = "Overtime" })).line, "OVERTIME"); expect.equal(header(Sessions.free(4, { phase = "Overtime" })).hurry, true)
+		local duel = header(Sessions.duel()); expect.equal(#duel.sides, 2); expect.equal(duel.sides[1].won, 1); expect.equal(duel.goal, 2); expect.equal(duel.line, "1:11")
+	end)
+
+	t.test("hud: the list: the others of a run, and in a free for all the best and always oneself", function()
+		local rows = HudModel.rows(Sessions.endless(4, { each = { [3] = { alive = false }, [4] = { role = "Next", fighter = 0 } } }), 1)
+		expect.equal(#rows, 3); expect.equal(rows[1].id, 2, "not oneself"); expect.equal(rows[2].note, "Fallen"); expect.equal(rows[3].note, "Next wave")
+		expect.equal(#HudModel.rows(Sessions.duel(), 1), 0); expect.equal(#HudModel.rows(Sessions.hall(4), 1), 0); expect.equal(#HudModel.rows(nil, 1), 0)
+		for n = 2, 8 do
+			for mine = 0, 9 do
+				local list = HudModel.rows(Sessions.free(n, { me = { role = "In", kills = mine } }), 1)
+				expect.equal(#list, math.min(n, HudModel.ROWS), `{n} players`)
+				local own, last = 0, math.huge
+				for _, row in list do
+					own += if row.own then 1 else 0
+					expect.truthy(tonumber(row.note) <= last, "best first"); last = tonumber(row.note)
+				end
+				expect.equal(own, 1, `{n} players, {mine} kills: oneself is there once`); expect.equal(list[1].first, true)
+			end
+		end
+	end)
+
+	t.test("hud: who has no body watches the players who stand, and an opponent only when there is none", function()
 		local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 		local function f(name, alive) return { alive = alive ~= false, kit = { name = name } } end
-		local all = { [2] = f("Raider"), [3] = f("Player"), [5] = f("Player"), [7] = f("Player", false), [9] = f("Player") }
-		expect.equal(Spectate.choose(all, 9, nil, 0), 3)
-		expect.equal(Spectate.choose(all, 9, 5, 0), 5, "stays"); expect.equal(Spectate.choose(all, 9, 3, 1), 5); expect.equal(Spectate.choose(all, 9, 5, 1), 2); expect.equal(Spectate.choose(all, 9, 2, 1), 3)
-		expect.equal(Spectate.choose(all, 9, 3, -1), 2)
-		all[5].alive = false; expect.equal(Spectate.choose(all, 9, 5, 0), 3, "that one fell too")
-		expect.equal(Spectate.choose({ [9] = f("Player") }, 9, nil, 0), nil)
+		local all = { [2] = f("Raider"), [3] = f("Player"), [4] = f("Brute"), [5] = f("Player"), [7] = f("Player", false), [9] = f("Player") }
+		local function choose(...) return (Spectate.choose(all, ...)) end
+		expect.equal(choose(9, nil, 0), 3); expect.equal(select(2, Spectate.choose(all, 9, nil, 0)), 2, "two to choose from")
+		expect.equal(choose(9, 5, 0), 5, "stays"); expect.equal(choose(9, 3, 1), 5); expect.equal(choose(9, 5, 1), 3); expect.equal(choose(9, 3, -1), 5)
+		all[5].alive = false; expect.equal(choose(9, 5, 0), 3, "that one fell too")
+		all[3].alive = false; expect.equal(choose(9, 3, 0), 2); expect.equal(choose(9, 2, 1), 4)
+		expect.equal(choose(0, nil, 0), 9, "somebody who never had a body")
+		expect.equal((Spectate.choose({ [9] = f("Player") }, 9, nil, 0)), nil)
 	end)
 
 	t.test("hud: a mark stands over a gate in view, and at the edge on the shorter way round to any other", function()

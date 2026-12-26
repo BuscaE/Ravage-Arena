@@ -58,6 +58,7 @@ local services: { [string]: any } = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
+	StarterGui = { SetCoreGuiEnabled = function() end },
 	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
