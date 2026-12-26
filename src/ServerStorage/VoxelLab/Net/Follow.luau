@@ -34,8 +34,9 @@ type Ride = {
 type Fields = { character: Character.Character, guard: MovementGuard.MovementGuard, legs: Legs.Legs, ride: Ride?,
 	hung: boolean, -- somebody held it until now
 	facing: { yaw: number, at: number }?, -- as the player last told it with a roll
-	flew: { feet: number, velocity: Vector3 }?, -- of the step before, while it was thrown
-	above: number, -- seconds for which its capsule has not fallen with it
+	flew: Falling.Flight?, -- of the step before, while it was thrown
+	falls: boolean, -- there is ground to be asked for, so it can be missing
+	above: number, lowest: number, -- seconds for which its capsule has not come down after it, and how far that has come
 }
 
 local Follow = {}
@@ -51,9 +52,9 @@ local FAR = 4 -- studs between the two after that time that are not walked off: 
 local HEARD = 0.6 -- seconds a facing that came with a roll holds; it may have waited for the end of a swing
 local AHEAD = 25 -- studs/s at which the start is made good, besides the ride itself
 local HOVERS = 0.5 -- seconds after which a capsule that does not fall with its body is put there
+local SINKING = 0.2 -- studs that it must have come down in that time
 local SINKS = 1.5 -- studs under the floor beside it at which a capsule has fallen past the edge
 local BEFORE = 0.1 -- seconds back from which on its speed is taken as it falls
-local FASTEST = 26 -- studs/s of that at the most: a throw
 local HIGH = 1 -- studs above the ground at which the capsule of somebody who fell is still in the air
 local EASE = 8 -- studs/s at which the two come together
 
@@ -61,7 +62,7 @@ local EASE = 8 -- studs/s at which the two come together
 function Follow.new(character: Character.Character, guard: MovementGuard.MovementGuard, options: Legs.Options): Follow
 	local own = table.clone(options)
 	own.rim = true
-	return setmetatable({ character = character, guard = guard, legs = Legs.new(character, own), ride = nil, hung = false, facing = nil, flew = nil, above = 0 } :: Fields, Follow)
+	return setmetatable({ character = character, guard = guard, legs = Legs.new(character, own), ride = nil, hung = false, facing = nil, flew = nil, falls = false, above = 0, lowest = 0 } :: Fields, Follow)
 end
 
 -- How far the player is ahead of what has arrived of the body. A swing's ride begins `advance` earlier than on the way.
@@ -87,11 +88,10 @@ end
 
 -- From here on the body falls, and its capsule after it, if that has not begun already. velocity: if it is not known from a throw.
 -- sunk: studs that it has fallen by now.
-local function fall(self: Follow, at: Vector3, feet: number, velocity: Vector3, dt: number, sunk: number?)
-	local flew = self.flew
-	self.legs:drop(at, feet, if flew then flew.velocity else velocity,
-		if flew then math.max(0, flew.feet - feet) / dt else math.sqrt(2 * Locomotion.GRAVITY * (sunk or 0)))
-	self.ride, self.flew, self.above = nil, nil, 0
+local function fall(self: Follow, feet: number, velocity: Vector3, dt: number, sunk: number?)
+	local flew = if self.flew then Falling.flight(self.flew, feet, Vector3.zero, dt) else nil
+	self.legs:drop(feet, if flew then flew.velocity else velocity, if flew then flew.sinks else math.sqrt(2 * Locomotion.GRAVITY * (sunk or 0)))
+	self.ride, self.flew, self.above, self.lowest = nil, nil, 0, math.huge
 end
 
 -- The next piece of a ride that is under way, and how high it is above the ground; or nil.
@@ -123,8 +123,8 @@ local function carry(self: Follow, now: number, advance: number, capsule: Vector
 	local grounded: boolean
 	r.at, self.character.blocked, grounded = self.legs:travel(r.at, r.way * (reached - r.covered) + owed, dt, r.through, nil, thrown)
 	r.covered = reached
-	if not grounded and not Legs.flies(action, t) then -- the ground it went over is gone
-		fall(self, r.at, r.at.Y, r.way * FASTEST / 2, dt)
+	if self.falls and not grounded and not Legs.flies(action, t) then -- the ground it went over is gone
+		fall(self, r.at.Y, r.way * Falling.FLIES / 2, dt)
 	end
 	return CFrame.new(r.at) * CFrame.Angles(0, r.yaw, 0), Locomotion.lifted(action, t)
 end
@@ -207,7 +207,7 @@ local function footed(self: Follow, frame: CFrame, dt: number, input: Input): (C
 	local before = c:stateAt(1, BEFORE).frame.Position
 	local velocity = (at - before) * FLAT / BEFORE
 	local feet = math.min(level.Y, at.Y)
-	fall(self, at, feet, if velocity.Magnitude > FASTEST then velocity.Unit * FASTEST else velocity, dt, level.Y - feet)
+	fall(self, feet, if velocity.Magnitude > Falling.FLIES then velocity.Unit * Falling.FLIES else velocity, dt, level.Y - feet)
 	return CFrame.new(at.X, feet, at.Z) * frame.Rotation, false
 end
 
@@ -219,7 +219,11 @@ local function falling(self: Follow, dt: number, root: BasePart, now: number): (
 	local frame, air = legs:fallen(dt)
 	local capsule = root.CFrame.Position - Vector3.yAxis * MovementGuard.ROOT_HEIGHT
 	local body = frame.Position + Vector3.yAxis * air
-	self.above = if (capsule - body).Magnitude > FAR then self.above + dt else 0
+	if capsule.Y < self.lowest - SINKING then -- it is on its way, only later: that may be a lot at this speed
+		self.lowest, self.above = capsule.Y, 0
+	elseif (capsule - body).Magnitude > FAR then
+		self.above += dt
+	end
 	if self.above > HOVERS then
 		self.above = 0
 		put(self, root, body, now)
@@ -231,9 +235,12 @@ end
 local function remember(self: Follow, frame: CFrame, air: number, dt: number)
 	local state = self.character.now
 	local action = state.action
-	self.flew = if action and Locomotion.airborne(action) and not self.legs.fall
-		then { feet = frame.Position.Y + air, velocity = Locomotion.direction(Locomotion.yawOf(frame.LookVector, 0), action.yaw or 0) * select(2, Locomotion.carried(action, state.actionT)) }
-		else nil
+	if not action or not Locomotion.airborne(action) or self.legs.fall then
+		self.flew = nil
+		return
+	end
+	local way, _, speed = Locomotion.direction(Locomotion.yawOf(frame.LookVector, 0), action.yaw or 0), Locomotion.carried(action, state.actionT)
+	self.flew = Falling.flight(self.flew, frame.Position.Y + air, way * speed, dt)
 end
 
 local function stands(self: Follow, frame: CFrame, air: number, dt: number, input: Input): (CFrame, number)
@@ -245,6 +252,7 @@ end
 -- The ground frame of the body for this step, and how high its feet are above it.
 function Follow.step(self: Follow, dt: number, input: Input): (CFrame, number)
 	local root, c = input.root, self.character
+	self.falls = input.groundAt ~= nil
 	if self.legs.fall then
 		if not c.carried then
 			local frame, air = falling(self, dt, root, input.now)
@@ -299,8 +307,8 @@ function Follow.alone(self: Follow, dt: number, now: number): (CFrame, number)
 	end
 	local carried, air = carry(self, now, 0, at.Position, dt)
 	local frame = carried or at
-	if self.legs.fall == nil and not Legs.flies(c.now.action, c.now.actionT + dt) and not select(3, self.legs:travel(frame.Position, Vector3.zero, dt, true)) then
-		fall(self, frame.Position, frame.Position.Y + air, Vector3.zero, dt)
+	if self.falls and self.legs.fall == nil and not Legs.flies(c.now.action, c.now.actionT + dt) and not select(3, self.legs:travel(frame.Position, Vector3.zero, dt, true)) then
+		fall(self, frame.Position.Y + air, Vector3.zero, dt)
 	end
 	remember(self, frame, air, dt)
 	return frame, air

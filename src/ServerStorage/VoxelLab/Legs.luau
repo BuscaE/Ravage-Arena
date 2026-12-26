@@ -19,6 +19,7 @@ export type Options = {
 	params: Locomotion.Params?,
 	within: ((Vector3) -> boolean)?, -- places it may walk to of its own will
 	through: (() -> { Instance })?, -- what it does not walk round, because it breaks it
+	falls: boolean?, -- where there is no ground it falls; nil: it keeps its height, as in a lab without a floor
 	rim: boolean?, -- ground a little beside its middle still holds it up, as it does the capsule of a player
 }
 type Fields = {
@@ -27,7 +28,7 @@ type Fields = {
 	route: Route.Route,
 	radius: number, -- studs it keeps between its middle and a wall
 	fall: Falling.Fall?, -- there is no ground under it
-	last: { feet: number, velocity: Vector3, flew: boolean }?, -- of the step before, for the speed with which it begins to fall
+	flew: Falling.Flight?, -- of the step before, while it was thrown or leapt
 }
 
 local Legs = {}
@@ -51,7 +52,6 @@ end
 -- client asks for (Mover, FEET), so that it is the player who falls first.
 local CRACK, RIM = around(4, 0.35, 0.35), around(12, 0.7, 1.3)
 local FAR = 1e6 -- a push that nothing withstands
-local RISING = 40 -- studs/s: no throw comes down faster than this
 local SHOULDERS = { 0, math.rad(50), math.rad(-50) } -- beside the way it goes: there it feels for walls too, or it would graze into them
 
 local function floorAt(self: Legs, position: Vector3, reach: number?): number?
@@ -151,7 +151,7 @@ function Legs.travel(self: Legs, from: Vector3, move: Vector3, dt: number, throu
 end
 
 -- There is no ground under it: from here on `fallen` says where it is. feet: how high they are. velocity: its own until now. speed: downwards.
-function Legs.drop(self: Legs, at: Vector3, feet: number, velocity: Vector3, speed: number)
+function Legs.drop(self: Legs, feet: number, velocity: Vector3, speed: number)
 	self.fall = Falling.new(feet, velocity, speed)
 	self.state = Locomotion.new(self.state.yaw) -- whatever its legs were at is over
 	self.character.fell = { kind = "Falling", duration = 0 }
@@ -176,7 +176,7 @@ function Legs.fallen(self: Legs, dt: number): (CFrame, number)
 	local landed = Falling.step(fall, dt, below)
 	local height, air = Falling.shown(fall, below)
 	if landed then
-		self.fall, self.last = nil, nil
+		self.fall = nil
 		s.velocity = fall.drift / 2
 		c.fell = { kind = "Landed", duration = Falling.stagger(Falling.depth(fall)) }
 	end
@@ -225,14 +225,13 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 		local along = if went.Magnitude > 1e-4 then went.Unit else Vector3.zero
 		s.velocity, s.knock = along * math.max(0, s.velocity:Dot(along)), along * math.max(0, s.knock:Dot(along))
 	end
-	local feet, velocity, last = to.Y + s.air, (to - frame.Position) * FLAT / dt, self.last
-	if not grounded and not flies then
-		local flew = last ~= nil and last.flew
-		local before = if last and flew and last.velocity.Magnitude > velocity.Magnitude then last.velocity else velocity
-		self:drop(to, feet, before, if last and flew then math.clamp((last.feet - feet) / dt, 0, RISING) else 0)
+	local feet, velocity = to.Y + s.air, (to - frame.Position) * FLAT / dt
+	local flight = if flies or self.flew then Falling.flight(self.flew, feet, velocity, dt) else nil
+	self.flew = if flies then flight else nil
+	if self.options.falls and not grounded and not flies then
+		self:drop(feet, if flight then flight.velocity else velocity, if flight then flight.sinks else 0)
 		return CFrame.new(to) * CFrame.Angles(0, s.yaw, 0), feet - to.Y
 	end
-	self.last = { feet = feet, velocity = velocity, flew = flies }
 	return CFrame.new(to) * CFrame.Angles(0, s.yaw, 0), s.air
 end
 
@@ -254,7 +253,7 @@ function Legs.new(character: Character.Character, options: Options?): Legs
 	local self: Legs = setmetatable({
 		character = character, options = o, params = o.params or Locomotion.params(character.kit.name),
 		state = Locomotion.new(Locomotion.yawOf(character.now.frame.LookVector, 0)),
-		wish = Vector3.zero, face = nil, ahead = nil, pace = nil, route = route, radius = radius, fall = nil, last = nil,
+		wish = Vector3.zero, face = nil, ahead = nil, pace = nil, route = route, radius = radius, fall = nil, flew = nil,
 	} :: Fields, Legs)
 	character.drive = function(dt: number)
 		return drive(self, dt)

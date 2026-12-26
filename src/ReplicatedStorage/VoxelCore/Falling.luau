@@ -11,6 +11,8 @@ Falling.REACH = 2.5 -- studs under the feet within which there has to be ground;
 Falling.HOLD = 4 -- studs/s of a push at an edge that a body still withstands
 Falling.SLIDE = 5 -- studs/s at least at which it comes off the edge, or it would fall through the side of the floor it stood on
 Falling.FASTEST = 75 -- studs/s
+Falling.RISES = 40 -- studs/s: no throw comes down faster than this
+Falling.FLIES = 26 -- studs/s, and across; what a screen makes good at the end of a ride is faster
 Falling.LASTS = 8 -- seconds, as an action. The ground ends it, or the abyss, long before
 Falling.SOFT = 4.5 -- studs that legs take without a stagger
 Falling.STAGGER = { least = 0.35, stud = 0.05, most = 1 } -- seconds of one after a higher fall, and for every stud beyond that
@@ -23,6 +25,8 @@ export type Fall = {
 	feet: number, speed: number, -- downwards
 	drift: Vector3, -- horizontal, studs/s: nothing steers a falling body
 }
+-- How a body moves that is thrown or leaps: so it goes on where it comes down over nothing. sinks: studs/s downwards.
+export type Flight = { feet: number, velocity: Vector3, sinks: number }
 -- The ground at most `reach` studs under feet at a height.
 export type Below = (feet: number, reach: number) -> number?
 
@@ -34,6 +38,20 @@ function Falling.new(feet: number, drift: Vector3, speed: number?): Fall
 	end
 	local v = math.clamp(speed or 0, 0, Falling.FASTEST)
 	return { from = feet, head = v * v / (2 * Locomotion.GRAVITY), feet = feet, speed = v, drift = if flat.Magnitude > 0.1 then flat else Vector3.zero }
+end
+
+-- The next step of a flight. Its last step may cover only a part of the frame, so the fastest counts.
+function Falling.flight(before: Flight?, feet: number, velocity: Vector3, dt: number): Flight
+	if velocity.Magnitude > Falling.FLIES then
+		velocity = velocity.Unit * Falling.FLIES
+	end
+	if not before then
+		return { feet = feet, velocity = velocity, sinks = 0 }
+	end
+	return {
+		feet = feet, velocity = if velocity.Magnitude < before.velocity.Magnitude then before.velocity else velocity,
+		sinks = math.clamp((before.feet - feet) / math.max(dt, 1e-4), before.sinks, Falling.RISES),
+	}
 end
 
 -- dt later. Whether it has landed.

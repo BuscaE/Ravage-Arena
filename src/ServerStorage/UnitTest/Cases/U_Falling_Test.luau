@@ -40,7 +40,7 @@ return function(t)
 			options.kit, options.frame = Kit.get(kit), CFrame.lookAt(from, from + CENTER:VectorToWorldSpace(looks))
 			local f = s.arena:spawn(options)
 			table.insert(s.fighters, f)
-			s[f] = Legs.new(f.character, { exclude = s.arena.walls, group = s.arena.group, others = function()
+			s[f] = Legs.new(f.character, { falls = true, exclude = s.arena.walls, group = s.arena.group, others = function()
 				local list = {}
 				for _, other in s.arena.fighters do table.insert(list, other.character) end
 				return list
@@ -315,7 +315,7 @@ return function(t)
 		local told = {}
 		for _, case in { { 1, -4, 0 }, { -1, -9, 0.575 } } do
 			local f = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(4.4 * case[1], 0, 0), weapon = "Longsword" })
-			Legs.new(f.character, { exclude = arena.walls })
+			Legs.new(f.character, { falls = true, exclude = arena.walls })
 			arena:step(DT); f.character.push = Vector3.new(14 * case[1], 0, 0)
 			local fell, landed, longest = 0, false, 0
 			for _ = 1, 120 do
@@ -346,7 +346,7 @@ return function(t)
 		local lid = { CFrame = trap.at * CFrame.new(0, -0.5, 0), Size = Vector3.new(8, 1, 8) }
 		walls[2] = lid
 		local f = arena:spawn({ kit = Kit.get("Player"), frame = trap.at, weapon = "Longsword" })
-		Legs.new(f.character, { exclude = arena.walls })
+		Legs.new(f.character, { falls = true, exclude = arena.walls })
 		local fell, early = 0, 0
 		for _ = 1, 60 * 20 do
 			now += DT

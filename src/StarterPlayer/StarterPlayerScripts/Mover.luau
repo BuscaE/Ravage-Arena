@@ -34,7 +34,7 @@ type Fields = {
 	footing: number, -- height of the ground stood on
 	fall: Falling.Fall?, lift: number, -- no ground under it; and how far its feet are shown above its frame
 	drift: Vector3, -- horizontal velocity, kept while falling
-	last: { feet: number, flew: boolean }?, -- of the frame before
+	flew: Falling.Flight?, -- of the frame before, while it was thrown or leapt
 	deep: boolean, -- it falls farther than into a shallow place
 	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
 	hung: boolean, -- in somebody's hand: see hang
@@ -53,7 +53,6 @@ local STEP_UP, DROP = 1.5, 0.6 -- studs of ground rising or falling away that a 
 local SHALLOW, SOON = 5, 0.4 -- studs that no camera stays behind for, and seconds of a fall that far
 local BOTTOM = 90 -- studs of a fall after which the capsule waits for its next body: far below, the engine would destroy it
 local PAST = 0.5 -- studs before an edge at which what the body does by itself stops, as on the server
-local RISING = 40 -- studs/s: no throw comes down faster than this
 local THERE, LATEST = 0.12, 0.25 -- studs from its end at which a ride hands over, and seconds after which it does so anyway
 local FASTEST = 110 -- studs/s
 local PHYSICS = 1 / 240 -- seconds of one step of the engine's physics
@@ -72,7 +71,7 @@ local function bind(self: Mover): (BasePart?, Humanoid?)
 		self.root, self.humanoid = root, humanoid
 		self.state = Locomotion.new(Locomotion.yawOf(root.CFrame.LookVector, 0))
 		self.pushed, self.wish, self.drift = Vector3.zero, Vector3.zero, Vector3.zero
-		self.footing, self.fall, self.lift, self.last = root.Position.Y - ROOT_HEIGHT, nil, 0, nil
+		self.footing, self.fall, self.lift, self.flew = root.Position.Y - ROOT_HEIGHT, nil, 0, nil
 		self.direct, self.due, self.late, self.hung = false, nil, 0, false
 		humanoid.EvaluateStateMachine = true
 		if self.born then
@@ -181,9 +180,10 @@ local function groundUnder(self: Mover, root: BasePart, feet: number, reach: num
 	return best
 end
 
--- What is left of a travel that the body makes by itself: it ends before an edge, unless the body is over it already. over: a push,
--- which may take it farther.
-local function beforeEdge(self: Mover, root: BasePart, move: Vector3, feet: number, over: Vector3): Vector3
+-- What is left of a travel that the body makes by itself: it ends before an edge, unless the body is over it already. Then it is not
+-- held any more, or, if it only comes to a stop there (stops), as long as one of its feet has ground. over: a push, which may take it
+-- farther.
+local function beforeEdge(self: Mover, root: BasePart, move: Vector3, feet: number, over: Vector3, stops: boolean): Vector3
 	local distance = move.Magnitude
 	if distance < 1e-6 or Falling.over(over, move.Unit) then
 		return move
@@ -195,7 +195,12 @@ local function beforeEdge(self: Mover, root: BasePart, move: Vector3, feet: numb
 		return workspace:Raycast(from, Vector3.new(0, feet - Falling.REACH - from.Y, 0), params) ~= nil
 	end
 	if not ground(0) then
-		return move
+		local held = false
+		for _, offset in if stops then FEET else {} do
+			local from = root.Position + move + CFrame.Angles(0, self.state.yaw, 0):VectorToWorldSpace(offset)
+			held = held or workspace:Raycast(from, Vector3.new(0, feet - Falling.REACH - from.Y, 0), params) ~= nil
+		end
+		return if held or not stops then move else Vector3.zero
 	end
 	while last < distance do
 		local next = math.min(last + 1, distance)
@@ -208,11 +213,11 @@ local function beforeEdge(self: Mover, root: BasePart, move: Vector3, feet: numb
 end
 
 -- There is no ground: from here on the capsule falls. feet: how high they are now.
-local function drop(self: Mover, root: BasePart, feet: number, velocity: Vector3, dt: number): Falling.Fall
-	local last = self.last
-	local fall = Falling.new(feet, velocity, if last and last.flew then math.clamp((last.feet - feet) / math.max(dt, 1e-4), 0, RISING) else 0)
+local function drop(self: Mover, root: BasePart, feet: number, velocity: Vector3): Falling.Fall
+	local flew = self.flew
+	local fall = Falling.new(feet, if flew then flew.velocity else velocity, if flew then flew.sinks else 0)
 	self.state = Locomotion.new(self.state.yaw) -- whatever the legs were at is over
-	self.fall, self.lift, self.due, self.last, self.pushed = fall, 0, nil, nil, Vector3.zero
+	self.fall, self.lift, self.due, self.flew, self.pushed = fall, 0, nil, nil, Vector3.zero
 	local from = root.Position + fall.drift * SOON
 	self.deep = workspace:Raycast(from, Vector3.new(0, feet - SHALLOW - from.Y, 0), rayParams(self, root)) == nil
 	return fall
@@ -240,7 +245,7 @@ local function input(self: Mover, dt: number)
 	local feet = root.Position.Y - ROOT_HEIGHT
 	local ground = groundUnder(self, root, feet, 0)
 	if not ground or ground < feet - Falling.REACH then
-		drop(self, root, feet, self.drift, dt)
+		drop(self, root, feet, self.drift)
 		return
 	end
 	local info = self.provide()
@@ -255,13 +260,13 @@ local function input(self: Mover, dt: number)
 	humanoid.EvaluateStateMachine = true
 	local moved = apart(self, root, travel, dt)
 	if not free then
-		moved = beforeEdge(self, root, moved, feet, push)
+		moved = beforeEdge(self, root, moved, feet, push, true)
 	end
 	local speed = moved.Magnitude / math.max(dt, 1e-4)
 	humanoid.WalkSpeed = speed
 	humanoid:Move(if speed > 0.05 then moved.Unit else Vector3.zero, false)
 	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, self.state.yaw, 0)
-	self.footing, self.last = root.Position.Y - ROOT_HEIGHT, nil
+	self.footing, self.flew = root.Position.Y - ROOT_HEIGHT, nil
 	self.drift = moved / math.max(dt, 1e-4)
 end
 
@@ -339,15 +344,14 @@ local function drive(self: Mover, dt: number)
 	if ground and ground >= feet - Falling.REACH then
 		self.footing = ground
 	elseif not flies then
-		sink(self, root, drop(self, root, root.Position.Y - ROOT_HEIGHT, if self.last and self.last.flew then self.drift else velocity, dt), math.min(dt, LONGEST))
+		sink(self, root, drop(self, root, root.Position.Y - ROOT_HEIGHT, velocity), math.min(dt, LONGEST))
 		return
 	end
-	-- a throw goes on with its speed where it ends over nothing, and every other ride leaves the body no more than that of a walk
-	self.drift = if riding and not thrown then self.state.velocity else velocity
-	self.last = { feet = self.footing + self.state.air, flew = flies }
+	self.drift = if riding then self.state.velocity else velocity -- a ride leaves the body no more speed than a walk
+	self.flew = if flies then Falling.flight(self.flew, self.footing + self.state.air, velocity, dt) else nil
 	local move = apart(self, root, velocity * dt, dt)
 	if riding and not thrown then
-		move = beforeEdge(self, root, move, feet, Vector3.zero)
+		move = beforeEdge(self, root, move, feet, Vector3.zero, false)
 	end
 	local at = root.Position * MovementFrame
 	self.late = if riding then 0 else self.late + dt
@@ -382,7 +386,7 @@ function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ 
 	local self: Mover = setmetatable({
 		provide = unfallen(provide), ignore = ignore, others = others, born = born, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = nil, lift = 0, last = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0,
+		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0,
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)
@@ -412,7 +416,7 @@ function Mover.hang(self: Mover, frame: CFrame?, air: number)
 	end
 	self.state = Locomotion.new(Locomotion.yawOf(frame.LookVector, self.state.yaw))
 	self.state.air, self.pushed, self.drift = air, Vector3.zero, Vector3.zero
-	self.footing, self.fall, self.lift, self.last = frame.Position.Y, nil, 0, nil
+	self.footing, self.fall, self.lift, self.flew = frame.Position.Y, nil, 0, nil
 	root.CFrame = CFrame.new(frame.Position + Vector3.yAxis * (ROOT_HEIGHT + air)) * CFrame.Angles(0, self.state.yaw, 0)
 end
 

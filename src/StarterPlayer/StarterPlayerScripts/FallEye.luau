@@ -5,6 +5,7 @@
 local Shoulder = require(game:GetService("ReplicatedStorage"):WaitForChild("VoxelNet").Shoulder)
 
 local ABOVE = 5 -- studs over the body at least as it begins: else the floor would soon hide it
+local FOCUS = 11 -- studs from the camera to what it looks at, once it is free again
 local TURN, RISE = 9, 5 -- 1/s at which it turns after the body, and gets that high
 
 type Fields = {
@@ -38,6 +39,8 @@ function FallEye.frame(self: FallEye, camera: Camera, capsule: Model?, body: Vec
 		if root then
 			camera.CFrame = Shoulder.behind(root.CFrame)
 		end
+		-- the camera script says only in the next frame what it looks at; until then that would be a place far away (Shoulder.lens)
+		camera.Focus = CFrame.new(camera.CFrame.Position + camera.CFrame.LookVector * FOCUS)
 		return
 	end
 	local at = eye :: Vector3
