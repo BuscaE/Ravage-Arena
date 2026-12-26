@@ -78,7 +78,7 @@ return function(t)
 		S.join("late", 0)
 		expect.equal(on(S.clients.late.world.fighters[f.id]), without("Crest"), "whoever comes later sees the same")
 		S.arena:remove(S.fighters[2]); run(S, 0.2)
-		expect.equal(#named(c.view) <= Adorn.FLYING, true); expect.equal(c.world.fighters[f.id], nil)
+		expect.equal(#named(c.view) <= Adorn.LOOSE, true); expect.equal(c.world.fighters[f.id], nil)
 		S.destroy()
 	end)
 
@@ -219,8 +219,28 @@ return function(t)
 		return `{before} on the corpse, {before - 1} after a crack`
 	end)
 
-	t.test("adorn: no more than six fly about at once, and a server without them has none", function()
-		local S, c = session(0, { "Sample", "Sample" })
+	t.test("adorn: one that was struck off is held where it comes to rest, fades and is gone", function()
+		local S, c = session(0, { "Sample" })
+		local long = Adorn.SECONDS
+		Adorn.SECONDS = 0.8
+		strike(S, S.fighters[1], { dress.ornaments[1].on[1] }, 20)
+		S.step()
+		Adorn.SECONDS = long
+		local part
+		for _, d in c.view:GetChildren() do if d.Name == "Ornament" then part = d end end
+		expect.equal(part.Anchored, false, "it flies")
+		local ends, held, faded = os.clock() + 2, false, false
+		part.AssemblyLinearVelocity = Vector3.zero
+		while part.Parent and os.clock() < ends do
+			task.wait(0.05)
+			held = held or part.Anchored; faded = faded or part.LocalTransparencyModifier > 0.3
+		end
+		expect.equal(held, true); expect.equal(faded, true); expect.equal(part.Parent, nil)
+		S.destroy()
+	end)
+
+	t.test("adorn: only so many lie about at once, each comes to rest and goes, and a server has none", function()
+		local S, c = session(0, { "Sample", "Sample", "Sample" })
 		for _, f in S.fighters do
 			local cells = {}
 			for _, o in dress.ornaments do table.insert(cells, o.on[1]) end
@@ -229,7 +249,7 @@ return function(t)
 		S.step()
 		local loose = 0
 		for _, d in c.view:GetChildren() do if d.Name == "Ornament" then loose += 1; expect.equal(d.CanCollide, true); expect.equal(#d:GetChildren(), 0, "nothing holds it") end end
-		expect.equal(loose, Adorn.FLYING)
+		expect.equal(loose, Adorn.LOOSE)
 		expect.equal(#named(S.folder), 0)
 		S.destroy()
 	end)

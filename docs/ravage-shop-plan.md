@@ -31,7 +31,7 @@ guard numbers borrowed, no ultimate, the Cleaver does 200 damage. Each comes int
 2. **Ornaments are parts, not cells.** Block, Wedge or Cylinder in the space of the kit (I-pose), one bone each, with the list `on` of the body cells they lie on (an ornament on an ornament
    takes over its cells). Only clients build them, without collision, touch or query.
 3. **An ornament goes as soon as one cell under it is gone, wounded or cracked**: the list of changed cells that `ClientWorld.body` hands to the view anyway. It flies off as a small client
-   piece (at most 6 at once, 1.5 s) or bursts into chips. No wound is ever covered, and a skin comes apart like armour in a fight. None covers more than about 4 x 4 cells, or one blow would
+   piece (at most 12 at once, 8 s, the last half second fading; anchored when at rest) or bursts into chips. No wound is ever covered, and a skin comes apart like armour in a fight. None covers more than about 4 x 4 cells, or one blow would
    strip a whole chest.
 4. `kit.name` stays `"Player"`: movement, HUD and watching ask for it.
 
