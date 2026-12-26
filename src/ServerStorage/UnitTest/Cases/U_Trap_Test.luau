@@ -114,7 +114,7 @@ return function(t)
 	end)
 
 	t.test("motion: parts go without a jump, and are out exactly while it harms", function()
-		for _, name in { "Spikes", "FallingPillar", "FallingStone", "RingGate", "SpikePit", "Press", "Crusher", "Bulkhead", "Test" } do
+		for _, name in { "Spikes", "FallingPillar", "FallingStone", "RingGate", "SpikePit", "Press", "Crusher", "Bulkhead", "Ruin", "CrumblingGround", "Sweep", "Test" } do
 			local times = { Warning = 1.2, Activation = 0.6, Active = 1, Deactivation = 0.7, Cooldown = 0.5 }
 			local last, now = 0, 0
 			while now < 4 do

@@ -15,12 +15,6 @@ local function over(size: Vector3): HazardMotion.Move
 	return { about = Vector3.new(0, 0, -size.Z / 2), axis = -Vector3.xAxis, turn = 90 }
 end
 
--- Studs from a point to the standing pillar.
-local function gap(trap: Trap.Trap, point: Vector3): number
-	local p, size = trap.at:PointToObjectSpace(point), trap.size
-	return Vector3.new(math.max(0, math.abs(p.X) - size.X / 2), math.max(0, p.Y - size.Y, -p.Y), math.max(0, math.abs(p.Z) - size.Z / 2)).Magnitude
-end
-
 -- Is there another danger on that ground? Of a pillar that still stands only its foot counts.
 local function crowded(area: HazardMotion.Area, trap: Trap.Trap, others: { Trap.Trap }): boolean
 	for _, other in others do
@@ -59,7 +53,7 @@ local FallingPillar: Trap.Kind = {
 	times = { Warning = 1.1, Activation = 1.25, Active = 0.25, Deactivation = HazardMotion.EVER, Cooldown = 0 },
 	struck = function(trap: Trap.Trap, blow: Trap.Blow, io: Trap.Io): boolean
 		local quake = blow.kind == "Quake"
-		if trap.began or trap.gone or not (quake or blow.kind == "Wall") or gap(trap, blow.point) > (if quake then trap.set.quake * blow.power else 0.6) then
+		if trap.began or trap.gone or not (quake or blow.kind == "Wall") or Trap.off(trap.at, trap.size, blow.point) > (if quake then trap.set.quake * blow.power else 0.6) then
 			return false
 		end
 		-- A blow that makes the ground shake is one of a giant or of a hammer at its full size.
