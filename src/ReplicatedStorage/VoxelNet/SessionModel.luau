@@ -27,7 +27,7 @@ export type Person = {
 	id: number, name: string, -- UserId, DisplayName
 	role: Role,
 	loaded: boolean, -- its game shows something; before that it counts for nothing
-	ready: boolean, -- in Gather
+	ready: boolean, -- in Gather, and in the breath of a run
 	vote: string, -- id of an arena, "" for none
 	fighter: number, -- id in ClientWorld.fighters, for what is left of the body and for watching; 0: it has none
 	alive: boolean,
@@ -83,7 +83,7 @@ export type Ask = {
 	kind: "open" | "change" | "start" | "ready" | "vote" | "join" | "leave" | "again",
 	-- open, change (what is left out stays): the match. Endless alone and closed begins at once.
 	mode: string?, difficulty: string?, format: string?, open: boolean?, hazards: boolean?,
-	yes: boolean?, -- ready
+	yes: boolean?, -- ready: in Gather for the match, in the breath of a run (REST) for the next wave, see hurries
 	arena: string?, -- vote
 }
 
@@ -93,6 +93,8 @@ SessionModel.REMOTE = "Session"
 SessionModel.GATHER = 30 -- seconds after the second one has joined at which a match begins by itself
 SessionModel.TURN = 10 -- seconds in the hall that belong to those who were queued
 SessionModel.STILL = "Ready" -- the phase in which nobody leaves their place, see still
+SessionModel.REST = "Breath" -- the phase that is cut short when everybody in the run is ready
+SessionModel.HURRY = 3 -- seconds that are left of it then
 SessionModel.RESULTS = 25 -- seconds the results stay; those who asked for another go then have it
 
 export type Format = { id: string, title: string, goal: number, seconds: number } -- seconds: of a match, or of a duel's round
@@ -182,6 +184,13 @@ function SessionModel.still(state: State, id: number): boolean
 	return state.stage == "Match" and state.course ~= nil and state.course.phase == SessionModel.STILL and me ~= nil and me.role == "In"
 end
 
+-- Whether it is of use that this one says { kind = "ready" } now, for the next wave to come sooner: whether to show the key.
+function SessionModel.hurries(state: State, id: number, now: number): boolean
+	local me, course = SessionModel.person(state, id), state.course
+	return state.stage == "Match" and course ~= nil and course.phase == SessionModel.REST and course.ends - now > SessionModel.HURRY
+		and me ~= nil and me.role == "In" and me.alive and not me.ready
+end
+
 -- What somebody would become who joins now.
 function SessionModel.place(state: State, id: number): Role
 	local match = state.match
@@ -258,6 +267,8 @@ function SessionModel.can(state: State, id: number, ask: Ask, now: number): (boo
 			return false, "outside"
 		end
 		return SessionModel.count(state, "Queue") == 0, "turn"
+	elseif kind == "ready" and stage == "Match" and state.course and state.course.phase == SessionModel.REST then
+		return me.role == "In" and me.alive, "outside"
 	elseif stage ~= "Gather" or not match then
 		return false, if stage == "Hall" then "nothing" else "begun"
 	elseif me.role ~= "In" then
