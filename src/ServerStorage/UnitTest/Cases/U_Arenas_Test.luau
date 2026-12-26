@@ -412,6 +412,18 @@ return function(t)
 		end
 	end)
 
+	t.test("configure: a set without traps is only for those who wish for less than any trap", function()
+		local seen = {}
+		for _, case in { { 0.1, false }, { 0.2, true }, { 0.4, true }, { 1, true } } do
+			for seed = 1, 40 do
+				local c, report = Configure.pick(Colosseum, seed, {}, { danger = case[1], entrances = 1, largest = 1.1, layout = "OldRing" }, { kind = kind })
+				expect.equal(#c.traps > 0, case[2], `danger {case[1]}, seed {seed}: {c.trapSet}`); expect.equal(report.plain, false)
+				seen[c.trapSet] = true
+			end
+		end
+		expect.truthy(seen["Plain"] and seen["Teeth in the Ways"] and seen["Old Iron"])
+	end)
+
 	t.test("configure: what it does in one go is short", function()
 		if not t.here then return "see Studio" end
 		local last, longest, all = os.clock(), 0, 0
