@@ -70,7 +70,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2, care = 0.8,
 		insight = 0.7, rage = 0.25,
 		temper = {
-			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 1.2, 2.2 }, charge = 0, meet = 0.6, punish = 0.6, chain = 0.55,
+			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 1.2, 2.2 }, charge = 0, meet = 0.6, punish = 0.75, chain = 0.55,
 			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.6, leave = 0.1,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.4, yield = 0.8, walk = 0.95, circle = 0.6, probe = 0.4,
 		},

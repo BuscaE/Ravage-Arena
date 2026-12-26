@@ -20,6 +20,7 @@ local UNAWARE = 0.3 -- cosine of the angle between somebody's look and it from w
 local BESIDE, ROUND = math.cos(AIMED), math.cos(1.4) -- how far to its side somebody is no longer in front of it, and how far round it can strike
 local TOO_NEAR = 4 -- studs within which nothing is feinted
 local FIRST = 0.03 -- seconds by which a blow has to be earlier than another
+local COMING = 3 -- studs/s towards it from which somebody is on their way in
 local STRIDE = 0.6 -- share of its walk that is left while it draws a weapon back, all in all
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
@@ -314,7 +315,7 @@ local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Str
 		end
 		-- where the other will be when the blow arrives, if it keeps coming; and how much nearer it can get itself
 		local arrival = distance - closing * (windup + ARRIVES * active)
-		local stride = view.pace * STRIDE * windup
+		local stride = if closing > COMING then 0 else view.pace * STRIDE * windup -- whoever comes running is let come
 		-- somebody already close is struck with the close blows, however fast they are still coming
 		local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival
 		if not Body.able(self, view.weapon :: string, s.move) then

@@ -20,6 +20,7 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Chop", -0.3, 20, 2.8, 4.6, 6), -- an arm, or a deep cut
 		strike("Chop", -0.1, -20, 3.8, 6.2, 2), -- the other arm of whoever comes
 		strike("Backslash", -0.2, -20, 5.8, 6.7, 2), -- an arm
+		strike("Slash", -0.2, 0, 2.6, 3.4, 3), -- an arm, chest to chest: quick enough for an answer
 		strike("Slash", -0.4, 0, 6.2, 7, 3), -- an arm, or a cut
 		strike("Slash", -0.2, 20, 6.7, 7.4, 3), -- an arm
 		strike("Backslash", -0.2, 20, 6.3, 7.2, 2), -- an arm
@@ -30,6 +31,7 @@ local Strikes: { [string]: { Strike } } = {
 	Katana = { -- deadly from 3.8 to 5.8 like the longsword
 		strike("Kesa", -0.6, 35, 3.4, 6.6, 4), -- an arm, or a deep cut
 		strike("Kesa", -0.6, -20, 4, 6.2, 2), -- a leg
+		strike("Crosscut", -0.2, 20, 2.6, 3.7, 3), -- an arm, chest to chest
 		strike("Kesa", -0.2, 0, 6.4, 7.4, 3), -- an arm, with the tip
 		strike("Rise", -0.2, 0, 6.4, 7.4, 3), -- an arm
 		strike("Crosscut", -0.2, 0, 6.4, 7.4, 1), -- an arm
