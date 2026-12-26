@@ -612,6 +612,122 @@ return function(t)
 		end
 	end)
 
+	-- A two-legged player's capsule as the server sees it. at(time) = where the client really is; the server starts its
+	-- rolls when it hears of them. Returns how far the server let it get, rejected samples, times it was put back.
+	local WALK, SPAN = 12, Locomotion.ROLL.time
+	local function watch(at, seconds, options)
+		local o = options or {}
+		local random = Random.new(o.seed or 1)
+		local guard = MovementGuard.new(Vector3.new(at(0), ROOT, 0), 0)
+		local rejected, corrected, shown = 0, 0, 0
+		for frame = 1, math.round(seconds * 60) do
+			local now = frame / 60
+			for i, start in o.rolls or {} do
+				local since = now - start - (o.event or 0)
+				if since >= 0 and since < SPAN then
+					guard:grant(i, Locomotion.ROLL.distance, SPAN, now) -- at every step of it, as PlayerBinding does
+				end
+			end
+			-- what physics replication shows is late, by an amount that wanders and never goes back
+			local stalled = o.stall and now > o.stall[1] and now < o.stall[2]
+			if not stalled then
+				shown = math.max(shown, now - (o.late or 0) - random:NextNumber(0, o.jitter or 0))
+			end
+			local verdict = guard:check(Vector3.new(at(shown), ROOT, 0), now, WALK, { hop = false, air = 0 })
+			rejected += if verdict.accepted then 0 else 1
+			corrected += if verdict.correct then 1 else 0
+		end
+		return guard.position.X, rejected, corrected
+	end
+	-- Walks at `speed` and does the rolls: `studs` in the time of one, from each start.
+	local function mover(speed, rolls, studs)
+		return function(time)
+			local x, left = 0, time
+			for _, start in rolls do
+				local t = math.clamp(time - start, 0, SPAN)
+				x += Locomotion.roll(t) * (studs or 7) / 7
+				left -= t
+			end
+			return x + speed * math.max(0, left)
+		end
+	end
+
+	t.test("movement guard: honest rolls pass at any ping, with jitter, after a stall and three in a row", function()
+		local worst = 0
+		for _, rolls in { { 1 }, { 1, 1 + SPAN }, { 1, 1 + SPAN, 1 + 2 * SPAN }, { 0.05 }, { 1, 2, 3, 4 } } do
+			for _, case in {
+				{}, { event = 0.05, late = 0.05 }, { event = 0.05, late = 0.09, jitter = 0.05 }, { event = 0.15, late = 0.15, jitter = 0.05 },
+				{ event = 0.03, late = 0.12, jitter = 0.03 }, { event = 0.1, late = 0.04, jitter = 0.02 },
+			} do
+				for seed = 1, 4 do
+					local o = table.clone(case)
+					o.rolls, o.seed = rolls, seed
+					local got, rejected, corrected = watch(mover(WALK, rolls), 7, o)
+					expect.equal(corrected, 0, `put back with {#rolls} rolls, event {case.event}, late {case.late}`)
+					worst = math.max(worst, rejected)
+					expect.truthy(got > 7 * #rolls, "and it got there")
+				end
+			end
+		end
+		-- the connection freezes just before the roll, or in the middle of it, and then everything is there at once
+		for _, stall in { { 0.8, 1.2 }, { 1.2, 1.6 }, { 0.6, 1 } } do
+			local rolls = { math.max(1, stall[2] - 0.1) }
+			local _, _, corrected = watch(mover(WALK, rolls), 4, { rolls = rolls, stall = stall, late = 0.05, event = 0.05 })
+			expect.equal(corrected, 0, `put back after a stall from {stall[1]} to {stall[2]}`)
+		end
+		expect.truthy(worst <= 2, `{worst} samples rejected`)
+		return `at most {worst} samples rejected in one run`
+	end)
+
+	t.test("movement guard: a roll without leave, two at once or a longer one get nobody further than the server granted", function()
+		local seconds, slack = 6, MovementGuard.SLACK
+		local burst = WALK * slack * MovementGuard.WINDOW + MovementGuard.MARGIN
+		-- without leave: rolls back to back, never granted, are at best a sprint within the tolerance of walking
+		local many = {}
+		for i = 0, 10 do many[i + 1] = i * SPAN end
+		local free = watch(mover(0, many), seconds)
+		expect.truthy(free <= WALK * slack * seconds + MovementGuard.MARGIN, `rolling without leave got {free}`)
+		-- faster ones, never granted
+		local fast, rejected = watch(mover(0, many, 14), seconds)
+		expect.truthy(fast <= WALK * slack * seconds + burst and rejected > 30, `double rolls without leave got {fast}`)
+		-- one granted, and in its time the client covers more: another roll at the same moment, or a longer one
+		for _, studs in { 10, 14, 21 } do
+			local starts = 2
+			local at = mover(WALK, { starts }, studs)
+			local honest = mover(WALK, { starts })
+			local _, _, corrected = watch(at, starts + SPAN + 0.02, { rolls = { starts } })
+			local got = watch(at, starts + SPAN, { rolls = { starts } })
+			expect.truthy(got <= honest(starts + SPAN) + MovementGuard.RIDE_MARGIN + 0.01, `a roll of {studs} studs got {got - honest(starts)}`)
+			expect.truthy(corrected > 0, `a roll of {studs} studs is put back`)
+		end
+		-- a grant is not collected by asking again, and is worth nothing later
+		local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		for frame = 1, 30 do
+			guard:grant(1, 7, SPAN, frame / 60)
+			guard:check(Vector3.new(0, ROOT, 0), frame / 60, WALK, { hop = false, air = 0 })
+		end
+		-- it stood still for half a second, which may have hidden as much walking: one roll and that, not thirty rolls
+		expect.truthy(not guard:check(Vector3.new(7 + burst + 0.5, ROOT, 0), 0.51, WALK, { hop = false, air = 0 }).accepted, "granted at every step, it counts once")
+		local later = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		later:grant(1, 7, SPAN, 0)
+		for frame = 1, 120 do later:check(Vector3.new(0, ROOT, 0), frame / 60, WALK, { hop = false, air = 0 }) end
+		expect.equal(later.ride, nil, "forgotten")
+		expect.truthy(not later:check(Vector3.new(burst + 1, ROOT, 0), 2.02, WALK, { hop = false, air = 0 }).accepted, "a saved roll adds nothing")
+		return `ungranted rolls for {seconds} s: {math.round(free)} studs, walking {WALK * seconds}`
+	end)
+
+	t.test("movement guard: the server knows how far each action may carry a player, and pins one who lies down", function()
+		local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
+		local studs, seconds = PlayerBinding.ride(rolling(0))
+		expect.equal(studs, Locomotion.ROLL.distance); expect.equal(seconds, SPAN)
+		expect.equal(PlayerBinding.ride({ kind = "Attack", weapon = "Longsword", move = "Slash" }), 0)
+		expect.equal(PlayerBinding.ride(nil), 0)
+		local whole = { alive = true, locomotion = "Normal" }
+		expect.equal(PlayerBinding.speedFor(whole, { kind = "Stagger", move = "Knockdown" }, 0.1), PlayerBinding.WALK_SPEED, "it may not know yet")
+		expect.equal(PlayerBinding.speedFor(whole, { kind = "Stagger", move = "Knockdown" }, 0.5), PlayerBinding.PINNED)
+		expect.equal(PlayerBinding.speedFor(whole, { kind = "Attack", move = "Slash" }, 0.5), PlayerBinding.WALK_SPEED)
+	end)
+
 	t.test("movement guard: a player's hop reaches the body as height", function()
 		local frame = CFrame.new(0, 0, 0)
 		expect.near(MovementGuard.lift(Vector3.new(0, ROOT + 0.6, 0), frame, true), 0.6, 1e-6)

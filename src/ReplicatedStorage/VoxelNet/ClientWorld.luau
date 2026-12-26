@@ -2,19 +2,22 @@
 -- The client's picture of the fight, built from wire messages. Bodies are rebuilt from the kit and the occupancy
 -- bitmap and posed with the same Pose.solve the server hit-tests with. Nothing here decides anything.
 --
--- Your own fighter is posed from your own capsule, immediately, and your own swing starts when you press. Everyone
--- else is shown slightly in the past (DELAY behind the newest data), interpolated between motion packets.
+-- Your own fighter is posed from your own capsule, immediately, and your own swing or roll starts when you press. Everyone
+-- else is shown slightly in the past (DELAY behind the newest data), interpolated between motion packets; what their blows
+-- did is told when the blow arrives on this screen.
 
 local Protocol = require(script.Parent.Protocol)
 local VoxelView = require(script.Parent.Parent.VoxelCore.VoxelView)
 local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
+local Locomotion = require(script.Parent.Parent.VoxelCore.Locomotion)
 
 local ClientWorld = {}
 ClientWorld.__index = ClientWorld
 
 ClientWorld.DELAY = 0.07 -- the server assumes this when it rewinds targets
 ClientWorld.SAMPLES = 20
-ClientWorld.PREDICTION_TIMEOUT = 0.4 -- an unconfirmed swing is abandoned after this
+ClientWorld.PREDICTION_TIMEOUT = 0.6 -- what the server has neither confirmed nor refused is given up after this
+ClientWorld.BUFFER = 0.25 -- seconds before the end of an action from which on a roll asked for follows it, as on the server
 
 export type Options = {
 	parent: Instance,
@@ -24,6 +27,8 @@ export type Options = {
 	baseVoxelSize: number,
 	durability: number,
 	effects: ((Wound) -> ())?,
+	impact: ((Protocol.Impact) -> ())?, -- a blow has just arrived on this screen; your own: as soon as the server says so
+	refused: ((reason: string) -> ())?, -- something this client had already begun to show did not happen
 }
 -- A blow that was just shown on a body, in the world.
 export type Wound = {
@@ -36,25 +41,33 @@ type Sample = {
 	time: number, pos: Vector3, yaw: number, phase: number, walk: number, clock: number,
 	vel: Vector3, turn: number, air: number,
 }
+type Prediction = {
+	action: any, startTime: number, expires: number, seq: number?,
+	before: { action: any, startTime: number, ownClock: boolean }, -- what was shown until then
+}
 type Fighter = {
 	id: number, rev: number, kit: any, grid: any, rig: any, center: CFrame,
 	view: VoxelView.VoxelView?, alive: boolean, state: any,
 	samples: { Sample }, actions: { any }, startTime: number,
-	predicted: { action: any, startTime: number, expires: number }?,
+	predicted: Prediction?,
 	ownClock: boolean, -- the current action runs on this client's own start time
 	held: { start: number, at: number, length: number }?, -- see hold: of the action that began at `start`
 	weaponId: string?, weapon: Model?,
+	off: Model?, -- the second of a pair of blades
+	growth: Protocol.Growth?, scale: number, -- of the weapon drawn
 	corner: CFrame, poses: any, grips: { [string]: CFrame }?, -- all three from the last solve
 }
 type Fields = {
 	options: Options, fighters: { [number]: Fighter }, yourId: number,
-	offset: number?, motionSeq: number?,
+	offset: number?, motionSeq: number?, now: number?, -- now: this client's estimate of server time, when it last drew
+	impacts: { Protocol.Impact }, -- not shown yet
+	wanted: { yaw: number, seq: number?, untilTime: number }?, -- a roll asked for just before the current action ends
 	renders: number, -- calls of render, for diagnosis
 }
 export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
 
 function ClientWorld.new(options: Options): ClientWorld
-	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, renders = 0 } :: Fields, ClientWorld)
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, renders = 0 } :: Fields, ClientWorld)
 end
 
 local function set(list: { string }): { [string]: boolean }
@@ -75,10 +88,12 @@ local function inert(view: VoxelView.VoxelView)
 end
 
 local function destroyWeapon(f: Fighter)
-	if f.weapon then
-		f.weapon:Destroy()
-		f.weapon = nil
+	for _, model in { f.weapon or false, f.off or false } :: { any } do
+		if model then
+			model:Destroy()
+		end
 	end
+	f.weapon, f.off, f.scale = nil, nil, 1
 end
 
 local function sampleOf(time: number, m: any): Sample
@@ -131,10 +146,11 @@ local function spawn(self: ClientWorld, m: any)
 			frame = CFrame.new(mo.pos) * CFrame.Angles(0, mo.yaw, 0), time = mo.time, phase = mo.phase, walk = mo.walk,
 			vel = mo.vel, turn = mo.turn, air = mo.air, rise = 0, landed = options.pose.SETTLED, flinch = nil,
 			action = m.action, actionT = math.max(0, m.time - m.startTime),
-			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports,
+			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports, grown = nil,
 		},
 		samples = { sampleOf(m.time, mo) },
 		actions = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
+		off = nil, growth = m.grown, scale = 1,
 		corner = CFrame.identity, poses = {},
 	}
 	self.fighters[m.id] = f
@@ -220,10 +236,50 @@ local function actionChange(self: ClientWorld, m: any)
 	f.predicted = nil
 end
 
+-- Shows again what was there before a prediction that did not come true.
+local function undo(f: Fighter)
+	local p = f.predicted
+	if p then
+		f.predicted = nil
+		applyAction(f, p.before.action, p.before.startTime)
+		f.ownClock = p.before.ownClock
+	end
+end
+
+local function refused(self: ClientWorld, m: any)
+	local f = self.fighters[self.yourId]
+	local wanted = self.wanted
+	if wanted and wanted.seq == m.seq then
+		self.wanted = nil
+	elseif f and f.predicted and f.predicted.seq == m.seq then
+		undo(f)
+	else
+		return
+	end
+	if self.options.refused then
+		self.options.refused(m.reason)
+	end
+end
+
 function ClientWorld.receive(self: ClientWorld, message: any)
 	local kind = message.type
 	if kind == "welcome" then
 		self.yourId = message.yourId
+	elseif kind == "impact" then
+		if message.by == self.yourId and self.yourId ~= 0 then
+			if self.options.impact then
+				self.options.impact(message)
+			end
+		else
+			table.insert(self.impacts, message)
+		end
+	elseif kind == "refused" then
+		refused(self, message)
+	elseif kind == "grown" then
+		local f = self.fighters[message.id]
+		if f then
+			f.growth = message.growth
+		end
 	elseif kind == "spawn" then
 		spawn(self, message)
 	elseif kind == "body" then
@@ -300,8 +356,57 @@ local function interpolate(f: Fighter, at: number)
 	s.time = time
 end
 
+local function begin(f: Fighter, action: any, now: number, seq: number?)
+	f.predicted = {
+		action = action, startTime = now, expires = now + ClientWorld.PREDICTION_TIMEOUT, seq = seq,
+		before = { action = f.state.action, startTime = f.startTime, ownClock = f.ownClock },
+	}
+	applyAction(f, action, now)
+	f.ownClock = true
+	f.state.actionT = 0
+end
+
+-- Whether your own body could roll at all: alive, and on two legs.
+function ClientWorld.canRoll(self: ClientWorld): boolean
+	local f = self.fighters[self.yourId]
+	if not f or not f.alive then
+		return false
+	end
+	for name, limb in f.kit.limbs or {} do
+		if limb.kind == "Leg" and f.state.missing[name] then
+			return false
+		end
+	end
+	return true
+end
+
+-- Starts your own roll on screen (and with it, through Mover, for real) before the server has answered: at once, or when
+-- the action under way ends if that is soon. yaw as Pose.Action.yaw. seq: of the intent, to recognise a refusal.
+-- Returns false when nothing will be shown until the server says so.
+function ClientWorld.roll(self: ClientWorld, yaw: number, now: number, seq: number?): boolean
+	local f = self.fighters[self.yourId]
+	if not f or not self:canRoll() then
+		return false
+	end
+	local a = f.state.action
+	if a and a.kind ~= "Guard" then
+		local left = f.startTime + a.duration - now
+		if a.kind == "Death" or a.kind == "Held" or left > ClientWorld.BUFFER then
+			return false
+		end
+		self.wanted = { yaw = yaw, seq = seq, untilTime = now + ClientWorld.BUFFER }
+		return true
+	end
+	local t = math.max(0, now - f.startTime)
+	begin(f, {
+		id = 0, kind = "Roll", weapon = f.state.weapon or "", move = nil, limb = f.state.hand or "", pitch = 0, startup = 0,
+		duration = Locomotion.ROLL.time, yaw = yaw, from = a, fromT = if a then t else nil,
+	}, now, seq)
+	return true
+end
+
 -- Starts your own swing on screen before the server has answered. Returns false if one is already showing.
-function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number, now: number): boolean
+function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number, now: number, seq: number?): boolean
 	local f = self.fighters[self.yourId]
 	local weapons = self.options.weapons
 	if not f or not f.alive or f.state.action or not weapons then
@@ -318,9 +423,7 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 		pitch = math.clamp(pitch, move.arc.pitchMin, move.arc.pitchMax),
 		startup = move.startup, duration = move.startup + move.active + move.recovery,
 	}
-	f.predicted = { action = action, startTime = now, expires = now + ClientWorld.PREDICTION_TIMEOUT }
-	applyAction(f, action, now)
-	f.ownClock = true
+	begin(f, action, now, seq)
 	return true
 end
 
@@ -339,14 +442,14 @@ function ClientWorld.gripOf(self: ClientWorld, f: Fighter, name: string): CFrame
 	return f.corner * (f.poses[limb.tail or limb.lower] or CFrame.identity) * tip * (f.grips :: { [string]: CFrame })[name]
 end
 
+-- Draws what a fighter holds: a weapon in its hand, a pair of blades in every hand that is left.
 local function placeWeapon(self: ClientWorld, f: Fighter)
 	local weapons = self.options.weapons
 	local s = f.state
-	-- A kick has no object; its boxes are the foot itself.
+	-- A kick or a claw has no object; its boxes are the limb itself.
 	local weapon = if weapons and s.weapon then weapons.all[s.weapon] else nil
-	local limb = weapon and s.hand and f.kit.limbs and f.kit.limbs[s.hand]
-	local hold = f.grips and s.hand and f.grips[s.hand]
-	if not weapon or not limb or not hold or weapon.hands == 0 then
+	local limbs, grips, hand = f.kit.limbs, f.grips, s.hand
+	if not weapon or not limbs or not grips or not hand or not limbs[hand] or not grips[hand] or weapon.hands == 0 then
 		destroyWeapon(f)
 		f.weaponId = nil
 		return
@@ -354,13 +457,39 @@ local function placeWeapon(self: ClientWorld, f: Fighter)
 	if f.weaponId ~= s.weapon then
 		destroyWeapon(f)
 		f.weaponId = s.weapon
-		local model = WeaponModel.build(s.weapon)
-		model.Parent = self.options.parent
-		f.weapon = model
 	end
-	local handle = f.weapon and f.weapon.PrimaryPart
-	if handle then
-		handle.CFrame = self:gripOf(f, s.hand)
+	local other: string? = nil
+	if weapon.dual then
+		for _, limb in weapon.limbs do
+			other = if limb ~= hand and limbs[limb] and grips[limb] and not s.missing[limb] then limb else other
+		end
+	end
+	if not other and f.off then
+		f.off:Destroy()
+		f.off = nil
+	end
+	local move = if f.growth then weapon.moves[f.growth.move] else nil
+	local grow = move and move.ultimate
+	local scale = if s.grown and grow and grow.kind == "Grow" then 1 + (grow.scale - 1) * s.grown else 1
+	local rescale = math.abs(scale - f.scale) > 0.01 or (scale == 1 and f.scale ~= 1) -- not for every hair's breadth
+	f.scale = if rescale then scale else f.scale
+	local function place(model: Model?, limb: string): Model
+		local placed = model or WeaponModel.build(s.weapon)
+		if not model then
+			placed.Parent = self.options.parent
+		end
+		if rescale then
+			placed:ScaleTo(scale)
+		end
+		local handle = placed.PrimaryPart
+		if handle then
+			handle.CFrame = self:gripOf(f, limb)
+		end
+		return placed
+	end
+	f.weapon = place(f.weapon, hand)
+	if other then
+		f.off = place(f.off, other)
 	end
 end
 
@@ -424,7 +553,20 @@ end
 
 function ClientWorld.render(self: ClientWorld, now: number)
 	self.renders += 1
+	self.now = now
 	local shown = now + (self.offset or 0) - ClientWorld.DELAY
+	if #self.impacts > 0 then
+		local waiting = self.impacts
+		self.impacts = {}
+		for _, m in waiting do
+			local wait = Protocol.unstamp(m.stamp, now) - shown
+			if wait > 0 and wait < 1 then -- longer than that is no delay but a clock that is wrong
+				table.insert(self.impacts, m)
+			elseif self.options.impact then
+				self.options.impact(m)
+			end
+		end
+	end
 	for id, f in self.fighters do
 		if not f.view then
 			continue
@@ -433,15 +575,20 @@ function ClientWorld.render(self: ClientWorld, now: number)
 		if id == self.yourId then
 			local p = f.predicted
 			if p and now > p.expires then
-				f.predicted = nil
-				applyAction(f, nil, now)
-				f.ownClock = false
+				undo(f)
 			end
 			s.actionT = math.max(0, now - f.startTime)
 			local a = s.action
 			if a and f.ownClock and s.actionT > a.duration then
 				applyAction(f, nil, now)
 				f.ownClock = false
+			end
+			local wanted = self.wanted
+			if wanted and (now > wanted.untilTime or not s.action) then
+				self.wanted = nil
+				if not s.action then
+					self:roll(wanted.yaw, now, wanted.seq)
+				end
 			end
 			s.actionT = shownTime(f, s.actionT)
 		else
@@ -451,6 +598,15 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			end
 			interpolate(f, shown)
 			s.actionT = shownTime(f, math.max(0, shown - f.startTime))
+		end
+		local growth = f.growth
+		if growth then
+			local since = (if id == self.yourId then now else shown) - growth.startTime
+			local weapon = self.options.weapons and self.options.weapons.all[growth.weapon]
+			local move = weapon and weapon.moves[growth.move]
+			s.grown = if move and s.weapon == growth.weapon and since >= 0 then self.options.weapons.grown(move.ultimate, since) else nil
+		elseif s.grown then
+			s.grown = nil
 		end
 		solve(self, f)
 		f.view:setPoses(f.corner, f.poses)

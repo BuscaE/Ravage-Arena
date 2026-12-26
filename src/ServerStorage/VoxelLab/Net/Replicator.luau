@@ -21,6 +21,8 @@ export type Transport = {
 type Sent = {
 	fighter: any, rev: number, gridRevision: number, count: number, occupancy: buffer, cracks: buffer,
 	action: any, flinch: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?,
+	growth: any, grown: Protocol.Growth?, -- the fighter's own record, and what was told of it
+	vitals: boolean, -- something was spent or earned since the owner was told
 }
 type Fields = {
 	transport: Transport, clock: () -> number,
@@ -72,6 +74,16 @@ local function broadcast(self: Replicator, message: Protocol.Message)
 	end
 end
 
+-- For the owner only: where their stamina and meters stand. What regenerates from here on the client works out itself.
+local function sendVitals(self: Replicator, sent: Sent)
+	local f = sent.fighter
+	local client = self.owner[f.id]
+	if client ~= nil and f.vitals and table.find(self.clients, client) then
+		sent.vitals = false
+		self.transport.send(client, Protocol.encode({ type = "vitals", stamina = f.vitals.stamina, rest = f.vitals.rest, meters = f.vitals.meters }))
+	end
+end
+
 local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 	local f = sent.fighter
 	local s = f.character.now
@@ -80,7 +92,7 @@ local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 		type = "spawn", id = f.id, rev = sent.rev, kit = f.kitName or "Humanoid", resolution = f.character.resolution or 1,
 		occupancy = sent.occupancy, cracks = sent.cracks, supports = s.supports or {}, missing = missingLimbs(f), alive = alive(f),
 		weapon = s.weapon, hand = s.hand, motion = motion(f),
-		time = now, startTime = now - (s.actionT or 0), action = s.action,
+		time = now, startTime = now - (s.actionT or 0), action = s.action, grown = sent.grown,
 	}
 end
 
@@ -102,7 +114,7 @@ function Replicator.spawned(self: Replicator, f: any)
 	local sent: Sent = {
 		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
 		occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), action = s.action, flinch = s.flinch, supports = s.supports,
-		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand,
+		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand, growth = nil, grown = nil, vitals = true,
 	}
 	table.insert(self.fighters, sent)
 	broadcast(self, snapshot(self, sent))
@@ -144,6 +156,36 @@ function Replicator.shove(self: Replicator, f: any, velocity: Vector3)
 	end
 end
 
+-- What a blow did (Listener.impact of the arena). Told at once: it is for eyes and ears, and the client shows it when the
+-- blow arrives on its screen.
+function Replicator.impact(self: Replicator, e: any)
+	local swing = e.swing
+	if not swing and e.by then
+		local sent = find(self, e.by)
+		local action = sent and sent.fighter.character.now.action
+		swing = action and action.id
+	end
+	broadcast(self, {
+		type = "impact", kind = e.kind, stamp = Protocol.stamp(self.clock()), point = e.point, direction = e.direction,
+		power = e.power, by = e.by, on = e.on, swing = swing or 0, weapon = e.weapon,
+	})
+end
+
+-- The owner's stamina or meters changed other than by regeneration.
+function Replicator.vitals(self: Replicator, f: any)
+	local sent = find(self, f.id)
+	if sent then
+		sent.vitals = true
+	end
+end
+
+-- What a client asked for did not happen, so that it stops showing it.
+function Replicator.refused(self: Replicator, client: any, seq: number, reason: string)
+	if table.find(self.clients, client) then
+		self.transport.send(client, Protocol.encode({ type = "refused", seq = seq, reason = reason }))
+	end
+end
+
 -- Which fighter this client controls.
 function Replicator.assign(self: Replicator, client: any, id: number)
 	local previous = self.ownId[client]
@@ -152,6 +194,10 @@ function Replicator.assign(self: Replicator, client: any, id: number)
 	end
 	self.ownId[client] = id
 	self.owner[id] = client
+	local sent = find(self, id)
+	if sent then
+		sent.vitals = true
+	end
 	if table.find(self.clients, client) then
 		self.transport.send(client, Protocol.encode({ type = "welcome", version = Protocol.VERSION, yourId = id }))
 	end
@@ -169,6 +215,9 @@ function Replicator.ready(self: Replicator, client: any)
 	self.transport.send(client, Protocol.encode({ type = "welcome", version = Protocol.VERSION, yourId = own or 0 }))
 	for _, sent in self.fighters do
 		self.transport.send(client, Protocol.encode(snapshot(self, sent)))
+		if sent.fighter.id == own then
+			sendVitals(self, sent)
+		end
 	end
 end
 
@@ -229,6 +278,15 @@ function Replicator.flush(self: Replicator)
 		if s.action ~= sent.action then
 			sent.action = s.action
 			broadcast(self, { type = "action", id = f.id, time = now, startTime = now - (s.actionT or 0), action = s.action })
+		end
+		-- How large a grown weapon is at any moment follows from when it began to grow.
+		if f.growth ~= sent.growth then
+			sent.growth = f.growth
+			sent.grown = if f.growth then { startTime = now, weapon = f.growth.weapon, move = f.growth.move } else nil
+			broadcast(self, { type = "grown", id = f.id, growth = sent.grown })
+		end
+		if sent.vitals then
+			sendVitals(self, sent)
 		end
 	end
 end

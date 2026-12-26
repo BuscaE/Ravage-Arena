@@ -390,6 +390,49 @@ return function(t)
 		expect.equal(types("late"), "", "left")
 	end)
 
+	t.test("replicator: vitals and refusals reach the owner alone, blows reach everybody, growth is told once", function()
+		local r, log, types = harness()
+		local a, b = fighter(1), fighter(2)
+		a.vitals = { stamina = 70, rest = 0.7, meters = { Katana = 0.5 } }
+		b.vitals = { stamina = 100, rest = 0, meters = {} }
+		r:spawned(a); r:spawned(b); r:assign("p", 1); r:assign("q", 2)
+		r:vitals(a); r:flush()
+		r:refused("p", 4, "stamina")
+		expect.equal(#log, 0, "nobody is listening yet")
+		r:ready("p")
+		expect.equal(log[3].message.type, "vitals"); expect.near(log[3].message.stamina, 70, 0.01); expect.near(log[3].message.meters.Katana, 0.5, 0.005)
+		expect.equal(types("p"), "welcome spawn vitals spawn", "a joiner learns where it stands")
+		r:ready("q"); table.clear(log)
+		r:flush()
+		expect.equal(#log, 0, "nothing was spent")
+		a.vitals.stamina = 40
+		r:flush()
+		expect.equal(#log, 0, "regeneration is the client's to work out")
+		r:vitals(a); r:vitals(a); r:flush()
+		expect.equal(#log, 1, "once for one step, and to its owner"); expect.equal(log[1].client, "p"); expect.near(log[1].message.stamina, 40, 0.01)
+		table.clear(log)
+		r:refused("q", 9, "busy"); expect.equal(#log, 1); expect.equal(log[1].client, "q"); expect.equal(log[1].message.reason, "busy")
+		table.clear(log)
+		a.character.now.action = { id = 517, kind = "Attack", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0.2, duration = 0.7 }
+		r:impact({ kind = "Flesh", point = Vector3.new(1, 2, 3), direction = Vector3.xAxis, power = 0.5, by = 1, on = 2, weapon = "Sword" })
+		expect.equal(#log, 2, "both see it"); expect.equal(log[1].message.swing, 517 % 256, "the swing the attacker is making")
+		expect.near(Protocol.unstamp(log[1].message.stamp, 101), 100, 0.002)
+		r:impact({ kind = "Flesh", swing = 516, point = Vector3.zero, direction = Vector3.xAxis, power = 0.5, by = 1, weapon = "Sword" })
+		expect.equal(log[3].message.swing, 516 % 256, "or the one the arena names")
+		r:flush(); table.clear(log)
+		b.growth = { weapon = "Hammer", move = "Titan", since = 5 }
+		r:flush(); r:flush()
+		expect.equal(types("p"), "grown")
+		r:ready("late")
+		local spawn
+		for _, e in log do if e.message.type == "spawn" and e.message.id == 2 then spawn = e.message end end
+		expect.equal(spawn.grown.move, "Titan"); expect.equal(spawn.grown.startTime, 100)
+		table.clear(log)
+		b.growth = nil
+		r:flush()
+		expect.equal(log[1].message.growth, nil); expect.equal(types("p"), "grown")
+	end)
+
 	t.test("request guard: move indices and pitch become a simulation request", function()
 		local function to(kind, move) return RequestGuard.toRequest({ seq = 1, kind = kind, move = move, pitch = -45 }) end
 		expect.equal(to("Attack", 2).move, "Backslash")
@@ -468,6 +511,100 @@ return function(t)
 		expect.equal(world.fighters[2].view, nil, "the corpse is the server's")
 		world:clear()
 		expect.equal(#folder:GetChildren(), 0)
+	end)
+
+	-- A client that sees two bodies, itself (1) and another (2), without a server.
+	local function watcher(options)
+		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+		local Humanoid = require(ReplicatedStorage.VoxelCore.Humanoid)
+		local grid = Humanoid.build(1, 0.3, 1)
+		local o = {
+			parent = Instance.new("Folder"), pose = require(ReplicatedStorage.VoxelCore.Pose), kit = function() return Humanoid end,
+			weapons = require(ReplicatedStorage.VoxelCore.Weapons), baseVoxelSize = 0.3, durability = 1,
+		}
+		for k, v in options or {} do o[k] = v end
+		local world = ClientWorld.new(o)
+		world:receive({ type = "welcome", version = Protocol.VERSION, yourId = 1 })
+		for id = 1, 2 do
+			world:receive({ type = "spawn", id = id, rev = 0, kit = "Humanoid", resolution = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid),
+				supports = {}, missing = {}, alive = true, weapon = "Sword", hand = "RightArm", motion = motion(id), time = 10, startTime = 10 })
+		end
+		world:motion({ seq = 1, time = 10, records = { motion(1), motion(2) } }, 10)
+		return world, world.fighters[1]
+	end
+	local ROLL = require(ReplicatedStorage.VoxelCore.Locomotion).ROLL
+	local function rolled(id, yaw) return { id = id, kind = "Roll", weapon = "Sword", limb = "RightArm", pitch = 0, startup = 0, duration = ROLL.time, yaw = yaw } end
+
+	t.test("client world: your roll starts when you press, is confirmed without a jump, and is undone when it is refused", function()
+		local refusals = {}
+		local world, own = watcher({ refused = function(reason) table.insert(refusals, reason) end })
+		world:render(10)
+		expect.truthy(world:roll(0.5, 10, 7), "shown at once")
+		expect.equal(own.state.action.kind, "Roll"); expect.equal(own.state.actionT, 0)
+		world:render(10.1)
+		world:receive({ type = "action", id = 1, time = 10.08, startTime = 10.05, action = rolled(9, 0.5) })
+		expect.equal(own.state.action.id, 9); expect.equal(own.startTime, 10, "it keeps its own start")
+		world:receive({ type = "refused", seq = 7, reason = "late" })
+		expect.equal(own.state.action.id, 9, "a refusal of something already confirmed changes nothing")
+		world:render(10 + ROLL.time + 0.01)
+		expect.equal(own.state.action, nil, "and it ends")
+		-- the end of the server's roll must not cut anything that came after
+		expect.truthy(world:roll(0, 11, 8))
+		world:receive({ type = "action", id = 1, time = 10.9, startTime = 10.9 })
+		expect.equal(own.state.action.kind, "Roll", "the end of an earlier action")
+		world:receive({ type = "refused", seq = 8, reason = "stamina" })
+		expect.equal(own.state.action, nil, "undone at once"); expect.equal(refusals[1], "stamina"); expect.equal(#refusals, 1)
+		-- out of a raised guard, which comes back when the server says no
+		local guard = { id = 11, kind = "Guard", weapon = "Sword", move = "Left", limb = "RightArm", pitch = 0, startup = 0.12, duration = math.huge }
+		world:receive({ type = "action", id = 1, time = 12, startTime = 12, action = guard })
+		world:render(12.2)
+		expect.truthy(world:roll(0, 12.2, 9)); expect.equal(own.state.action.from, guard, "it blends out of the guard")
+		world:receive({ type = "refused", seq = 9, reason = "busy" })
+		expect.equal(own.state.action, guard); expect.equal(own.startTime, 12)
+		-- nobody answers
+		world:roll(0, 13, 10)
+		world:render(13.2); expect.equal(own.state.action.kind, "Roll")
+		world:render(13.7); expect.truthy(own.state.action == nil or own.state.action.kind ~= "Roll", "given up")
+	end)
+
+	t.test("client world: a roll asked for at the end of a swing follows it, one asked for too early or on one leg does not", function()
+		local world, own = watcher()
+		world:render(10)
+		world:predict("Slash", 0, 10, 1)
+		local length = own.state.action.duration
+		world:render(10.1)
+		expect.truthy(not world:roll(0, 10.1, 2), "the server will not keep it that long either")
+		local late = 10 + length - 0.1
+		world:receive({ type = "action", id = 1, time = 10.1, startTime = 10.05, action = { id = 3, kind = "Attack", weapon = "Sword", move = "Slash", limb = "RightArm", pitch = 0, startup = 0.25, duration = length } })
+		world:render(late)
+		expect.truthy(world:roll(0.3, late, 3))
+		expect.equal(own.state.action.kind, "Attack", "the swing goes on")
+		world:render(10 + length + 0.005)
+		expect.equal(own.state.action.kind, "Roll"); expect.equal(own.state.action.yaw, 0.3)
+		world, own = watcher()
+		own.state.missing = { LeftLeg = true }
+		expect.truthy(not world:canRoll() and not world:roll(0, 10, 1), "a roll takes two legs")
+		world, own = watcher()
+		world:receive({ type = "action", id = 1, time = 10, startTime = 10, action = { id = 3, kind = "Attack", weapon = "Sword", move = "Slash", limb = "RightArm", pitch = 0, startup = 0.25, duration = 0.75 } })
+		world:render(10.7); world:roll(0, 10.7, 5)
+		world:receive({ type = "refused", seq = 5, reason = "stamina" })
+		world:receive({ type = "action", id = 1, time = 10.8, startTime = 10.8 })
+		world:render(10.85)
+		expect.equal(own.state.action, nil, "refused before it had begun")
+	end)
+
+	t.test("client world: another's blow is told when it arrives on this screen, your own at once", function()
+		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+		local told = {}
+		local world = watcher({ impact = function(m) table.insert(told, m) end })
+		world:render(10)
+		local function blow(by, at) return { type = "impact", kind = "Flesh", stamp = Protocol.stamp(at), point = Vector3.zero, direction = Vector3.xAxis, power = 1, by = by, on = 1, swing = 1 } end
+		world:receive(blow(1, 10)); expect.equal(#told, 1, "your own")
+		world:receive(blow(2, 10)); world:receive(blow(nil, 10))
+		world:render(10 + ClientWorld.DELAY - 0.01); expect.equal(#told, 1, "the blade is not there yet")
+		world:render(10 + ClientWorld.DELAY + 0.01); expect.equal(#told, 3)
+		world:render(11); expect.equal(#told, 3, "once each")
+		world:receive(blow(2, 31)); world:render(11.01); expect.equal(#told, 4, "a clock that is wrong swallows nothing")
 	end)
 
 	-- The whole server path without sockets: a real Arena, the real Replicator, its bytes decoded by real ClientWorlds.
