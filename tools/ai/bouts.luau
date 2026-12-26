@@ -9,7 +9,7 @@ for _, kind in kinds do for _, who in personalities do for _, style in styles do
 		local ok, r = pcall(Bouts.fight, { kind = kind, personality = if who == "-" then nil else who, style = style, skill = skill, seed = seed, seconds = seconds })
 		if not ok then print("ERR " .. tostring(r)) continue end
 		local parts = {}
-		for k, v in r do table.insert(parts, `{k}={if type(v) == "boolean" then (if v then 1 else 0) else v}`) end
+		for k, v in r do if type(v) ~= "table" then table.insert(parts, `{k}={if type(v) == "boolean" then (if v then 1 else 0) else v}`) end end
 		print(`R {kind}/{who}/{style}/{skill} ` .. table.concat(parts, " "))
 	end
 end end end end end
