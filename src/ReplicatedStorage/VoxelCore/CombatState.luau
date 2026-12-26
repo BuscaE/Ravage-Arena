@@ -11,6 +11,7 @@ export type Caps = {
 	weapon: string?, hand: string?, -- held weapon and the limb holding it
 	yaw: number?, -- which way the body is travelling, as Action.yaw: where a lost limb throws it
 	tempo: number?, -- windups take this many times as long (1); opponents telegraph with it
+	natural: { string }?, -- weapons that are part of the body and still on it (Weapons.natural); nil: a kick
 }
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Equip",
@@ -48,6 +49,7 @@ local PARRIED_TIME = 0.7
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
 local ARMS = { "RightArm", "LeftArm" }
+local KICK = { "Kick" }
 local LOSABLE = { "LeftLeg", "RightLeg", "LeftArm", "RightArm" } -- a leg names a double loss
 local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to tell whether a swing can arrive
 
@@ -109,14 +111,21 @@ end
 -- Which weapon, move and limb a request means, or why it cannot be done.
 local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
 	local held = if caps.weapon then Weapons.all[caps.weapon] else nil
-	local kick = Weapons.all.Kick
-	if kick.moves[id] and not (held and held.moves[id]) then
-		for _, limb in kick.limbs do
-			if caps.limbs[limb] then
-				return kick, kick.moves[id], limb
+	if not (held and held.moves[id]) then
+		local own = false
+		for _, name in caps.natural or KICK do
+			local w = Weapons.all[name]
+			local move = w.moves[id]
+			for _, limb in if move then w.limbs else {} do
+				if caps.limbs[limb] and (not move.limb or move.limb == limb) then
+					return w, move, limb
+				end
 			end
+			own = own or move ~= nil
 		end
-		return nil, nil, "no leg to kick with"
+		if own then
+			return nil, nil, "no limb for it"
+		end
 	end
 	local hand = caps.hand
 	if not anyArm(caps) then
@@ -128,7 +137,11 @@ local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, 
 	elseif not caps.limbs[hand] or working(held, caps) < held.hands then
 		return nil, nil, "not enough arms"
 	end
-	return held, held.moves[id], hand
+	local move = held.moves[id]
+	if not Weapons.usable(move, caps.limbs) then
+		return nil, nil, "that arm is gone"
+	end
+	return held, move, move.limb or hand
 end
 
 -- A copy of an action as it was at time t, keeping only as much history as its pose at t still depends on.
@@ -203,7 +216,10 @@ local function supported(a: Pose.Action, caps: Caps): boolean
 	if not caps.limbs[a.limb] then
 		return false
 	end
-	return w.hands == 0 or (caps.weapon == a.weapon and caps.hand == a.limb and working(w, caps) >= w.hands)
+	if w.hands == 0 then
+		return table.find(caps.natural or KICK, w.id) ~= nil
+	end
+	return caps.weapon == a.weapon and (w.dual or caps.hand == a.limb) and working(w, caps) >= w.hands
 end
 
 -- What the body lost since the last update, as the stagger it causes; nil if nothing.

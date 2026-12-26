@@ -1,34 +1,27 @@
 --!strict
 -- Turns a generated character module (Kits/*, format in docs/asset-contract.md) into a kit: voxels, bones, limbs and body
--- plan of a biped. Everything is read off the voxels and bones, so a new character needs data and no code.
+-- plan. Everything is read off the voxels, the bones and the anatomy they name (Anatomy/*), so a new character needs data
+-- and no code, and a new kind of body one module that describes it.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 local Rig = require(script.Parent.Rig)
 local Pose = require(script.Parent.Pose)
 local Integrity = require(script.Parent.Integrity)
+local BodyPlan = require(script.Parent.BodyPlan)
 local Biped = require(script.Parent.Anim.Biped)
 local Humanoid = require(script.Parent.Humanoid)
 
 export type Data = {
 	name: string, voxel: number, size: { number },
+	anatomy: string?, -- a module of Anatomy; nil = Biped
 	bones: { { any } }, -- name, parent, pivot in cells
 	grips: { [string]: { number } },
-	palette: { { any } }, flesh: number, -- r, g, b, material, toughness (1..255, default FLESH)
+	palette: { { any } }, flesh: number, -- r, g, b, material, toughness (1..255, default FLESH), name of a plate
 	cells: string,
 }
 type Run = { count: number, bone: number, paint: number }
 
-local R = VoxelGrid.Region
-local REGIONS: { [string]: number } = {
-	Head = R.Head, Neck = R.Head, Torso = R.Torso, Pelvis = R.Torso,
-	LeftUpperArm = R.LeftArm, LeftForearm = R.LeftArm, LeftHand = R.LeftArm,
-	RightUpperArm = R.RightArm, RightForearm = R.RightArm, RightHand = R.RightArm,
-	LeftThigh = R.LeftLeg, LeftShin = R.LeftLeg, LeftFoot = R.LeftLeg,
-	RightThigh = R.RightLeg, RightShin = R.RightLeg, RightFoot = R.RightLeg,
-}
-local LINK_KEEP, LIMB_KEEP, TIP_KEEP = 1 / 3, 1 / 3, 0.4 -- shares that must remain, as for the first humanoid
-
-local FLESH = 100 -- toughness of a voxel whose paint names none
+local FLESH = VoxelGrid.FLESH
 
 local Kit = {}
 
@@ -53,19 +46,32 @@ local function decode(data: Data): { Run }
 	return runs
 end
 
-local function fill(data: Data, runs: { Run }, look: VoxelGrid.Look, durability: number): VoxelGrid.VoxelGrid
+-- Plates in the order in which the palette names them; each has a region of its own.
+local function platesOf(data: Data): { string }
+	local names: { string } = {}
+	for _, p in data.palette do
+		if p[6] and not table.find(names, p[6]) then
+			table.insert(names, p[6])
+		end
+	end
+	return names
+end
+
+local function fill(data: Data, runs: { Run }, look: VoxelGrid.Look, regions: { number }, durability: number): VoxelGrid.VoxelGrid
 	local sx, sy, sz = data.size[1], data.size[2], data.size[3]
 	local grid = VoxelGrid.new(sx, sy, sz, data.voxel)
 	grid.look = look
 	-- A sound voxel of a tougher paint has that much more to lose.
-	local sound: { number } = {}
+	local sound: { number }, plate: { [number]: number } = {}, {}
+	local plates = platesOf(data)
 	for i, p in data.palette do
 		sound[i] = math.clamp(math.round(durability * toughnessOf(p) / FLESH), 1, 255)
+		plate[i] = if p[6] then VoxelGrid.PLATE - 1 + table.find(plates, p[6]) :: number else nil :: any
 	end
 	local at = 0
 	for _, run in runs do
 		if run.bone > 0 then
-			local region = REGIONS[data.bones[run.bone][1]]
+			local region = plate[run.paint] or regions[run.bone]
 			for i = at, at + run.count - 1 do
 				grid:fill(i % sx, i // sx % sy, i // (sx * sy), region, sound[run.paint], run.bone, run.paint)
 			end
@@ -75,90 +81,128 @@ local function fill(data: Data, runs: { Run }, look: VoxelGrid.Look, durability:
 	return grid
 end
 
--- What the parts are for. The boxes only say where to look; a link breaks wherever damage made it weakest.
-local function plan(bounds: { [number]: VoxelGrid.BoneBounds }, index: { [string]: number }): Integrity.Plan
-	-- Cells of a bone between two fractions of its height.
-	local function part(bone: string, from: number, to: number): Integrity.CellBox
-		local b = bounds[index[bone]]
-		local height = b.y1 + 1 - b.y0
-		return {
-			min = Vector3.new(b.x0, b.y0 + math.floor(from * height), b.z0),
-			max = Vector3.new(b.x1 + 1, b.y0 + math.ceil(to * height), b.z1 + 1), bone = index[bone],
-		}
-	end
-	local chest, hips = part("Torso", 0.6, 1), part("Pelvis", 0, 0.5)
-	local function limb(name: string, kind: Integrity.Kind, region: number, tip: string, anchor: Integrity.CellBox): Integrity.Part
-		local box = part(tip, 0, 1)
-		return { name = name, kind = kind, region = region, keep = LIMB_KEEP, tip = box, tipKeep = TIP_KEEP, link = { from = box, to = anchor, keep = LINK_KEEP } }
+local function anatomyOf(name: string): BodyPlan.Anatomy
+	local module = script.Parent.Anatomy:FindFirstChild(name)
+	assert(module, `there is no anatomy {name}`)
+	return (require :: any)(module)
+end
+
+-- What every character needs of its animator while nobody has written one for its anatomy: it stands in its rest pose.
+local function still(limbs: { [string]: Pose.Limb }): Biped.Animator
+	local grips: { [string]: CFrame } = {}
+	for name in limbs do
+		grips[name] = CFrame.identity
 	end
 	return {
-		legsToWalk = 2, legsToLive = 1,
-		parts = {
-			{ name = "Torso", kind = "Vital", region = R.Torso, keep = 0.5, link = { from = chest, to = hips, keep = 0.25 }, cause = "TorsoSplit" },
-			{ name = "Head", kind = "Vital", region = R.Head, keep = 0.5, link = { from = part("Head", 0.4, 1), to = chest, keep = LINK_KEEP }, cause = "HeadLost" },
-			limb("LeftArm", "Arm", R.LeftArm, "LeftHand", chest), limb("RightArm", "Arm", R.RightArm, "RightHand", chest),
-			limb("LeftLeg", "Leg", R.LeftLeg, "LeftFoot", hips), limb("RightLeg", "Leg", R.RightLeg, "RightFoot", hips),
-		},
+		animate = function()
+			return {}, nil, grips
+		end,
+		gait = nil, STRIDE = 6, shift = nil, fall = nil,
 	}
 end
 
 function Kit.load(data: Data): Pose.Kit
+	local anatomy = anatomyOf(data.anatomy or "Biped")
 	local runs = decode(data)
 	local palette = {}
 	for i, p in data.palette do
 		local toughness = toughnessOf(p)
 		assert(toughness % 1 == 0 and toughness >= 1 and toughness <= 255, `{data.name}: toughness of paint {i}`)
-		palette[i] = { color = Color3.fromRGB(p[1], p[2], p[3]), material = (Enum.Material :: any)[p[4]] }
+		palette[i] = { color = Color3.fromRGB(p[1], p[2], p[3]), material = (Enum.Material :: any)[p[4]], plate = p[6] }
 	end
 	local look: VoxelGrid.Look = { palette = palette, flesh = data.flesh }
-	local index: { [string]: number } = {}
+	local index: { [string]: number }, regions: { number } = {}, {}
 	for i, b in data.bones do
 		index[b[1]] = i
+		regions[i] = assert(anatomy.regions[b[1]], `{data.name}: {anatomy.name} has no bone {b[1]}`)
 	end
+	-- Of the flesh: a shield says nothing about where its arm is.
 	local bounds: { [number]: VoxelGrid.BoneBounds } = {}
-	for _, b in fill(data, runs, look, 1):boneBounds() do
+	for _, b in fill(data, runs, look, regions, 1):boneBounds(true) do
 		bounds[b.bone] = b
 	end
+	local function boundsOf(bone: string): VoxelGrid.BoneBounds
+		return assert(bounds[index[bone] or 0], `{data.name}: no cells on bone {bone}`)
+	end
+
+	-- What the parts are for. The boxes only say where to look; a link breaks wherever damage made it weakest.
+	local function box(span: BodyPlan.Span): Integrity.CellBox
+		local b = boundsOf(span.bone)
+		local low, high = Vector3.new(b.x0, b.y0, b.z0), Vector3.new(b.x1 + 1, b.y1 + 1, b.z1 + 1)
+		local axis = if span.along == "Z" then Vector3.zAxis else Vector3.yAxis
+		local length = (high - low):Dot(axis)
+		return {
+			min = low + axis * math.floor(span.from * length),
+			max = high - axis * (length - math.ceil(span.to * length)), bone = index[span.bone],
+		}
+	end
+	local parts: { Integrity.Part } = {}
+	for _, p in anatomy.parts do
+		local link = p.link
+		table.insert(parts, {
+			name = p.name, kind = p.kind, region = p.region, keep = p.keep, cause = p.cause,
+			tip = if p.tip then box(p.tip) else nil, tipKeep = p.tipKeep,
+			link = if link then { from = box(link.from), to = box(link.to), keep = link.keep } else nil,
+		})
+	end
+	for i, name in platesOf(data) do
+		local plate: Integrity.Part = { name = name, kind = "Plate", region = VoxelGrid.PLATE - 1 + i, keep = anatomy.plateKeep }
+		table.insert(parts, plate)
+	end
+	local walk, live = math.huge, math.huge
+	for legs, gait in anatomy.gaits do
+		live = math.min(live, legs)
+		walk = if gait == "Normal" then math.min(walk, legs) else walk
+	end
+	local plan: Integrity.Plan = { parts = parts, legsToWalk = walk, legsToLive = live, gaits = anatomy.gaits }
 
 	local bones: { Rig.Bone } = {}
 	for i, b in data.bones do
 		bones[i] = { name = b[1], parent = index[b[2]] or 0, pivot = vec(b, 3) * data.voxel }
 	end
 	local supports: { Rig.Support } = {}
-	for _, foot in { "LeftFoot", "RightFoot" } do
-		local b = bounds[index[foot]]
-		for _, x in { b.x0, b.x1 + 1 } do
-			for _, z in { b.z0, b.z1 + 1 } do
-				table.insert(supports, { bone = index[foot], point = Vector3.new(x, b.y0, z) * data.voxel })
+	for _, list in { anatomy.feet, anatomy.rests or {} } do
+		for _, bone in list do
+			local b = boundsOf(bone)
+			for _, x in { b.x0, b.x1 + 1 } do
+				for _, z in { b.z0, b.z1 + 1 } do
+					table.insert(supports, { bone = index[bone], point = Vector3.new(x, b.y0, z) * data.voxel })
+				end
 			end
 		end
 	end
 	local rig = Rig.new(bones, supports)
 
 	local limbs: { [string]: Pose.Limb } = {}
-	for side, sign in { Right = 1, Left = -1 } :: { [string]: number } do
-		for _, arm in { true, false } do
-			local name = if arm then "Arm" else "Leg"
-			local upper, lower, tail = index[side .. if arm then "UpperArm" else "Thigh"], index[side .. if arm then "Forearm" else "Shin"], index[side .. if arm then "Hand" else "Foot"]
-			local b = bounds[tail]
-			limbs[side .. name] = {
-				kind = name :: any, upper = upper, lower = lower, tail = tail, side = sign,
-				root = vec(data.bones[upper], 3), mid = vec(data.bones[lower], 3),
-				-- a foot strikes with the middle of its sole
-				tip = if arm then vec(data.grips[side .. "Hand"], 1) else Vector3.new((b.x0 + b.x1 + 1) / 2, b.y0 + 0.5, data.bones[tail][5]),
-			}
+	for name, l in anatomy.limbs do
+		local tip: Vector3
+		if l.grip then
+			tip = vec(assert(data.grips[l.grip], `{data.name}: no grip {l.grip}`), 1)
+		else -- a foot strikes with the middle of its sole
+			local b = boundsOf(l.tail :: string)
+			tip = Vector3.new((b.x0 + b.x1 + 1) / 2, b.y0 + 0.5, data.bones[index[l.tail :: string]][5])
 		end
+		limbs[name] = {
+			kind = l.kind, upper = index[l.upper], lower = index[l.lower], tail = if l.tail then index[l.tail] else nil, side = l.side,
+			root = vec(data.bones[index[l.upper]], 3), mid = vec(data.bones[index[l.lower]], 3), tip = tip,
+		}
 	end
 
-	local animator = Biped.new({ rig = rig, limbs = limbs, unit = data.voxel })
+	local module = script.Parent.Anim:FindFirstChild(anatomy.animator)
+	local animator: Biped.Animator = if module then (require :: any)(module).new({
+		-- The clips of the bipeds were made for one set of movement values, whoever plays them.
+		name = if anatomy.name == "Biped" then nil else data.name, rig = rig, limbs = limbs, unit = data.voxel,
+	}) else still(limbs)
+	local head = boundsOf(anatomy.eyes)
 	return {
-		name = data.name, unit = data.voxel,
+		name = data.name, unit = data.voxel, anatomy = anatomy.name,
 		build = function(resolution: number, _base: number, durability: number)
 			assert(resolution == 1, `{data.name} has one resolution`)
-			return fill(data, runs, look, durability), rig
+			return fill(data, runs, look, regions, durability), rig
 		end,
 		animate = animator.animate, gait = animator.gait, STRIDE = animator.STRIDE, shift = animator.shift, fall = animator.fall,
-		limbs = limbs, body = plan(bounds, index), CORE_REGION = R.Torso,
+		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
+		radius = anatomy.radius, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
 	}
 end
 

@@ -47,11 +47,11 @@ export type State = {
 }
 -- A two-bone limb. Points are rest space, in cells at resolution 1.
 export type Limb = {
-	kind: "Arm" | "Leg",
+	kind: "Arm" | "Leg" | "Jaw",
 	upper: number, lower: number, -- bones
 	tail: number?, -- hand or foot, when it is a bone of its own; it then carries what the limb holds
 	root: Vector3, mid: Vector3, tip: Vector3, -- shoulder or hip, elbow or knee, grip point
-	side: number, -- +1 right, -1 left: arcs are mirrored
+	side: number, -- +1 right, -1 left, 0 in the middle: arcs are mirrored
 }
 export type Kit = {
 	name: string,
@@ -70,6 +70,9 @@ export type Kit = {
 	gait: ((state: State, move: Vector3, turn: number, dt: number) -> number)?,
 	CORE_REGION: number,
 	shift: number?, -- studs by which `animate` moves bones besides turning them, in all
+	-- Of a kit made from an anatomy: its name, the studs around its middle that belong to it, the height of its eyes at rest
+	-- (studs), and the weapons that are part of the body.
+	anatomy: string?, radius: number?, eye: number?, natural: { string }?,
 }
 
 local Pose = {}

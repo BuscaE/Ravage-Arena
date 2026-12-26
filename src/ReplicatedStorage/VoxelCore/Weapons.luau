@@ -56,6 +56,7 @@ export type Move = {
 	windup: number?, -- radians the blade is drawn back beyond arc.from during the windup; back at arc.from when active starts
 	follow: number?, -- radians it carries on past arc.to in recovery, unless the swing was stopped
 	limb: string?, -- struck with this limb only (one of a pair of blades, a claw); nil: the hand that holds the weapon
+	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
 	thrust: Thrust?, quake: Quake?, grab: Grab?, ultimate: Ultimate?,
 }
 export type Guard = {
@@ -83,6 +84,7 @@ export type Weapon = {
 	slots: { Primary: string, Secondary: string, Heavy: string }?, -- the move each attack input starts
 	offhand: number?, -- studs behind the main grip where a free second hand holds the handle
 	dual: boolean?, -- one in each hand: a lost arm takes its own blade with it and the other fights on
+	needs: string?, -- a plate of the body (Integrity.Status.plates) it is made of: a shield that has fallen off strikes nobody
 	ultimate: string?, -- the move a full meter allows
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
 	heft: number?, -- 0 light .. 1 heavy, for effects and body animation
@@ -283,6 +285,15 @@ local KIT_BLOCKS = table.clone(SWORD_BLOCKS)
 KIT_BLOCKS.Kesa = "Diagonal"
 -- END fitted guard tables
 
+-- Moves of the weapons below, by the line that meets them. Their own guard tables are borrowed and UNFITTED.
+local MORE_BLOCKS: { [string]: string } = {
+	Cut = "Left", Cleave = "Diagonal", Stab = "Left", LeftCut = "Left", RightCut = "Left", Cross = "Diagonal", Dart = "Left",
+	Thrust = "Left", Sweep = "Left", Bash = "Left", Execute = "High", Reap = "Left",
+}
+for name, line in MORE_BLOCKS do
+	KIT_BLOCKS[name] = line
+end
+
 -- Flesh goes at once; armour of 200 cracks under the first cut and gives way to the second at the same place.
 local BLADE = 130
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
@@ -301,6 +312,17 @@ local HAMMER_SMASH: DamageProfile = {
 	impact = { window = 0.035, core = 0.55, reach = 1.3, cost = 6400, most = HAMMER_HEAD }, stops = true,
 }
 
+local GLADIUS_CUT: DamageProfile = { id = "GladiusCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.75, stagger = 0, shove = 0 }
+local TWIN_CUT: DamageProfile = { id = "TwinCut", kind = "Cut", damage = BLADE, minSpeed = 11, mass = 1.1, impulse = 0.5, stagger = 0, shove = 0 }
+local SPEAR_CUT: DamageProfile = { id = "SpearCut", kind = "Cut", damage = BLADE, minSpeed = 11, mass = 2.2, impulse = 0.7, stagger = 0, shove = 0 }
+-- A point goes in along its length: it is slower than an edge and still pierces.
+local STAB: DamageProfile = { id = "Stab", kind = "Cut", damage = BLADE, minSpeed = 6, mass = 2.4, impulse = 0.7, stagger = 0, shove = 3 }
+local DART: DamageProfile = { id = "Dart", kind = "Cut", damage = BLADE, minSpeed = 6, mass = 1.4, impulse = 0.6, stagger = 0, shove = 0 }
+local THRUST: DamageProfile = { id = "Thrust", kind = "Cut", damage = BLADE, minSpeed = 6, mass = 3, impulse = 0.8, stagger = 0, shove = 5 }
+-- Heavy enough to go through a plate at the first blow.
+local CLEAVER_CUT: DamageProfile = { id = "CleaverCut", kind = "Cut", damage = 200, minSpeed = 12, mass = 7, impulse = 1, stagger = 0.3, shove = 9 }
+local BASH: DamageProfile = { id = "Bash", kind = "Blunt", damage = 60, minSpeed = 5, mass = 7, impulse = 1, stagger = 0.5, maxCells = 10, shove = 16 }
+
 local Weapons = {}
 
 -- For scripted paths (lab and tests): every contact counts, however slow.
@@ -317,6 +339,14 @@ local function move(id: string, startup: number, active: number, recovery: numbe
 	}
 end
 
+-- A stab: the weapon points along the aim and the grip travels along it. Studs from the shoulder.
+-- `inward`: from the shoulder to the middle of somebody 3.5 studs away.
+local function stab(id: string, startup: number, active: number, recovery: number, chainAt: number, chainStartup: number, next: { string }, from: number, to: number, profile: DamageProfile): Move
+	local m = move(id, startup, active, recovery, chainAt, chainStartup, next, arc(0, 1, -1, 0.35, nil, nil, 13), profile)
+	m.thrust = { from = from, to = to }
+	return m
+end
+
 local function styled(m: Move, lunge: number, ease: number, windup: number, follow: number, cancelUntil: number?): Move
 	m.lunge, m.ease, m.windup, m.follow = lunge, ease, rad(windup), rad(follow)
 	m.cancelUntil = cancelUntil or m.cancelUntil
@@ -331,6 +361,12 @@ end
 local function point(x: number, z: number): Vector3
 	return Vector3.new(x, 0, z)
 end
+
+local SPEAR_HEAD: { Box } = {
+	{ size = Vector3.new(0.5, 0.1, 0.65), offset = CFrame.new(0, 0, -4.065) },
+	{ size = Vector3.new(0.18, 0.1, 0.38), offset = CFrame.new(0, 0, -4.58) },
+}
+local SPEAR_SHAFT: Box = { size = Vector3.new(0.14, 0.14, 3.04), offset = CFrame.new(0, 0, -2.22) }
 
 Weapons.all = {
 	Sword = {
@@ -426,6 +462,126 @@ Weapons.all = {
 
 -- The leg alone reaches less than the distance at which bodies are kept apart plus a step: the kick steps into it.
 Weapons.all.Kick.moves.Kick.lunge = 0.9
+
+-- The opponents' weapons. Numbers are a start and not yet balanced.
+local ARMS = { "RightArm", "LeftArm" }
+-- Short and handy: two cuts and a stab that follow each other in any order.
+Weapons.all.Gladius = {
+	id = "Gladius", version = 1, hands = 1, limbs = ARMS, bend = 0.15,
+	boxes = {
+		{ size = Vector3.new(0.5, 0.1, 1.05), offset = CFrame.new(0, 0, -1.225) },
+		{ size = Vector3.new(0.7, 0.1, 0.63), offset = CFrame.new(0, 0, -2.065) },
+		{ size = Vector3.new(0.18, 0.1, 0.6), offset = CFrame.new(0, 0, -2.68) },
+	},
+	moves = {
+		Cut = styled(move("Cut", 0.24, 0.14, 0.32, 0.09, 0.16, { "Cleave", "Stab" }, arc(0, 78, -72, 0.95), GLADIUS_CUT), 0.9, 1.25, 28, 25),
+		Cleave = styled(move("Cleave", 0.28, 0.15, 0.38, 0.11, 0.19, { "Cut", "Stab" }, arc(rad(40), 85, -70, 0.85, nil, nil, 15), GLADIUS_CUT), 0.9, 1.3, 30, 25),
+		Stab = styled(stab("Stab", 0.27, 0.12, 0.36, 0.12, 0.18, { "Cut" }, 0.5, 2.1, STAB), 1.4, 1.3, 0, 0),
+	},
+	openers = { "Cut", "Cleave", "Stab" },
+	guard = { raise = 0.12, lower = 0.12, parryWindow = 0.2, parryStagger = 0.7, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	clashRecoil = 0.4, clashWeight = 0.9,
+	slots = { Primary = "Cut", Secondary = "Cleave", Heavy = "Stab" },
+	heft = 0.45,
+}
+-- One in each hand. Fast, short, hardly a guard; an arm that is lost takes only its own blade along.
+Weapons.all.TwinBlades = {
+	id = "TwinBlades", version = 1, hands = 1, limbs = ARMS, bend = 0.15, dual = true,
+	boxes = {
+		{ size = Vector3.new(0.35, 0.08, 0.44), offset = CFrame.new(0.055, 0, -0.86) },
+		{ size = Vector3.new(0.44, 0.08, 0.77), offset = CFrame.new(0.185, 0, -1.427) * CFrame.Angles(0, rad(-17), 0) },
+		{ size = Vector3.new(0.11, 0.08, 0.43), offset = CFrame.new(0.519, 0, -1.952) * CFrame.Angles(0, rad(-17), 0) },
+	},
+	moves = {
+		RightCut = styled(move("RightCut", 0.17, 0.11, 0.24, 0.05, 0.1, { "LeftCut", "Cross" }, arc(0, 80, -72, 0.85), TWIN_CUT), 1.3, 1.2, 25, 25),
+		LeftCut = styled(move("LeftCut", 0.17, 0.11, 0.24, 0.05, 0.1, { "RightCut", "Cross" }, arc(0, 80, -72, 0.85), TWIN_CUT), 1.3, 1.2, 25, 25),
+		Cross = styled(move("Cross", 0.24, 0.13, 0.4, 0.12, 0.17, {}, arc(rad(40), 88, -74, 0.95, nil, nil, 15), TWIN_CUT), 1.5, 1.2, 28, 28),
+		Dart = styled(stab("Dart", 0.25, 0.13, 0.42, 0.14, 0.17, { "LeftCut" }, 0.4, 2.1, DART), 3.2, 1.2, 0, 0),
+	},
+	openers = { "RightCut", "LeftCut", "Cross", "Dart" },
+	guard = { raise = 0.1, lower = 0.1, parryWindow = 0.2, parryStagger = 0.5, lines = KATANA_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	clashRecoil = 0.42, clashWeight = 0.6,
+	slots = { Primary = "RightCut", Secondary = "LeftCut", Heavy = "Cross" },
+	heft = 0.2,
+}
+Weapons.all.TwinBlades.moves.RightCut.limb = "RightArm"
+Weapons.all.TwinBlades.moves.LeftCut.limb = "LeftArm"
+-- Long, and only its head cuts: whoever is inside its reach is safe from it. The shaft still blocks.
+Weapons.all.Spear = {
+	id = "Spear", version = 1, hands = 1, limbs = ARMS, bend = 0.15,
+	boxes = { SPEAR_HEAD[1], SPEAR_HEAD[2], SPEAR_SHAFT },
+	moves = {
+		Thrust = styled(stab("Thrust", 0.32, 0.13, 0.42, 0.14, 0.24, { "Thrust", "Sweep" }, 0.3, 2.1, THRUST), 1, 1.3, 0, 0),
+		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), 0.6, 1.4, 30, 25),
+	},
+	openers = { "Thrust", "Sweep" },
+	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.16, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	clashRecoil = 0.46, clashWeight = 1,
+	slots = { Primary = "Thrust", Secondary = "Sweep", Heavy = "Thrust" },
+	heft = 0.5,
+}
+for _, m in Weapons.all.Spear.moves do
+	m.boxes = SPEAR_HEAD
+end
+-- The arm behind a shield pushes with it. The box is a stand-in until the shield is modelled.
+Weapons.all.Shield = {
+	id = "Shield", version = 1, hands = 0, limbs = { "LeftArm" }, bend = 0.6, needs = "Shield",
+	boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } },
+	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
+	openers = { "Bash" },
+	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
+}
+Weapons.all.Shield.moves.Bash.limb = "LeftArm"
+-- Slow and very long. It goes through armour at once, and there is time to be inside it.
+Weapons.all.Cleaver = {
+	id = "Cleaver", version = 1, hands = 2, limbs = ARMS, bend = 0.15,
+	boxes = {
+		{ size = Vector3.new(0.78, 0.1, 1.9), offset = CFrame.new(0.04, 0, -2.25) },
+		{ size = Vector3.new(1.05, 0.1, 1.92), offset = CFrame.new(0.175, 0, -4.16) },
+		{ size = Vector3.new(0.52, 0.1, 0.22), offset = CFrame.new(0.68, 0, -5.23) },
+	},
+	moves = {
+		Execute = styled(move("Execute", 0.82, 0.18, 0.95, 0.45, 0.6, {}, arc(math.pi / 2, 105, -68, 0, nil, nil, 15), CLEAVER_CUT), 1, 1.9, 40, 12, 0.3),
+		Reap = styled(move("Reap", 0.68, 0.24, 0.8, 0.38, 0.52, { "Cleave" }, arc(0, 95, -80, 1.4), CLEAVER_CUT), 0.7, 1.7, 42, 38, 0.26),
+		Cleave = styled(move("Cleave", 0.7, 0.21, 0.84, 0.4, 0.55, { "Reap" }, arc(rad(42), 98, -74, 1.1, nil, nil, 15), CLEAVER_CUT), 0.8, 1.8, 40, 30, 0.28),
+	},
+	openers = { "Execute", "Reap", "Cleave" },
+	guard = { raise = 0.24, lower = 0.2, parryWindow = 0.14, parryStagger = 0.7, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	clashRecoil = 0.55, clashWeight = 2.4,
+	slots = { Primary = "Reap", Secondary = "Cleave", Heavy = "Execute" },
+	offhand = 1.15, heft = 1,
+}
+
+-- What a move strikes with.
+function Weapons.boxes(w: Weapon, move: string?): { Box }
+	local m = move and w.moves[move]
+	return (m and m.boxes) or w.boxes
+end
+
+-- Whether the limb this move is bound to still works; one that is bound to none needs only the hand of the weapon.
+function Weapons.usable(m: Move, limbs: { [string]: boolean }): boolean
+	return m.limb == nil or limbs[m.limb] == true
+end
+
+local ONLY_KICK, carried = { "Kick" }, {} :: { Weapon }
+for _, w in Weapons.all do
+	if w.needs then
+		table.insert(carried, w)
+	end
+end
+-- The natural weapons a body has now: its own, and those that are plates it still wears.
+function Weapons.natural(own: { string }?, plates: { [string]: boolean }): { string }
+	local list, copied = own or ONLY_KICK, false
+	for _, w in carried do
+		if plates[w.needs :: string] and not table.find(list, w.id) then
+			if not copied then
+				list, copied = table.clone(list), true
+			end
+			table.insert(list, w.id)
+		end
+	end
+	return list
+end
 
 function Weapons.get(id: string): Weapon
 	return assert(Weapons.all[id], `unknown weapon {id}`)
@@ -523,6 +679,9 @@ function Weapons.validate(w: Weapon)
 		assert(m.cooldown >= 0 and m.cancelUntil >= 0 and m.cancelUntil <= m.startup, `{name}: cooldown or cancelUntil`)
 		assert(m.chainAt >= 0 and m.chainAt <= m.recovery, `{name}: chainAt`)
 		assert(m.arc.pitchMin <= m.arc.pitchMax and m.arc.from ~= m.arc.to, `{name}: arc`)
+		assert(not m.limb or table.find(w.limbs, m.limb), `{name}: limb`)
+		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
+		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
 		positive(m.profile.damage, name)
 		positive(m.ease or 1, name)
 		assert((m.lunge or 0) >= 0, `{name}: lunge`)

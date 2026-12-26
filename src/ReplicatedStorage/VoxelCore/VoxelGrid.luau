@@ -24,8 +24,12 @@ VoxelGrid.WOUND = 1 -- a neighbour was removed: this is a cut surface
 VoxelGrid.CRACKED = 2 -- a blow took some of its durability
 VoxelGrid.WEAK = 4 -- half of its own toughness or more: it holds on, but bears nothing (always together with CRACKED)
 
+VoxelGrid.FLESH = 100 -- toughness of a voxel whose paint names none
+VoxelGrid.ARMOR = 130 -- whatever is tougher than this is armour: no blade takes it at once
+
 VoxelGrid.Region = { Head = 1, Torso = 2, LeftArm = 3, RightArm = 4, LeftLeg = 5, RightLeg = 6 }
 VoxelGrid.RegionCount = 6
+VoxelGrid.PLATE = 16 -- regions from here on are armour plates and shields: they lie on a body and are none of its flesh
 
 type Fields = {
 	sx: number, sy: number, sz: number,
@@ -36,13 +40,14 @@ type Fields = {
 	state: buffer, region: buffer, durability: buffer, bone: buffer,
 	paint: buffer, mark: buffer, -- palette entry, and WOUND or CRACKED bits
 	tough: buffer, -- durability of the cell when sound: armour takes more than flesh
+	hardest: number, -- the greatest toughness in the grid when it was filled
 	look: Look?, -- nil: coloured by region, and wounds are not marked
 	offsets: { number },
 	count: number,
 	revision: number,
 }
 -- Colours of a body: shared by a body and everything cut from it. flesh = the entry that cut surfaces show.
-export type Look = { palette: { { color: Color3, material: Enum.Material } }, flesh: number }
+export type Look = { palette: { { color: Color3, material: Enum.Material, plate: string? } }, flesh: number }
 export type VoxelGrid = typeof(setmetatable({} :: Fields, VoxelGrid))
 -- Rest-pose cell bounds (inclusive) of everything one bone carries.
 export type BoneBounds = { bone: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number }
@@ -61,6 +66,7 @@ function VoxelGrid.new(sx: number, sy: number, sz: number, voxelSize: number, ox
 		paint = buffer.create(cells),
 		mark = buffer.create(cells),
 		tough = buffer.create(cells),
+		hardest = 0,
 		look = nil,
 		offsets = { 1, -1, px, -px, px * py, -px * py },
 		count = 0,
@@ -99,10 +105,26 @@ function VoxelGrid.fill(self: VoxelGrid, x: number, y: number, z: number, region
 	buffer.writeu8(self.bone, idx, bone or 0)
 	buffer.writeu8(self.paint, idx, paint or 0)
 	buffer.writeu8(self.tough, idx, durability)
+	self.hardest = math.max(self.hardest, durability)
 end
 
 function VoxelGrid.isOccupied(self: VoxelGrid, idx: number): boolean
 	return buffer.readu8(self.state, idx) == 1
+end
+
+-- Whether a voxel is there and would still be there after that much damage.
+function VoxelGrid.endures(self: VoxelGrid, idx: number, amount: number): boolean
+	return buffer.readu8(self.state, idx) == 1 and buffer.readu8(self.durability, idx) > amount
+end
+
+function VoxelGrid.armored(self: VoxelGrid, idx: number): boolean
+	return buffer.readu8(self.tough, idx) > VoxelGrid.ARMOR
+end
+
+-- Name of the plate that a cell belongs to; nil for flesh.
+function VoxelGrid.plateAt(self: VoxelGrid, idx: number): string?
+	local look = self.look
+	return if look and buffer.readu8(self.region, idx) >= VoxelGrid.PLATE then look.palette[buffer.readu8(self.paint, idx)].plate else nil
 end
 
 -- Applies damage once. Returns true only when this call destroyed the voxel.
@@ -171,10 +193,14 @@ function VoxelGrid.occupied(self: VoxelGrid): { number }
 	return list
 end
 
-function VoxelGrid.boneBounds(self: VoxelGrid): { BoneBounds }
+-- fleshOnly: without armour plates.
+function VoxelGrid.boneBounds(self: VoxelGrid, fleshOnly: boolean?): { BoneBounds }
 	local byBone: { [number]: BoneBounds } = {}
 	local list: { BoneBounds } = {}
 	for _, idx in self:occupied() do
+		if fleshOnly and buffer.readu8(self.region, idx) >= VoxelGrid.PLATE then
+			continue
+		end
 		local bone = buffer.readu8(self.bone, idx)
 		local x, y, z = self:coords(idx)
 		local b = byBone[bone]
@@ -210,7 +236,7 @@ function VoxelGrid.extract(self: VoxelGrid, list: { number }): (VoxelGrid, numbe
 		buffer.writeu8(self.state, idx, 3)
 	end
 	self.count -= #list
-	out.look = self.look
+	out.look, out.hardest = self.look, self.hardest
 	return out, x0, y0, z0
 end
 

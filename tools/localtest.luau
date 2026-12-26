@@ -77,6 +77,10 @@ local function solids(part)
 	end
 	return list
 end
+roblox.implementMethod("PVInstance", "GetPivot", function(m)
+	local part = if m.ClassName == "Model" then m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true) else m
+	return if part then part.CFrame else CFrame.identity
+end)
 roblox.implementMethod("PVInstance", "PivotTo", function(m, target)
 	if m:IsA("BasePart") then m.CFrame = target; return end
 	local back = m.PrimaryPart.CFrame:Inverse()
