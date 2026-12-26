@@ -54,7 +54,7 @@ function Footwork.place(self: Mind.Mind, view: Mind.View, wanted: number, turn: 
 	local temper = self.temper
 	local direction = view.direction
 	-- the pause after a blow is there to be used: with nobody near enough for that it walks on
-	if now < self.stillUntil and not self.archetype.relentless and view.distance < view.reach + USED then
+	if now < self.stillUntil and view.distance < view.reach + USED then
 		self.state, self.move = "Recover", Vector3.zero
 		return
 	end

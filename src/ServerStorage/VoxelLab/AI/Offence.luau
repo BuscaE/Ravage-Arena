@@ -17,6 +17,7 @@ local FLAT = Mind.FLAT
 local AIMED = 0.45 -- rad off the target within which a blow is started
 local EXACT = 0.2 -- the same for a blow that is meant for one limb; one that has to be quick is turned during its windup
 local UNAWARE = 0.3 -- cosine of the angle between somebody's look and it from which they do not see it coming
+local BESIDE, ROUND = math.cos(AIMED), math.cos(1.4) -- how far to its side somebody is no longer in front of it, and how far round it can strike
 local TOO_NEAR = 4 -- studs within which nothing is feinted
 local FIRST = 0.03 -- seconds by which a blow has to be earlier than another
 local STRIDE = 0.6 -- share of its walk that is left while it draws a weapon back, all in all
@@ -37,7 +38,8 @@ function Offence.finish(self: Mind.Mind, now: number)
 	local a, temper = self.archetype, self.temper
 	local flinch = swing.target.character.now.flinch
 	local landed = flinch ~= nil and flinch.at > swing.flinch
-	self.nextAttack = now + Mind.draw(self.rng, temper.cooldown)
+	local calm = 1 - self.hurt * (a.anger or 0) -- what is left of its pauses
+	self.nextAttack = now + Mind.draw(self.rng, temper.cooldown) * calm
 	self.breathUntil = now + temper.cooldown[1] * 0.5 -- no opening cuts this short
 	local owed = self.fighter.machine.owed
 	if owed and now < owed and self.rng:NextNumber() < temper.punish then
@@ -49,7 +51,7 @@ function Offence.finish(self: Mind.Mind, now: number)
 	if swing.stopped and self.rng:NextNumber() < temper.flinch then
 		self.retreatUntil = now + self.rng:NextNumber(0.3, 0.7) -- a weapon knocked back: give ground
 	end
-	self.stillUntil = now + Mind.draw(self.rng, if landed then a.recover else a.whiff)
+	self.stillUntil = now + Mind.draw(self.rng, if landed then a.recover else a.whiff) * calm
 	if not landed and not swing.stopped and self.rng:NextNumber() < temper.wary then
 		self.retreatUntil = self.stillUntil + self.rng:NextNumber(0.3, 0.6) -- struck at nothing: out of there before the answer comes
 	elseif self.rng:NextNumber() < temper.leave then
@@ -66,7 +68,7 @@ end
 -- quick: an answer to something that will not last, and so never a feint.
 local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: number, now: number, quick: boolean, yaw: number?, gap: number?): boolean
 	local natural = plan[1] == "Kick" or plan[1] == "Bash"
-	local weapon = if plan[1] == "Kick" then "Kick" elseif natural then "Shield" else self.fighter.character.now.weapon :: string
+	local weapon = if plan[1] == "Kick" then "Kick" elseif natural then "Shield" else Body.weapon(self) :: string
 	if not self.io.ready(weapon, plan[1]) then
 		return false
 	end
@@ -237,13 +239,20 @@ function Offence.dares(self: Mind.Mind, now: number): boolean
 	return false
 end
 
+-- Does the other stand at its side?
+local function beside(self: Mind.Mind, view: Mind.View): boolean
+	return self.heading:Dot(view.direction) < BESIDE
+end
+
 -- The blow is chosen before the distance is: it decides where to stand.
 function Offence.intend(self: Mind.Mind, view: Mind.View, turn: boolean, now: number)
 	local strikes = if view.weapon then self.archetype.strikes[view.weapon] else nil
 	local finishing = Tactics.finishable(view.seen)
-	local intent = self.intent
-	if strikes and turn and (not intent or now >= self.intentUntil or not table.find(strikes, intent) or (intent.finish and not finishing)) then
-		self.intent = Tactics.strike(strikes, self.rng, finishing or self.rng:NextNumber() < self.temper.heavy)
+	local intent, aside = self.intent, beside(self, view)
+	if strikes and turn and (not intent or (intent.beside ~= nil and intent.beside ~= aside) or now >= self.intentUntil or not table.find(strikes, intent) or (intent.finish and not finishing)) then
+		self.intent = Tactics.strike(strikes, self.rng, finishing or self.rng:NextNumber() < self.temper.heavy, function(s)
+			return s.beside == nil or s.beside == aside
+		end)
 		self.intentUntil = now + 2.5
 	elseif not strikes then
 		self.intent = nil
@@ -297,9 +306,10 @@ local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Str
 	local closing = math.max(-seen.velocity:Dot(view.direction), 0)
 	local moves = Weapons.get(view.weapon :: string).moves
 	local lead = if self.careful and not impatient then Offence.lead(view, now) else math.huge
+	local aside = beside(self, view)
 	local function fits(s: Archetypes.Strike): boolean
 		local windup, active = Offence.windup(self, view.weapon :: string, s.move), moves[s.move].active
-		if windup > lead then
+		if windup > lead or (s.beside ~= nil and s.beside ~= aside) then
 			return false
 		end
 		-- where the other will be when the blow arrives, if it keeps coming; and how much nearer it can get itself
@@ -316,7 +326,7 @@ local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Str
 	local chosen: Archetypes.Strike? = if fits(intent) then intent else nil
 	if not chosen and (urgent or distance < intent.near) then
 		chosen = Tactics.strike(strikes, rng, Tactics.finishable(seen), fits)
-		if chosen and self.heading:Dot(Mind.turned(view.mark, Body.handed(self, chosen))) < math.cos(if urgent then AIMED else EXACT) then
+		if chosen and not chosen.beside and self.heading:Dot(Mind.turned(view.mark, Body.handed(self, chosen))) < math.cos(if urgent then AIMED else EXACT) then
 			self.intent, chosen = chosen, nil -- turns to it first
 		end
 	end
@@ -345,7 +355,7 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 	local impatient = self.heldBack ~= nil and now - self.heldBack > temper.patience
 	local ready = not seen.action and seen.weapon ~= nil
 	local urgent = punishing or impatient
-	local aimed = self.heading:Dot(line) >= math.cos(if intent and not urgent then EXACT else AIMED)
+	local aimed = self.heading:Dot(line) >= (if intent and intent.beside then ROUND else math.cos(if intent and not urgent then EXACT else AIMED))
 	if not aimed or not clear or inTheWay(self, view.direction, range) then
 		return false
 	end

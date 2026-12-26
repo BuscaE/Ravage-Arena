@@ -7,7 +7,9 @@
 -- mirrored when the weapon is in the left hand), near..far the gap at which the outer part of the blade arrives. `finish`
 -- blows go through the middle, the rest cost an arm, a leg or a wound, whether the other stands or comes. Low sweeps
 -- are rare: they take both legs of whoever is just stepping into a blow of their own.
-export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean? }
+export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?,
+	beside: boolean?, -- true: for somebody at its side, without turning to them first; false: only for somebody in front of it
+}
 
 local function strike(move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?): Strike
 	return { move = move, pitch = pitch, yaw = yaw, near = near, far = far, weight = weight, finish = finish }
@@ -76,6 +78,12 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Sweep", -0.2, 0, 5.6, 6.2, 1), -- the other arm
 		strike("Sweep", -0.4, -10, 6.2, 6.8, 2, true),
 		strike("Thrust", 0, 0, 7, 7.6, 1, true),
+	},
+	-- Whatever these touch they crush. Which one comes tells where one stands: the arm goes all the way round, the fists come
+	-- down in front.
+	RavagerFists = {
+		{ move = "Slam", pitch = 0, yaw = 0, near = 3.4, far = 7.4, weight = 1, beside = false },
+		{ move = "Maul", pitch = -0.4, yaw = 0, near = 3.4, far = 7.2, weight = 1, beside = true },
 	},
 	Cleaver = { -- between the two rims everything it meets is cut in half
 		strike("Execute", -0.2, -20, 3.2, 5, 3), -- an arm

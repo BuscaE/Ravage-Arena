@@ -6,7 +6,9 @@ return function(t)
 	local CombatState = require(Core.CombatState)
 	local Kit = require(Core.Kit)
 	local Weapons = require(Core.Weapons)
+	local Arena = require(Lab.Arena)
 	local Archetypes = require(Lab.AI.Archetypes)
+	local Director = require(Lab.AI.Director)
 	local Strikes = require(Lab.AI.Strikes)
 	local Bouts = require(script.Parent.Parent.Bouts)
 	local expect = t.expect
@@ -44,7 +46,7 @@ return function(t)
 	t.test("roster: every archetype has its body, its weapons and a strike for each of them", function()
 		for kind, a in Archetypes do
 			local kit = Kit.get(a.kit)
-			expect.truthy(kit.name == a.kit and a.loadout[1] == a.weapon, `{kind}: kit {kit.name}, weapon {a.weapon}`)
+			expect.truthy(kit.name == a.kit and (a.loadout[1] or kit.natural[1]) == a.weapon, `{kind}: kit {kit.name}, weapon {a.weapon}`)
 			for _, id in a.loadout do
 				local w = Weapons.get(id)
 				local whole, finishing = 0, 0
@@ -127,6 +129,57 @@ return function(t)
 		end })
 		local report = string.format("backwards %.0f%% of the time, at most %.1f studs/s", 100 * back / n, fastest)
 		expect.truthy(back / n < 0.02 and fastest < 9, report)
+		return report
+	end)
+
+	-- Somebody stands before him, or runs round him: which blows come, does he guard or give ground, and how long does he rest?
+	t.test("Ravager: fists for whoever stands in front of him, the arm for whoever is beside him, and never a step back", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local rows, others, back, rest, rests = {}, 0, 0, 0, 0
+		for _, round in { 0, 1.8 } do
+			local arena: any = Arena.new(folder, {})
+			local requests = {}
+			local director: any = Director.new(arena, { seed = 3, visible = function() return true end, onRequest = function(_, intent, ok)
+				if ok then requests[intent.move or intent.kind] = (requests[intent.move or intent.kind] or 0) + 1 end
+			end })
+			local foe = director:add({ kind = "Ravager", frame = CFrame.identity })
+			local kit = table.clone(Kit.get("Player"))
+			kit.build = function(...)
+				local grid, rig = Kit.get("Player").build(...)
+				grid.damage = function() return false end
+				return grid, rig
+			end
+			local target = arena:spawn({ kit = kit, frame = CFrame.new(0, 0, -5.5), weapon = "Longsword" })
+			local angle, finished = 0, nil :: number?
+			target.character.drive = function(dt)
+				angle += round * dt
+				local middle = foe.fighter.character.now.frame.Position * FLAT
+				return CFrame.lookAt(middle + Vector3.new(math.sin(angle), 0, -math.cos(angle)) * 5.5, middle)
+			end
+			for step = 1, 24 * 60 do
+				director:step(1 / 60)
+				arena:step(1 / 60)
+				back += if foe.brain.move:Dot(towards(foe.fighter, target)) < -0.1 then 1 else 0
+				local a = foe.fighter.machine.action
+				if a and a.kind == "Attack" then
+					if finished then rest, rests, finished = rest + step / 60 - finished, rests + 1, nil end
+				elseif requests.Slam or requests.Maul then
+					finished = finished or step / 60
+				end
+			end
+			for name, n in requests do others += if name ~= "Slam" and name ~= "Maul" then n else 0 end
+			table.insert(rows, { slam = requests.Slam or 0, maul = requests.Maul or 0 })
+			director:clear(); arena:clear()
+		end
+		folder:Destroy()
+		local still, circling = rows[1], rows[2]
+		local report = string.format("standing: %d Slams, %d Mauls; running round him: %d and %d; %.1f s of rest between two", still.slam, still.maul, circling.slam, circling.maul, rest / rests)
+		expect.truthy(still.slam >= 3 and still.maul == 0, report)
+		expect.truthy(circling.maul >= 2 and circling.maul > circling.slam, report)
+		expect.equal(others, 0, "neither guards nor rolls")
+		expect.equal(back, 0, "never a step back")
+		expect.truthy(rest / rests >= 1.8, report)
 		return report
 	end)
 
