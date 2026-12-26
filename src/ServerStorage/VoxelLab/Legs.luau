@@ -27,8 +27,11 @@ local Legs = {}
 Legs.__index = Legs
 export type Legs = typeof(setmetatable({} :: Fields, Legs))
 
-local WAIST = 2 -- studs above the ground at which walls are looked for
 local STEP_UP, STEP_DOWN = 1.5, 2.5
+-- Studs above the ground at which walls are looked for: just above the highest step, and the ground from a little above that. A
+-- ledge is one or the other; between the two a body would walk into it and stay inside, where no ray sees it.
+local WALL, FLOOR = STEP_UP + 0.05, STEP_UP + 0.1
+local SLOPE = 0.7 -- upwards part of the normal of what is walked on: a ray along the ground meets a ramp as well
 local FLAT = Vector3.new(1, 0, 1)
 local SHOULDERS = { 0, math.rad(50), math.rad(-50) } -- beside the way it goes: there it feels for walls too, or it would graze into them
 
@@ -40,13 +43,20 @@ local function floorAt(self: Legs, position: Vector3): number?
 	if self.options.group then
 		params.CollisionGroup = self.options.group
 	end
-	local hit = workspace:Raycast(position + Vector3.yAxis * STEP_UP, Vector3.yAxis * -(STEP_UP + STEP_DOWN), params)
+	local hit = workspace:Raycast(position + Vector3.yAxis * FLOOR, Vector3.yAxis * -(FLOOR + STEP_DOWN), params)
 	return if hit then hit.Position.Y else nil
 end
 
+-- The way a wall between two points faces; nil: there is none.
+local function wall(from: Vector3, to: Vector3, exclude: { Instance }, group: string?): Vector3?
+	local normal = Obstacles.normal(from, to, exclude, group)
+	return if normal and normal.Y < SLOPE then normal else nil
+end
+
 local function open(self: Legs, from: Vector3, move: Vector3): boolean
-	local waist = from + Vector3.yAxis * WAIST
-	return Obstacles.visible(waist, waist + move + move.Unit * self.radius, self.options.exclude or {}, self.options.group)
+	local waist = from + Vector3.yAxis * WALL
+	local to, exclude, group = waist + move + move.Unit * self.radius, self.options.exclude or {}, self.options.group
+	return wall(waist, to, exclude, group) == nil and wall(to, waist, exclude, group) == nil -- a ray does not report what it starts in
 end
 
 -- What is left of a move next to the other living bodies.
@@ -74,14 +84,14 @@ local function allowed(self: Legs, from: Vector3, move: Vector3): Vector3
 		return Vector3.zero
 	end
 	local result = move
-	local waist = from + Vector3.yAxis * WAIST
+	local waist = from + Vector3.yAxis * WALL
 	for _ = 1, 2 do -- a corner is two walls
 		for _, angle in SHOULDERS do
 			if result.Magnitude < 1e-6 then
 				break
 			end
 			local way = CFrame.Angles(0, angle, 0) * result.Unit
-			local normal = Obstacles.normal(waist, waist + (if angle == 0 then result else Vector3.zero) + way * self.radius, self.options.exclude or {}, self.options.group)
+			local normal = wall(waist, waist + (if angle == 0 then result else Vector3.zero) + way * self.radius, self.options.exclude or {}, self.options.group)
 			local out = if normal then normal * FLAT else Vector3.zero
 			if out.Magnitude > 0.1 then
 				result -= out.Unit * math.min(0, result:Dot(out.Unit)) -- along the wall
@@ -119,7 +129,7 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 	local action = c.now.action
 	local wish = self.wish
 	if self.ahead then
-		wish = self.route:turn(frame.Position + Vector3.yAxis * WAIST, wish, self.ahead, dt)
+		wish = self.route:turn(frame.Position + Vector3.yAxis * WALL, wish, self.ahead, dt)
 	end
 	local moved = Locomotion.step(s, self.params, {
 		wish = wish, face = self.face, pace = self.pace, mode = if status then status.locomotion else "Normal",
@@ -149,7 +159,7 @@ function Legs.new(character: Character.Character, options: Options?): Legs
 			exclude = table.clone(exclude)
 			table.move(o.through(), 1, #o.through(), #exclude + 1, exclude)
 		end
-		return Obstacles.normal(from, to, exclude, o.group) == nil
+		return wall(from, to, exclude, o.group) == nil
 	end })
 	local self: Legs = setmetatable({
 		character = character, options = o, params = o.params or Locomotion.params(character.kit.name),

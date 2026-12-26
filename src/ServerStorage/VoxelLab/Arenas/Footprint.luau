@@ -31,6 +31,11 @@ function Footprint.moves(piece: string): { string }
 	return out
 end
 
+-- Is it shut by bars, through which one sees what is behind? Everything else that moves is a solid leaf.
+function Footprint.barred(piece: string): boolean
+	return table.find(Footprint.moves(piece), "Grille") ~= nil
+end
+
 function Footprint.of(piece: string): { Box }
 	local boxes = known[piece]
 	if not boxes then

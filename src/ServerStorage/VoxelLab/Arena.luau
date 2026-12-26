@@ -1094,7 +1094,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	-- 2. Every body moves.
 	debug.profilebegin("VoxelPose")
 	self.clock += dt
-	local crashed = {}
+	local crashed: { Attack.Attack } = {}
 	local function solid(from: Vector3, to: Vector3): Vector3?
 		return Obstacles.hit(from, to, self.walls, self.group)
 	end
@@ -1118,9 +1118,17 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT }, self.clock)
 					sync(self, f)
 				elseif c.attack and rush and crashes(c, dt) then
-					tell(self, f, c.attack, nil, { kind = "Wall", point = c:led(1, now.frame) * Vector3.new(0, CHEST, -(c.kit.radius or 1)), direction = now.frame.LookVector, power = 1 })
-					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT, duration = rush.crash }, self.clock)
-					table.insert(crashed, sync(self, f) :: Attack.Attack)
+					local chest, ahead = now.frame.Position + Vector3.yAxis * CHEST, now.frame.LookVector
+					local wall = solid(chest, chest + ahead * ((c.kit.radius or 1) + EDGE)) -- else it is only the edge of a drop
+					if wall then
+						tell(self, f, c.attack, nil, { kind = "Wall", point = wall, direction = ahead, power = 1 })
+					end
+					c.attack.stoppedAt = now.actionT
+					if world.contacts[c.attack] then
+						table.insert(crashed, c.attack)
+					end
+					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT, duration = if wall then rush.crash else nil }, self.clock)
+					sync(self, f)
 				end
 			end
 			anticipate(self, f, dt)
@@ -1194,6 +1202,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 			for _, e in world:sweep(s.attack, segments) or {} do
 				tell(self, s.fighter, s.attack, bodies[e.structure], Impacts.missed(e))
 			end
+		end
+		if s.attack.rush then
+			world:hold(s.attack) -- it runs on, and whoever it has struck falls at once
 		end
 		local spent, holds = world:spent(s.attack)
 		noteTouches(self, s.attack)

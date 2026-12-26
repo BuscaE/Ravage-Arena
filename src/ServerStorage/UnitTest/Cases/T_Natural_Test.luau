@@ -87,7 +87,7 @@ return function(t)
 				end
 			end
 		end
-		expect.equal(count, 10)
+		expect.equal(count, 12)
 	end)
 
 	for _, blow in BLOWS do

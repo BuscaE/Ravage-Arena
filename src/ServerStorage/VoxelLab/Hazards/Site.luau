@@ -100,8 +100,8 @@ end
 function Site.build(trap: Trap.Trap, parent: Instance, own: Model?): Site
 	local model = own or ArenaPiece.build(trap.kind.name, trap.at)
 	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") and (own or d.Parent ~= model) then
-			d.CanCollide, d.CanQuery = false, false -- what moves; posts and frames stay as solid as they are
+		if d:IsA("BasePart") and (d.Parent ~= model or (own and trap.kind.solid)) then
+			d.CanCollide, d.CanQuery = false, false -- what moves, and what the kind itself says about; posts and walls stay as they are
 		end
 	end
 	model:SetAttribute("Id", trap.id)

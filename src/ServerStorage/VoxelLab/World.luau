@@ -46,6 +46,7 @@ export type Structure = {
 	-- then has missed it for good.
 	evades: ((alpha: number, rewind: number?) -> boolean)?,
 	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
+	firm: { [number]: number }?, -- by bone, how many times as firmly (BodyPlan.Anatomy); nil: 1
 	dense: { [number]: number }?, -- by bone, how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
 	-- Asked when a body with a plan dies: true keeps it posed until World.release. It is dead all the same.
 	collapses: ((Integrity.Status) -> boolean)?,
@@ -949,6 +950,9 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	end
 
 	if #components == 0 then
+		if s.body and s.status and s.status.alive then
+			s.status = Integrity.evaluate(s.body, grid) -- nothing left of it is a death like any other
+		end
 		self:remove(s)
 		debug.profileend()
 		report.ms.total = (os.clock() - t0) * 1000
@@ -1309,18 +1313,31 @@ local function stuck(self: World, attack: Attack.Attack): number?
 	for s, hits in if depth then self.contacts[attack] else {} do
 		local grid = s.grid
 		local holds = if s.clings and s.standing then math.max(1, math.floor((depth :: number) / s.clings / grid.voxelSize ^ 2 + 1e-6)) else math.huge
-		if #hits.order < holds then
+		if holds == math.huge then
 			continue
 		end
-		local times: { number } = {}
+		local firm = s.firm
+		local through: { number }, sum = {}, 0
 		for _, idx in hits.order do
 			if not grid:endures(idx, damage) then
-				table.insert(times, hits.at[idx] or 0)
+				table.insert(through, idx)
+				sum += if firm then firm[buffer.readu8(grid.bone, idx)] or 1 else 1
 			end
 		end
-		if #times >= holds then
-			table.sort(times)
-			at = math.min(at or math.huge, times[holds])
+		if sum < holds then
+			continue
+		end
+		table.sort(through, function(a: number, b: number): boolean
+			local ta, tb = hits.at[a] or 0, hits.at[b] or 0
+			return ta < tb or (ta == tb and a < b)
+		end)
+		local left = holds
+		for _, idx in through do
+			left -= if firm then firm[buffer.readu8(grid.bone, idx)] or 1 else 1
+			if left <= 0 then
+				at = math.min(at or math.huge, hits.at[idx] or 0)
+				break
+			end
 		end
 	end
 	return at
@@ -1379,7 +1396,7 @@ local function trim(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, at: number
 	drop(hits, function(idx) return covered[idx] == true end)
 end
 
--- A danger of the arena, unlike a weapon, is not over with the first body, and may be in one for a long time. So each body has
+-- A danger of the arena, or a body that rushes on, is not over with the first body and may be in one for a long time. So each has
 -- its own end of it: at the armour that holds it back there, or when a blunt blow is spent on that body. What cuts goes on, and
 -- what it has touched is committed every now and then. Ask after every sweep, in place of World.spent.
 function World.hold(self: World, attack: Attack.Attack)

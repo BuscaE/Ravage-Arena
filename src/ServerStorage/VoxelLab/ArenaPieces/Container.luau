@@ -6,7 +6,7 @@ return {
 	},
 	body = { size = { 18, 8, 8 }, offset = { 0, 4, 0 } },
 	parts = {
-		{ name = "Body", shape = "Block", size = { 17.4, 7.4, 7.4 }, cf = { 0, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 62, 84, 82 }, material = "Metal" },
+		{ name = "Body", shape = "Block", size = { 17.4, 7.4, 7.4 }, cf = { 0, 4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal" },
 		{ name = "Rail", shape = "Block", size = { 18, 0.6, 0.5 }, cf = { 0, 0.3, -3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
 		{ name = "Rail", shape = "Block", size = { 18, 0.6, 0.5 }, cf = { 0, 0.3, 3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },
 		{ name = "Rail", shape = "Block", size = { 18, 0.6, 0.5 }, cf = { 0, 7.7, -3.75, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 70, 70 }, material = "Metal" },

@@ -10,6 +10,7 @@ local Clip = require(script.Parent.Clip)
 local Gait = require(script.Parent.Gait)
 local Keys = require(script.Parent.Keys)
 local Strain = require(script.Parent.Strain)
+local Daze = require(script.Parent.Daze)
 local Skeleton = require(script.Parent.Skeleton)
 local Biped = require(script.Parent.Biped)
 local Pose = require(script.Parent.Parent.Pose)
@@ -66,6 +67,21 @@ local STRIKES: { [string]: { [boolean]: Clip.Clip } } = {
 		FrontRightZ = { 0.6, -0.3, 1, -0.42, 1.5, -0.95, 2, -0.8, 2.35, -0.6 }, FrontRightPitch = { 0.6, 0.5, 1, 0.35, 1.5, -0.25, 2, 0.1 },
 	})),
 	-- Ducks behind its paws, jaws open, and thrusts the whole head forward; they shut on whatever is between them.
+	-- Flat behind its paws, the haunches rocking, then stretched out through the air, and down on the forepaws.
+	Pounce = strike(Keys.blow({ 0.7, 0.5, 0.75 }, {}, {
+		Y = { 0.55, -0.19, 0.95, -0.2, 1.15, 0.12, 1.7, 0.02, 2.02, -0.08, 2.15, -0.17, 2.45, -0.1 }, Z = { 0.55, 0.34, 0.95, 0.38, 1.2, -0.12, 2.1, -0.2, 2.5, -0.08 },
+		Pitch = { 0.55, -0.1, 0.95, -0.12, 1.12, 0.4, 1.5, 0.05, 1.9, -0.34, 2.15, -0.2, 2.5, -0.05 },
+		Roll = { 0.45, 0, 0.55, 0.1, 0.65, -0.1, 0.75, 0.1, 0.85, -0.1, 0.95, 0 },
+		BendPitch = { 0.55, 0.2, 0.95, 0.24, 1.15, -0.18, 1.6, -0.1, 2, 0.2, 2.4, 0.1 },
+		HeadPitch = { 0.55, 0.05, 0.95, 0.05, 1.3, -0.1, 1.9, 0.2, 2.3, 0 }, Jaw = { 0.6, 0.2, 1, 0.5, 1.8, 0.9, 2.2, 0.3 },
+		TailPitch = { 0.55, 0.5, 0.95, 0.6, 1.3, -0.2, 2, 0.3, 2.5, 0 }, TailYaw = { 0.5, 0.3, 0.65, -0.3, 0.8, 0.3, 0.95, 0 },
+		FrontRightY = { 0.9, 0, 1.12, 0.5, 1.6, 0.7, 1.95, 0.05, 2.05, 0 }, FrontLeftY = { 0.9, 0, 1.14, 0.44, 1.6, 0.66, 1.92, 0.05, 2.05, 0 },
+		FrontRightZ = { 0.5, -0.1, 0.9, -0.12, 1.2, -0.75, 1.6, -0.95, 2, -0.5, 2.5, -0.2 }, FrontLeftZ = { 0.5, -0.1, 0.9, -0.12, 1.24, -0.65, 1.6, -0.9, 2, -0.42, 2.5, -0.15 },
+		FrontRightPitch = { 0.9, 0, 1.3, -0.4, 1.8, 0.2, 2.1, 0 }, FrontLeftPitch = { 0.9, 0, 1.3, -0.4, 1.8, 0.2, 2.1, 0 },
+		BackRightY = { 1.04, 0, 1.25, 0.22, 1.7, 0.45, 2, 0.06, 2.08, 0 }, BackLeftY = { 1.06, 0, 1.28, 0.2, 1.7, 0.42, 2.02, 0.06, 2.1, 0 },
+		BackRightZ = { 0.6, 0.02, 1, 0.1, 1.25, 0.95, 1.6, 0.7, 2, -0.1, 2.5, 0 }, BackLeftZ = { 0.6, 0.02, 1, 0.1, 1.28, 0.9, 1.6, 0.66, 2, -0.16, 2.5, 0 },
+		BackRightPitch = { 1, 0, 1.3, 0.8, 1.8, 0.3, 2.05, 0 }, BackLeftPitch = { 1, 0, 1.3, 0.8, 1.8, 0.3, 2.05, 0 },
+	})),
 	Bite = strike(Keys.blow({ 0.5, 0.12, 0.55 }, {}, {
 		Y = { 0.7, -0.12, 1, -0.1, 1.6, 0.02, 2, 0.02, 2.4, -0.04 }, Z = { 0.7, 0.34, 0.95, 0.34, 2, -0.42, 2.3, -0.36 }, Pitch = { 0.7, -0.06, 1.5, 0.08, 2, 0.06 },
 		BendPitch = { 0.7, 0.16, 1, 0.16, 2, -0.12, 2.4, -0.08 }, HeadPitch = { 0.7, 0.16, 1, 0.12, 2, -0.12, 2.4, -0.16 },
@@ -269,6 +285,21 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 		return 0
 	end
 
+	-- In a leap it is carried and does not run, nor where a blow has ended one: what is left of its speed is what the legs have to do.
+	local function leaping(s: State, action: Pose.Action, t: number): State
+		local from = action.from
+		if action.kind ~= "Attack" and from then
+			action, t = from, (action.fromT or 0) + t
+		end
+		local move = if action.kind == "Attack" then Weapons.get(action.weapon).moves[action.move :: string] else nil
+		if not move or not move.rush or t <= action.startup or s.vel.Z >= 0 then
+			return s
+		end
+		s = table.clone(s)
+		s.vel = Vector3.new(s.vel.X, 0, math.min(0, s.vel.Z + move.rush.distance / move.active))
+		return s
+	end
+
 	-- out is what an action wants; over the first `into` seconds it comes out of what was there before.
 	local function enter(s: State, action: Pose.Action, t: number, into: number, out: Posture, high: number, depth: number): number
 		if t >= into then
@@ -297,7 +328,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 					x -= math.min(x - 1 + 0.15, 0.5) * (1 - math.exp(-stopped / 0.08)) -- thrown back the way it came
 				end
 				local left = action.duration - (action.stopAt :: number)
-				share = 1 - smooth((stopped - 0.3 * left) / (0.7 * left))
+				share = 1 - (if move.rush then smooth(stopped / 0.28) else smooth((stopped - 0.3 * left) / (0.7 * left))) -- out of a leap it lands on its paws
 			end
 			local clip = clips[action.limb == "FrontLeftLeg"]
 			local q = Body.new()
@@ -311,7 +342,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 			p[10] += 0.4 * aim * reach
 			local paw = smooth(x / 0.45) * (1 - smooth((x - 2.25) / 0.7)) * share
 			for _, g in k.legs do
-				if g.name == action.limb then
+				if g.name == action.limb or (move.rush and not s.missing[g.name]) then -- in a leap all four leave the ground
 					local c = g.first
 					-- aimed higher or lower it turns about the shoulder
 					local y, z = q[c + 1] - 1, q[c + 2]
@@ -322,6 +353,10 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 					end
 				end
 			end
+		end
+		local dazed, since = Daze.of(action, move, t)
+		if since > 0 then
+			Daze.quadruped(p, dazed, since)
 		end
 		return enter(s, action, t, (if action.from then 0.6 else 0.3) * action.startup, p, 0, depth)
 	end
@@ -373,7 +408,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 	end
 
 	posture = function(s: State, action: Pose.Action, t: number, p: Posture, depth: number): number
-		base(s, p)
+		base(leaping(s, action, t), p)
 		if action.kind == "Attack" then
 			return attack(s, action, t, p, depth)
 		elseif action.kind == "Stagger" then

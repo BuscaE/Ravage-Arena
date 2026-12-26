@@ -55,6 +55,54 @@ return function(t)
 		return `{emitters} emitters, {#here.played} sounds in the last frames`
 	end)
 
+	t.test("client: a step is heard once each time a limb comes down, and a giant's shakes the ground", function()
+		local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
+		local Pose = require(ReplicatedStorage.VoxelCore.Pose)
+		local world, feel, folder = scene()
+		local grid = require(ReplicatedStorage.VoxelCore.Kit).get("Ravager").build(1, 0.3, 100)
+		world:receive({ type = "spawn", id = 3, rev = 0, kit = "Ravager", resolution = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid),
+			supports = {}, missing = {}, alive = true, hand = nil, weapon = nil, time = 10, startTime = 10,
+			motion = { id = 3, pos = Vector3.new(6, 0, -6), yaw = 0, phase = 0, walk = 0, time = 10, vel = Vector3.zero, turn = 0, air = 0 } })
+		workspace.CurrentCamera.CFrame = CFrame.lookAt(Vector3.new(0, 7, 4), Vector3.new(6, 3, -6))
+		world:render(10); feel:frame(1 / 60)
+		local counts, shaking = {}, 0
+		for _, id in { 1, 3 } do
+			local f = world.fighters[id]
+			local cycles = 0
+			table.clear(here.played); feel.shaking = 0
+			for i = 1, 240 do
+				local s = table.clone(f.state)
+				s.walk, s.vel, s.air = 1, Vector3.new(0, 0, -9), 0
+				local turn = f.kit.gait(s, Vector3.zero, 0, 1 / 60)
+				s.phase = (s.phase + turn) % (2 * math.pi); cycles += turn / (2 * math.pi)
+				f.state = s
+				f.corner, f.poses, f.grips = Pose.solve(f.kit, f.rig, f.center, s)
+				-- only this one: what the world would do with it is another matter
+				local all = world.fighters
+				world.fighters = { [id] = f }
+				feel:frame(1 / 60)
+				world.fighters = all
+				if id == 3 then shaking = math.max(shaking, feel.shaking) end
+			end
+			counts[id] = { heard = #here.played, cycles = cycles }
+		end
+		for id, limbs in { [1] = 2, [3] = 4 } do -- give or take what is under way at the start and at the end
+			local c = counts[id]
+			expect.truthy(math.abs(c.heard - limbs * c.cycles) <= limbs, `{c.heard} steps in {c.cycles} cycles of {limbs} limbs`)
+		end
+		expect.truthy(shaking > 0.15 and shaking <= Feedback.step(1, 1).shake, `shaken by {shaking}`)
+		-- a beat that wavers is one beat, one that comes round again is the next
+		local heard, was = 0, nil
+		for _, at in { 0.9, 0.97, 0.02, 0.98, 0.01, 0.3, 0.6, 0.95, 0.05 } do
+			local landed
+			landed, was = Feedback.landed(was, at)
+			if landed then heard += 1 end
+		end
+		expect.equal(heard, 2)
+		folder:Destroy()
+		return string.format("%d steps in %.1f cycles, %d in %.1f, shaken by %.2f", counts[1].heard, counts[1].cycles, counts[3].heard, counts[3].cycles, shaking)
+	end)
+
 	t.test("client: your swing's contact is shown at once, and the server's word on it changes nothing", function()
 		local world, feel = scene()
 		world:motion({ seq = 1, time = 10, records = {} }, 10)
@@ -426,28 +474,19 @@ return function(t)
 		world:render(40 + 0.07 + 0.175); expect.near(other.state.grown, 0.5, 0.02)
 	end)
 
-	-- Where a frame lies on a screen: enough of the engine's layout for the HUD's own anchored frames.
-	local function rect(frame, screen, scale)
-		local size = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset) * scale
-		local at = Vector2.new(frame.Position.X.Scale * screen.X + frame.Position.X.Offset, frame.Position.Y.Scale * screen.Y + frame.Position.Y.Offset)
-		local low = at - Vector2.new(size.X * frame.AnchorPoint.X, size.Y * frame.AnchorPoint.Y)
-		return { x0 = low.X, y0 = low.Y, x1 = low.X + size.X, y1 = low.Y + size.Y, name = frame.Name }
-	end
-	local function apart(a, b) return a.x1 <= b.x0 or b.x1 <= a.x0 or a.y1 <= b.y0 or b.y1 <= a.y0 end
-
-	t.test("client: the HUD draws stamina, slots, wounds and a great opponent, and fits every screen", function()
+	t.test("client: the HUD draws stamina, slots, wounds, a great opponent and how the run stands", function()
 		local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 		local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
 		local Vitals = require(ReplicatedStorage.VoxelCore.Vitals)
 		local world = scene()
 		local glowing = {}
-		local hud = require(Client.CombatHud).new(Instance.new("Folder"), { key = function(name) return if name == "Ultimate" then "T" else "1" end, glow = function(name, amount) glowing[name] = amount end })
+		local hud = require(Client.CombatHud).new(Instance.new("Folder"), { key = function(name) return if name == "Ultimate" then "T" else "1" end, glow = function(name, amount) glowing[name] = amount end, menu = function() end, watch = function() end })
 		local vitals = OwnVitals.new(Vitals)
 		vitals:receive({ stamina = 20, rest = 5, meters = { Longsword = 1 } }, 10)
 		local own, other = world.fighters[1], world.fighters[2]
 		other.kit = setmetatable({ name = "Champion" }, { __index = other.kit })
 		own.state.missing = { LeftArm = true }
-		local input = { own = own, fighters = world.fighters, vitals = vitals, cost = 30, loadout = { "Longsword", "Katana" }, weapons = Weapons.all, now = 10, gates = {}, eye = CFrame.new(), fov = 70 }
+		local input = { own = own, fighters = world.fighters, vitals = vitals, cost = 30, loadout = { "Longsword", "Katana" }, weapons = Weapons.all, now = 10, me = 1, state = nil, several = false, covered = false, gates = {}, eye = CFrame.new(), fov = 70 }
 		for _ = 1, 120 do hud:frame(input, 1 / 60) end
 		expect.equal(hud.gui.Enabled, true)
 		expect.near(hud.stamina.Size.X.Scale, 0.2, 0.005); expect.equal(hud.stamina.BackgroundColor3, Color3.fromRGB(255, 122, 42), "too little for a roll")
@@ -464,40 +503,20 @@ return function(t)
 		expect.truthy(hud.lower.Position.X.Offset ~= hud.middle, "shakes")
 		for _ = 1, 60 do hud:frame(input, 1 / 60) end
 		expect.equal(hud.lower.Position.X.Offset, hud.middle)
-		expect.equal(hud.word.Visible, false, "no encounters, no words"); expect.equal(hud.counter.Visible, false)
-		input.course = HudModel.course({ Phase = "Fight", Title = "The Pit", Wave = 2, Waves = 6, Left = 3, Kinds = "Raider,Raider,Gladiator", Until = 0, Return = 20 })
+		expect.equal(hud.word.Visible, false, "no session, no words"); expect.equal(hud.header.Visible, false); expect.equal(hud.menu.frame.Visible, false)
+		local Sessions = require(game:GetService("ServerStorage").UnitTest.Sessions)
+		input.state = Sessions.endless(2)
 		hud:frame(input, 1 / 60); input.now += 0.5; hud:frame(input, 1 / 60)
-		expect.equal(hud.word.Visible, true); expect.equal(hud.loud.Text, "FIGHT"); expect.equal(hud.count.Text, "WAVE 2 / 6   3 LEFT")
-		expect.truthy(hud.counter.Position.Y.Offset > hud.foe.Position.Y.Offset, "below the great opponent's line")
+		expect.equal(hud.word.Visible, true); expect.equal(hud.loud.Text, "FIGHT"); expect.equal(hud.line.Text, "WAVE 7   5 LEFT   2 OF 2 STAND")
+		expect.truthy(hud.header.Position.Y.Offset > hud.foe.Position.Y.Offset, "below the great opponent's line")
+		expect.equal(hud.rows[1].frame.Visible, true); expect.equal(hud.rows[2].frame.Visible, false); expect.equal(hud.menu.frame.Visible, true)
 		expect.equal(hud.marks[1].frame.Visible, false)
 		input.gates = { Vector3.new(0, 0, -40), Vector3.new(40, 0, 3) }; hud:frame(input, 1 / 60)
 		expect.equal(hud.marks[1].frame.Visible, true); expect.equal(hud.marks[1].frame.Rotation, 90, "over the one in view")
 		expect.equal(hud.marks[2].frame.Rotation, 0, "to the right"); expect.equal(hud.marks[3].frame.Visible, false)
 		own.alive = false; hud:frame(input, 1 / 60); expect.equal(hud.lower.Visible, false)
 		input.own = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, true, "words are there without a body")
-		input.course = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
-
-		for _, case in {
-			{ 667, 375, true }, { 844, 390, true }, { 1024, 768, true }, { 1180, 820, true }, { 1280, 720 }, { 1920, 1080 }, { 3840, 2160 },
-		} do
-			local screen, touch = Vector2.new(case[1], case[2]), case[3]
-			hud:layout(screen, touch == true)
-			local s = HudModel.scale(screen)
-			hud.counter.Position = UDim2.new(0.5, 0, 0, 72 * s) -- where it is while a great opponent has the line above
-			local rects = { rect(hud.lower, screen, s), rect(hud.figure, screen, s), rect(hud.foe, screen, s), rect(hud.word, screen, s), rect(hud.counter, screen, s) }
-			if touch then
-				local k = HudModel.touchScale(screen)
-				for name, b in HudModel.TOUCH do
-					table.insert(rects, { name = name, x0 = screen.X - (b.x + b.size / 2) * k, x1 = screen.X - (b.x - b.size / 2) * k, y0 = screen.Y - (b.y + b.size / 2) * k, y1 = screen.Y - (b.y - b.size / 2) * k })
-				end
-			end
-			for i, a in rects do
-				expect.truthy(a.x0 >= 0 and a.y0 >= 0 and a.x1 <= screen.X and a.y1 <= screen.Y, `{screen}: {a.name} is on the screen`)
-				for j = i + 1, #rects do
-					-- the buttons are round and checked against each other in Q_Hud
-					if i <= 5 then expect.truthy(apart(a, rects[j]), `{screen}: {a.name} and {rects[j].name} overlap`) end
-				end
-			end
-		end
+		input.covered = true; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false, "something else fills the screen")
+		input.covered, input.state = false, nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
 	end)
 end

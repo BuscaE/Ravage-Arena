@@ -16,7 +16,7 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "src", "ServerStorag
 BUDGET = 40
 # The spikes stand where the server reckons that they harm: its numbers, not a copy of them.
 _motion = open(os.path.join(OUT, "..", "..", "..", "ReplicatedStorage", "VoxelNet", "HazardMotion.luau"), encoding="utf-8").read()
-SPIKE = {k: float(n) for k, n in re.findall(r"(\w+) = ([\d.]+)", re.search(r"HazardMotion\.SPIKE = \{(.*?)\}", _motion)[1])}
+SPIKE, STAKE = ({k: float(n) for k, n in re.findall(r"(\w+) = ([\d.]+)", re.search(rf"HazardMotion\.{name} = \{{(.*?)\}}", _motion)[1])} for name in ("SPIKE", "STAKE"))
 FRONT = axes(right=(0, 0, 1), up=(0, 1, 0))  # a cylinder that looks at whoever stands before it
 
 

@@ -250,11 +250,15 @@ function Configure.pick(definition: Schema.Definition, seed: number, history: { 
 	grids[layout] = grid
 	local report: Report = { attempts = 0, plain = false, faults = {} }
 	local groups = groupsFor(definition, layout, wish)
-	local sets: { Schema.TrapSet } = {} -- those of which some traps are as wished
+	local sets: { Schema.TrapSet }, quiet: { Schema.TrapSet } = {}, {} -- those of which some traps are as wished; those without any
 	for _, set in layout.traps do
-		if #countsOf(set, wish) > 0 then
-			table.insert(sets, set)
+		local counts = countsOf(set, wish)
+		if #counts > 0 then
+			table.insert(if counts[#counts] > 0 then sets else quiet, set)
 		end
+	end
+	if #sets == 0 then -- an arena without traps is for those who wish for so little danger
+		sets = quiet
 	end
 	for _ = 1, if #sets > 0 then TRIES else 0 do
 		report.attempts += 1

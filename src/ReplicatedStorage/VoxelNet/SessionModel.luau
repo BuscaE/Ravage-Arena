@@ -46,14 +46,16 @@ export type Match = {
 export type Choice = { arena: string, title: string, votes: number }
 -- One of those who took part, best first. best: the best wave of this player at this difficulty with this run counted, 0 where
 -- there is none. record: this run set it. monsters: how many of the kills were monsters. helped: wounded what another felled.
+-- limbs: of opponents, made useless. wave: reached by this one, who may have gone before the others.
 export type Line = {
 	id: number, name: string, kills: number, monsters: number, helped: number, falls: number, rounds: number, best: number, record: boolean,
+	limbs: number, parries: number, wave: number,
 }
 -- why: Fallen (all of them), Left (nobody stayed), Goal (kills or rounds reached), Time, Last (one still stands), Draw.
 export type Results = { why: string, wave: number, seconds: number, winner: number, lines: { Line } } -- winner: UserId, 0: nobody
 -- The course of the match. Its phases, by mode:
 --   Endless: Breath (who comes and when), Fight, Won, Move (the arena changes: `arena`, `layout` are the new ones), Lost.
---   Free For All: Ready (countdown, nobody can be hurt), Fight, Overtime (even at the end: the next kill decides), Over.
+--   Free For All: Ready (countdown, nobody can be hurt or leaves their place: `still`), Fight, Overtime (even at the end: the next kill decides), Over.
 --   Duel: Ready, Fight, Round (somebody has won it, or `won` = 0: drawn), Over.
 export type Course = {
 	phase: string,
@@ -90,6 +92,7 @@ local SessionModel = {}
 SessionModel.REMOTE = "Session"
 SessionModel.GATHER = 30 -- seconds after the second one has joined at which a match begins by itself
 SessionModel.TURN = 10 -- seconds in the hall that belong to those who were queued
+SessionModel.STILL = "Ready" -- the phase in which nobody leaves their place, see still
 SessionModel.RESULTS = 25 -- seconds the results stay; those who asked for another go then have it
 
 export type Format = { id: string, title: string, goal: number, seconds: number } -- seconds: of a match, or of a duel's round
@@ -170,6 +173,13 @@ function SessionModel.count(state: State, ...: Role): number
 		n += if table.find({ ... }, p.role) then 1 else 0
 	end
 	return n
+end
+
+-- Whether this one has to stay where they are: before a fight against others everybody turns, guards and changes the weapon,
+-- but does not walk, roll or strike (a lunge is a step). Else the fight is decided before it has begun.
+function SessionModel.still(state: State, id: number): boolean
+	local me = SessionModel.person(state, id)
+	return state.stage == "Match" and state.course ~= nil and state.course.phase == SessionModel.STILL and me ~= nil and me.role == "In"
 end
 
 -- What somebody would become who joins now.
@@ -338,8 +348,8 @@ end
 
 local PERSON = { "id", "name", "role", "loaded", "ready", "vote", "fighter", "alive", "kills", "falls", "rounds" }
 local PERSON_LIKE = { id = 0, name = "", role = "", loaded = true, ready = true, vote = "", fighter = 0, alive = true, kills = 0, falls = 0, rounds = 0 }
-local LINE = { "id", "name", "kills", "monsters", "helped", "falls", "rounds", "best", "record" }
-local LINE_LIKE = { id = 0, name = "", kills = 0, monsters = 0, helped = 0, falls = 0, rounds = 0, best = 0, record = true }
+local LINE = { "id", "name", "kills", "monsters", "helped", "falls", "rounds", "best", "record", "limbs", "parries", "wave" }
+local LINE_LIKE = { id = 0, name = "", kills = 0, monsters = 0, helped = 0, falls = 0, rounds = 0, best = 0, record = true, limbs = 0, parries = 0, wave = 0 }
 local CHOICE = { "arena", "title", "votes" }
 local CHOICE_LIKE = { arena = "", title = "", votes = 0 }
 

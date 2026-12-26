@@ -648,9 +648,10 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			tell(player, { cmd = "stop" })
 		end
 		task.wait(0.5)
-		waitFor(10, function()
+		-- In a run nobody but the run gives a body back: with the next wave, or with the next run when all have fallen.
+		waitFor(if args.opponents then 60 else 10, function()
 			local f = binding:fighterOf(leaver)
-			return f ~= nil and f.status.alive and not acting()
+			return f ~= nil and f.status.alive and (args.opponents or not acting())
 		end)
 		-- The fight may have cost the leaver its sword arm. It gets a whole fighter for this, and the report says so.
 		local fighter = binding:fighterOf(leaver)

@@ -29,20 +29,21 @@ local RequestGuard = require(Lab.Net.RequestGuard)
 
 local CENTER = CFrame.new(0, 20, 120) -- of the arena, on the ground; clear of the labs
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
-local AUTO = "Endless" -- as long as there is no menu; then "Menu"
+local AUTO = "Menu" -- the players choose; "Endless", "FreeForAll", "Duel": it begins by itself, for tests
 
 Players.CharacterAutoLoads = false
 
 -- Automated multiplayer tests bring dummies whose behaviour is the same every time, and want a floor with nothing on it.
 local args: any = if RunService:IsStudio() then (game:GetService("StudioTestService") :: any):GetTestArgs() else nil
 args = if type(args) == "table" then args else {}
-local testing = args.combat ~= nil and not args.opponents
+local matches = args.combat ~= nil and args.match ~= nil -- real clients play whole matches: the game as it is, with its menu's asks
+local testing = args.combat ~= nil and not args.opponents and not matches
 local plain = testing or workspace:GetAttribute("PlainFloor") == true
 local asked: any = workspace:GetAttribute("Auto")
-local auto: string = if testing then "Free" elseif args.combat then "Endless" elseif type(asked) == "string" then asked else AUTO
+local auto: string = if matches then "Menu" elseif testing then "Free" elseif args.combat then "Endless" elseif type(asked) == "string" then asked else AUTO
 
 -- The arena that stands when the server starts. Whoever measures wants the same one every time.
-local layout: any = if args.combat then "OldRing" else workspace:GetAttribute("Layout")
+local layout: any = if matches then args.layout elseif args.combat then "OldRing" else workspace:GetAttribute("Layout")
 local first = Configure.of(Colosseum, layout)
 
 -- What everybody gets to see ---------------------------------------------------------------------------------------
@@ -168,7 +169,7 @@ binding = PlayerBinding.new({
 	returns = if host then function(fallen: number, player: Player): boolean
 		return (host :: Host.Host):returns(fallen, player)
 	end else nil,
-	stance = if host then function(player: Player): (string?, boolean)
+	stance = if host then function(player: Player): (string?, boolean, boolean)
 		return (host :: Host.Host):stance(player)
 	end else nil,
 })
@@ -207,6 +208,9 @@ arena.listener = {
 	impact = function(e: any)
 		replicator:impact(e)
 		scene:struck(e)
+		if host then
+			host:impact(e)
+		end
 	end,
 	vitals = function(f: any)
 		replicator:vitals(f)
@@ -214,6 +218,7 @@ arena.listener = {
 }
 
 -- Remotes ------------------------------------------------------------------------------------------------------
+local MOVES = { Attack = true, Roll = true, Pickup = true } -- what takes a body from its place, or is no use there
 local guard = RequestGuard.new()
 intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	local intent = guard:accept(player, payload, os.clock())
@@ -224,7 +229,10 @@ intentRemote.OnServerEvent:Connect(function(player: Player, payload: unknown)
 	if intent.facing then
 		binding:turned(player, intent.facing, os.clock())
 	end
-	local ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	local ok, why = false, "still" :: string?
+	if not (MOVES[intent.kind] and binding:still(player)) then
+		ok, why = arena:request(fighter, RequestGuard.toRequest(intent), binding:latency(player))
+	end
 	if ok and intent.kind == "Attack" then
 		binding:struck(player, os.clock())
 		if host then
@@ -293,7 +301,7 @@ if RunService:IsStudio() then
 	end
 	probe.Parent = ServerStorage
 	if args.combat then
-		task.spawn((require :: any)(ServerStorage.UnitTest.Multiplayer), arena, binding, args)
+		task.spawn((require :: any)(if matches then ServerStorage.UnitTest.MatchSession else ServerStorage.UnitTest.Multiplayer), arena, binding, args)
 	end
 end
 
