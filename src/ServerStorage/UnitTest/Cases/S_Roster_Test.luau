@@ -380,6 +380,38 @@ return function(t)
 		return report
 	end)
 
+	t.test("Stalker: with a wall near by it goes up there now and then, and comes down on whoever is far enough off", function()
+		local walls = t.here and t.here.walls
+		if not walls then return "needs the walls of the local runner" end
+		local HIGH, FAR, GAP = 14, 17.5, 9 -- a hall around the one it hunts, whose walls are a leap away from them
+		for i = 0, 3 do
+			table.insert(walls, { CFrame = CFrame.new(0, 0, -GAP) * CFrame.Angles(0, i * math.pi / 2, 0) * CFrame.new(0, HIGH / 2, -FAR), Size = Vector3.new(2 * FAR + 2, HIGH, 2) })
+		end
+		local rows, seldom = {}, 0
+		for _, style in { "Still", "Wanderer" } do
+			local drops, landed, first, others = 0, 0, math.huge, 0
+			for seed = 1, 2 do
+				local r = Bouts.fight({ kind = "Stalker", style = style, seed = seed, seconds = 45, distance = GAP, ring = 24, sparring = true, walls = true })
+				for _, b in r.blows do
+					if b.own and b.move == "Drop" then
+						drops += 1
+						landed += if b.landed then 1 else 0
+						first = math.min(first, b.at)
+					elseif b.own then
+						others += 1
+					end
+				end
+			end
+			table.insert(rows, string.format("%s: %d times down from a wall in 90 s, %d of them on somebody, the first after %.1f s, %d other blows", style, drops, landed, first, others))
+			if style == "Still" then
+				seldom = if first > 8 and drops <= 7 and others >= 6 then drops else 0
+			end
+		end
+		local report = table.concat(rows, "; ")
+		expect.truthy(seldom >= 2, report)
+		return report
+	end)
+
 	-- Somebody at its feet, somebody before it, and somebody who keeps behind it.
 	t.test("Colossus: its foot for whoever is at its feet, its fists for whoever is before it, and time for whoever is behind it", function()
 		local rows = {}

@@ -81,6 +81,7 @@ end
 local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: number)
 	local view = Targeting.view(self, target, seen, Body.weapon(self))
 	self.face = view.direction
+	self.shown = self.shown or now
 	respite(self, view, now)
 	closed(self, view, now)
 
@@ -125,7 +126,9 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	local punishing = now < self.punishUntil
 	local ready = rested(self, target, now)
 	local turn = ready and self.io.claim(target)
-	if turn and Offence.rush(self, view, now) then
+	if turn and not self.wall and Offence.rush(self, view, now) then
+		return
+	elseif (ready or now < self.retreatUntil) and now >= self.stillUntil and Offence.perch(self, view, now) then
 		return
 	end
 	local gathers = turn and Offence.gathers(self, view, now)

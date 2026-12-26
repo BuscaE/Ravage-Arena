@@ -15,6 +15,7 @@ export type Options = {
 	seed: number, seconds: number?, distance: number?, ring: number?,
 	spawn: { [string]: any }?, -- more fields of Director.Spawn
 	sparring: boolean?, -- bodies that no weapon can cut: the bout lasts until time is up
+	walls: boolean?, -- there are some (t.here.walls), and nobody sees through them
 	each: ((clock: number, opponent: any, player: any) -> ...any)?, -- every step; true: that is enough
 }
 -- One blow: whose, when it began and what became of it.
@@ -71,7 +72,7 @@ function Bouts.fight(o: Options): Result
 		distance = 0, retreat = 0, hits = 0, taken = 0, swings = 0, blocked = 0, limbs = 0, own = 0, thinkMs = 0,
 	}
 	local director: any = Director.new(arena, {
-		seed = o.seed, visible = function() return true end,
+		seed = o.seed, visible = if o.walls then nil else function() return true end,
 		onRequest = function(_, intent, ok)
 			r.requests += 1
 			if not ok then

@@ -40,6 +40,7 @@ export type Temper = {
 export type Shift = { times: { [string]: number }?, plus: { [string]: number }? }
 export type Personality = {
 	calm: Shift, -- unhurt
+	watch: number?, -- how many times as long as others it stays behind its guard; nil: 1
 	hurt: Shift?, -- added little by little as the body comes apart: all of it at `hurt` = 1
 }
 
@@ -72,8 +73,9 @@ Personalities.all = {
 				aggression = 0.4, cooldown = 1.3, patience = 1.8, greet = 1.7, chain = 0.6, feint = 0.6, heavy = 0.5,
 				mistake = 0.6, meet = 0.6, punish = 1.5, walk = 0.85, circle = 0.8, probe = 0.4, bold = 0.45,
 			},
-			plus = { guard = 0.2, ward = 0.3, brace = 0.25, backstep = 0.1, wary = 0.2, preferred = 0.6 },
+			plus = { guard = 0.2, ward = 0.35, brace = 0.25, backstep = 0.1, wary = 0.2, preferred = 0.6 },
 		},
+		watch = 2.2,
 	},
 	-- Looks for the mistake: draws answers with feints and half steps, and takes the opening.
 	Tactical = {

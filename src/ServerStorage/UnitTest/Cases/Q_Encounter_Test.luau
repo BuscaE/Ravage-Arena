@@ -347,12 +347,22 @@ return function(t)
 			game_:step(1 / 60); director:step(1 / 60); arena:step(1 / 60)
 			entered = math.max(entered, #arena.fighters - 1)
 		end
-		expect.equal(told.phase, "Fight"); expect.equal(entered, #told.fight.comers)
-		local foe = director.opponents[1].fighter
-		expect.truthy((at(foe) - at(player)).Magnitude < 16, "it comes to the player")
-		foe.character.structure.status.alive = false -- struck down
-		for _ = 1, 10 do game_:step(1 / 60) end
-		expect.equal(told.phase, "Won")
+		-- no more of them than may stand at once; the others come when there is room
+		local fight = told.fight
+		expect.equal(told.phase, "Fight"); expect.equal(entered, math.min(#fight.comers, fight.together))
+		expect.truthy((at(director.opponents[1].fighter) - at(player)).Magnitude < 16, "it comes to the player")
+		local struck = 0
+		for _ = 1, 20 * 60 do
+			if told.phase ~= "Fight" then break end
+			for _, o in director.opponents do
+				if o.fighter and o.fighter.status.alive then
+					o.fighter.character.structure.status.alive = false -- struck down
+					struck += 1
+				end
+			end
+			game_:step(1 / 60)
+		end
+		expect.equal(told.phase, "Won"); expect.equal(struck, #fight.comers)
 		for _ = 1, math.round((Encounters.WON + 0.5) * 60) do game_:step(1 / 60) end
 		expect.equal(told.phase, "Breath"); expect.equal(#arena.fighters, 1, "its body is gone"); expect.equal(#director.opponents, 0)
 		arena:clear(); folder:Destroy()

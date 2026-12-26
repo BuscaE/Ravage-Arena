@@ -38,6 +38,10 @@ export type Archetype = {
 	-- how it runs down, or leaps on, whoever keeps away from it: from how far off, seconds between two times, and the chance to
 	-- see that there is a wall behind them and it would only strike that
 	rush: { move: string, near: number, far: number, every: Range, wits: number }?,
+	-- how it goes up a wall and comes down on whoever is that far off; seconds between two times
+	drop: { move: string, near: number, far: number, every: Range }?,
+	from: { [string]: number }?, -- the skill it takes for the hardest it can do: rush, grabs, drop
+	shows: number?, -- strikes nobody of its own accord before it has been in their sight for so many seconds
 	runs: number?, -- how many times its walk it can run; it runs to where it wants to be, and turns its back for that
 	kills: number?, -- chance to see that somebody can be finished, and to do it; nil: always (Skill)
 	stiff: number?, -- share of its turnRate that is left meanwhile and once a blow has been struck: whoever is beside it then stays there
@@ -146,15 +150,15 @@ local Archetypes: { [string]: Archetype } = {
 			feint = 0, heavy = 0, mistake = 0, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.8, circle = 0, probe = 0,
 		},
-		rush = { move = "Ram", near = 12, far = 20, every = { 10, 16 }, wits = 0.35 }, grabs = { 11, 17 },
+		rush = { move = "Ram", near = 12, far = 20, every = { 10, 16 }, wits = 0.35 }, grabs = { 11, 17 }, from = { rush = 0.1, grabs = 0.1 }, shows = 3,
 		strikes = Strikes, respite = { 1.2, 2 },
 	},
 	-- A hunter: circles where nobody reaches it, leaps, rakes with its claws, and is gone again. It turns its back to run and is
 	-- open for a moment after every leap; on three legs it leaps no more.
 	Stalker = {
-		kit = "Stalker", tempo = 1, tells = { light = 0.55, heavy = 0.7, chain = 0.45 }, steady = 1.5, weapon = "StalkerClaws", loadout = {}, personality = "Balanced",
+		kit = "Stalker", tempo = 1, tells = { light = 0.7, heavy = 0.8, chain = 0.55 }, steady = 1.5, weapon = "StalkerClaws", loadout = {}, personality = "Balanced",
 		reaction = { 0.22, 0.32 }, reflex = { 0.25, 0.35 }, sight = 110, fov = 3.1, hearing = 14, memory = 9, turnRate = 6.5,
-		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 0.8, 1.3 }, recover = { 0.5, 0.9 }, blows = 2, flank = 0.8, runs = 2, anger = 0.4,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 0.5, 0.8 }, recover = { 0.25, 0.5 }, blows = 2, flank = 0.8, runs = 2, anger = 0.4,
 		insight = 0, rage = 0.3,
 		temper = {
 			bold = 1, aggression = 0.7, cooldown = { 2.8, 4.6 }, patience = 1.2, greet = { 0.8, 1.4 }, charge = 0.6, meet = 0.2, punish = 0.25, chain = 0.45,
@@ -162,6 +166,7 @@ local Archetypes: { [string]: Archetype } = {
 			flinch = 0.6, shaken = { 0.5, 1 }, preferred = 5.5, yield = 1, walk = 1, circle = 0.9, probe = 0.3,
 		},
 		rush = { move = "Pounce", near = 9, far = 14, every = { 4, 7 }, wits = 0.5 },
+		drop = { move = "Drop", near = 12, far = 20, every = { 14, 24 } }, from = { drop = 0.2 }, shows = 3,
 		strikes = Strikes, respite = { 1.2, 2 },
 	},
 	-- As slow as it is large. Nobody stays before it: the way is round it, to a leg, and off again before the foot comes down.
@@ -175,6 +180,7 @@ local Archetypes: { [string]: Archetype } = {
 			feint = 0, heavy = 0, mistake = 0, kick = 0, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 1, circle = 0, probe = 0,
 		},
+		shows = 3,
 		strikes = Strikes, respite = { 1.5, 2.5 },
 	},
 	-- Everything the others can do, and he learns. He turns away what he has seen too often and earns his ultimates.

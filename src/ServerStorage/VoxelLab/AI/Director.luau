@@ -308,6 +308,10 @@ local function enter(self: Director, o: Opponent)
 		ready = function(weapon: string, move: string): boolean
 			return (fighter.machine.readyAt[`{weapon}/{move}`] or 0) <= arena.clock
 		end,
+		climb = function(move: string): Vector3?
+			local yaw = arena:climbable(fighter, move)
+			return if yaw then CFrame.Angles(0, yaw, 0).LookVector else nil
+		end,
 		claim = function(target: any): boolean
 			return claim(self, fighter, target)
 		end,
@@ -509,6 +513,7 @@ local function emerging(self: Director, o: Opponent, facing: Vector3): boolean
 	if not out then
 		return false
 	end
+	;(o.brain :: Brain.Brain).shown = nil
 	local at = fighter.character.now.frame.Position
 	local large = (fighter.character.kit.radius or 0) >= LARGE
 	if (out.from and (at - out.from):Dot(out.way) >= (if large then FAR_OUT else OUT)) or self.clock > out.by then

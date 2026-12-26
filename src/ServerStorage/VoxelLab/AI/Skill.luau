@@ -68,6 +68,11 @@ function Skill.at(archetype: Archetypes.Archetype, skill: number, elite: boolean
 	a.care = if a.care then (if s < Skill.AVERAGE then a.care * s / Skill.AVERAGE else likelier(a.care, s)) else nil
 	a.rage = likelier(a.rage, s)
 	a.kills = math.min(FINISHES + (1 - FINISHES) * s / Skill.AVERAGE, 1)
+	for move, least in a.from or {} do
+		if s < least then
+			a[move] = nil
+		end
+	end
 	if a.rush then
 		a.rush = table.clone(a.rush)
 		a.rush.wits = likelier(a.rush.wits, s)

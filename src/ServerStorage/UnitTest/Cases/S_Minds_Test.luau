@@ -61,15 +61,21 @@ return function(t)
 	end
 
 	t.test("personalities: the same Raider fights differently with each", function()
-		local n, out = {}, {}
+		local n, share, out = {}, {}, {}
 		for _, name in { "Aggressive", "Balanced", "Defensive", "Cowardly" } do
-			n[name] = many({ kind = "Raider", personality = name, style = "Still", seconds = 16, distance = 10 }, 4)
-			table.insert(out, string.format("%s: first %.1f s, %.0f attacks and %.0f guards a minute, gap %.1f", name, n[name].first, n[name].attacks, n[name].guards, n[name].distance))
+			local steps, behind = 0, 0
+			n[name] = many({ kind = "Raider", personality = name, style = "Still", seconds = 16, distance = 10, each = function(_, opponent)
+				local action = opponent.fighter.machine.action
+				steps += 1
+				behind += if action and action.kind == "Guard" then 1 else 0
+			end }, 4)
+			share[name] = behind / steps
+			table.insert(out, string.format("%s: first %.1f s, %.0f attacks a minute, %.0f%% of the time behind its guard, gap %.1f", name, n[name].first, n[name].attacks, 100 * share[name], n[name].distance))
 		end
 		local report = table.concat(out, "; ")
 		expect.truthy(n.Aggressive.first < n.Balanced.first and n.Balanced.first + 1 < n.Defensive.first, report)
 		expect.truthy(n.Aggressive.attacks > 1.5 * n.Defensive.attacks and n.Defensive.attacks > n.Cowardly.attacks, report)
-		expect.truthy(n.Defensive.guards > 2 * n.Aggressive.guards, report)
+		expect.truthy(share.Defensive > 1.4 * share.Balanced and share.Balanced > 1.4 * share.Aggressive, report)
 		expect.truthy(n.Cowardly.distance > n.Balanced.distance + 1, report)
 		return report
 	end)

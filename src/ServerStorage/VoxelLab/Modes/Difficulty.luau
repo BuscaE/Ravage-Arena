@@ -38,7 +38,7 @@ Difficulty.ORDER = { "Easy", "Normal", "Hard" }
 
 Difficulty.all = {
 	Easy = {
-		title = "Easy", about = "They come one by one and forgive mistakes. For a while.",
+		title = "Easy", about = "Few at a time, long breaths, and a monster every fifth wave. It still gets hard.",
 		breath = 14, rotate = 5,
 		purse = rises(2, 0.5, 10), skill = rises(-0.12, 0.024, 0.8), great = rises(-0.12, 0.03, 0.8), elite = rises(-0.36, 0.02, 0.3),
 		together = rises(1, 0.12, 4), attackers = turns(1, 1, 1), danger = rises(0.05, 0.04, 0.5),
@@ -54,7 +54,7 @@ Difficulty.all = {
 		tempers = { Balanced = { 5, 1 }, Cowardly = { 1, 0.3 }, Defensive = { 1.5, 1 }, Aggressive = { 0.5, 1.5 }, Tactical = { 0.5, 2 }, Berserker = { 0, 1.5 } },
 	},
 	Hard = {
-		title = "Hard", about = "They know what they are doing, and they come together.",
+		title = "Hard", about = "Better opponents sooner, more of them at once, hardly a breath.",
 		breath = 7, rotate = 5,
 		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.08, 0.05, 1), elite = rises(-0.04, 0.03, 0.7),
 		together = rises(2, 0.3, 6), attackers = turns(1, 15, 2), danger = rises(0.3, 0.055, 1),

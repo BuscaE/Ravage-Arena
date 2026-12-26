@@ -31,9 +31,11 @@ local function move(id: string, startup: number, active: number, recovery: numbe
 end
 
 -- impact.most is the volume one blow can crush, in cubic studs; a man is 12, his arm 0.9, his leg 1.5.
+-- With a limit it throws whoever is whole, and may take an arm, but does not kill them (measured with tools/ai/strikes): Maul,
+-- Sweep and Strike. What comes straight down after a long warning kills: Slam, Crush and Stomp.
 local MAUL = {
 	id = "Maul", kind = "Blunt", damage = 100, minSpeed = 9, mass = 14, impulse = 1, stagger = 0.6, shove = 24, stops = true,
-	impact = { window = 0.03, core = 0.6, reach = 1.4, cost = 9500, most = 1.2 },
+	impact = { window = 0.03, core = 0.6, reach = 1.4, cost = 9500, most = 1.2, limit = 0.9 },
 }
 local SLAM = {
 	id = "Slam", kind = "Blunt", damage = 100, minSpeed = 9, mass = 22, impulse = 1, stagger = 0.8, shove = 10, stops = true, unblockable = true,
@@ -64,7 +66,7 @@ local BITE = {
 }
 local SWEEP = {
 	id = "GiantSweep", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 34, stops = true, unblockable = true,
-	impact = { window = 0.04, core = 0.7, reach = 1.7, cost = 9500, most = 1.8 },
+	impact = { window = 0.04, core = 0.7, reach = 1.7, cost = 9500, most = 1.8, limit = 0.6 },
 }
 local CRUSH = {
 	id = "Crush", kind = "Blunt", damage = 100, minSpeed = 8, mass = 40, impulse = 1, stagger = 1, shove = 8, stops = true, unblockable = true,
@@ -76,7 +78,7 @@ local STOMP = {
 }
 local STRIKE = {
 	id = "Strike", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 20, stops = true, unblockable = true,
-	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2 },
+	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2, limit = 0.9 },
 }
 
 local FIST = box(2, 2, 2, Vector3.new(-0.36, 0, -0.2)) -- hand and fingers of the Ravager
