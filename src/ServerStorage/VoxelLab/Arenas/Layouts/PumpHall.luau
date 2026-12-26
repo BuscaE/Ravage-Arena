@@ -23,7 +23,7 @@ local steam: { Schema.Trap } = Draw.turned({
 steam[3].turn, steam[4].turn = 0.5, 0.75
 local beds: { Schema.Trap } = Draw.turned({
 	{ id = "Bed", kind = "Spikes", at = CFrame.new(-13, 0, 26), size = SPIKES, turn = 0.6 },
-	{ id = "Side", kind = "Spikes", at = CFrame.new(14, 0, 14.6), size = SPIKES, turn = 0.1 },
+	{ id = "Side", kind = "Spikes", at = CFrame.new(14.6, 0, 16.6), size = SPIKES, turn = 0.1 },
 } :: { Schema.Trap }, 2)
 local rams: { Schema.Trap } = Draw.turned({
 	{ id = "Ram", kind = "Crusher", at = CFrame.new(-26, 0, 29) , size = RAM, turn = 0.35 },
