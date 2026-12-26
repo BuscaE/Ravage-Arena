@@ -450,7 +450,7 @@ Weapons.all = {
 		},
 		moves = {
 			Swing = styled(move("Swing", 0.52, 0.22, 0.62, 0.3, 0.42, { "Smash" }, arc(0, 95, -75, 1.4), HAMMER_SWING), 0.7, 1.8, 45, 40, 0.2),
-			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0, nil, nil, 15), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
+			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
 		},
 		openers = { "Swing", "Smash" },
 		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },

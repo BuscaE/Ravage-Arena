@@ -44,7 +44,7 @@ export type Skeleton = {
 }
 -- What the weapon hand holds: studs from the grip to its far end, how far that end extends to the edge's side, to the
 -- back and across, and how far behind the grip the other hand takes hold.
-export type Held = { reach: number, edge: number, back: number, across: number, behind: number? }
+export type Held = { reach: number, edge: number, back: number, across: number, behind: number?, heavy: boolean? }
 -- Joints of the trunk for one posture.
 export type Trunk = { pelvisAt: Vector3, pelvis: CFrame, torsoAt: Vector3, torso: CFrame }
 
@@ -291,9 +291,9 @@ local function lifted(held: Held, hand: Vector3, at: CFrame, side: number, soft:
 		return nil
 	end
 	local up = if dir.Y > low - soft then low + (dir.Y - low + soft) ^ 2 / (4 * soft) else low
-	-- pointing straight down it gives way forwards and outwards
+	-- pointing straight down it gives way forwards, a light one also outwards; a heavy one keeps its bearing
 	local bias = math.min(1, 3 * (low + soft - dir.Y))
-	local flat = Vector3.new(dir.X + 0.06 * bias * side, 0, dir.Z - 0.12 * bias)
+	local flat = Vector3.new(dir.X + (if held.heavy then 0 else 0.06 * bias * side), 0, dir.Z - 0.12 * bias)
 	local to = flat.Unit * math.sqrt(1 - up * up) + Vector3.new(0, up, 0)
 	local axis = dir:Cross(to)
 	local sin = axis.Magnitude

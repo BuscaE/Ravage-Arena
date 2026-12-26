@@ -1,6 +1,7 @@
 -- Writes down how the weapon runs through the active window of every blow, as the game in this checkout plays it. Run in
 -- the checkout whose blows are the ones that count (README, "Blows"):
 --   $LUNE run tools/localtest.luau --script Assets/Blender/Animation/strikes.luau > out.txt
+-- The numbers of the moves in LINES (second part) have to be taken from the present game: run it here as well.
 -- To give a blow the way of its new clip instead, delete its _Strike there and take the numbers of the second part anew.
 -- Two parts: the module Anim/Clips/Strike.luau (postures that carry the weapon and the stance they start from) and VoxelLab/BladePaths.luau (where middle
 -- and tip of the weapon are, which J_Animation_Test holds against the game).
@@ -10,6 +11,8 @@ local CombatState, Locomotion = require(Core.CombatState), require(Core.Locomoti
 local Library, Clip, Posture = require(Core.Anim.Library), require(Core.Anim.Clip), require(Core.Anim.Posture)
 local MOVES = { { "Longsword", "Slash" }, { "Longsword", "Backslash" }, { "Longsword", "Chop" }, { "Katana", "Kesa" }, { "Katana", "Rise" },
 	{ "Katana", "Crosscut" }, { "Hammer", "Swing" }, { "Hammer", "Smash" } }
+-- Changed since by decision: these come straight down, this many studs beside the middle of the body.
+local LINES = { Hammer_Smash = 0 }
 local ENTER, LEAVE, SAMPLES = 0.9, 0.5, 14 -- as in Moves.luau: shares of the window before and after it
 
 local function short(v)
@@ -34,7 +37,8 @@ for _, m in MOVES do
 		Clip.sample(clip, s, p)
 		return p
 	end
-	print(string.format("\t%s_%s_Strike = {\n\t\tmarks = { %s },\n\t\ttracks = {", m[1], m[2], short(length)))
+	local line = LINES[`{m[1]}_{m[2]}`]
+	print(string.format("\t%s_%s_Strike = {\n\t\tmarks = { %s },%s\n\t\ttracks = {", m[1], m[2], short(length), if line then ` info = \{ Line = {short(line)} },` else ""))
 	for c, name in Posture.NAMES do
 		if c <= 19 and (c < 10 or c > 12) or c >= 27 and name ~= "Arc" then
 			local values, constant = {}, true
