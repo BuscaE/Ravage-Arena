@@ -7,10 +7,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Veil = require(ReplicatedStorage.VoxelNet.Veil)
 
 local LOOK = 0.5 -- seconds between two looks for pieces: barricades break and stand up again
+-- Coals and flames shine by themselves: as see-through as stone they would still hang bright in front of the fight.
+local GLOWING = 0.95 / Veil.CLEAR
 local HALF = 0.5 -- transparency of the own body when it is in the way
 local STEP = 0.05 -- a smaller change of it is not worth hundreds of parts
 
-type Piece = { box: Veil.Box, veil: Veil.Veil, parts: { BasePart }, shown: number }
+type Piece = { box: Veil.Box, veil: Veil.Veil, parts: { BasePart }, glowing: { Instance }, shown: number }
 type Fields = {
 	find: () -> { any }, pieces: { [any]: Piece }, looked: number,
 	body: Instance?, bodyShown: number,
@@ -45,6 +47,27 @@ local function partsOf(model: Instance): { BasePart }
 	return parts
 end
 
+-- What of a piece shines by itself, taken out of its parts.
+local function glowingOf(model: Instance, parts: { BasePart }): { Instance }
+	local glowing: { Instance } = {}
+	for i = #parts, 1, -1 do
+		if parts[i].Material == Enum.Material.Neon then
+			table.insert(glowing, table.remove(parts, i) :: BasePart)
+		end
+	end
+	for _, d in model:GetDescendants() do
+		if d:IsA("ParticleEmitter") then
+			table.insert(glowing, d)
+		end
+	end
+	return glowing
+end
+
+local function clear(piece: Piece, amount: number)
+	show(piece.parts, amount)
+	show(piece.glowing, amount * GLOWING)
+end
+
 -- What stands for the piece: the largest of its parts that bodies meet.
 local function boxOf(parts: { BasePart }): Veil.Box?
 	local best, most = nil, 0
@@ -68,13 +91,13 @@ local function look(self: CombatVeil)
 			local parts = partsOf(model)
 			local box = boxOf(parts)
 			if box then -- otherwise it has not arrived yet
-				self.pieces[model] = { box = box, veil = Veil.new(), parts = parts, shown = 0 }
+				self.pieces[model] = { box = box, veil = Veil.new(), parts = parts, glowing = glowingOf(model, parts), shown = 0 }
 			end
 		end
 	end
 	for model, piece in self.pieces do
 		if not there[model] then -- broken: its planks fly on, and they are solid
-			show(piece.parts, 0)
+			clear(piece, 0)
 			self.pieces[model] = nil
 		end
 	end
@@ -94,7 +117,7 @@ function CombatVeil.frame(self: CombatVeil, lens: Vector3, body: Vector3?, foe: 
 		end
 		if amount ~= piece.shown then
 			piece.shown = amount
-			show(piece.parts, amount)
+			clear(piece, amount)
 		end
 	end
 end

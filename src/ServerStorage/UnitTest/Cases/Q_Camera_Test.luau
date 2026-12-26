@@ -201,13 +201,18 @@ return function(t)
 			return model
 		end
 		local near, far = piece(Vector3.new(0, 2.5, 3)), piece(Vector3.new(0, 2.5, -30))
+		local coal, flame = Instance.new("Part"), Instance.new("ParticleEmitter")
+		coal.Material, coal.Size, coal.CanCollide, coal.LocalTransparencyModifier = Enum.Material.Neon, Vector3.one, false, 0
+		coal.CFrame, coal.Parent, flame.Parent = CFrame.new(0, 5, 3), near, coal
 		local there = { near, far }
 		local veil = CombatVeil.new(function() return there end)
 		local lens, body = Vector3.new(0, 9, 12), Vector3.new(0, 3, 0)
 		for _ = 1, 20 do veil:frame(lens, body, nil, DT) end
 		for _, p in near:GetChildren() do
-			expect.near(p.LocalTransparencyModifier, Veil.CLEAR, 1e-6); expect.equal(p.Transparency, 0)
+			expect.near(p.LocalTransparencyModifier, if p == coal then 0.95 else Veil.CLEAR, 1e-6, "coals still shine at what is enough for stone")
+			expect.equal(p.Transparency, 0)
 		end
+		expect.near(flame.LocalTransparencyModifier, 0.95, 1e-6)
 		expect.equal(near:GetChildren()[1].CanCollide, true)
 		for _, p in far:GetChildren() do expect.equal(p.LocalTransparencyModifier, 0) end
 		expect.equal(#veil.models, 2)
@@ -215,6 +220,7 @@ return function(t)
 		plank.Parent = folder; there = { far }; near.Parent = nil
 		for _ = 1, 40 do veil:frame(lens, body, nil, DT) end
 		expect.equal(plank.LocalTransparencyModifier, 0, "a plank that flies about is solid")
+		expect.equal(coal.LocalTransparencyModifier, 0); expect.equal(flame.LocalTransparencyModifier, 0)
 		veil:own(near, 1); expect.near(near:GetChildren()[1].LocalTransparencyModifier, 0.5, 1e-6)
 		veil:own(near, -3); expect.equal(near:GetChildren()[1].LocalTransparencyModifier, 0)
 	end)
