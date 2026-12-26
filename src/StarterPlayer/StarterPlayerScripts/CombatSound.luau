@@ -1,17 +1,8 @@
 --!strict
--- Sounds in the world, from a fixed set of voices. The recordings are Roblox's own public ones.
+-- Sounds in the world, from a fixed set of voices. Which recordings, and how many voices each has, is in Feedback.
 
-type Sound = { id: string, voices: number }
+local Feedback = require(game:GetService("ReplicatedStorage").VoxelNet.Feedback)
 
-local SOUNDS: { [string]: Sound } = {
-	swing = { id = "rbxassetid://12222200", voices = 4 }, -- swoosh
-	cut = { id = "rbxassetid://12222152", voices = 4 }, -- splat
-	crush = { id = "rbxassetid://12221984", voices = 3 }, -- collide
-	clash = { id = "rbxassetid://12222216", voices = 3 }, -- swordslash
-	draw = { id = "rbxassetid://12222225", voices = 2 }, -- unsheath
-	snap = { id = "rbxassetid://12222140", voices = 2 }, -- snap
-	step = { id = "rbxasset://sounds/action_jump_land.mp3", voices = 6 },
-}
 local FADE = { [0] = 1, [12] = 1, [35] = 0.35, [90] = 0 } -- volume over distance, studs
 
 type Voice = { at: Attachment, player: AudioPlayer }
@@ -40,7 +31,7 @@ function CombatSound.new(parent: Instance): CombatSound
 	anchor.CFrame = CFrame.identity
 	anchor.Parent = parent
 	local voices: { [string]: { Voice } }, next: { [string]: number } = {}, {}
-	for name, sound in SOUNDS do
+	for name, sound in Feedback.SOUNDS :: any do
 		local list: { Voice } = {}
 		for i = 1, sound.voices do
 			local at = Instance.new("Attachment")
@@ -60,8 +51,17 @@ end
 -- speed above 1 is higher and shorter.
 function CombatSound.play(self: CombatSound, name: string, position: Vector3, volume: number, speed: number)
 	local list = self.voices[name]
-	local voice = list[self.next[name]]
-	self.next[name] = self.next[name] % #list + 1
+	-- a voice that is free, or else the one that has been at it longest
+	local pick = self.next[name]
+	for i = 0, #list - 1 do
+		local at = (self.next[name] - 1 + i) % #list + 1
+		if not list[at].player.IsPlaying then
+			pick = at
+			break
+		end
+	end
+	local voice = list[pick]
+	self.next[name] = pick % #list + 1
 	voice.at.Position = position
 	voice.player.Volume = volume
 	voice.player.PlaybackSpeed = speed * (0.94 + math.random() * 0.12)

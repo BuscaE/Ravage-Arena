@@ -9,6 +9,7 @@ local Debris = game:GetService("Debris")
 local Core = game:GetService("ReplicatedStorage").VoxelCore
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
+local CombatState = require(Core.CombatState)
 local Rig = require(Core.Rig)
 local Attack = require(Core.Attack)
 local Weapons = require(Core.Weapons)
@@ -80,6 +81,13 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 			return self.prev.frame.Position:Lerp(self.now.frame.Position, alpha)
 		end
 		return self:stateAt(alpha, rewind).frame.Position
+	end
+	structure.evades = function(alpha: number, rewind: number?): boolean
+		if not self.now.action and not self.prev.action and (rewind or 0) == 0 then
+			return false
+		end
+		local state = self:stateAt(alpha, rewind)
+		return CombatState.evading(state.action, state.actionT)
 	end
 	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
 	-- Without its head a body on its feet still folds up; one cut in two or without legs simply falls.
@@ -291,6 +299,7 @@ function Character.act(self: Character, action: Pose.Action?, options: SwingOpti
 				return self:gripAt(alpha, limb)
 			end,
 			owner = self.structure, startup = action.startup, elapsed = o.elapsed, rewind = o.rewind, visible = o.visible,
+			weapon = action.weapon,
 		})
 	end
 end

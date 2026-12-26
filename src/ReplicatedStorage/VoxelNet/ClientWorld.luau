@@ -316,13 +316,7 @@ function ClientWorld.receive(self: ClientWorld, message: any)
 	if kind == "welcome" then
 		self.yourId = message.yourId
 	elseif kind == "impact" then
-		if message.by == self.yourId and self.yourId ~= 0 then
-			if self.options.impact then
-				self.options.impact(message)
-			end
-		else
-			table.insert(self.impacts, message)
-		end
+		table.insert(self.impacts, message)
 	elseif kind == "refused" then
 		refused(self, message)
 	elseif kind == "grown" then
@@ -559,22 +553,26 @@ local function shownTime(f: Fighter, t: number): number
 end
 
 -- Where the weapon a fighter is swinging is inside somebody else, in the poses on screen. The server's sweep decides
--- what is hit; this is only for showing it in the instant it is seen.
+-- what is hit; this is only for showing it in the instant it is seen. skip: ids of bodies that do not count any more.
+-- The third result: whether it met armour.
+local WIDE = 0.6 -- studs
 local CONTACT_REACH, CONTACT_STEP = 4, 0.3 -- studs from a body's axis; between tested points along a weapon
-function ClientWorld.contact(self: ClientWorld, f: Fighter): (Vector3?, Fighter?)
+function ClientWorld.contact(self: ClientWorld, f: Fighter, skip: { [number]: any }?): (Vector3?, Fighter?, boolean)
 	local a = f.state.action
 	local weapon = a and self.options.weapons and self.options.weapons.all[a.weapon]
 	if not weapon or not f.grips or not f.grips[a.limb] then
-		return nil, nil
+		return nil, nil, false
 	end
 	local grip = self:gripOf(f, a.limb)
 	local flat = Vector3.new(1, 0, 1)
 	for _, box in weapon.boxes do
 		local count = math.ceil(box.size.Z / CONTACT_STEP)
-		for i = 0, count do
-			local p = grip * (box.offset * Vector3.new(0, 0, (i / count - 0.5) * box.size.Z))
+		local rows = if box.size.X > WIDE then 3 else 1 -- a hammer's head strikes with its ends, a blade is a line
+		for n = 0, (count + 1) * rows - 1 do
+			local i, side = n // rows, if rows == 1 then 0 else n % rows / 2 - 0.5
+			local p = grip * (box.offset * Vector3.new(side * box.size.X, 0, (i / count - 0.5) * box.size.Z))
 			for _, other in self.fighters do
-				if other == f or not other.view or ((other.state.frame.Position - p) * flat).Magnitude > CONTACT_REACH then
+				if other == f or not other.view or (skip and skip[other.id]) or ((other.state.frame.Position - p) * flat).Magnitude > CONTACT_REACH then
 					continue
 				end
 				local grid = other.grid
@@ -584,31 +582,20 @@ function ClientWorld.contact(self: ClientWorld, f: Fighter): (Vector3?, Fighter?
 					if grid:inBounds(x, y, z) then
 						local idx = grid:index(x, y, z)
 						if grid:isOccupied(idx) and buffer.readu8(grid.bone, idx) == bone then
-							return p, other
+							return p, other, grid:armored(idx)
 						end
 					end
 				end
 			end
 		end
 	end
-	return nil, nil
+	return nil, nil, false
 end
 
 function ClientWorld.render(self: ClientWorld, now: number)
 	self.renders += 1
 	self.now = now
 	local shown = now + (self.offset or 0) - ClientWorld.DELAY
-	if #self.impacts > 0 then
-		local waiting = self.impacts
-		self.impacts = {}
-		for _, m in waiting do
-			if ahead(self, m.stamp, now) > 0 then
-				table.insert(self.impacts, m)
-			elseif self.options.impact then
-				self.options.impact(m)
-			end
-		end
-	end
 	for id, f in self.fighters do
 		catchUp(self, f, now)
 		if not f.view then
@@ -659,6 +646,18 @@ function ClientWorld.render(self: ClientWorld, now: number)
 		solve(self, f)
 		f.view:setPoses(f.corner, f.poses)
 		placeWeapon(self, f)
+	end
+	-- After the bodies, so that a hit-stop holds what the blow has made of them.
+	if #self.impacts > 0 then
+		local waiting = self.impacts
+		self.impacts = {}
+		for _, m in waiting do
+			if self:wait(m.stamp, nil, m.by, now) > 0 then
+				table.insert(self.impacts, m)
+			elseif self.options.impact then
+				self.options.impact(m)
+			end
+		end
 	end
 end
 

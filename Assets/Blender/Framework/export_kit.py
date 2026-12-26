@@ -9,6 +9,7 @@ never produce holes, and limbs still run along the grid.
 
 Source conventions, all optional, stored in the .blend:
   scene["kit_name"], scene["kit_budget"], scene["kit_flesh"] = [r, g, b] (a Neon paint)
+  scene["kit_centred"]  pad the grid in depth until its middle is the point between the hips
   scene["kit_spread_arm"], scene["kit_spread_leg"]   studs the limbs are moved outwards in the I-pose
   object["kit_layer"]   higher shells win where shells overlap (bone and paint)
   object["kit_ipose"]   the part is already modelled in the I-pose (armour added to a posed body)
@@ -441,11 +442,16 @@ def plug_joints(cells, pos, ground, size):
     return moved
 
 
-def assemble(cells, pos, ground, size, flesh):
-    """Blender cells to the contract's Roblox grid: roblox = (-x, z, y)."""
+def assemble(cells, pos, ground, size, flesh, centred=False):
+    """Blender cells to the contract's Roblox grid: roblox = (-x, z, y). The game turns a body about the middle of its
+    grid, so a long tail or beak must not move that middle: `centred` pads the shorter side with empty cells."""
     half = max(abs(k[0]) for k in cells)
-    y0 = min(k[1] for k in cells)
-    dims = (2 * half + 1, max(k[2] for k in cells) + 1, max(k[1] for k in cells) - y0 + 1)
+    y0, y1 = min(k[1] for k in cells), max(k[1] for k in cells) + 1
+    if centred:
+        middle = round(2 * pos["LeftThigh"].y / size)  # in half cells
+        reach = max(middle - 2 * y0, 2 * y1 - middle)
+        y0, y1 = (middle - reach) // 2, (middle + reach + 1) // 2
+    dims = (2 * half + 1, max(k[2] for k in cells) + 1, y1 - y0)
     palette = []
 
     def entry(paint):
@@ -567,7 +573,7 @@ def export(out=KITS, sizes=(0.25, 0.15), module=True, report_path=None, size=0.2
     if result["occupied"] > budget:
         result["broken"].append(f"{result['occupied']} cells exceed the budget of {budget}")
     report = {"name": name, "budget": budget, "result": result, "other_sizes": []}
-    data = assemble(cells, pos, ground, size, flesh)
+    data = assemble(cells, pos, ground, size, flesh, bool(scene.get("kit_centred")))
     result["grid"] = list(data["size"])
     result["palette"] = len(data["palette"])
     result["parts"] = count_parts(data["grid"])

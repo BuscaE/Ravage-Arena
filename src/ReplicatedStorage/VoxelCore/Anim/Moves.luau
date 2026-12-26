@@ -410,6 +410,18 @@ local function death(scene: Scene, action: Action, t: number, out: Posture.Postu
 	end
 end
 
+-- Stands in for a real roll: the body only ducks.
+local function roll(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
+	Posture.blend(scene.base, scene.base, 0, out)
+	local low = smooth(t / 0.1) * (1 - smooth((t - 0.35) / (action.duration - 0.35)))
+	out[2] -= 0.4 * low
+	out[8] -= 0.8 * low
+	Strain.add(scene.strain, out)
+	if t < 0.1 then
+		pass(scene, origin(scene, action, t, depth), out, t / 0.1, out)
+	end
+end
+
 function posture(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	if action.kind == "Attack" then
 		attack(scene, action, t, out, depth)
@@ -417,6 +429,8 @@ function posture(scene: Scene, action: Action, t: number, out: Posture.Posture, 
 		guard(scene, action, t, out, depth)
 	elseif action.kind == "Stagger" then
 		stagger(scene, action, t, out, depth)
+	elseif action.kind == "Roll" then
+		roll(scene, action, t, out, depth)
 	else
 		death(scene, action, t, out, depth)
 	end

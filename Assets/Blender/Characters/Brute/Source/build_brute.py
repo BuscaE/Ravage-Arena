@@ -23,7 +23,7 @@ JOINTS = {
 
 
 def main():
-    b = Builder("Brute", 3200, (255, 92, 36), JOINTS)
+    b = Builder("Brute", 3200, (255, 92, 36), JOINTS, centred=False)  # the guards were fitted with this grid
     b.paint("hide", (134, 128, 102))
     b.paint("iron", (62, 64, 78), "Metal")
     b.paint("steel", (130, 132, 144), "Metal")
