@@ -29,7 +29,7 @@ function Offence.finish(self: Mind.Mind, now: number)
 		return
 	end
 	self.swing, self.daring = nil, false
-	self.careful = self.rng:NextNumber() < (self.archetype.care or 0)
+	self.careful, self.charging = self.rng:NextNumber() < (self.archetype.care or 0), self.rng:NextNumber() < self.temper.charge
 	if self.memory then
 		Adaptation.learn(self.memory, swing.target, "Answer", swing.met, now)
 	end
@@ -124,6 +124,9 @@ local function followUp(self: Mind.Mind, view: Mind.View, finishing: boolean, no
 	if not move or swing.asked > swing.step or action.stopAt or now < self.respiteUntil or distance > view.reach + 0.8 then
 		return
 	end
+	if view.seen.look:Dot(-view.direction) < 0 and self.io.crowded(view.target) then
+		return -- it has turned to another of us: nobody strikes on into its back
+	end
 	local running = Weapons.get(action.weapon).moves[action.move :: string]
 	if now - self.fighter.machine.since >= action.startup + running.active + math.max(running.chainAt - 0.18, 0.02) then -- late enough to have seen what the last one did
 		swing.asked = swing.step + 1
@@ -131,7 +134,7 @@ local function followUp(self: Mind.Mind, view: Mind.View, finishing: boolean, no
 		local strikes = self.archetype.strikes[action.weapon]
 		if strikes then
 			local follow = Tactics.strike(strikes, self.rng, finishing, function(s)
-				return not s.shin and s.move == move and distance >= s.near - 0.3 and distance <= s.far + 0.3
+				return s.move == move and distance >= s.near - 0.3 and distance <= s.far + 0.3
 			end)
 			if not follow then
 				return -- no blow of that kind from here that is not through the middle
@@ -304,7 +307,7 @@ local function place(self: Mind.Mind, view: Mind.View, strikes: { Archetypes.Str
 		local stride = view.pace * STRIDE * windup
 		-- somebody already close is struck with the close blows, however fast they are still coming
 		local low = if distance < 4.5 then math.max(arrival, distance - 0.5) else arrival
-		if not Body.able(self, view.weapon :: string, s.move) or (s.shin and (closing > 2 or arrival < 5.1)) then
+		if not Body.able(self, view.weapon :: string, s.move) then
 			return false
 		end
 		-- beyond that the same blow goes through the middle
@@ -349,7 +352,7 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 	if self.careful and not impatient then
 		if now < self.threatAt then
 			return false -- something is coming, and would be there first
-		elseif ready and distance < select(2, Weapons.reach(Weapons.get(seen.weapon :: string), 2.5)) - 0.4 then
+		elseif ready and not (kicking and a.keep) and distance < select(2, Weapons.reach(Weapons.get(seen.weapon :: string), 2.5)) - 0.4 then
 			self.retreatUntil = now + rng:NextNumber(0.25, 0.45)
 			self.nextAttack = self.retreatUntil
 			return false

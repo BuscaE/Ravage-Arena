@@ -15,11 +15,13 @@ local Vitals = require(Core.Vitals)
 local Locomotion = require(Core.Locomotion)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
+local ArenaView = require(script.Parent.ArenaView)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
 local CombatHud = require(script.Parent.CombatHud)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
+local Shoulder = require(ReplicatedStorage.VoxelNet.Shoulder)
 local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 local CombatSound = require(script.Parent.CombatSound)
 local CombatWaves = require(script.Parent.CombatWaves)
@@ -114,8 +116,10 @@ task.spawn(function()
 	})
 end)
 
-feel = CombatFeel.new(world, shown, CombatSound.new(particles))
+local sound = CombatSound.new(particles)
+feel = CombatFeel.new(world, shown, sound)
 waves = CombatWaves.new(world, particles)
+local scenery = ArenaView.new(shown, sound)
 
 local function ownHumanoid(): Humanoid?
 	local character = player.Character
@@ -172,9 +176,20 @@ end)
 helloRemote:FireServer(Protocol.encodeHello())
 
 -- How the game stands, as the server last said.
-local course = HudModel.course(net:GetAttributes())
+local course, gates = HudModel.course(net:GetAttributes()), HudModel.gates(net:GetAttributes())
+local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at the gate itself it would be lost
 net.AttributeChanged:Connect(function()
-	course = HudModel.course(net:GetAttributes())
+	local before = #gates
+	local attributes = net:GetAttributes()
+	course, gates = HudModel.course(attributes), HudModel.gates(attributes)
+	local camera = workspace.CurrentCamera
+	if before == 0 and #gates > 0 and camera then -- somebody is behind the bars
+		for _, gate in gates do
+			local from = camera.CFrame.Position
+			sound:play("snap", from + (gate - from).Unit * CALL, 1, 0.45)
+			sound:play("clash", from + (gate - from).Unit * CALL, 0.7, 0.4)
+		end
+	end
 end)
 
 -- Tells the server once that a new own body is in sight: opponents wait for that.
@@ -188,6 +203,8 @@ local function tellSeen(camera: Camera?)
 end
 
 local level, tilted = CFrame.identity, CFrame.identity
+local shoulder = Shoulder.new()
+local faced: Model? = nil -- the last own capsule the camera was put behind
 
 -- Who has fallen watches the others. The camera follows a part that goes where the watched one goes.
 local eye = Instance.new("Part")
@@ -227,7 +244,15 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		if camera.CameraSubject ~= subject then
 			camera.CameraSubject = subject
 		end
-		humanoid.CameraOffset = Vector3.new(0, 1.5, 0)
+		local capsule = player.Character
+		if capsule ~= faced and capsule and capsule.PrimaryPart then
+			-- The camera turns the body, so it has to begin where the body looks: to the gate.
+			faced = capsule
+			camera.CFrame = Shoulder.behind(capsule.PrimaryPart.CFrame)
+		end
+		if capsule and capsule.PrimaryPart then
+			humanoid.CameraOffset = Shoulder.step(shoulder, capsule.PrimaryPart.CFrame, camera.CFrame.LookVector, room, dt)
+		end
 		humanoid.AutoRotate = false
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
@@ -240,10 +265,12 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	tellSeen(if humanoid then camera else nil)
 	feel:frame(dt)
 	waves:frame(now)
+	scenery:frame(now)
 	if hud then
 		hud:frame({
 			own = world.fighters[world.yourId], fighters = world.fighters, vitals = vitals, cost = Vitals.ROLL,
 			loadout = loadout, weapons = Weapons.all, now = now, course = course,
+			gates = gates, eye = level, fov = if camera then camera.FieldOfView else 70,
 		}, dt)
 	end
 	-- The camera script goes on from where the camera is, so it must find it without the tilt.
@@ -260,12 +287,9 @@ RunService:BindToRenderStep("CombatViewLevel", Enum.RenderPriority.Camera.Value 
 	end
 end)
 
--- Aim: the camera's elevation. A third-person camera looks slightly down when the player means "level".
-local CAMERA_TILT = 12 -- degrees
+-- Aim: the camera's elevation, without the jolts of the fight.
 local function aim(): number
-	local camera = workspace.CurrentCamera
-	local elevation = if camera then math.deg(math.asin(math.clamp(camera.CFrame.LookVector.Y, -1, 1))) else 0
-	return math.clamp(math.round(elevation + CAMERA_TILT), -55, 35)
+	return Shoulder.aim(level.LookVector)
 end
 
 local sequence = 0
@@ -309,11 +333,14 @@ end
 -- A guard is held, not pressed: while the key is down it comes up again after a roll, a swing or a stagger.
 local RAISE_AGAIN = 0.25 -- seconds between requests, so that a slow answer does not cost the budget of intents
 local guarding, raisedAt = false, 0
+local function raise()
+	raisedAt = os.clock()
+	world:raise(math.rad(aim()), workspace:GetServerTimeNow(), send("GuardUp", 0))
+end
 local function keepGuard()
 	local own = world.fighters[world.yourId]
 	if guarding and own and own.alive and own.state.hand and not own.state.action and os.clock() - raisedAt > RAISE_AGAIN then
-		raisedAt = os.clock()
-		send("GuardUp", 0)
+		raise()
 	end
 end
 RunService.Heartbeat:Connect(keepGuard)
@@ -367,8 +394,13 @@ local actions = {
 		send("Feint", 0)
 	end,
 	guard = function(raised: boolean)
-		guarding, raisedAt = raised, os.clock()
-		send(if raised then "GuardUp" else "GuardDown", 0)
+		guarding = raised
+		if raised then
+			raise()
+		else
+			send("GuardDown", 0)
+			world:lower(workspace:GetServerTimeNow())
+		end
 	end,
 	pickup = function()
 		send("Pickup", 0)

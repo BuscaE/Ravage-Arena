@@ -27,9 +27,9 @@ STONE, PALE, DARK, SHADE = (190, 162, 124), (212, 186, 146), (142, 118, 92), (52
 FACE = (170, 143, 110)  # the lower wall, behind the bodies: quieter than what lies above it
 BASALT, ASH, SOOT = (108, 101, 101), (148, 138, 130), (76, 70, 73)  # the pillars: darker than sand and wall, to be found at a glance
 IRON, EDGE = (66, 72, 88), (116, 124, 142)
-WOOD, SPLIT = (104, 70, 46), (142, 102, 66)
+WOOD, SPLIT, ROPE = (104, 70, 46), (142, 102, 66), (158, 142, 112)
 CLOTH, FOLD, IVORY = (132, 30, 36), (96, 22, 30), (228, 214, 182)
-COAL, EMBER, FLAME = (40, 34, 36), (255, 104, 36), (255, 176, 70)
+COAL, EMBER, FLAME = (40, 34, 36), (255, 190, 84), (255, 222, 138)  # golden: orange is the colour of wounds, and only theirs
 
 
 class Piece(Weapon):
@@ -159,11 +159,22 @@ def barricade():
         p.slope(f"Point{k + 1}", (0.55, 1.1, 0.55), (x, 3.13, -3.27), IVORY, "Wood", rotation=lean, **kw)
     for k, x in enumerate((-4, 4.1)):
         p.box(f"Strap{k + 1}", (1.1, 3.6, 0.2), (x, 1, -0.5), IRON, "Metal", **kw)
+    # Its back is what the players see from where they begin: lashed posts, two boards across, and the shield of somebody
+    # who stood here before.
+    for k, (x, y) in enumerate(((-4, 4), (0.2, 3.5), (4.1, 4.3))):
+        p.post(f"Rope{k + 1}", (1.12, 0.55), (x, y, 0.4), ROPE, "Fabric", **kw)
+    for k, (x, tilt) in enumerate(((-1.9, 34), (2.2, -34))):
+        p.box(f"Cross{k + 1}", (0.6, 4.6, 0.24), (x, 2.5, 0.98 + 0.02 * k), SPLIT, "Wood", rotation=turn("Z", tilt), **kw)
+    lean = turn("X", -16)
+    facing = lean @ axes(right=(0, 0, 1), up=(0, 1, 0))
+    p.cylinder("Shield", 0.3, 2.9, (0.1, 1.6, 1.75), CLOTH, "Wood", facing)["group"] = "Breaks"
+    p.cylinder("ShieldRim", 0.2, 3.2, tuple(v(0.1, 1.6, 1.75) + lean @ v(0, 0, -0.1)), IRON, "Metal", facing)["group"] = "Breaks"
+    p.cylinder("ShieldBoss", 0.5, 0.9, tuple(v(0.1, 1.6, 1.75) + lean @ v(0, 0, 0.12)), EDGE, "Metal", facing)["group"] = "Breaks"
     p.finish()
 
 
 def brazier():
-    p = Piece("Brazier", "5 high. The point Flame is where fire and light belong; the light is warm and reaches 24 studs.")
+    p = Piece("Brazier", "5 high. The point Flame is where fire and light belong; ArenaLight says how.")
     p.post("Foot", (2.8, 0.4), (0, 0, 0), IRON, "Metal", solid=True)
     p.post("Stem", (0.8, 3), (0, 0.4, 0), IRON, "Metal", solid=True)
     for k in range(3):

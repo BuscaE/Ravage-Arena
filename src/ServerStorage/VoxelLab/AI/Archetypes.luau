@@ -56,7 +56,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.35, guardDelay = { 0.02, 0.12 }, crowd = 2.3, whiff = { 0.7, 1.1 }, recover = { 0.5, 0.9 }, blows = 2, bow = { 0.9, 1.4 },
 		insight = 0.35, rage = 0.1,
 		temper = {
-			bold = 1, aggression = 0.25, cooldown = { 2.6, 4.2 }, patience = 3.5, greet = { 1, 2 }, meet = 0.05, punish = 0.15, chain = 0.4,
+			bold = 1, aggression = 0.25, cooldown = { 2.6, 4.2 }, patience = 3.5, greet = { 1.8, 2.8 }, charge = 0, meet = 0.05, punish = 0.15, chain = 0.4,
 			feint = 0.05, heavy = 0.03, mistake = 0.4, kick = 0.2, guard = 0.4, ward = 0.45, brace = 0.2, backstep = 0.1, roll = 0.08, wary = 0.2, leave = 0.3,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.6, yield = 0.7, walk = 0.85, circle = 0.5, probe = 0.4,
 		},
@@ -69,7 +69,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.2, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.2 }, recover = { 0, 0 }, blows = 2, care = 0.8,
 		insight = 0.7, rage = 0.25,
 		temper = {
-			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 0.5, 1.3 }, meet = 0.6, punish = 0.6, chain = 0.55,
+			bold = 1, aggression = 0.3, cooldown = { 1.4, 2.8 }, patience = 3.5, greet = { 1.2, 2.2 }, charge = 0, meet = 0.6, punish = 0.6, chain = 0.55,
 			feint = 0.18, heavy = 0.08, mistake = 0.15, kick = 0.35, guard = 0.75, ward = 0.55, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.6, leave = 0.1,
 			flinch = 0.6, shaken = { 0.4, 0.9 }, preferred = 2.4, yield = 0.8, walk = 0.95, circle = 0.6, probe = 0.4,
 		},
@@ -82,7 +82,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.3, guardDelay = { 0, 0.03 }, crowd = 2.2, whiff = { 0, 0.1 }, recover = { 0, 0.05 }, blows = 3, care = 1, past = 0.4, flank = 0.8,
 		insight = 0.8, rage = 0,
 		temper = {
-			bold = 1, aggression = 0.35, cooldown = { 1.6, 3 }, patience = 2.5, greet = { 0.4, 1.2 }, meet = 0.05, punish = 0.65, chain = 0.85,
+			bold = 1, aggression = 0.35, cooldown = { 1.6, 3 }, patience = 2.5, greet = { 1.2, 2.4 }, charge = 0.4, meet = 0.05, punish = 0.65, chain = 0.85,
 			feint = 0.2, heavy = 0.08, mistake = 0.1, kick = 0.35, guard = 0.12, ward = 0, brace = 0.1, backstep = 0.35, roll = 0.55, wary = 1, leave = 0.9,
 			flinch = 0.8, shaken = { 0.5, 1 }, preferred = 4.5, yield = 1, walk = 1, circle = 1, probe = 0.6,
 		},
@@ -94,7 +94,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.6, whiff = { 0.9, 1.5 }, recover = { 0.5, 1 }, blows = 2,
 		insight = 0.2, rage = 0.35,
 		temper = {
-			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.4, 1 }, meet = 0.4, punish = 0.3, chain = 0.35,
+			bold = 1, aggression = 0.45, cooldown = { 3, 4.6 }, patience = 2.5, greet = { 0.8, 1.5 }, charge = 0, meet = 0.4, punish = 0.3, chain = 0.35,
 			feint = 0.05, heavy = 0.08, mistake = 0.2, kick = 0.6, guard = 0.08, ward = 0.05, brace = 0.05, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0.05, shaken = { 0.4, 0.9 }, preferred = -0.8, yield = 0.7, walk = 0.6, circle = 0.3, probe = 0,
 		},
@@ -107,7 +107,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.15, guardDelay = { 0, 0.03 }, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2, care = 0.5,
 		insight = 0.8, rage = 0.2,
 		temper = {
-			bold = 1, aggression = 0.35, cooldown = { 1.2, 2.4 }, patience = 3, greet = { 0.8, 1.6 }, meet = 0.8, punish = 0.6, chain = 0.45,
+			bold = 1, aggression = 0.35, cooldown = { 1.2, 2.4 }, patience = 3, greet = { 1, 1.8 }, charge = 0, meet = 0.8, punish = 0.6, chain = 0.45,
 			feint = 0.15, heavy = 0.1, mistake = 0.08, kick = 0.75, guard = 0.8, ward = 0.75, brace = 0.6, backstep = 0.1, roll = 0, wary = 0.5, leave = 0.4,
 			flinch = 0.3, shaken = { 0.3, 0.6 }, preferred = 0.6, yield = 1, walk = 0.75, circle = 0.35, probe = 0.3,
 		},
@@ -120,7 +120,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.35, guardDelay = { 0.05, 0.15 }, crowd = 2.4, whiff = { 0.4, 0.8 }, recover = { 0.2, 0.5 }, blows = 2, relentless = true,
 		insight = 0, rage = 0.6,
 		temper = {
-			bold = 1, aggression = 0.5, cooldown = { 0.9, 1.8 }, patience = 1.5, greet = { 0.4, 0.9 }, meet = 0.8, punish = 0.5, chain = 0.5,
+			bold = 1, aggression = 0.5, cooldown = { 0.9, 1.8 }, patience = 1.5, greet = { 0.3, 0.6 }, charge = 0, meet = 0.8, punish = 0.5, chain = 0.5,
 			feint = 0.04, heavy = 0.35, mistake = 0.1, kick = 0.35, guard = 0.05, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.5, circle = 0.1, probe = 0,
 		},
@@ -134,7 +134,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0.1, guardDelay = { 0, 0.02 }, crowd = 2.4, whiff = { 0, 0.15 }, recover = { 0, 0 }, blows = 3, care = 0.8, past = 0.25, master = true, parry = 0.6,
 		insight = 0.9, rage = 0.4,
 		temper = {
-			bold = 1, aggression = 0.4, cooldown = { 1, 2.2 }, patience = 2.5, greet = { 1, 1.8 }, meet = 0.65, punish = 0.9, chain = 0.7,
+			bold = 1, aggression = 0.4, cooldown = { 1, 2.2 }, patience = 2.5, greet = { 1.2, 2 }, charge = 0.2, meet = 0.65, punish = 0.9, chain = 0.7,
 			feint = 0.25, heavy = 0.15, mistake = 0.05, kick = 0.4, guard = 0.65, ward = 0.6, brace = 0.7, backstep = 0.05, roll = 0.25, wary = 0.7, leave = 0.2,
 			flinch = 0.3, shaken = { 0.3, 0.6 }, preferred = 2.6, yield = 1, walk = 1, circle = 0.7, probe = 0.6,
 		},

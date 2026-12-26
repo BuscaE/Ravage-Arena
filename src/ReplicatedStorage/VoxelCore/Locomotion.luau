@@ -183,7 +183,7 @@ function Locomotion.carried(action: Pose.Action?, t: number): (number, number, b
 end
 
 -- What an action does to the feet: the share of the own speed that is left, and a forward speed it adds (two legs).
--- Heavier weapons root their wielder more. A move's `lunge` is the studs it steps forward around the start of the blow.
+-- Heavier weapons root their wielder more. A move's `lunge` is the studs it steps forward around the start of the blow (< 0: back).
 function Locomotion.combat(action: Pose.Action?, actionT: number): (number, number)
 	if not action or action.kind == "Death" then
 		return 1, 0
@@ -222,7 +222,7 @@ function Locomotion.combat(action: Pose.Action?, actionT: number): (number, numb
 	local distance = move.lunge or 0
 	local from = action.startup * 0.6
 	local to = math.min(strike, action.stopAt or math.huge)
-	if distance > 0 and actionT >= from and actionT < to then
+	if distance ~= 0 and actionT >= from and actionT < to then
 		lunge = distance / (strike - from)
 	end
 	return factor, lunge
@@ -356,7 +356,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 	target += Locomotion.facing(s.yaw) * lunge
 	local braking = target.Magnitude < s.velocity.Magnitude or target:Dot(s.velocity) < 0
 	local before = s.velocity
-	s.velocity = approach(s.velocity, target, (if braking or lunge > 0 then p.brake else p.accel) * h)
+	s.velocity = approach(s.velocity, target, (if braking or lunge ~= 0 then p.brake else p.accel) * h)
 	return (before + s.velocity) * (h / 2) + pushed(s, h)
 end
 

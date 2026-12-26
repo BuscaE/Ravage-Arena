@@ -29,6 +29,7 @@ CAST = {
               ("Colossus", None, 0, 47, 0), ("Stalker", None, -19, 24, 30)],
 }
 CAST["above"] = CAST["side"] = CAST["fight"]
+CAST["ways"] = [("Gladiator", "Gladius", -9, 40, 0)]
 
 
 def linear(rgb, by=1.0):
@@ -72,9 +73,9 @@ def main():
         rooms.append((tuple(min(p, q) for p, q in zip(a, b)), tuple(max(p, q) for p, q in zip(a, b))))
     soft.SCENE.update(
         rooms=rooms,
-        sun=tuple(SWAP @ SUN), warm=(1.0, 0.86, 0.66), shade=linear((150, 146, 164)),
+        sun=tuple(SWAP @ SUN), warm=(1.0, 0.93, 0.84), shade=linear((146, 148, 168)),
         haze=(linear((206, 184, 160)), 0.003, 60), sky=(linear((214, 192, 168)), linear((120, 138, 164))),
-        lamps=[(tuple(p), linear((255, 166, 84), 1.3), 24) for p in lamps],
+        lamps=[(tuple(p), linear((255, 206, 150), 0.7), 15) for p in lamps],
     )
     cam = bpy.context.scene.camera
     res = tuple(int(v) for v in args.size.split("x"))
@@ -87,6 +88,8 @@ def main():
         eye = head - way * 12.5
     elif args.view == "above":
         eye, way = Vector((0, 125, -0.01)), Vector((0, -1, 0.0001))
+    elif args.view == "ways":  # low over the ground along a kerb, and the backs of the near barricades
+        eye, way = Vector((-3, 4.5, 2)), Vector((-0.25, -0.09, 1)).normalized()
     else:
         eye, way = Vector((62, 58, -78)), Vector((-46, -44, 58)).normalized()
     cam.location = SWAP @ eye

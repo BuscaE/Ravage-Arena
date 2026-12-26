@@ -1,6 +1,10 @@
 --!strict
 -- Light and air of the arena, and the fire in its braziers.
 --
+-- One rule stands above the mood: orange belongs to wounds. Open flesh is Neon and keeps its colour in any light, so whatever
+-- warms skin, brass, sand and wood hides cuts. The sun is therefore nearly white and the fires are golden, not red, and reach
+-- no farther than they must. Assets/Blender/Arena/measure_wounds.py says how far every paint stays from it; run it after a change.
+--
 -- Every light has a name, so that another hour can be added as data. Properties of Lighting itself stand in `air`; of each
 -- class in `effects` there is one in Lighting while the arena stands, and what was there before waits outside.
 
@@ -12,14 +16,14 @@ local ArenaLight = {}
 
 ArenaLight.DEFAULT = "Afternoon"
 ArenaLight.LIGHTS = {
-	-- One warm sun from the side, high enough (about 45 degrees) that the walls' shadow covers no more than the edge of the
+	-- One sun from the side, high enough (about 45 degrees) that the walls' shadow covers no more than the edge of the
 	-- ring, and cool, rather dark shade. So every voxel shows three different faces, and what glows by itself (cuts, eyes,
 	-- the core of the Colossus) is brighter than anything the sun lights.
 	Afternoon = {
 		air = {
 			ClockTime = 14.4, GeographicLatitude = 53.5,
-			Brightness = 2.4, ExposureCompensation = 0, ColorShift_Top = Color3.fromRGB(46, 26, 4), ColorShift_Bottom = Color3.new(),
-			Ambient = Color3.fromRGB(38, 36, 48), OutdoorAmbient = Color3.fromRGB(104, 100, 116),
+			Brightness = 2.4, ExposureCompensation = 0, ColorShift_Top = Color3.fromRGB(14, 11, 8), ColorShift_Bottom = Color3.new(),
+			Ambient = Color3.fromRGB(38, 36, 48), OutdoorAmbient = Color3.fromRGB(100, 102, 122),
 			EnvironmentDiffuseScale = 0.3, EnvironmentSpecularScale = 0.4, GlobalShadows = true, ShadowSoftness = 0.15,
 		},
 		effects = {
@@ -27,7 +31,7 @@ ArenaLight.LIGHTS = {
 				StartDistance = 60, Density = 0.3, Offset = 0.1, Haze = 1.4, Glare = 0.2, Color = Color3.fromRGB(206, 184, 160), Decay = Color3.fromRGB(112, 92, 100),
 			},
 			BloomEffect = { Intensity = 0.55, Size = 22, Threshold = 1.5 }, -- what is Neon, not what is merely bright
-			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
+			ColorCorrectionEffect = { Contrast = 0.06, Saturation = 0, Brightness = 0 },
 			SunRaysEffect = { Intensity = 0.06, Spread = 0.8 },
 		},
 	},
@@ -93,15 +97,15 @@ function ArenaLight.fire(at: Attachment)
 	flame.Size = keys({ { 0, 1.5 }, { 0.35, 2.1 }, { 1, 0.3 } })
 	flame.Transparency = keys({ { 0, 0.55 }, { 0.2, 0.15 }, { 0.7, 0.5 }, { 1, 1 } })
 	flame.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 226, 150)), ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 150, 56)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 40, 20)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 190)), ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 204, 104)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 112, 62)),
 	})
 	flame.LightEmission, flame.LightInfluence = 0.9, 0
 	flame.Parent = at
 	local glow = Instance.new("PointLight")
 	glow.Name = "Glow"
 	glow:AddTag(GateMotion.GLOW)
-	glow.Color, glow.Brightness, glow.Range, glow.Shadows = Color3.fromRGB(255, 166, 84), 1.6, 24, false
+	glow.Color, glow.Brightness, glow.Range, glow.Shadows = Color3.fromRGB(255, 206, 150), 0.8, 15, false
 	glow.Parent = at
 end
 
