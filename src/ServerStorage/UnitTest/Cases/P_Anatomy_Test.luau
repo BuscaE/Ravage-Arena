@@ -156,12 +156,12 @@ return function(t)
 	end
 	t.test("anatomy: a sword needs several blows for the leg of a Colossus, a hammer fewer", function()
 		local sword, hammer, slashes, swings = {}, {}, 0, 0
-		for seed = 1, 4 do
+		for seed = 1, 6 do
 			sword[seed], hammer[seed] = fell("Longsword", "Slash", seed), fell("Hammer", "Swing", seed)
-			slashes += sword[seed] / 4; swings += hammer[seed] / 4
+			slashes += sword[seed] / 6; swings += hammer[seed] / 6
 		end
 		local row = `sword {table.concat(sword, " ")}, hammer {table.concat(hammer, " ")}`
-		for seed = 1, 4 do
+		for seed = 1, 6 do
 			expect.truthy(sword[seed] >= 3 and sword[seed] <= 8 and hammer[seed] >= 2 and hammer[seed] <= 5, row)
 		end
 		expect.truthy(slashes >= 4.5 and slashes <= 6.5 and swings >= 2.4 and swings <= 3.6, row)
