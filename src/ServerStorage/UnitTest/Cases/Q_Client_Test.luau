@@ -72,7 +72,8 @@ return function(t)
 				first = i
 				expect.truthy(#here.played > 0, "heard in the same frame")
 				table.clear(here.played)
-				world:receive({ type = "impact", kind = "Flesh", stamp = Protocol.stamp(10 + i / 60), point = Vector3.zero, direction = Vector3.xAxis, power = 1, by = 1, on = 2, swing = 9, weapon = "Longsword" })
+				local seen = feel.seen.swings[1].shown[2][1] -- the server says the same
+				world:receive({ type = "impact", kind = seen, stamp = Protocol.stamp(10 + i / 60), point = Vector3.zero, direction = Vector3.xAxis, power = 1, by = 1, on = 2, swing = 9, weapon = "Longsword" })
 				world:render(10 + i / 60 + 0.001); feel:frame(0.001)
 				expect.equal(#here.played, 0, "not heard twice")
 				world:receive({ type = "impact", kind = "Sever", stamp = Protocol.stamp(10 + i / 60), point = Vector3.zero, direction = Vector3.xAxis, power = 1, by = 1, on = 2, swing = 9, weapon = "Longsword" })

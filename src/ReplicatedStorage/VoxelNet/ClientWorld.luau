@@ -177,6 +177,7 @@ local function spawn(self: ClientWorld, m: any)
 	local options = self.options
 	local kit = options.kit(m.kit)
 	local grid, rig = kit.build(m.resolution, options.baseVoxelSize, options.durability)
+	Contact.measure(kit, grid)
 	if not Protocol.applyOccupancy(grid, m.occupancy) then
 		warn(`fighter {m.id}: occupancy does not fit kit {m.kit}; is the client out of date?`)
 		return
