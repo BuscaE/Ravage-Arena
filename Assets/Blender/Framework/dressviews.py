@@ -4,9 +4,11 @@
 
 camera  what its owner sees for the whole match: the game's camera behind the left shoulder, standing, running, on guard, striking
 turn    from the front, the side, behind and behind above, standing
+front   what others see and pay for: from 8 studs on guard and running, at the angle and in the size of a tile in the shop
+nod     numbers: how deep what stands on trunk and shoulders gets into the head and its ornaments, over the scenes that bend the neck
 far     as others see it from 40 studs, from the front and from behind, beside the plain body with the plain weapon
 line    beside all opponents, front and back
-cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back; beside it what came off, its glow gone dark
+cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder, back and breast; beside it what came off, its glow gone dark
 kick    a kick from behind and from the side, begun, at its longest and drawn back: what hangs on a leg moves most there
 outline every skin and every opponent in black from behind, as from 30 studs, and how far apart the outlines of the closest ones are
 hilt    a weapon alone: both flats, the edge, hilt and point near by
@@ -34,6 +36,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 from mathutils.bvhtree import BVHTree  # noqa: E402
+import measure_wounds  # noqa: E402
 import moods  # noqa: E402
 import preview  # noqa: E402
 import render_kit  # noqa: E402
@@ -46,7 +49,18 @@ BEHIND, ABOVE, ASIDE, DOWN, FIELD = 11.0, 6.7, -1.75, 20, 70  # VoxelNet/Shoulde
 EYE = Vector((-ASIDE, BEHIND * math.cos(math.radians(DOWN)), ABOVE + BEHIND * math.sin(math.radians(DOWN))))
 OPPONENTS = ("Raider:Katana", "Gladiator:Gladius", "Assassin:TwinBlades*2", "Sentinel:Spear", "Champion:Longsword", "Executioner:Cleaver", "Brute:Hammer")
 QUICK = "--quick" in sys.argv
+NOD = ("idle", "run", "chop", "rise", "smash", "airslash", "guard_longsword", "flinch_front", "flinch_back", "hit_front", "hit_back", "down_front", "down_back", "death_front",
+       "death_back", "land")  # the scenes that bend the neck and the trunk most: each takes a while
 RUN, GUARD, BLOW = {"z": 12}, "GuardUp", {"Longsword": "Slash", "Katana": "Kesa", "Hammer": "Swing"}
+
+
+def shine(rgb):
+    """Neon as it comes out on the screen in Roblox, which is not the colour in the file. The renderer takes what glows 1.4 times."""
+    linear = (((c + 0.055) / 1.055) ** 2.4 if c > 0.04045 else c / 12.92 for c in measure_wounds.neon(rgb))
+    return tuple(255 * (1.055 * (c / 1.4) ** (1 / 2.4) - 0.055 if c > 0.0044 else c / 1.4 * 12.92) for c in linear)
+
+
+render_kit.SHINE = shine
 
 
 def poses(kit, weapon, moments):
@@ -58,21 +72,27 @@ def poses(kit, weapon, moments):
             fresh = preview.play(scenes.Scene(f"dress{i}", weapon, events, at - 0.05, at, 2), kit, tempfile.gettempdir(), tag=str(os.getpid()))
             os.makedirs(kept, exist_ok=True)
             os.replace(fresh, dump)
-        moment = None
-        for line in open(dump, encoding="utf-8"):
-            kind, *rest = line.split() or ("",)
-            if kind == "S":
-                moment = {"bones": {}}
-            elif kind in "GWB" and kind and moment is not None:
-                bone = int(rest.pop(0)) if kind == "B" else kind
-                x, y, z, *r = (float(v) for v in rest)
-                m = Matrix((r[0:3], r[3:6], r[6:9])).to_4x4()
-                m.translation = (x, y, z)
-                moment["bones"][bone] = m
+        out.append(played(dump)[-1])
+    return out
+
+
+def played(dump):
+    """All moments that a dump of preview.play has."""
+    out = []
+    for line in open(dump, encoding="utf-8"):
+        kind, *rest = line.split() or ("",)
+        if kind == "S":
+            out.append({"bones": {}, "at": float(rest[0])})
+        elif kind in "GWB" and kind and out:
+            bone = int(rest.pop(0)) if kind == "B" else kind
+            x, y, z, *r = (float(v) for v in rest)
+            m = Matrix((r[0:3], r[3:6], r[6:9])).to_4x4()
+            m.translation = (x, y, z)
+            out[-1]["bones"][bone] = m
+    for moment in out:
         ground = moment["bones"].pop("G").inverted()
         moment["grip"] = ground @ moment["bones"].pop("W")
         moment["bones"] = {b: ground @ m for b, m in moment["bones"].items()}
-        out.append(moment)
     return out
 
 
@@ -247,6 +267,57 @@ def turned(fighter, weapon, kit, shot):
     clear(made)
 
 
+def nod(fighter, weapon, kit, shot):
+    """How deep what stands on the trunk gets into the head and into what stands on it, in cells, over the scenes that bend the neck."""
+    own = [scenes.ALL[name] for name in NOD]
+    cells, bones = kit["voxel"], {b: i for i, b in enumerate(kit["bones"], 1)}
+    head = [c for c, (b, _) in kit["cells"].items() if b == bones["Head"]]
+    low, high = [min(c[i] for c in head) for i in range(3)], [max(c[i] for c in head) + 1 for i in range(3)]
+
+    def frame(d):
+        m = Matrix((d["cf"][3:6], d["cf"][6:9], d["cf"][9:12])).to_4x4()
+        m.translation = d["cf"][:3]
+        return m
+    points = [(d["name"], [frame(d) @ Vector([(k / 6 - 0.5) * v for k, v in zip(at, d["size"])]) for at in ((i, j, k) for i in range(7) for j in range(7) for k in range(7))])
+              for d in kit["dress"] if d["bone"] in ("Torso", "LeftUpperArm", "RightUpperArm")]
+    boxes = [(d["name"], frame(d).inverted(), [v / 2 for v in d["size"]]) for d in kit["dress"] if d["bone"] == "Head"]
+    of = {d["name"]: bones[d["bone"]] for d in kit["dress"]}
+    worst = {}
+    for scene in own:
+        for moment in played(preview.play(scene, fighter, tempfile.gettempdir(), tag="nod" + str(os.getpid()))):
+            if bones["Head"] not in moment["bones"]:
+                continue
+            into = moment["bones"][bones["Head"]].inverted()
+            for name, own_points in points:
+                if of[name] not in moment["bones"]:
+                    continue
+                way = into @ moment["bones"][of[name]]
+                for p in own_points:
+                    q = way @ p
+                    c = [v / cells for v in q]
+                    deep, what = min(min(c[i] - low[i], high[i] - c[i]) for i in range(3)), "Head"
+                    for other, back, half in boxes:
+                        b = back @ q
+                        d = min(h - abs(v) for h, v in zip(half, b)) / cells
+                        if d > deep:
+                            deep, what = d, other
+                    if deep > worst.get((name, what), (0,))[0]:
+                        worst[name, what] = (deep, scene.name, moment["at"])
+    for (name, what), (deep, scene, at) in sorted(worst.items(), key=lambda w: -w[1][0])[:14]:
+        print(f"NOD {name} gets {deep:.2f} cells into {what}, in {scene} at {at:.2f}")
+    print(f"NOD of {len(own)} scenes; nothing else touches the head")
+
+
+def front(fighter, weapon, kit, shot):
+    ready, run = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0), ([(0, "Move", None, RUN)], 1.3)])
+    for name, moment, azimuth, away, wide, high in (("near", ready, 0, 8, 620, 640), ("near_side", ready, -32, 8, 620, 640), ("run", run, -18, 8, 620, 640), ("tile", ready, -20, 12.4, 400, 440)):
+        made = actor(kit, weapon, moment)
+        a, e = math.radians(azimuth), math.radians(6)
+        way = -Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+        look(Vector((0, 0, 3.2)) - way * away, way, wide, high, shot("front_" + name), field=48 if name != "tile" else 40)
+        clear(made)
+
+
 def kick(fighter, weapon, kit, shot):
     for i, moment in enumerate(poses(fighter, weapon.partition("+")[0] if weapon else None, [([(0.1, "Attack", "Kick")], t) for t in (0.3, 0.45, 0.7)])):
         made = actor(kit, weapon, moment)
@@ -287,7 +358,7 @@ def line(fighter, weapon, kit, shot):
 
 LOSSES = (  # what is off, and where a blow went in: middle in cells, radius
     ("arm", ("RightForearm", "RightHand"), ()), ("leg", ("LeftShin", "LeftFoot"), (((3, 22.5, 6), 2.1),)), ("crest", (), (((10.5, 30, 3.5), 1.6),)),
-    ("back", ("Head",), (((11.5, 18.5, 7), 2.2), ((7.3, 11, 6.5), 1.4))),
+    ("back", ("Head",), (((11.5, 18.5, 7), 2.2), ((7.3, 11, 6.5), 1.4))), ("breast", (), (((6.5, 18, 0), 2.0), ((12.5, 21.5, 0.5), 1.5), ((11, 13, 2), 1.6))),
 )
 
 
@@ -300,7 +371,7 @@ def cut(fighter, weapon, kit, shot):
     for name, gone, blows in LOSSES:
         struck = {c for c in kit["cells"] for m, r in blows if sum((a + 0.5 - b) ** 2 for a, b in zip(c, m)) < r * r}
         made = actor(kit, None if name == "arm" else weapon, moment, gone=gone, blow=struck)
-        a, e = math.radians(160 if name != "back" else 205), math.radians(20)
+        a, e = math.radians({"back": 205, "breast": -20}.get(name, 160)), math.radians(8 if name == "breast" else 20)
         if gone:
             aside = Vector((math.cos(a), math.sin(a), 0)) * (1.5 if "Right" in gone[0] else -1.7 if "Left" in gone[0] else -2.4)
             made += actor(dark, None, moment, at=Matrix.Translation(aside - Vector((0, 0, 0.6))), gone=[b for b in kit["bones"] if b not in gone])
@@ -456,9 +527,9 @@ def main():
         elif view == "arms":
             arms(weapon, shot)
         else:
-            {"camera": camera, "turn": turned, "kick": kick, "far": far, "line": line, "cut": cut, "hides": hides, "guards": guards, "outline": outline}[view](name, weapon or None, kit, shot)
+            {"camera": camera, "turn": turned, "front": front, "nod": nod, "kick": kick, "far": far, "line": line, "cut": cut, "hides": hides, "guards": guards, "outline": outline}[view](name, weapon or None, kit, shot)
         if args.out.endswith(".jpg"):
-            wide = [p for p in views[view] if "line_" in p or "hilt_flat" in p or "hilt_edge" in p]
+            wide = [p for p in views[view] if "line_" in p or "hilt_flat" in p or "hilt_edge" in p or "front_tile" in p]
             strips += wide
             rest = [p for p in views[view] if p not in wide]
             if rest:

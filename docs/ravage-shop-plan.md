@@ -42,7 +42,7 @@ account, cannot come apart, breaks "the data module is the import".
 - A blade can pass through a crest and hit nothing: that is the price. So they stay near the body. Beyond its cells: arms, legs, trunk 1 cell (0.2 studs); hands and forearms half a cell,
   because wind-ups are read there; shoulders 2, never above the chin; above the head 4; cloth behind 2 deep, not below the knee, not wider than the shoulders. An Epic may have **one** sign
   that stands out 4, up or back, behind the line of the shoulders, so that it covers neither arms nor face.
-- Colour: at least 20 from the wound (CIEDE2000, `Arena/measure_wounds.py`, worst light of all four arenas), Neon at least 30. Today's player is no model: skin 14, scarf 13. Copper, tan
+- Colour: at least 20 from the wound (CIEDE2000, `Arena/measure_wounds.py`, worst light of all four arenas); Neon by its colour on the screen, at least 40 from the wound and 10 from the trap signs (CIE 1976, `Framework/README.md`). Today's player is no model: skin 14, scarf 13. Copper, tan
   leather and glowing red fail (7 to 15); dark leather, steel, violet, cyan, sulphur pass.
 - Neon only on Epics, at most 12 small parts, weakest channel near 0 and strongest 170 to 200, else Roblox shows it white (seen in Studio; Daybreak is meant to be so). Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
   ivory and gold with half a cape.
@@ -302,12 +302,16 @@ session, actions, the own meter.
 | BloodSovereign | Colosseum | a fan of sword blades behind the neck like a peacock's tail, dark garnet and gunmetal, seven empty settings across the back | with every kill of the match a stone lights up in pale rose: everybody sees who is dangerous |
 | Stormforged | Underground | white ceramic insulators rising from the shoulders, dark coils, green copper on the edges | every few seconds a cyan arc jumps between them; at a parry at once |
 ### The pattern of an Epic character: BrimstoneTyrant
-**Shape.** A crater that walks. The head is the vent: seven basalt stones round it, open towards the front. Behind the neck stands the rim, four stones with a notch where the head
-is, on over the shoulders and closed low at the collar. Each stone is cracked across, so a blow takes half of one. Out of the tops stands pale ash, because the owner sees it from
-above and because dark stone is lost in a dark arena. Ash-grey skin, burnt to stone at forearms and shins; torn cloth with sulphur at the hem.
+**Shape.** A crater that walks. **In front**, which is what others see and what somebody pays for, one big thing: the rim gives way at the collar, and the breast is broken open from there
+to the belly, between eight stones turned up towards the gap. It is widest at the top and more on its right side, because on guard and in the shop the left forearm lies before the
+rest. The face is cracked stone: one slit, a leaning shard that parts it, a crack over the cheek. The head is the vent: seven basalt stones round it, open towards the front. **Behind** the
+neck stands the rim, four stones, low in the middle, where the head goes back when a blow comes from the front, and on over the shoulders; the outer ones are cracked across, so a
+blow takes half of one. Out of the tops stands white ash, because the owner sees it from above and because dark stone is lost in a dark arena.
+Second matt colour: crusts of pale sulphur where the heat comes out. Ash-grey skin, burnt to stone at forearms and shins; the cloth behind torn into three strips.
 
-**What glows**, twelve parts, `glow` rgb(180,160,0), 38 from a wound: the vent (what its owner has before the eyes all match), two eyes, three seams between the stones of the back, one
-spot on each shoulder, one crack on each forearm and shin. Never on skin, only between or on stone, and yellow without red: a wound is orange-red and lies in flesh.
+**What glows**, twelve parts, `glow` rgb(200,130,0), on the screen 60 from a wound and 16 from the signs of the traps: four for the fissure, the vent (what its owner has before the eyes
+all match), the slit of the eyes and the crack below it, two seams between the stones of the back, one crack on each forearm and one on the right shin. Never on skin, only between or on
+stone.
 
 **What it has besides its shape. Built** (`Adorn`, `CombatGlow`, `Styles.bodies`, `V_Glow_Test`), not yet seen in Studio. All five Epics use the same.
 
