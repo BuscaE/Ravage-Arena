@@ -160,7 +160,7 @@ return function(t)
 			local gui = P.gui("CombatShop")
 			local function yaw() local l = stageOf():FindFirstChild("Fighter_1"):FindFirstChildWhichIsA("BasePart", true).CFrame.LookVector; return math.atan2(-l.X, -l.Z) end
 			local function way(a, b) return (b - a + math.pi) % (2 * math.pi) - math.pi end
-			local a = yaw(); P.run(1); local alone = way(a, yaw()); expect.truthy(alone > 0.2 and alone < 0.5, `{alone} a second by itself`)
+			local a = yaw(); P.run(1); expect.near(way(a, yaw()), 0, 0.01, "first it is seen from the front"); P.run(2.5); a = yaw(); P.run(1); local alone = way(a, yaw()); expect.truthy(alone > 0.2 and alone < 0.5, `{alone} a second by itself`)
 			local finger = { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(400, 200, 0) }
 			here.touch(gui:FindFirstChild("Grip", true), "InputBegan", finger); P.run(0.05); a = yaw()
 			finger.Position = Vector3.new(500, 200, 0); here.touch(here.input, "InputChanged", finger); P.run(0.05)
@@ -199,7 +199,13 @@ return function(t)
 	t.test("shop page: it shuts when a match begins, and the key of the menu leads out of it", function()
 		return with({}, nil, function(P)
 			P.press("CombatMenu", "Shop"); P.client.press("Menu"); P.run(0.5); expect.equal(P.gui("CombatShop").Enabled, false); expect.equal(P.gui("CombatMenu").Enabled, true)
-			P.press("CombatMenu", "Shop"); P.client.press("Back"); P.run(0.5); expect.equal(P.gui("CombatShop").Enabled, false, "ButtonB")
+			-- a gamepad begins with what is chosen, has always something selected, and a press too many buys nothing
+			local GuiService = game:GetService("GuiService")
+			local function selected() local g = GuiService.SelectedObject; return if g and g:IsDescendantOf(P.gui("CombatShop")) then g.Name else "" end
+			P.client.device(Enum.PreferredInput.Gamepad); P.press("CombatMenu", "Shop"); expect.equal(selected(), "Card1")
+			GuiService.SelectedObject = nil; P.run(0.1); expect.equal(selected(), "Card1"); P.press("CombatShop", "Weapons"); expect.equal(selected(), "Card1")
+			P.press("CombatShop", "Weapon skins"); P.press("CombatShop", "Daybreak"); expect.equal(P.gui("CombatShop").Canvas.Panel.Action1.Text, "BUY FOR 300")
+			P.client.press("Back"); P.run(0.5); expect.equal(P.gui("CombatShop").Enabled, false, "ButtonB"); expect.equal(selected(), ""); P.client.device(Enum.PreferredInput.KeyboardAndMouse)
 			P.press("CombatMenu", "Shop")
 			P.game.fire(SessionModel.REMOTE, P.player, { kind = "open", mode = "Endless", difficulty = "Normal", open = false }); P.run(1.5)
 			expect.truthy(P.state().stage ~= "Hall", P.state().stage); expect.equal(P.gui("CombatShop").Enabled, false); expect.equal(P.gui("CombatMenu").Enabled, false); expect.equal(stageOf(), nil)

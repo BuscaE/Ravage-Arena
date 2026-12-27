@@ -574,7 +574,9 @@ function CombatShop.frame(self: CombatShop, resting: boolean, dt: number): ShopM
 	Look.show(self.strike, "STRIKE", true, false, false)
 	self.strike.frame.Position = UDim2.fromOffset(if look then STAGE + 4 else STAGE + 60, self.strike.frame.Position.Y.Offset)
 	self.near.frame.Position = UDim2.fromOffset(if self.held then STAGE + 116 else STAGE + 60, self.near.frame.Position.Y.Offset)
-	if self.tab ~= self.model.tab then
+	-- a gamepad always has something selected, also when what it had is gone
+	local selected = GuiService.SelectedObject
+	if self.tab ~= self.model.tab or (pad and not (selected and selected.Visible and selected:IsDescendantOf(self.canvas))) then
 		self.tab = self.model.tab
 		select(self, view)
 	end
