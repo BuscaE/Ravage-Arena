@@ -186,7 +186,7 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 - **How rough this is:** ai's stand-in "Average", alone, 9 seeds a wave, each wave fought by itself with a whole body on a ring without walls or traps, 26 December, before the last change of
   the waves. Each number may be 15 points off, and a stand-in is no player. 60 s from the end of a run to the next first fight are a guess. New numbers go into the table at the top of the script.
 - **It is more than was aimed at:** 12 to 18 coins a minute instead of about 10, because that hand now gets to wave 5 to 7 and not to 3 to 5. Nothing has been changed for that yet. If it stays
-  so and is too much, `Rewards.FIRST` 4 instead of 8 gives 540 to 570 an hour.
+  so and is too much, `Rewards.FIRST` 4 instead of 8 gives 520 to 800 an hour.
 
 **The most in an hour** (no cap on Endless yet), for whoever never falls:
 
