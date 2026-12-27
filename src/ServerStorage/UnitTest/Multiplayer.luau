@@ -30,7 +30,7 @@ local Checks = require(script.Parent.MultiplayerChecks)
 local Leaps = require(script.Parent.Leaps)
 local Support: any = require(script.Parent.Support)
 
-local JOIN_LIMIT = 90 -- seconds a joining Studio client is given to start
+local JOIN_LIMIT = 240 -- seconds a joining Studio client is given to start: 55 to 86 were needed on a busy computer
 local TIME_LIMIT = 480 -- seconds; the session is ended with whatever has been found
 local POSE_LIMIT = 0.25 -- studs, a voxel is 0.3
 local CLOCK_LIMIT = 0.35 -- seconds that a body's own time, by which it breathes, may be off on a screen: the line and ClientWorld.DELAY

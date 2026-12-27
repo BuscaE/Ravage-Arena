@@ -19,13 +19,14 @@ export type Handlers = {
 	roll: () -> (), -- where the player is walking to
 	ultimate: () -> (), -- of the weapon in hand
 	menu: () -> (), -- opens and shuts it
+	back: () -> (), -- out of the shop
 	watch: (turn: number) -> (), -- the next one or the one before of those who still fight
 	ready: () -> (), -- for the next wave
 }
 
 type Definition = {
 	name: string, label: string?, keys: { Enum.KeyCode },
-	set: string?, -- when it counts: Combat (nil), Watch, Ready or Menu, see Controls.use
+	set: string?, -- when it counts: Combat (nil), Watch, Ready, Shop or Menu, see Controls.use
 	together: { Enum.KeyCode }?, -- two buttons that mean this when both are down, whichever comes first
 	onPad: string?, -- neither a gamepad nor two thumbs have a button left for it: the one that is shared with Feint, see CombatClient
 	press: (Handlers) -> (), release: ((Handlers) -> ())?,
@@ -50,6 +51,7 @@ local ACTIONS: { Definition } = {
 	{ name = "WatchBefore", set = "Watch", keys = { Enum.KeyCode.Q, Enum.KeyCode.ButtonL1 }, press = function(h) h.watch(-1) end },
 	{ name = "Ready", set = "Ready", keys = { Enum.KeyCode.N }, onPad = "L1", press = function(h) h.ready() end },
 	{ name = "Menu", set = "Menu", keys = { Enum.KeyCode.M, Enum.KeyCode.ButtonSelect }, press = function(h) h.menu() end },
+	{ name = "Back", set = "Shop", keys = { Enum.KeyCode.ButtonB }, press = function(h) h.back() end },
 }
 
 type Button = { button: TextButton, edge: UIStroke, lent: boolean }
@@ -116,14 +118,15 @@ end
 
 export type Controls = {
 	key: (action: string) -> string?, glow: (action: string, amount: number) -> (),
-	use: (fights: boolean, watches: boolean, waits: boolean) -> (), -- which keys count now; the menu's always do
+	use: (fights: boolean, watches: boolean, waits: boolean, shops: boolean) -> (), -- which keys count now; the menu's always do
+	stick: () -> number, -- how far the right stick is pushed to the right, -1 to 1, as long as the shop is open
 }
 
 -- Returns what the HUD has to know about the controls.
 return function(handlers: Handlers): Controls
 	local player = Players.LocalPlayer
 	local contexts: { [string]: InputContext } = {}
-	for _, name in { "Combat", "Watch", "Ready", "Menu" } do
+	for _, name in { "Combat", "Watch", "Ready", "Shop", "Menu" } do
 		local context = Instance.new("InputContext")
 		context.Name, context.Enabled = name, name == "Menu"
 		contexts[name] = context
@@ -164,6 +167,11 @@ return function(handlers: Handlers): Controls
 		action.Parent = contexts[def.set or "Combat"]
 		actions[def.name] = action
 	end
+	local stick = Instance.new("InputAction")
+	stick.Name, stick.Type = "Turn", Enum.InputActionType.Direction2D
+	local thumb = Instance.new("InputBinding")
+	thumb.KeyCode, thumb.Parent = Enum.KeyCode.Thumbstick2, stick
+	stick.Parent = contexts.Shop
 	for _, context in contexts do
 		context.Parent = player
 	end
@@ -196,8 +204,12 @@ return function(handlers: Handlers): Controls
 			end
 			return keys[name]
 		end,
-		use = function(fights: boolean, watches: boolean, waits: boolean)
-			contexts.Watch.Enabled, contexts.Ready.Enabled = watches, waits
+		stick = function(): number
+			local state = if contexts.Shop.Enabled then stick:GetState() else nil
+			return if typeof(state) == "Vector2" then state.X else 0
+		end,
+		use = function(fights: boolean, watches: boolean, waits: boolean, shops: boolean)
+			contexts.Watch.Enabled, contexts.Ready.Enabled, contexts.Shop.Enabled = watches, waits, shops
 			local shared = buttons.Feint
 			if shared and waits ~= shared.lent then
 				shared.lent = waits

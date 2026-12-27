@@ -5,11 +5,14 @@
 --
 -- It must never change what one can read in a fight. So an entry has colours and nothing else: where a trail, a spark or a wave
 -- is, how large, how many and for how long is the same for every look (CombatFeel, CombatEffects, CombatWaves), and the
--- colours are as bright as the usual ones, neither harder to see nor a lamp. V_Styles_Test holds each entry to that.
+-- colours are neither harder to see on any ground than the usual ones nor a lamp. V_Styles_Test holds each entry to that, and
+-- to the other half of it: that from fifteen studs away one knows at once which look it is. What tells it is a full colour, not a
+-- bright one: next to white, on sand, pale gold is white as well.
 
 export type Wave = { read middle: Color3, read ends: Color3 }
 export type Style = {
-	trail: ColorSequence?, sparks: ColorSequence?,
+	trail: { ColorSequence }?, -- stripes side by side, the last at the tip; together they are as wide as the usual trail
+	sparks: ColorSequence?,
 	rays: ColorSequence?, -- only where Styles.RAYS says
 	wave: Wave?, -- of a weapon whose ultimate is one
 }
@@ -18,6 +21,11 @@ local Styles = {}
 
 local function rgb(r: number, g: number, b: number): Color3
 	return Color3.fromRGB(r, g, b)
+end
+
+-- Of a stripe: where it is new, a third of its time later, and where it goes.
+local function fading(new: Color3, soon: Color3, old: Color3): ColorSequence
+	return ColorSequence.new({ ColorSequenceKeypoint.new(0, new), ColorSequenceKeypoint.new(0.35, soon), ColorSequenceKeypoint.new(1, old) })
 end
 
 -- The usual colours: what a style is measured against.
@@ -31,12 +39,17 @@ Styles.PLAIN = table.freeze({
 Styles.RAYS = table.freeze({ Clash = true, Sever = true, ArmorBreak = true }) :: { [string]: boolean }
 
 Styles.all = table.freeze({
-	-- First light: white that turns to pale gold, and no orange, which is what usual sparks are.
+	-- A sunrise: nearly white, then gold, then deep amber towards the tip, and all of it deeper as it goes. No red, which is
+	-- what wounds are.
 	Daybreak = table.freeze({
-		trail = ColorSequence.new(rgb(255, 250, 236), rgb(222, 188, 112)),
-		sparks = ColorSequence.new(rgb(255, 250, 232), rgb(238, 196, 100)),
-		rays = ColorSequence.new(rgb(255, 246, 214), rgb(244, 208, 124)),
-		wave = table.freeze({ middle = rgb(255, 250, 232), ends = rgb(240, 186, 84) }),
+		trail = table.freeze({
+			fading(rgb(255, 244, 206), rgb(255, 226, 140), rgb(236, 186, 92)),
+			fading(rgb(255, 210, 72), rgb(255, 190, 48), rgb(232, 150, 44)),
+			fading(rgb(255, 174, 44), rgb(250, 156, 38), rgb(222, 132, 24)),
+		}),
+		sparks = ColorSequence.new(rgb(255, 190, 46), rgb(240, 140, 16)),
+		rays = ColorSequence.new(rgb(255, 202, 66), rgb(250, 152, 20)),
+		wave = table.freeze({ middle = rgb(255, 228, 140), ends = rgb(255, 176, 44) }),
 	}),
 }) :: { [string]: Style }
 

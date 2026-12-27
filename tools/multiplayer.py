@@ -7,7 +7,7 @@ import json, sys
 from studio import Client
 KEYS = ["InboundNetworkMinDelayMs", "OutboundNetworkMinDelayMs", "InboundNetworkJitterMs", "OutboundNetworkJitterMs", "InboundNetworkLossPercent", "OutboundNetworkLossPercent"]
 SLOW = [45, 55, 20, 30, 0.4, 0.5]
-LIMIT = 660  # seconds; a session ends itself after 480, one of matches after 600
+LIMIT = 810  # seconds; a session ends itself after 480, one of matches after 750
 
 def line(values=None):
     c = Client()  # a new one: the old may have died with the session

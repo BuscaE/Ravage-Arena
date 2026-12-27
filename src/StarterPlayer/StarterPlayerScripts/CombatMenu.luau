@@ -19,6 +19,7 @@ local OPEN = WIDE - 2 * (SHUT + GAP)
 local BARS, TEETH = 7, 12 -- bars of a gate, and points of them that stay in sight when it is open
 local MOVE, DIM = 12, 10 -- per second: gates, and the dark behind the menu
 local DARK = 0.42 -- transparency of what lies over the arena
+local SHOP = 96 -- width of the way into the shop
 local FULL = UDim2.fromScale(1, 1)
 -- Who waits behind the bars of a gate that is shut, the nearest one last: from the left in points, size, breadth.
 local CROWDS: { [string]: { { number } } } = {
@@ -38,10 +39,12 @@ export type Options = {
 	ask: (ask: SessionModel.Ask) -> (),
 	play: ((sound: string) -> ())?, -- Pick or Press
 	key: (() -> string?)?, -- what opens and shuts it on this device
+	shop: (() -> ())?, -- opens the shop page
 }
 type Fields = {
+	gift: number, -- coins that somebody new has been given: the way into the shop says so until it is taken
 	press: number, high: number, tall: number, -- see MenuModel.measure; tall: of the part below the title
-	options: Options, gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, title: TextLabel, below: TextLabel, shut: Look.Button,
+	options: Options, gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, title: TextLabel, below: TextLabel, shut: Look.Button, shop: Look.Button,
 	choose: Frame, cards: { CardView }, gather: Frame, rows: { RowView }, rowsTitle: TextLabel, places: { PlaceView }, placesTitle: TextLabel, seats: { SeatView }, clock: TextLabel,
 	side: Frame, sideTitle: TextLabel, sideBelow: TextLabel, actions: { Look.Button }, why: TextLabel,
 	view: MenuModel.View?, pick: MenuModel.Pick, open: boolean, shown: number, page: string, told: string, toldFor: number,
@@ -160,7 +163,7 @@ local function place(self: CombatMenu)
 	local top = TOP + more
 	self.tall = self.high - top
 	self.canvas.Size = UDim2.fromOffset(WIDE, self.high)
-	self.below.Position = UDim2.fromOffset(WIDE - 136 - 18 - 280, 4 + press / 2 - 12)
+	self.below.Position = UDim2.fromOffset(WIDE - 136 - 8 - SHOP - 18 - 280, 4 + press / 2 - 12)
 	for _, part in { self.choose, self.gather } do
 		part.Position, part.Size = UDim2.fromOffset(0, top), UDim2.fromOffset(WIDE, self.tall)
 	end
@@ -273,10 +276,15 @@ function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 		shut = Look.button(canvas, "Shut", UDim2.fromOffset(WIDE - 136, 4), UDim2.fromOffset(136, PRESS), 18, function()
 			menu:set(false)
 		end),
+		shop = Look.button(canvas, "Shop", UDim2.new(), UDim2.new(), 18, function()
+			if options.shop then
+				options.shop()
+			end
+		end),
 		choose = choose, cards = cards, gather = gather, rows = rows, rowsTitle = rowsTitle, places = places, placesTitle = placesTitle, seats = seats, clock = clock,
 		side = side, sideTitle = sideTitle, sideBelow = sideBelow, actions = actions, why = why,
 		view = nil, pick = MenuModel.pick(), open = false, shown = 0, page = "", told = "", toldFor = 0,
-		press = PRESS, high = MenuModel.CANVAS.Y, tall = MenuModel.CANVAS.Y - TOP,
+		gift = 0, press = PRESS, high = MenuModel.CANVAS.Y, tall = MenuModel.CANVAS.Y - TOP,
 	} :: Fields, CombatMenu)
 	gui.Parent = parent
 	local function fit()
@@ -422,6 +430,11 @@ function CombatMenu.frame(self: CombatMenu, state: SessionModel.State?, me: numb
 	self.shut.frame.Size = if page == "Side" then UDim2.fromOffset(106, self.press) else UDim2.fromOffset(136, self.press)
 	Look.show(self.shut, (if page == "Side" then "Back" else "Look around") .. (if key and key ~= "" then `  {key}` else ""), true, false, false)
 	self.shut.frame.ZIndex = 2
+	local shop = view.shop and self.options.shop ~= nil
+	self.shop.frame.Visible, self.shop.frame.ZIndex = shop, 2
+	self.shop.frame.Position = if page == "Side" then UDim2.new(0.5, 94 - 8 - SHOP, 0.5, 26) else UDim2.fromOffset(WIDE - 136 - 8 - SHOP, 4)
+	self.shop.frame.Size = UDim2.fromOffset(SHOP, self.press)
+	Look.show(self.shop, if self.gift > 0 then `Shop  +{self.gift}` else "Shop", shop, self.gift > 0, false)
 
 	if page == "Choose" then
 		showChoose(self, view, dt)
@@ -438,7 +451,7 @@ function CombatMenu.frame(self: CombatMenu, state: SessionModel.State?, me: numb
 			Look.show(button, string.upper(act.text), act.can, false, act.loud)
 			-- in the corner of the plate, the one thing to do next outermost
 			button.frame.Position = if page == "Side" then UDim2.new(0.5, -200, 0.5, 26) else UDim2.fromOffset(WIDE - 18 - i * 160 + 6, self.high - 14 - self.press)
-			button.frame.Size = UDim2.fromOffset(if page == "Side" then 286 else 154, self.press)
+			button.frame.Size = UDim2.fromOffset(if page ~= "Side" then 154 elseif shop then 286 - 8 - SHOP else 286, self.press)
 			why = if why == "" and not act.can then act.why else why
 		end
 	end

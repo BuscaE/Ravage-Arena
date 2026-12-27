@@ -54,7 +54,7 @@ ArenaLight.LIGHTS = {
 			BloomEffect = { Intensity = 0.5, Size = 20, Threshold = 1.6 },
 			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
 		},
-		lamp = { color = Color3.fromRGB(216, 232, 236), brightness = 2.6, range = 44, angle = 88 },
+		lamp = { color = Color3.fromRGB(216, 232, 236), brightness = 1.2, range = 44, angle = 88 }, -- with 2.6 everything white under it lost its shape
 	},
 	-- An even white light from above on pale decks, and nothing of it below them: whoever stands is seen, and so is every gap.
 	Nexus = {
