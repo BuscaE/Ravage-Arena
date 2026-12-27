@@ -69,12 +69,16 @@ return function(t)
 		end)
 	end
 
-	t.test("light: one leg comes off as ever, the last one holds once and falls with the next", function()
+	t.test("light: one leg comes off as ever and leaves the last one alone, which holds once and falls with the next", function()
 		local told = {}
 		for _, w in CUTS do
 			local out = blows("Player", w[1], { { w[2], -0.8, 0 }, { w[3], -0.8, 0 }, { w[2], -0.8, 0.1 }, { w[3], -0.8, -0.1 } })
-			expect.equal(out[1].legs, 1, `{w[1]}: legs after the first`)
-			expect.truthy(out[1].alive and #out >= 2 and #out <= 4 and not out[#out].alive, `{w[1]}: {#out} cuts, alive {out[#out].alive}`)
+			local first, legs = out[1], {}
+			expect.truthy(first.alive, `{w[1]}: dead of the first`)
+			expect.equal(first.legs, 1, `{w[1]}: legs after the first`)
+			expect.truthy(math.max(first.left.LeftLeg, first.left.RightLeg) >= 0.75, `{w[1]}: the first went on into the last leg, {math.max(first.left.LeftLeg, first.left.RightLeg)}`)
+			expect.truthy(out[2].alive, `{w[1]}: dead of the second`)
+			expect.truthy(#out <= 4 and not out[#out].alive, `{w[1]}: {#out} cuts, alive {out[#out].alive}`)
 			table.insert(told, `{w[1]} {#out}`)
 		end
 		return "cuts until the last leg is off: " .. table.concat(told, ", ")

@@ -43,6 +43,8 @@ return function(t)
 		{ "Stalker", nil, { "Pounce" }, "Player", "Longsword", 5 }, { "Ravager", nil, { "Ram" }, "Player", "Longsword", 7 }, { "Colossus", nil, { "Stomp" }, "Player", "Longsword", 6 },
 		{ "Player", "Hammer", { "Smash", "Swing" }, "Raider", "Longsword", 3 }, { "Player", "Hammer", { "Smash", "Swing" }, "Ravager", nil, 4 }, { "Player", "Hammer", { "Smash", "Swing" }, "Colossus", nil, 4 },
 		{ "Player", "Longsword", { "Slash", "Chop", "Backslash" }, "Gladiator", "Gladius", 3 },
+		-- light cuts that a player's body holds: how far they may go is asked in every step in which the edge is in it
+		{ "Raider", "Longsword", { "Slash", "Backslash" }, "Player", "Longsword", 3 }, { "Player", "Katana", { "Kesa", "Rise" }, "Player", "Longsword", 3 },
 	} do
 		t.test(`work: a step in which {c[1]} strikes {c[4]} ({table.concat(c[3], ", ")}) looks at no more than it needs`, function()
 			local need, struck = most(table.unpack(c, 1, 6))

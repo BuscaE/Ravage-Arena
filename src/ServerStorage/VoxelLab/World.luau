@@ -29,6 +29,7 @@ export type Structure = {
 	standing: boolean, -- held upright (anchored) while it is alive, or without a body plan while it reaches the ground
 	body: Integrity.Body?, status: Integrity.Status?, -- what its parts are for, and the verdict of the last batch
 	proofs: Integrity.Proofs?,
+	ways: Integrity.Ways, -- what is known about how it holds a light cut
 	lastCorner: CFrame, -- corner pose at the previous step, for relative motion
 	isFragment: boolean, born: number, -- os.clock when it came loose
 	building: boolean?, -- it is not in the world yet: its parts are being made (World.build)
@@ -186,7 +187,7 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 		table.clear(grid.changed)
 	end
 	local s: Structure = {
-		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
+		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs, ways = {},
 		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true, born = os.clock(),
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
 		sample = nil, place = nil, reach = 0, stepDt = 1 / 60,
@@ -1477,11 +1478,11 @@ local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number, light
 		local ta, tb = hits.at[a] or 0, hits.at[b] or 0
 		return ta < tb or (ta == tb and a < b)
 	end)
-	local last = if head then Integrity.sticks(s.body, grid, met, light) else nil
+	local last = if head then Integrity.sticks(s.body, grid, met, if light then s.ways else nil) else nil
 	if not light then
 		return if last then (hits.at[met[last]] or 0) - 1e-6 else nil
 	end
-	local held = Integrity.holds(s.body, grid, met)
+	local held = Integrity.holds(s.body, grid, met, s.ways)
 	last = if held then math.min(last or math.huge, held) else last
 	if not last then
 		return nil
