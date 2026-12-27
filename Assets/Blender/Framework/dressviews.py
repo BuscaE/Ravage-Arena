@@ -10,6 +10,7 @@ cut     what is left of it after typical losses, as an arm, a leg, the head, blo
 kick    a kick from behind and from the side, begun, at its longest and drawn back: what hangs on a leg moves most there
 outline every skin and every opponent in black from behind, as from 30 studs, and how far apart the outlines of the closest ones are
 hilt    a weapon alone: both flats, the edge, hilt and point near by
+arms    the weapon and all its looks in black, flat and on edge, four times as large as from 30 studs, and how far apart their handles are
 hides   no picture: how much of the own blade and of an opponent the ornaments take from the player's view, beyond what the body hides anyway
 
 --quick, for drafts: coarse pictures, and the poses of the last run with --quick (kept in the temporary folder; delete them when the animation changed).
@@ -225,7 +226,8 @@ def outline(fighter, weapon, kit, shot):
                 share = [(m[a] ^ m[b]).sum() / (m[a] | m[b]).sum() for m in (behind, aside)]
                 above = [(m[a][c:] ^ m[b][c:]).sum() / (m[a][c:] | m[b][c:]).sum() for m, c in zip((behind, aside), chin)]
                 close.append((sum(share) / 2, sum(above) / 2, a, b))
-    for share, above, a, b in sorted(close)[:12]:
+    first = sorted(close)[:12]
+    for share, above, a, b in first + [c for c in sorted(close, key=lambda c: c[1])[:12] if c not in first]:
         print(f"OUTLINE {a} and {b} differ in {100 * share:.0f} % of what they cover, above the chin in {100 * above:.0f} %")
     rows = [np.concatenate([m[n] for n in names[i:i + 7]] + [np.zeros_like(behind[names[0]])] * max(0, 7 - len(names[i:i + 7])), axis=1)
             for i in range(0, len(names), 7) for m in (behind, aside)]
@@ -310,13 +312,48 @@ def hilt(weapon, shot):
     turns = Matrix.Rotation(math.radians(90), 4, "Z")  # the point to the right
     for ob in made:
         ob.matrix_world = turns @ Matrix.Translation(-middle) @ ob.matrix_world
-    look(Vector((0, 0, 40)), (0, 0.0001, -1), 1560, 560, shot("hilt_flat"), scale=long * 1.06)
+    look(Vector((0, 0, 40)), (0, 0.0001, -1), 1560, 660, shot("hilt_flat"), scale=long * 1.06)
     look(Vector((0, -40, 0)), (0, 1, 0), 1560, 200, shot("hilt_edge"), scale=long * 1.06)
     grip = turns @ Vector((0, -middle.y - 0.45, -middle.z))
     for name, at, wide in (("near", grip, 2.6), ("blade", Vector((long * 0.12, 0, 0)), 2.6), ("point", Vector((long / 2 - 0.9, 0, 0)), 2.6)):
         way = Vector((0.25, 0.5, -0.85)).normalized()
         look(at - way * 40, way, 520, 460, shot("hilt_" + name), scale=wide)
     clear(made)
+
+
+def arms(weapon, shot):
+    sys.path.insert(0, os.path.join(HERE, "..", "Weapons"))
+    import export_weapon  # noqa: PLC0415
+
+    weapon, fine = weapon.partition("+")[0], 2 * STUD
+    folder = os.path.join(stance.CORE, "WeaponLooks")
+    looks = [f[:-5] for f in sorted(os.listdir(folder)) if f.endswith(".luau") and not f.startswith("Sample")
+             and f'weapon = "{weapon}"' in open(os.path.join(folder, f), encoding="utf-8").read()]
+    begin, low, high, wide = export_weapon.blade_begins(export_weapon.hit_boxes(weapon)), -4.7, 1.9, 2.9
+    drawn = {}
+    for name in (weapon, *looks):
+        made = stance.weapon_objects(weapon if name == weapon else f"{weapon}+{name}", Matrix())
+        views = []
+        for axis, room in ((0, wide), (2, 1.3)):  # the flat side, the edge; along the weapon runs Y
+            polygons = []
+            for ob in made:
+                spots = [ob.matrix_world @ v.co for v in ob.data.vertices]
+                polygons += [np.array([((high - spots[i].y) * fine, (room / 2 + spots[i][axis]) * fine, 1.0) for i in p.vertices]) for p in ob.data.polygons]
+            views.append(soft._raster(polygons, round((high - low) * fine), round(room * fine))[0] >= 0)
+        drawn[name] = views
+        clear(made)
+    names, hand = list(drawn), round((high - begin) * fine)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            p, q = drawn[a][0][:, :hand], drawn[b][0][:, :hand]
+            p2, q2 = drawn[a][0][:, hand:], drawn[b][0][:, hand:]
+            print(f"ARMS {a} and {b}: handle and guard differ in {100 * (p ^ q).sum() / (p | q).sum():.0f} % of what they cover, blade or head in {100 * (p2 ^ q2).sum() / (p2 | q2).sum():.0f} %")
+    sheet = np.concatenate([np.concatenate(drawn[n][::-1], axis=0) for n in names[::-1]], axis=0)
+    out = bpy.data.images.new("arms", sheet.shape[1], sheet.shape[0])
+    out.pixels.foreach_set(np.dstack([np.where(sheet, 0.02, 0.62)] * 3 + [np.ones(sheet.shape)]).astype(np.float32).ravel())
+    out.filepath_raw, out.file_format = shot("line_arms"), "PNG"
+    out.save()
+    print("ARMS from the top:", ", ".join(names))
 
 
 def main():
@@ -349,6 +386,8 @@ def main():
             bpy.data.objects["Review_Floor"].hide_render = True
             hilt(weapon, shot)
             bpy.data.objects["Review_Floor"].hide_render = False
+        elif view == "arms":
+            arms(weapon, shot)
         else:
             {"camera": camera, "turn": turned, "kick": kick, "far": far, "line": line, "cut": cut, "hides": hides, "outline": outline}[view](name, weapon or None, kit, shot)
         if args.out.endswith(".jpg"):

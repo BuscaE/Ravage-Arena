@@ -6,6 +6,7 @@ return function(t)
 	local Core = Shared.VoxelCore
 	local Catalogue = require(Shared.VoxelNet.Catalogue)
 	local Weapons = require(Core.Weapons)
+	local Styles = require(Shared.VoxelNet.Styles)
 
 	-- An item has these fields and no other. A new one must be entered here, by somebody who has asked what it changes.
 	local FIELDS = { id = "string", kind = "string", tier = "string", title = "string", about = "string", currency = "string", price = "number", weapon = "string", ready = "boolean" }
@@ -73,6 +74,7 @@ return function(t)
 				if item.kind == "Body" then expect.truthy(Core.Looks:FindFirstChild(id), id) end
 				if item.kind == "Weapon" then expect.truthy(Weapons.all[id], id) end
 				if item.kind == "Look" then expect.truthy(Core.WeaponLooks:FindFirstChild(id), id) end
+				if item.kind == "Look" and item.tier == "Epic" then expect.truthy(Styles.all[id], `{id} is Epic and has no effect of its own`) end
 			end
 		end
 		for _, odd in { "Sample", "SampleSword", "", "ironvanguard", 5, {}, true } do expect.equal(Catalogue.item(odd), nil) end

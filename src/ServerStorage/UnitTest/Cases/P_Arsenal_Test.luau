@@ -63,6 +63,43 @@ return function(t)
 		end
 	end)
 
+	t.test("weapons: whoever raises a guard at the last moment parries with every weapon, and a moment too early only blocks", function()
+		local rows, weapons = {}, {}
+		for id, w in Weapons.all do
+			if w.guard and not w.strapped and w.id ~= "Sword" and w.id ~= "Greatsword" then table.insert(weapons, id) end
+		end
+		table.sort(weapons)
+		-- What becomes of a Slash that meets a guard raised `at` seconds after it began (< 0: before), and when they meet.
+		local function meet(id: string, at: number): (string?, number)
+			local arena, done = stage()
+			local a = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(), weapon = "Longsword" })
+			local v = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.lookAt(Vector3.new(0, 0, -3.2), Vector3.zero), weapon = id })
+			local kind, when, begun = nil :: string?, 0, 0
+			arena.listener = { impact = function(e)
+				if e.kind == "Parried" or e.kind == "Blocked" then kind, when = e.kind, arena.clock - begun end
+			end }
+			arena:step(DT)
+			begun = arena.clock + math.max(-at, 0)
+			while not kind and arena.clock - begun < 0.6 do
+				local now = arena.clock - begun
+				if v.machine.action == nil and now >= at - 1e-6 then assert(arena:request(v, { kind = "GuardUp" })) end
+				if a.machine.action == nil and now >= -1e-6 then assert(arena:request(a, { kind = "Attack", move = "Slash", pitch = 0 })) end
+				arena:step(DT / 2)
+			end
+			done()
+			return kind, when
+		end
+		for _, id in weapons do
+			local guard = Weapons.get(id).guard
+			local early, touch = meet(id, -0.3)
+			expect.equal(early, "Blocked", `{id}: a guard that has long stood`)
+			local parry = meet(id, touch - guard.raise - Weapons.PARRY / 2)
+			expect.equal(parry, "Parried", `{id}: a guard that has just come up`)
+			table.insert(rows, `{id} {math.round((guard.parryWindow - guard.raise) * 1000)} ms`)
+		end
+		return table.concat(rows, ", ")
+	end)
+
 	for _, id in { "Gladius", "TwinBlades", "Spear", "Cleaver" } do
 		t.test(`weapons: every move of the {id} hits in its range`, function()
 			local rows = {}

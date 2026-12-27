@@ -93,6 +93,7 @@ CounterModel.NOTHING = table.freeze({
 	blood = "Both must have drawn blood.",
 	left = "Whoever leaves gets nothing.",
 	idle = "Nothing done, nothing earned.",
+	lost = "Some of them never came. It pays for those who fell.",
 }) :: { [string]: string }
 
 function CounterModel.owns(view: View, item: Item): boolean

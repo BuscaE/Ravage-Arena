@@ -155,11 +155,13 @@ function Game.new(here, link)
 		G.step(seconds); clock += seconds
 		hand(); replicate()
 		C.changed(); back.arrive()
-		-- the engine's camera script: behind the point over the shoulder, without what it does at walls
+		-- the engine's camera script: behind the point over the shoulder, or behind a part it is given to look at, without what it does at walls
 		local look = CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
 		local own = part(C.character)
 		local humanoid = own and C.character:FindFirstChildOfClass("Humanoid")
 		local focus = if own then own.CFrame.Position + Vector3.new(0, 1.5, 0) + own.CFrame:VectorToWorldSpace(humanoid.CameraOffset) else Game.CENTRE
+		local subject = C.camera.CameraSubject
+		if subject and subject:IsA("BasePart") then focus = subject.CFrame.Position end
 		if C.camera.CameraType ~= Enum.CameraType.Scriptable then -- one that something else holds it leaves alone
 			C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
 			C.camera.CFrame = look + (focus - look.LookVector * P.zoom)

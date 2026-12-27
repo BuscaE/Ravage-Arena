@@ -77,11 +77,12 @@ export type Move = {
 	limb: string?, -- struck with this limb only (one of a pair of blades, a claw); nil: the hand that holds the weapon
 	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
+	light: boolean?, -- a quick cut that nobody can answer once it has begun: what holds against the first of these is up to the body
 	thrust: Thrust?, quake: Quake?, grab: Grab?, throws: Throws?, rush: Rush?, ultimate: Ultimate?,
 }
 export type Guard = {
 	raise: number, lower: number,
-	parryWindow: number, -- a block this soon after the guard was started is a parry
+	parryWindow: number, -- a block this soon after the guard was started is a parry; it stands only after `raise`, see PARRY
 	parryStagger: number,
 	-- A blade can only be on one side of a body at a time, so a guard covers a line: the side the blow comes from, as
 	-- the defender sees it. Each line holds one pose per GUARD_PITCHES entry, right-hand view:
@@ -515,7 +516,7 @@ Weapons.all = {
 			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
 		},
 		openers = { "Swing", "Smash" },
-		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
+		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.28, parryStagger = 0.6, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
 		clashRecoil = 0.5, clashWeight = 2.2,
 		slots = { Primary = "Swing", Secondary = "Swing", Heavy = "Smash" },
 		offhand = 1.2, heft = 1,
@@ -579,7 +580,7 @@ Weapons.all.Spear = {
 		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), -1.2, 1.4, 30, 25),
 	},
 	openers = { "Thrust", "Sweep" },
-	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.16, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.22, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
 	clashRecoil = 0.46, clashWeight = 1,
 	slots = { Primary = "Thrust", Secondary = "Sweep", Heavy = "Thrust" },
 	heft = 0.5,
@@ -597,7 +598,7 @@ Weapons.all.Shield = {
 	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
 	openers = { "Bash" },
 	guard = {
-		raise = 0.2, lower = 0.2, parryWindow = 0.12, parryStagger = 0.6,
+		raise = 0.2, lower = 0.2, parryWindow = 0.26, parryStagger = 0.6,
 		lines = {
 			-- Fitted to the body of the clip Shield_Guard and to the ways of all light blows (tools/guardfit/shield.luau): met before
 			-- the body by those from the front and the shield's side, after it by those from the side of the spear.
@@ -638,11 +639,21 @@ Weapons.all.Cleaver = {
 		Cleave = styled(move("Cleave", 0.7, 0.21, 0.84, 0.4, 0.55, { "Reap" }, arc(rad(42), 98, -74, 1.1, nil, nil, 15), CLEAVER_CUT), 0.8, 1.8, 40, 30, 0.28),
 	},
 	openers = { "Execute", "Reap", "Cleave" },
-	guard = { raise = 0.24, lower = 0.2, parryWindow = 0.14, parryStagger = 0.7, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	guard = { raise = 0.24, lower = 0.2, parryWindow = 0.29, parryStagger = 0.7, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
 	clashRecoil = 0.55, clashWeight = 2.4,
 	slots = { Primary = "Reap", Secondary = "Cleave", Heavy = "Execute" },
 	offhand = 1.15, heft = 1,
 }
+
+-- What is live 0.13 to 0.3 seconds after a player has asked for it: nobody sees that and has a guard up in time. An opponent
+-- winds the same cut up more slowly (Tells); it is the cut that is light, not the hand.
+for id, moves in {
+	Longsword = { "Slash", "Backslash" }, Katana = { "Kesa", "Rise", "Crosscut" }, Gladius = { "Cut", "Cleave" }, TwinBlades = { "RightCut", "LeftCut", "Cross" },
+} :: { [string]: { string } } do
+	for _, name in moves do
+		Weapons.all[id].moves[name].light = true
+	end
+end
 
 -- Ultimates. They cannot be feinted or rolled out of: the meter is spent as the windup begins, and whoever is struck in it
 -- has lost it.
@@ -813,6 +824,9 @@ function Weapons.reach(w: Weapon, limbLength: number): (number, number)
 	return near, far
 end
 
+-- The least time for which a guard that stands can still turn a blow away. Without it a slow guard would never parry.
+Weapons.PARRY = 0.05
+
 local function positive(x: number, what: string)
 	assert(x > 0 and x < math.huge, `{what} must be a positive finite number`)
 end
@@ -889,6 +903,7 @@ function Weapons.validate(w: Weapon)
 	local g = w.guard
 	if g then
 		positive(g.raise, w.id); positive(g.lower, w.id); positive(g.parryStagger, w.id)
+		assert(g.parryWindow - g.raise >= Weapons.PARRY - 1e-9, `{w.id}: its guard stands when the time to parry is over`)
 		assert(g.lines[g.default], `{w.id}: default guard line`)
 		for line, knots in g.lines do
 			assert(#knots == #GUARD_PITCHES, `{w.id}.{line}: one pose per guard pitch`)

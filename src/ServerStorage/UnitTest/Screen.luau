@@ -104,6 +104,12 @@ function Screen.html(items)
 			local c = i.clip
 			table.insert(style, string.format("clip-path:inset(%.2fpx %.2fpx %.2fpx %.2fpx)", c.y0 - i.y0, i.x1 - c.x1, i.y1 - c.y1, c.x0 - i.x0))
 		end
+		local fades = g:FindFirstChildOfClass("UIGradient")
+		if fades then
+			local keys = fades.Transparency.Keypoints
+			local function at(key) return css(g.BackgroundColor3, 1 - (1 - g.BackgroundTransparency) * (1 - key.Value)) end
+			table.insert(style, `background:linear-gradient(to right,{at(keys[1])},{at(keys[#keys])})`)
+		end
 		local corner, stroke = g:FindFirstChildOfClass("UICorner"), g:FindFirstChildOfClass("UIStroke")
 		if corner then table.insert(style, string.format("border-radius:%.2fpx", corner.CornerRadius.Scale * math.min(i.x1 - i.x0, i.y1 - i.y0) + corner.CornerRadius.Offset * i.scale)) end
 		if stroke then table.insert(style, string.format("box-shadow:0 0 0 %.2fpx %s", stroke.Thickness * i.scale, css(stroke.Color, stroke.Transparency))) end
