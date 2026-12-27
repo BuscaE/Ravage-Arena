@@ -4,10 +4,12 @@
 -- from the hand on, each step with a ring: as if it were drawn out of itself. Whom it strikes is Ultimates' business; the
 -- boxes here are the same ones, for showing a contact in the instant it is seen.
 
+local Styles = require(script.Parent.Styles)
+local WeaponModel = require(script.Parent.Parent.VoxelCore.WeaponModel)
 local Weapons = require(script.Parent.Parent.VoxelCore.Weapons)
 
 type Role = "Head" | "Collar" | "Hand" | "Haft"
-type Item = { part: BasePart, weld: Weld, role: Role, size: Vector3, at: CFrame }
+type Item = { part: BasePart, weld: Weld, role: Role, size: Vector3, at: CFrame, opens: Vector3 } -- opens: this way, as far, when it is a giant's
 type Fields = {
 	model: Model, items: { Item }, haft: Item?, steps: { { part: BasePart, weld: Weld, ring: boolean } },
 	points: { { attachment: Attachment, position: Vector3 } }, -- on the handle, for trails
@@ -21,6 +23,7 @@ export type Giant = typeof(setmetatable({} :: Fields, Giant))
 
 local HAND = 0.77 -- studs from the grip that keep their size
 local STEPS = 5 -- of the haft
+local OPEN = 3 -- times larger than itself, and a look that opens is quite open
 local THICK = 0.45 -- share of the haft after which it is as thick as it gets
 local RING, RIM = 0.35, 1.25 -- length and thickness of a ring, as shares of the haft's thickness there
 local GOLD = Color3.fromRGB(178, 138, 66)
@@ -40,11 +43,25 @@ function Giant.boxes(boxes: { Box }, scale: number, shaft: number): { Box }
 	return out
 end
 
+-- Where the parts lie that open in this look, and which way each goes. The parts of a model have no names of their own.
+local function opening(id: string, look: string?): { { at: Vector3, way: Vector3 } }
+	local style = Styles.of(look, id, id)
+	local giant, out = style and style.giant, {}
+	for _, spec in if giant then WeaponModel.specs(id, look) or {} else {} do
+		if giant and string.match((spec :: any).name or "", giant.names) then
+			local at = Vector3.new(spec.cf[1], spec.cf[2], spec.cf[3])
+			table.insert(out, { at = at, way = ((at - giant.middle) * Vector3.new(1, 0, 1)).Unit * giant.by })
+		end
+	end
+	return out
+end
+
 -- model: from WeaponModel.build, in its own size.
 function Giant.new(model: Model, id: string): Giant
 	local head = Weapons.get(id).boxes[1]
 	local neck = -head.offset.Position.Z - head.size.Z / 2
 	local self: Giant = setmetatable({ model = model, items = {}, haft = nil, steps = {}, points = {}, neck = neck } :: Fields, Giant)
+	local opens = opening(id, model:GetAttribute("Look") :: string?)
 	for _, d in model:GetDescendants() do
 		if d:IsA("Weld") and d.Part1 then
 			local part = d.Part1 :: BasePart
@@ -53,7 +70,11 @@ function Giant.new(model: Model, id: string): Giant
 			local half = (math.abs(extent.X) * size.X + math.abs(extent.Y) * size.Y + math.abs(extent.Z) * size.Z) / 2
 			local z = -at.Position.Z
 			local role: Role = if z - half < 0 and z + half > neck * 0.9 then "Haft" elseif z >= neck then "Head" elseif z > HAND then "Collar" else "Hand"
-			local item: Item = { part = part, weld = d, role = role, size = size, at = at }
+			local way = Vector3.zero
+			for _, o in opens do
+				way = if (o.at - at.Position).Magnitude < 1e-3 then o.way else way
+			end
+			local item: Item = { part = part, weld = d, role = role, size = size, at = at, opens = way }
 			table.insert(self.items, item)
 			if role == "Haft" then
 				self.haft = item
@@ -99,9 +120,10 @@ function Giant.set(self: Giant, scale: number, shaft: number)
 		p.attachment.Position = p.position * scale
 	end
 	local neck = self.neck * scale
+	local open = math.clamp((scale - 1) / OPEN, 0, 1)
 	for _, item in self.items do
 		if item.role == "Head" then
-			item.part.Size, item.weld.C0 = item.size * scale, item.at.Rotation + item.at.Position * scale
+			item.part.Size, item.weld.C0 = item.size * scale, item.at.Rotation + (item.at.Position + item.opens * open) * scale
 		elseif item.role == "Collar" then
 			local at = item.at.Position
 			item.part.Size = item.size * shaft
