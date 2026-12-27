@@ -70,6 +70,7 @@ local services: { [string]: any } = {
 		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
 	},
 	Players = { GetPlayers = function() return {} end },
+	DataStoreService = { GetDataStore = function() error("there is no data store outside Studio", 0) end },
 	LogService = { MessageOut = { Connect = function() return { Disconnect = function() end } end } },
 	StudioTestService = { GetTestArgs = function() return nil end },
 	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = { GetTagged = function() return {} end },
