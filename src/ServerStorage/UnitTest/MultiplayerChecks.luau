@@ -5,6 +5,11 @@ local Checks = {}
 
 export type Body = { alive: boolean, occupancy: string, missing: string, weapon: string?, hand: string? }
 
+-- The engine's own complaint that this place does not let Studio at its data stores: no fault of the game, and counted apart.
+function Checks.storeless(message: string): boolean
+	return string.find(message, "StudioAccessToApisNotAllowed", 1, true) ~= nil
+end
+
 -- Every difference between what the server has and what one client shows. Empty = exact.
 function Checks.compare(server: { [string]: Body }, client: { [string]: Body }): { string }
 	local out: { string } = {}
@@ -115,6 +120,43 @@ function Checks.apart(server: { Frame }, shown: { Frame }): (number, number)
 	end
 	table.sort(late)
 	return if #late > 0 then worst else math.huge, late[math.ceil(#late / 2)] or 0
+end
+
+-- A body's own time on the server at a moment of server time; nil: not seen then.
+function Checks.timeAt(server: { Frame }, clock: number): number?
+	for i = #server - 1, 1, -1 do
+		local a, b = server[i], server[i + 1]
+		local from, to = a.clock or 0, b.clock or 0
+		if clock >= from then
+			return a.t + (b.t - a.t) * (if to > from then math.min(1, (clock - from) / (to - from)) else 0)
+		end
+	end
+	return nil
+end
+
+-- Seconds of the fight that a server has dropped since `since` because it hung (Config.MaxStep), and its longest frame.
+function Checks.lost(server: { Frame }, since: number?): (number, number)
+	local lost, longest = 0, 0
+	for i = 2, #server do
+		local a, b = server[i - 1], server[i]
+		local passed = (b.clock or 0) - (a.clock or 0)
+		if (b.clock or 0) >= (since or 0) then
+			lost, longest = lost + passed - (b.t - a.t), math.max(longest, passed)
+		end
+	end
+	return lost, longest
+end
+
+-- Studs that a body has still gone in the last `seconds` of what was seen.
+function Checks.moving(frames: { Frame }, seconds: number): number
+	local last, far = frames[#frames], 0
+	for i = #frames, 1, -1 do
+		if (last.clock or 0) - (frames[i].clock or 0) > seconds then
+			break
+		end
+		far = math.max(far, (frames[i].p - last.p).Magnitude)
+	end
+	return far
 end
 
 -- Studs between the places where a body is at the end, here and there.

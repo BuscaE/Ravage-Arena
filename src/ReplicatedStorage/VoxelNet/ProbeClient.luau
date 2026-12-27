@@ -390,7 +390,7 @@ return function(probe: RemoteEvent, client: Client)
 		local beside = world.options.parent.Parent -- the client keeps what hangs on pieces beside the bodies
 		local onPieces = beside and beside:FindFirstChild("Ornaments")
 		probe:FireServer({
-			kind = "snapshot", fighters = fighters, models = models, blades = blades, errors = errors,
+			kind = "snapshot", at = world.now, fighters = fighters, models = models, blades = blades, errors = errors,
 			onPieces = if onPieces then #onPieces:GetChildren() else 0,
 			-- Since the last snapshot.
 			renderStepped = renderStepped, heartbeats = heartbeats, renders = world.renders - renders,

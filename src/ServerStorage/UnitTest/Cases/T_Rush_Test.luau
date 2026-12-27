@@ -332,7 +332,7 @@ return function(t)
 	end
 
 	t.test("rush: a frame that hangs costs nothing of the way, and walls and edges hold it as well", function()
-		local rows = {}
+		local rows, off = {}, {}
 		for _, case in {
 			{ of = DROP, more = { wall = 2.8 } }, { of = POUNCE }, { of = RAM },
 			{ of = { kit = "Ravager", weapon = "RavagerFists", move = "Seize" } }, { of = { kit = "Stalker", weapon = "StalkerClaws", move = "Claw" } }, -- a step forward
@@ -345,12 +345,26 @@ return function(t)
 			end
 			table.insert(rows, string.format("%s %.1f", case.of.move, whole))
 		end
-		local move = Weapons.get(RAM.weapon).moves.Ram
-		for _, at in { move.startup - 0.03, move.startup + 0.2, move.startup + 0.35 } do
-			local wall = hung(RAM, nil, at, 0.5, { CFrame = CFrame.new(0, 5, -12), Size = Vector3.new(40, 10, 0.2) })
-			local edge = hung(RAM, nil, at, 0.5, { CFrame = CFrame.new(0, -0.5, 8), Size = Vector3.new(40, 1, 40) })
-			expect.truthy(wall > 6 and wall < 12, `through a thin wall: {wall}`); expect.truthy(edge > 8 and edge < 12, `over the edge: {edge}`)
+		-- It ends where it would have ended without: at a thin wall, at an edge, and along a wall that it only grazes.
+		for name, solid in {
+			wall = { CFrame = CFrame.new(0, 5, -12), Size = Vector3.new(40, 10, 0.2) },
+			edge = { CFrame = CFrame.new(0, -0.5, 8), Size = Vector3.new(40, 1, 40) },
+			graze = { CFrame = CFrame.new(0, 5, -10) * CFrame.Angles(0, math.rad(70), 0), Size = Vector3.new(40, 10, 1) },
+		} do
+			for _, case in { RAM, POUNCE } do
+				local move = Weapons.get(case.weapon).moves[case.move]
+				local whole, told = hung(case, nil, 0, DT, solid), {}
+				for _, at in { -0.03, 0.05, 0.2, 0.3, 0.35 } do
+					local way = hung(case, nil, move.startup + at, 0.5, solid)
+					table.insert(told, string.format("%.1f", way))
+					table.insert(off, { name = `{case.move} {name}, hung at {at}: {way} for {whole}`, by = math.abs(way - whole) })
+				end
+				table.insert(rows, string.format("%s %s %.1f: %s", case.move, name, whole, table.concat(told, " ")))
+			end
 		end
+		local worst = off[1]
+		for _, o in off do worst = if o.by > worst.by then o else worst end
+		expect.truthy(worst.by < 0.6, `{worst.name}; {table.concat(rows, "; ")}`)
 		return table.concat(rows, ", ")
 	end)
 
