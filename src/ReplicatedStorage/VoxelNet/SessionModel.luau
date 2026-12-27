@@ -27,7 +27,7 @@ export type Person = {
 	id: number, name: string, -- UserId, DisplayName
 	role: Role,
 	loaded: boolean, -- its game shows something; before that it counts for nothing
-	ready: boolean, -- in Gather
+	ready: boolean, -- in Gather, and in the breath of a run
 	vote: string, -- id of an arena, "" for none
 	fighter: number, -- id in ClientWorld.fighters, for what is left of the body and for watching; 0: it has none
 	alive: boolean,
@@ -46,14 +46,16 @@ export type Match = {
 export type Choice = { arena: string, title: string, votes: number }
 -- One of those who took part, best first. best: the best wave of this player at this difficulty with this run counted, 0 where
 -- there is none. record: this run set it. monsters: how many of the kills were monsters. helped: wounded what another felled.
+-- limbs: of opponents, made useless. wave: reached by this one, who may have gone before the others.
 export type Line = {
 	id: number, name: string, kills: number, monsters: number, helped: number, falls: number, rounds: number, best: number, record: boolean,
+	limbs: number, parries: number, wave: number,
 }
 -- why: Fallen (all of them), Left (nobody stayed), Goal (kills or rounds reached), Time, Last (one still stands), Draw.
 export type Results = { why: string, wave: number, seconds: number, winner: number, lines: { Line } } -- winner: UserId, 0: nobody
 -- The course of the match. Its phases, by mode:
 --   Endless: Breath (who comes and when), Fight, Won, Move (the arena changes: `arena`, `layout` are the new ones), Lost.
---   Free For All: Ready (countdown, nobody can be hurt), Fight, Overtime (even at the end: the next kill decides), Over.
+--   Free For All: Ready (countdown, nobody can be hurt or leaves their place: `still`), Fight, Overtime (even at the end: the next kill decides), Over.
 --   Duel: Ready, Fight, Round (somebody has won it, or `won` = 0: drawn), Over.
 export type Course = {
 	phase: string,
@@ -71,7 +73,7 @@ export type State = {
 	ends: number, -- server time at which the stage ends by itself, 0: when somebody decides
 	match: Match?, -- nil in the hall
 	since: number, -- server time at which the match began
-	arena: string, layout: string, -- titles to show
+	arena: string, layout: string, -- titles to show; while it changes, those of the coming one, "" until it is chosen
 	choices: { Choice }, -- arenas to vote for, in Gather; empty: there is no vote
 	people: { Person }, -- everybody on the server, in the order in which they came
 	course: Course?, -- in Match and Results
@@ -81,7 +83,7 @@ export type Ask = {
 	kind: "open" | "change" | "start" | "ready" | "vote" | "join" | "leave" | "again",
 	-- open, change (what is left out stays): the match. Endless alone and closed begins at once.
 	mode: string?, difficulty: string?, format: string?, open: boolean?, hazards: boolean?,
-	yes: boolean?, -- ready
+	yes: boolean?, -- ready: in Gather for the match, in the breath of a run (REST) for the next wave, see hurries
 	arena: string?, -- vote
 }
 
@@ -90,6 +92,9 @@ local SessionModel = {}
 SessionModel.REMOTE = "Session"
 SessionModel.GATHER = 30 -- seconds after the second one has joined at which a match begins by itself
 SessionModel.TURN = 10 -- seconds in the hall that belong to those who were queued
+SessionModel.STILL = "Ready" -- the phase in which nobody leaves their place, see still
+SessionModel.REST = "Breath" -- the phase that is cut short when everybody in the run is ready
+SessionModel.HURRY = 3 -- seconds that are left of it then
 SessionModel.RESULTS = 25 -- seconds the results stay; those who asked for another go then have it
 
 export type Format = { id: string, title: string, goal: number, seconds: number } -- seconds: of a match, or of a duel's round
@@ -172,6 +177,20 @@ function SessionModel.count(state: State, ...: Role): number
 	return n
 end
 
+-- Whether this one has to stay where they are: before a fight against others everybody turns, guards and changes the weapon,
+-- but does not walk, roll or strike (a lunge is a step). Else the fight is decided before it has begun.
+function SessionModel.still(state: State, id: number): boolean
+	local me = SessionModel.person(state, id)
+	return state.stage == "Match" and state.course ~= nil and state.course.phase == SessionModel.STILL and me ~= nil and me.role == "In"
+end
+
+-- Whether it is of use that this one says { kind = "ready" } now, for the next wave to come sooner: whether to show the key.
+function SessionModel.hurries(state: State, id: number, now: number): boolean
+	local me, course = SessionModel.person(state, id), state.course
+	return state.stage == "Match" and course ~= nil and course.phase == SessionModel.REST and course.ends - now > SessionModel.HURRY
+		and me ~= nil and me.role == "In" and me.alive and not me.ready
+end
+
 -- What somebody would become who joins now.
 function SessionModel.place(state: State, id: number): Role
 	local match = state.match
@@ -248,6 +267,8 @@ function SessionModel.can(state: State, id: number, ask: Ask, now: number): (boo
 			return false, "outside"
 		end
 		return SessionModel.count(state, "Queue") == 0, "turn"
+	elseif kind == "ready" and stage == "Match" and state.course and state.course.phase == SessionModel.REST then
+		return me.role == "In" and me.alive, "outside"
 	elseif stage ~= "Gather" or not match then
 		return false, if stage == "Hall" then "nothing" else "begun"
 	elseif me.role ~= "In" then
@@ -338,8 +359,8 @@ end
 
 local PERSON = { "id", "name", "role", "loaded", "ready", "vote", "fighter", "alive", "kills", "falls", "rounds" }
 local PERSON_LIKE = { id = 0, name = "", role = "", loaded = true, ready = true, vote = "", fighter = 0, alive = true, kills = 0, falls = 0, rounds = 0 }
-local LINE = { "id", "name", "kills", "monsters", "helped", "falls", "rounds", "best", "record" }
-local LINE_LIKE = { id = 0, name = "", kills = 0, monsters = 0, helped = 0, falls = 0, rounds = 0, best = 0, record = true }
+local LINE = { "id", "name", "kills", "monsters", "helped", "falls", "rounds", "best", "record", "limbs", "parries", "wave" }
+local LINE_LIKE = { id = 0, name = "", kills = 0, monsters = 0, helped = 0, falls = 0, rounds = 0, best = 0, record = true, limbs = 0, parries = 0, wave = 0 }
 local CHOICE = { "arena", "title", "votes" }
 local CHOICE_LIKE = { arena = "", title = "", votes = 0 }
 

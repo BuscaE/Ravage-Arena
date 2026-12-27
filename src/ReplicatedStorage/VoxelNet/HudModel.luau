@@ -3,6 +3,10 @@
 -- There are no health bars: a body's state is which of its parts are whole, wounded or gone.
 
 local VoxelGrid = require(script.Parent.Parent.VoxelCore.VoxelGrid)
+local MenuModel = require(script.Parent.MenuModel)
+local SessionModel = require(script.Parent.SessionModel)
+
+type State = SessionModel.State
 
 export type Part = {
 	name: string, kind: string, -- as in the body plan: Vital, Arm, Leg, Jaw, Plate, Other
@@ -11,11 +15,14 @@ export type Part = {
 }
 export type Slot = { weapon: string?, held: boolean, meter: number, ready: boolean, ultimate: boolean }
 export type Foe = { id: number, title: string, parts: { Part } }
--- How the game stands, as the server says it (Protocol: attributes of the folder).
-export type Course = {
-	phase: string, title: string, wave: number, waves: number, left: number, kinds: { string }, boss: boolean, ends: number, returns: number,
-}
 export type Word = { title: string, below: string, strength: number, grave: boolean }
+-- The line at the top: how far it is. sides: the two of a duel, with the rounds they have won.
+export type Side = { name: string, won: number, own: boolean }
+export type Header = { line: string, below: string, hurry: boolean, sides: { Side }?, goal: number }
+-- One line of those who play: the others of a run with what is left of them, or the ranking of a free for all.
+export type Row = { id: number, name: string, note: string, fighter: number, alive: boolean, own: boolean, first: boolean }
+-- What somebody without a body reads while they watch: whom, and how it goes on for them.
+export type Watch = { title: string, below: string, several: boolean }
 type Known = { rev: number, missing: any, alive: boolean, parts: { Part } }
 type Fields = {
 	known: { [number]: Known }, foe: number?,
@@ -31,6 +38,12 @@ HudModel.SLOTS = 3
 -- Opponents worth a line of their own at the top of the screen, by kit.
 HudModel.TITLES = table.freeze({
 	Champion = "The Champion", Ravager = "The Ravager", Stalker = "The Stalker", Colossus = "The Colossus",
+}) :: { [string]: string }
+-- Who comes alone for the first time is named by the title; the line below says what helps against them.
+HudModel.HINTS = table.freeze({
+	Gladiator = "Guard the blow, then strike back", Raider = "Changes weapons: watch the hands", Assassin = "Two quick blades: never show your back",
+	Brute = "Iron on chest and shoulders: go for the legs", Sentinel = "Get around the shield, or kick it", Executioner = "A long, slow blade: roll in, not away",
+	Champion = "Parries what you do too often", Ravager = "All its strength is in its arms", Stalker = "Takes its speed from four legs", Colossus = "Too tall to kill standing: break the shins",
 }) :: { [string]: string }
 local FOE_RANGE, FOE_LEAD = 80, 12 -- studs; how much nearer another must be to take the line over
 
@@ -93,18 +106,6 @@ function HudModel.foeOf(self: HudModel, fighters: { [number]: any }, from: Vecto
 	return if best then { id = best.id, title = HudModel.TITLES[best.kit.name], parts = self:parts(best) } else nil
 end
 
-function HudModel.course(attributes: { [string]: any }): Course?
-	local a = attributes
-	local kinds: string = a.Kinds or ""
-	if not a.Phase or a.Phase == "Empty" then
-		return nil
-	end
-	return {
-		phase = a.Phase, title = a.Title or "", wave = a.Wave or 0, waves = a.Waves or 0, left = a.Left or 0,
-		kinds = if kinds ~= "" then string.split(kinds, ",") else {}, boss = a.Boss == true, ends = a.Until or 0, returns = a.Return or 0,
-	}
-end
-
 -- The gates to look at now, as the server says it: Gate1, Gate2 and so on, points on the ground.
 function HudModel.gates(attributes: { [string]: any }): { Vector3 }
 	local out: { Vector3 } = {}
@@ -133,7 +134,7 @@ function HudModel.pointer(eye: CFrame, fov: number, viewport: Vector2, at: Vecto
 	return half + Vector2.new(side * inner.X, 0), if side > 0 then 0 else 180, false
 end
 
--- { "Raider", "Gladiator", "Raider" } -> "Raider x2, Gladiator".
+-- { "Raider", "Gladiator*", "Raider" } -> "Raider x2, Elite Gladiator".
 function HudModel.names(kinds: { string }): string
 	local count: { [string]: number }, order: { string } = {}, {}
 	for _, kind in kinds do
@@ -143,49 +144,219 @@ function HudModel.names(kinds: { string }): string
 		count[kind] = (count[kind] or 0) + 1
 	end
 	for i, kind in order do
-		local name = HudModel.TITLES[kind] or kind
+		local plain, elite = string.gsub(kind, "%*$", "")
+		local name = HudModel.TITLES[plain] or plain
+		name = if elite > 0 then `Elite {name}` else name
 		order[i] = if count[kind] > 1 then `{name} x{count[kind]}` else name
 	end
 	return table.concat(order, ", ")
 end
 
 local SHOWN, FADE = 1.6, 0.6 -- seconds a word stands that has no time of its own, and takes to go
-local FALLEN = 2.5 -- seconds after which a fallen player is told how it goes on
+local FALLEN, GONE = 0.7, 3.2 -- seconds after which a fallen player is told so, and after which only the watching goes on
+local HURRY = 10 -- seconds before the end from which the clock is ember
 
--- The words in the middle of the screen, if there are any now, and the line that counts the wave. alive: the own fighter,
--- nil when there is none.
-function HudModel.word(self: HudModel, course: Course?, alive: boolean?, now: number): (Word?, string?)
-	self.fell = if alive == false then self.fell or now else nil
-	if not course then
-		self.phase = ""
-		return nil, nil
+local function nameOf(state: State, id: number): string
+	local p = SessionModel.person(state, id)
+	return if p then p.name else "Somebody"
+end
+
+-- When those who have fallen are back.
+local function back(state: State, seconds: number): string
+	local course = state.course
+	if not course or not state.match or (state.match.mode == "FreeForAll" and state.match.format == "Last") then
+		return ""
+	elseif course.returns > 0 then
+		return if seconds > 0 then `Back in {math.ceil(seconds)}` else "Back in a moment"
+	end
+	return if state.match.mode == "Endless" then "Back with the next wave" else ""
+end
+
+-- The words in the middle of the screen, if there are any now. me: UserId of whoever looks. alive: the own fighter, nil when
+-- there is none.
+function HudModel.word(self: HudModel, state: State?, me: number, alive: boolean?, now: number): Word?
+	self.fell = if alive == false then self.fell or now elseif alive then nil else self.fell
+	local course, match = state and state.course, state and state.match
+	if not state or not course or not match or state.stage ~= "Match" then
+		self.phase, self.fell = "", nil
+		return nil
 	end
 	if course.phase ~= self.phase then
 		self.phase, self.since = course.phase, now
 	end
 	local shown = now - self.since
-	local great = if course.boss and course.kinds[1] then HudModel.names({ course.kinds[1] }) else nil
 	local rest = math.max(0, math.ceil(course.ends - now))
 	local rising = math.clamp(shown / 0.25, 0, 1)
+	local passing = math.min(rising, 1 - math.clamp((shown - SHOWN) / FADE, 0, 1))
+	local function word(title: string, below: string, strength: number, grave: boolean?): Word?
+		return if strength > 0 then { title = string.upper(title), below = below, strength = strength, grave = grave == true } else nil
+	end
+	local great = if course.boss and course.kinds[1] then HudModel.names({ course.kinds[1] }) else nil
+	local own = SessionModel.person(state, me)
+	local plays = own ~= nil and own.role == "In"
+
 	if course.phase == "Breath" then
-		local title = if great then great elseif course.wave == 1 then course.title else `Wave {course.wave} of {course.waves}`
-		return { title = string.upper(title), below = `{HudModel.names(course.kinds)} in {rest}`, strength = rising, grave = false }, nil
+		local title = if great then great elseif course.wave == 1 and course.title ~= "" then course.title else `Wave {course.wave}`
+		local kind = string.gsub(course.kinds[1] or "", "%*$", "")
+		local hint = if #course.kinds == 1 and (great or title == `The {kind}`) then HudModel.HINTS[kind] else nil
+		return word(title, if hint then `{hint}   {rest}` else `{HudModel.names(course.kinds)} in {rest}`, rising)
 	elseif course.phase == "Won" then
-		return { title = string.upper(if great then `{great} has fallen` else "Wave cleared"), below = "", strength = rising, grave = false }, nil
+		return word(if great then `{great} has fallen` else "Wave cleared", "", rising)
 	elseif course.phase == "Lost" then
-		return { title = "DEFEATED", below = "The wave begins again", strength = rising, grave = true }, nil
+		return word("Defeated", `Wave {course.wave}`, rising, true)
+	elseif course.phase == "Move" then
+		return nil -- the change of the arena has a screen of its own
+	elseif course.phase == "Ready" then
+		-- nobody can leave their place yet: how long that lasts is the largest thing to be read
+		local what = if match.mode == "Duel" then `Round {math.max(1, course.round)}` else (SessionModel.mode(match.mode) :: SessionModel.ModeInfo).title
+		return word(tostring(math.max(1, rest)), what, rising)
+	elseif course.phase == "Round" then
+		return word(if course.won == 0 then "Drawn" elseif course.won == me then "Round won" elseif plays then "Round lost" else `{nameOf(state, course.won)} takes the round`, "", rising, plays and course.won ~= 0 and course.won ~= me)
+	elseif course.phase == "Over" then
+		return word("The end", "", rising)
 	end
-	local counter = `WAVE {course.wave} / {course.waves}   {course.left} LEFT`
 	local fell = self.fell
-	if fell then
-		if now - fell < FALLEN then
-			return nil, counter
+	if fell and plays then
+		local since = now - fell
+		if match.mode ~= "Duel" and since >= FALLEN and since < GONE then
+			return word("Fallen", back(state, course.returns - since), 1, true)
 		end
-		local back = math.max(0, math.ceil(course.returns - (now - fell)))
-		return { title = "FALLEN", below = `Back in {back}, or with the next wave`, strength = 1, grave = true }, counter
+		return nil
 	end
-	local strength = math.min(rising, 1 - math.clamp((shown - SHOWN) / FADE, 0, 1))
-	return if strength > 0 then { title = "FIGHT", below = "", strength = strength, grave = false } else nil, counter
+	if course.phase == "Overtime" then
+		return word("Overtime", "The next kill decides", math.min(rising, 1 - math.clamp((shown - 2 * SHOWN) / FADE, 0, 1)))
+	end
+	return word("Fight", "", passing)
+end
+
+local WORTH = 2 -- seconds that must be won by it: before the first wave it is less, and a button that is there for a moment only confuses
+
+-- Under the words of a breath: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
+function HudModel.ready(state: State?, me: number, now: number): { offer: boolean, note: string }?
+	local course = state and state.course
+	if not state or not course or course.phase ~= SessionModel.REST then
+		return nil
+	end
+	local offer = SessionModel.hurries(state, me, now + WORTH)
+	local all, said = 0, 0
+	for _, p in state.people do
+		if p.role == "In" then
+			all += 1
+			said += if p.ready then 1 else 0
+		end
+	end
+	local note = if all > 1 and said > 0 then `{said} of {all} are ready` else ""
+	return if offer or note ~= "" then { offer = offer, note = note } else nil
+end
+
+function HudModel.header(state: State?, now: number): Header?
+	local course, match = state and state.course, state and state.match
+	if not state or not course or not match or state.stage ~= "Match" or course.phase == "Move" then
+		return nil
+	end
+	local place = MenuModel.placed(state.arena, state.layout)
+	if match.mode == "Endless" then
+		if course.wave == 0 then
+			return nil
+		end
+		local line = `WAVE {course.wave}`
+		if course.phase == "Fight" then
+			line ..= `   {course.left} LEFT`
+		end
+		local all, stand = 0, 0
+		for _, p in state.people do
+			all += if p.role == "In" then 1 else 0
+			stand += if p.role == "In" and p.alive then 1 else 0
+		end
+		if all > 1 and course.phase == "Fight" then
+			line ..= `   {stand} OF {all} STAND`
+		end
+		return { line = line, below = `{MenuModel.terms(match)}, {place}`, hurry = false, sides = nil, goal = 0 }
+	end
+	local rest = if course.ends > now and (course.phase == "Fight" or course.phase == "Overtime") then course.ends - now else 0
+	local clock = if course.phase == "Overtime" then "OVERTIME" elseif rest > 0 then MenuModel.time(math.ceil(rest)) else ""
+	local header: Header = { line = clock, below = if match.mode == "Duel" then place else `{MenuModel.terms(match)}, {place}`, hurry = course.phase == "Overtime" or (rest > 0 and rest <= HURRY), sides = nil, goal = course.goal }
+	if match.mode == "Duel" then
+		local sides: { Side } = {}
+		for _, p in state.people do
+			if p.role == "In" and #sides < 2 then
+				table.insert(sides, { name = p.name, won = p.rounds, own = false })
+			end
+		end
+		header.sides = sides
+	end
+	return header
+end
+
+HudModel.ROWS = 4
+-- Those who play, for the list at the side. me: is left out of a run's list, for their own body stands elsewhere.
+function HudModel.rows(state: State?, me: number): { Row }
+	local rows: { Row } = {}
+	local match = state and state.match
+	if not state or not match or state.stage ~= "Match" or match.mode == "Duel" then
+		return rows
+	end
+	if match.mode == "Endless" then
+		for _, p in state.people do
+			if p.id ~= me and (p.role == "In" or p.role == "Next") and #rows < HudModel.ROWS then
+				local note = if p.role == "Next" then "Next wave" elseif not p.alive then "Fallen" else ""
+				table.insert(rows, { id = p.id, name = p.name, note = note, fighter = p.fighter, alive = p.alive and p.role == "In", own = false, first = false })
+			end
+		end
+		return rows
+	end
+	local list: { SessionModel.Person } = {}
+	for _, p in state.people do
+		if p.role == "In" then
+			table.insert(list, p)
+		end
+	end
+	table.sort(list, function(a: SessionModel.Person, b: SessionModel.Person): boolean
+		if a.kills ~= b.kills then
+			return a.kills > b.kills
+		elseif a.falls ~= b.falls then
+			return a.falls < b.falls
+		end
+		return a.id < b.id
+	end)
+	local last = match.format == "Last"
+	for i, p in list do
+		if #rows == HudModel.ROWS - 1 and i < #list and p.id ~= me then
+			-- the last line is the own one, wherever that stands
+			local mine = SessionModel.person(state, me)
+			if mine and mine.role == "In" and table.find(list, mine) :: number > i then
+				continue
+			end
+		end
+		if #rows < HudModel.ROWS then
+			table.insert(rows, {
+				id = p.id, name = `{i}  {p.name}`, note = if last then (if p.alive then "Stands" else "Fallen") else tostring(p.kills),
+				fighter = p.fighter, alive = p.alive, own = p.id == me, first = i == 1 and p.kills > 0,
+			})
+		end
+	end
+	return rows
+end
+
+-- What stands under the picture while somebody watches. watched: the fighter the camera follows, nil when nobody is there.
+-- name: what it is called when no player plays it. fell: seconds since the own body fell, if it did.
+function HudModel.watch(state: State?, me: number, watched: number?, name: string?, several: boolean, fell: number?): Watch?
+	local course = state and state.course
+	if not state or not course or state.stage ~= "Match" then
+		return nil
+	end
+	local who = name
+	for _, p in state.people do
+		who = if watched and p.fighter == watched then p.name else who
+	end
+	local own = SessionModel.person(state, me)
+	local below = ""
+	if own and own.role == "In" then
+		below = back(state, course.returns - (fell or 0))
+	elseif own then
+		below = if own.role == "Next" then MenuModel.enters(state) elseif own.role == "Queue" then "You play the next match" else ""
+	end
+	return { title = if watched and who then who else "", below = below, several = several }
 end
 
 -- Forgets fighters that are gone.

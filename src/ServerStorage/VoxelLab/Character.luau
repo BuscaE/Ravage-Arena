@@ -19,7 +19,7 @@ local World = require(script.Parent.World)
 local Lead = require(script.Parent.Lead)
 
 type State = Pose.State
-type Solved = { corner: CFrame, poses: Rig.Poses, grips: { [string]: CFrame }? }
+type Solved = { state: State, corner: CFrame, poses: Rig.Poses, grips: { [string]: CFrame }? }
 export type Kit = Pose.Kit
 export type SwingOptions = {
 	elapsed: number?, -- latency compensation: the action starts this far in
@@ -46,12 +46,14 @@ type Fields = {
 	lead: { from: Lead.Lead, to: Lead.Lead }?, -- a player's: how far its body is ahead of `now`, at the start and end of the step
 	late: number, -- a player's: seconds until what others do now has moved its player, and that is here; 0: run by the server
 	push: Vector3, -- studs/s, from a blow; dies away. A driven body is pushed by its driver instead
+	look: string?, -- of the weapon in hand (WeaponModel.build); no blow knows of it
 	model: Model?, -- the held weapon, unless the world hides its standing bodies: clients draw it themselves
 	grown: number?, -- how far its weapon has grown (Pose.State), for the next step
 	-- While somebody has hold of it (Grabs): who, for the state; and where it is by the end of the next step, whatever its
 	-- driver says. That one is still asked, so that it knows.
 	held: Pose.Held?, carried: { frame: CFrame, air: number }?,
 	blocked: boolean?, -- its driver ran into something solid with it in this step
+	fell: { kind: "Falling" | "Landed", duration: number }?, -- there is no ground under it from this step on, or there is again (Legs)
 	solved: { [number]: Solved }, solvedPrev: State?, solvedNow: State?, -- poses of the current step, by instant
 	onDrop: ((model: Model, weapon: string) -> ())?,
 }
@@ -70,7 +72,7 @@ local function bodyOf(kit: Kit, grid: any, resolution: number): Integrity.Body?
 	return body
 end
 
-function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: number, weapon: string?): Character
+function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: number, weapon: string?, look: string?): Character
 	local grid, rig = kit.build(resolution, Config.BaseVoxelSize, Config.VoxelDurability)
 	local state = Pose.rest(frame, rig.supports)
 	local center = Pose.center(grid.sx, grid.sz, grid.voxelSize)
@@ -103,11 +105,11 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		local seen = self:stateAt(alpha, rewind)
 		return CombatState.evading(seen.action, seen.actionT)
 	end
-	structure.clings, structure.dense = kit.clings, kit.dense
+	structure.clings, structure.firm, structure.dense = kit.clings, kit.firm, kit.dense
 	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
 	-- Without its head a body on its feet still folds up; one cut in two or without legs simply falls.
 	structure.collapses = function(status: Integrity.Status): boolean
-		if not kit.fall or status.cause ~= "HeadLost" then
+		if not kit.fall or status.cause ~= "HeadLost" or self.now.air > 0.3 then
 			return false
 		end
 		for name, limb in kit.limbs or {} do
@@ -118,7 +120,7 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 		return false
 	end
 	if weapon then
-		self:equip(weapon)
+		self:equip(weapon, look)
 	end
 	return self
 end
@@ -174,8 +176,9 @@ function Character.poseAt(self: Character, alpha: number, rewind: number?): Solv
 	local key = alpha - (rewind or 0) / self.dt
 	local found = self.solved[key]
 	if not found then
-		local corner, poses, grips = self:solve(self:stateAt(alpha, rewind))
-		found = { corner = corner, poses = poses, grips = grips }
+		local state = self:stateAt(alpha, rewind)
+		local corner, poses, grips = self:solve(state)
+		found = { state = state, corner = corner, poses = poses, grips = grips }
 		self.solved[key] = found
 	end
 	return found
@@ -183,16 +186,13 @@ end
 
 -- World frame of what `limb` holds (default: the limb that strikes or guards, else the weapon hand); -Z runs along the weapon.
 function Character.gripAt(self: Character, alpha: number, limb: string?, rewind: number?): CFrame
-	local name = limb
-	if not name then
-		local state = self:stateAt(alpha, rewind)
-		local action = state.action
-		name = if action and (action.kind == "Attack" or action.kind == "Guard") then action.limb else state.hand
-	end
 	local at = self:poseAt(alpha, rewind)
+	local action = at.state.action
+	local name = limb or (if action and (action.kind == "Attack" or action.kind == "Guard") then action.limb else at.state.hand)
 	local held = (self.kit.limbs :: { [string]: Pose.Limb })[name :: string]
-	local grip = (at.grips :: { [string]: CFrame })[name :: string]
-	return at.corner * at.poses[held.tail or held.lower] * (CFrame.new(held.tip * (self.kit.unit or Config.BaseVoxelSize)) * grip)
+	local strap = Weapons.strap(action, name :: string)
+	local grip = strap or (at.grips :: { [string]: CFrame })[name :: string]
+	return at.corner * at.poses[if strap then held.lower else held.tail or held.lower] * (CFrame.new(held.tip * (self.kit.unit or Config.BaseVoxelSize)) * grip)
 end
 
 -- What belongs to the body, `thing` in the world, where the body's own player has it at that instant of the step. For what it
@@ -225,13 +225,13 @@ function Character.holding(self: Character): boolean
 	return self.active and weapon ~= nil and hand ~= nil and works(self, hand) and self:handFor(weapon) ~= nil
 end
 
-function Character.equip(self: Character, weapon: string): boolean
+function Character.equip(self: Character, weapon: string, look: string?): boolean
 	local hand = self:handFor(weapon)
 	if self.now.weapon or not hand then
 		return false
 	end
 	self.now = table.clone(self.now)
-	self.now.weapon, self.now.hand = weapon, hand
+	self.now.weapon, self.now.hand, self.look = weapon, hand, look
 	if not self.world.hidden then
 		self.model = self:buildWeapon()
 	end
@@ -239,7 +239,7 @@ function Character.equip(self: Character, weapon: string): boolean
 end
 
 function Character.buildWeapon(self: Character): Model
-	local model = WeaponModel.build(self.now.weapon :: string, self.world.options.collisionGroup);
+	local model = WeaponModel.build(self.now.weapon :: string, self.world.options.collisionGroup, self.look);
 	(model.PrimaryPart :: BasePart).CFrame = self:gripAt(1, self.now.hand)
 	model.Parent = self.world.folder
 	return model
@@ -248,7 +248,7 @@ end
 -- Puts the weapon away without a trace.
 function Character.unequip(self: Character)
 	self.now = table.clone(self.now)
-	self.now.weapon, self.now.hand = nil, nil
+	self.now.weapon, self.now.hand, self.look = nil, nil, nil
 	if self.model then
 		self.model:Destroy()
 		self.model = nil
@@ -264,7 +264,7 @@ function Character.dropWeapon(self: Character): Model?
 	local model = self.model or self:buildWeapon()
 	local velocity = (self:gripAt(1, hand).Position - self:gripAt(0, hand).Position) / self.dt
 	self.now = table.clone(self.now)
-	self.now.weapon, self.now.hand = nil, nil
+	self.now.weapon, self.now.hand, self.look = nil, nil, nil
 	self.model = nil
 	local handle = model.PrimaryPart :: BasePart
 	model.Name = `Weapon_{weapon}`
@@ -279,7 +279,7 @@ end
 
 -- One of a pair of blades falls with the arm that held it. Nobody can use a single one, so it is only something to see.
 function Character.dropBlade(self: Character, limb: string)
-	local model = WeaponModel.build(self.now.weapon :: string, self.world.options.collisionGroup)
+	local model = WeaponModel.build(self.now.weapon :: string, self.world.options.collisionGroup, self.look)
 	local handle = model.PrimaryPart :: BasePart
 	handle.CFrame = self:gripAt(1, limb)
 	model.Parent = self.world.folder
@@ -438,7 +438,7 @@ function Character.step(self: Character, dt: number)
 	end
 	local a = self.now
 	local frame, air
-	self.blocked = nil
+	self.blocked, self.fell = nil, nil
 	if self.drive then
 		frame, air = self.drive(dt)
 	else

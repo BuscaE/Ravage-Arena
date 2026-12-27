@@ -87,7 +87,31 @@ return function(t)
 				end
 			end
 		end
-		expect.equal(count, 10)
+		expect.equal(count, 13)
+	end)
+
+	t.test("monsters: the Ravager on one leg limps: its foot stands still or steps, and it strikes without a jump", function()
+		local kit, rows = Kit.get("Ravager"), {}
+		local function go(z) return function(g) g.wish = Vector3.new(0, 0, -z) end end
+		for _, leg in { "LeftLeg", "RightLeg" } do
+			for _, pace in { 0.5, 1 } do
+				local g = Gauge.new(kit, { leg }, "Limp")
+				g:run(0.8, { { 0, go(pace) } })
+				local r = g:run(2, {})
+				local way = 2 * g.state.vel.Magnitude
+				expect.truthy(way > 2, "it goes")
+				expect.truthy(r.skid < 0.08 * way, `without {leg} at {pace}: its foot slides {r.skid} of {way} studs`)
+				expect.truthy(r.jump < 0.25, `without {leg} at {pace}: {r.jump} studs: {r.jumpAt}`)
+				table.insert(rows, string.format("%.2f of %.1f", r.skid, way))
+			end
+			for _, id in { "Maul", "Slam", "Seize" } do
+				local g = Gauge.new(kit, { leg }, "Limp")
+				local r = g:run(2.6, { { 0, go(1) }, { 0.6, function() g:ask("Attack", id, 0) end } })
+				expect.equal(g.refused, 0, id)
+				expect.truthy(r.jump < g.body.grid.voxelSize, `{id} without {leg}: {r.jump} studs: {r.jumpAt}`)
+			end
+		end
+		return "slid " .. table.concat(rows, ", ") .. " studs"
 	end)
 
 	for _, blow in BLOWS do

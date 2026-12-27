@@ -1,10 +1,11 @@
 -- For view_arena.py: writes every visible part of a layout as ArenaPlace builds it, with its traps and their signs, in the format of the
 -- set pieces. view.sh puts a line before this file: local WHAT = { arena = "Colosseum", layout = "OldRing", set = 1, share = 0 }.
 -- without: a piece to leave out, such as a ceiling. set: which of the trap sets, all of whose traps are drawn; share: how far these have moved, lit once it is above 0.
+-- doors: how far all doors stand open, 0 to 1.
 local Lab = game:GetService("ServerStorage").VoxelLab
 local VoxelNet = game:GetService("ReplicatedStorage").VoxelNet
 local ArenaPiece, ArenaPlace = require(Lab.ArenaPiece), require(Lab.ArenaPlace)
-local ArenaSign, HazardMotion = require(VoxelNet.ArenaSign), require(VoxelNet.HazardMotion)
+local ArenaSign, GateMotion, HazardMotion = require(VoxelNet.ArenaSign), require(VoxelNet.GateMotion), require(VoxelNet.HazardMotion)
 
 local definition = require(Lab.Arenas[WHAT.arena])
 local layout
@@ -32,18 +33,30 @@ local place = ArenaPlace.build({
 	within = definition.within, edge = definition.edge or "Fence",
 }, CFrame.new(), folder, { light = false })
 
+-- Moves the groups of a piece that stands at `at` as far as said.
+local function move(model, at, share)
+	for _, group in model:GetChildren() do
+		local by = group:IsA("Model") and (if next(group:GetAttributes()) then group:GetAttributes() elseif group.Name == "Grille" then { by = Vector3.yAxis * GateMotion.LIFT } else nil)
+		if by then
+			for _, p in group:GetChildren() do
+				p.CFrame = at * HazardMotion.moved(by, share) * at:Inverse() * p.CFrame
+			end
+		end
+	end
+end
+for _, gate in place.gates do
+	move(gate.model, gate.frame, WHAT.doors)
+end
+
 local hazards = 0
 for _, trap in traps do
 	local before = #folder:GetDescendants()
 	if not trap.of then
 		local model = ArenaPiece.build(trap.kind, trap.at)
+		move(model, trap.at, WHAT.share)
 		for _, group in model:GetChildren() do
-			local move = group:IsA("Model") and group:GetAttributes()
-			if move and next(move) then
-				for _, p in group:GetChildren() do
-					p.CFrame = trap.at * HazardMotion.moved(move, WHAT.share) * trap.at:Inverse() * p.CFrame
-					p.Transparency = if WHAT.share > 0 then 0 else p.Transparency
-				end
+			for _, p in if WHAT.share > 0 and group:IsA("Model") and next(group:GetAttributes()) then group:GetChildren() else {} do
+				p.Transparency = 0
 			end
 		end
 		model.Parent = folder
@@ -74,10 +87,10 @@ for _, d in folder:GetDescendants() do
 			local color = d.Color
 			table.insert(out, `\{ name = "{d.Name}", shape = "{shape}", size = \{ {s.X}, {s.Y}, {s.Z} \}, cf = \{ {table.concat(c, ", ")} \}, color = \{ {math.round(color.R * 255)}, {math.round(color.G * 255)}, {math.round(color.B * 255)} \}, material = "{d.Material.Name}"{if d.CastShadow then "" else ", shadow = false"} \},`)
 		end
-	elseif d:IsA("PointLight") then
+	elseif d:IsA("PointLight") or d:IsA("SpotLight") then
 		lamps += 1
 		local p = (d.Parent.Parent.CFrame * d.Parent.CFrame).Position
-		table.insert(out, `-- LAMP {p.X} {p.Y} {p.Z}`)
+		table.insert(out, `-- LAMP {p.X} {p.Y} {p.Z} {d.Range} {d.Brightness} {d.Color.R} {d.Color.G} {d.Color.B} {if d:IsA("SpotLight") then d.Angle else 0}`)
 	end
 end
 for _, e in definition.entrances do -- rooms in the dark: their middle, half their size

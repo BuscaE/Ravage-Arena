@@ -1,6 +1,7 @@
 --!strict
 -- What the server writes on the arena's moving things and how a gate's bars move by it: the server only needs to know when
--- bodies pass, the clients draw it. Pure. The bars go up hand over hand, as men at a windlass pull them, and fall.
+-- bodies pass, the clients draw it. Pure. The bars go up hand over hand, as men at a windlass pull them, and fall; a door turns or
+-- slides as its piece says (ArenaPiece).
 
 local GateMotion = {}
 
@@ -22,6 +23,12 @@ function GateMotion.height(up: boolean, seconds: number): number
 	end
 	local u = math.clamp(seconds / GateMotion.FALL, 0, 1)
 	return GateMotion.LIFT * (1 - u * u)
+end
+
+-- The same for a leaf that turns or slides: the share of its way that it is open, 0..1. It takes as long as the bars, but nobody pulls.
+function GateMotion.leaf(up: boolean, seconds: number): number
+	local u = math.clamp(seconds / (if up then GateMotion.RISE else GateMotion.FALL), 0, 1)
+	return if up then u * u * (3 - 2 * u) else 1 - u * u
 end
 
 return GateMotion

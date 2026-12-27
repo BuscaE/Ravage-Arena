@@ -1,0 +1,20 @@
+{
+ "look": "Daybreak",
+ "weapon": "Longsword",
+ "parts": 27,
+ "glowing": 3,
+ "outline_moves": 0.047,
+ "outline_where": "at z -4.05, x",
+ "handle_beyond": 0.055,
+ "wound": {
+  "150,122,70 Metal": 22.1,
+  "212,176,98 Metal": 22.1,
+  "232,230,222 Metal": 23.0,
+  "214,220,232 Metal": 25.3,
+  "186,188,196 Metal": 25.5,
+  "255,232,160 Neon": 42.2,
+  "255,246,214 Neon": 43.2,
+  "44,42,76 Fabric": 52.0,
+  "28,28,50 Metal": 54.8
+ }
+}

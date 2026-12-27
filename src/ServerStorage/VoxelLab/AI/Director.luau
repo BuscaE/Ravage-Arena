@@ -57,7 +57,7 @@ export type Opponent = {
 	struckAt: number, -- when it last was seen striking during its turn, or got it
 	struck: boolean, -- it has struck in this turn
 	entrance: Entrance?, -- not through it yet
-	out: { way: Vector3, from: Vector3?, by: number }?, -- comes out of its gate: which way, where the threshold was, until when at most
+	out: { way: Vector3, from: Vector3?, by: number, stopped: number? }?, -- comes out of its gate: which way, where the threshold was, until when at most; since when somebody is in its way
 	hurry: number?, -- on the run to its target; the voxels it had when it set out
 	alone: number, -- since when it has known of nobody
 }
@@ -78,6 +78,8 @@ local GREETED = 10 -- studs at which somebody in its way is noticed in the gate
 -- Studs from the threshold before it stays anywhere: nobody fights in a gateway who can help it. A man lets himself be
 -- stopped by whoever stands within reach; a body of at least LARGE comes out whatever is done to it.
 local OUT, FAR_OUT, REACH, LARGE = 9, 15, 6.5, 1.5
+local CLEAR = 4.5 -- studs from the threshold before which nobody begins a blow
+local STOPPED, PAST = 2, math.rad(40) -- seconds it tries to get past somebody who stands in its way, and how far aside it goes for that
 local OUT_BY = 8 -- seconds after which it has been stopped after all
 local ROOM = 1.5 -- studs between it and its target that no way round has to look into
 local RUN, SLOWEST = 1.5, 1.25 -- times its own speed for whoever hurries, and what even the slow ones manage: times full speed
@@ -250,7 +252,7 @@ end
 local function legsFor(self: Director, fighter: any): Legs.Legs
 	local arena = self.arena
 	return Legs.new(fighter.character, {
-		exclude = arena.walls, group = arena.group, within = self.options.within,
+		exclude = arena.walls, group = arena.group, within = self.options.within, falls = self.options.within ~= nil,
 		through = if self.options.through then function(): { Instance }
 			return (self.options.through :: any)(fighter)
 		end else nil,
@@ -514,12 +516,28 @@ local function emerging(self: Director, o: Opponent, facing: Vector3): boolean
 		return false
 	end
 	local action = fighter.machine.action
-	local _, away = nearest(self, fighter)
-	if (action and action.kind ~= "Guard") or (not large and away < REACH) then
+	local target, away = nearest(self, fighter)
+	local clear, way = out.from ~= nil and (at - out.from):Dot(out.way) >= CLEAR, out.way
+	local blocked = false
+	if away < REACH then
+		local since = out.stopped or self.clock
+		out.stopped, blocked = since, self.clock - since > STOPPED
+		if not large and (clear or blocked) then
+			return false
+		end
+		-- past whoever stands in its way
+		local off = (target.character.now.frame.Position - at) * Vector3.new(1, 0, 1)
+		way = CFrame.Angles(0, if off:Cross(out.way).Y > 0 then PAST else -PAST, 0) * out.way
+	end
+	if not clear and not blocked then -- a monster that finds no way past makes itself one
+		local brain = o.brain :: Brain.Brain
+		brain.breathUntil = math.max(brain.breathUntil, self.clock + 0.1) -- nobody strikes out of a doorway of their own accord
+	end
+	if action and action.kind ~= "Guard" then
 		return false
 	end
 	local face = if away < GREETED then facing else out.way
-	;(o.legs :: Legs.Legs):steer(out.way, math.atan2(-face.X, -face.Z), nil, if o.hurry then paceOf(o) else nil)
+	;(o.legs :: Legs.Legs):steer(way, math.atan2(-face.X, -face.Z), nil, if o.hurry then paceOf(o) else nil)
 	return true
 end
 

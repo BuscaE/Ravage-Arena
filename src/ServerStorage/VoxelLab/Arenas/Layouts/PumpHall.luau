@@ -46,7 +46,7 @@ local layout: Schema.Layout = {
 		{ "SouthDock", "NorthDock" }, { "SouthDock", "NorthDock", "WestGallery", "EastGallery" }, { "SouthDock", "NorthDock", "SouthDoor", "NorthDoor" },
 		{ "SouthDock", "WestDoor", "EastGallery" }, { "NorthDock", "EastDoor", "WestGallery" },
 	},
-	starts = Draw.round({ CFrame.new(-9, 0, 19), CFrame.new(8, 0, 21), CFrame.new(20, 0, 21), CFrame.new(26, 0, 19) }, 2),
-	duel = Draw.round({ CFrame.new(20, 0, 21) }, 2),
+	starts = Draw.round({ CFrame.new(-9, 0, 19), CFrame.new(8, 0, 21), CFrame.new(22.5, 0, 22), CFrame.new(29, 0, 18.5) }, 2),
+	duel = Draw.round({ CFrame.new(22.5, 0, 22) }, 2),
 }
 return layout

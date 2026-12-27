@@ -10,6 +10,7 @@ local LogService = game:GetService("LogService")
 local Stats = game:GetService("Stats")
 local Protocol = require(script.Parent.Protocol)
 local Census = require(script.Parent.Census)
+local SessionModel = require(script.Parent.SessionModel)
 
 local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, seconds: number)
 	local reliable, reliableBytes, packets, motionBytes = 0, 0, 0, 0
@@ -137,8 +138,35 @@ return function(probe: RemoteEvent, client: Client)
 		camera.CFrame = CFrame.lookAlong(root.Position - way * 12 + Vector3.new(0, 2, 0), way)
 	end
 
+	local side = 1 -- on which it goes round what is in its way
+	-- Ground to step on a few studs that way, no deeper than a shelf or a crater.
+	local footing = RaycastParams.new()
+	footing.FilterType = Enum.RaycastFilterType.Exclude
+	footing.RespectCanCollide = true
+	local function ground(root: BasePart, way: Vector3): boolean
+		local character = player.Character
+		footing.FilterDescendantsInstances = if character then { character, world.options.parent } else {}
+		return workspace:Raycast(root.Position + way * 3.5, Vector3.new(0, -9, 0), footing) ~= nil
+	end
+	-- That way, or the nearest one to it that does not end at an edge.
+	local function sure(root: BasePart, way: Vector3): Vector3
+		for _, turn in { 0, 35, 70, 105, 140 } do
+			for _, hand in { side, -side } do
+				local other = CFrame.Angles(0, hand * math.rad(turn), 0) * way
+				if ground(root, other) then
+					return other
+				end
+			end
+		end
+		return Vector3.zero
+	end
+
+	local frozen = 0 -- counts photographs, so that an old one does not go off in a new one
 	local mode = "idle"
+	local friends = false -- goes for those on its own side, whom no blow of it can harm, and for nobody else
 	local aim, nextAttack, lowerGuard = 0, 0, math.huge
+	-- Something stands between: whoever has not come nearer for a while goes round it.
+	local closest, closerAt, roundTill = math.huge, 0, 0
 	local walkSpeed: number? = nil
 	-- A client that has its scripts and its fighter may still be starting and stalling for seconds. It is ready once
 	-- Heartbeat has been coming steadily. Whether it draws is a separate question, counted and reported: a hidden window
@@ -165,7 +193,7 @@ return function(probe: RemoteEvent, client: Client)
 		for id, other in world.fighters do
 			-- The newest position received: the drawn one only moves when this client renders.
 			local sample = other.samples[#other.samples]
-			if id ~= world.yourId and other.alive and sample then
+			if id ~= world.yourId and other.alive and sample and (own.side ~= nil and other.side == own.side) == friends then
 				local distance = (sample.pos - root.Position).Magnitude
 				if distance < nearest then
 					target, nearest = sample.pos, distance
@@ -181,8 +209,15 @@ return function(probe: RemoteEvent, client: Client)
 		if not rendering() and way.Magnitude > 1e-3 then
 			root.CFrame = CFrame.lookAlong(root.Position, way.Unit) -- CombatClient's render loop would do this
 		end
-		humanoid:Move(if way.Magnitude > KEEP_DISTANCE then way.Unit else Vector3.zero, false)
 		local now = os.clock()
+		if way.Magnitude < closest - 1 or way.Magnitude > closest + 8 or way.Magnitude < KEEP_DISTANCE + 1.5 then
+			closest, closerAt = way.Magnitude, now
+		elseif now - closerAt > 1.5 and now > roundTill then
+			side = if random:NextNumber() < 0.5 then 1 else -1
+			roundTill, closerAt = now + random:NextNumber(0.8, 1.6), now + 1
+		end
+		local step = if now < roundTill then CFrame.Angles(0, side * math.rad(80), 0) * way.Unit else way.Unit
+		humanoid:Move(if way.Magnitude > KEEP_DISTANCE then sure(root, step) else Vector3.zero, false)
 		if now > lowerGuard then
 			lowerGuard = math.huge
 			client.actions.guard(false)
@@ -333,10 +368,14 @@ return function(probe: RemoteEvent, client: Client)
 			for bone, pose in f.poses do
 				poses[tostring(bone)] = pose
 			end
+			local hung = 0
+			for _ in if f.adorn then f.adorn.hung else {} do
+				hung += 1
+			end
 			fighters[tostring(id)] = {
 				alive = f.alive, occupancy = occupancy, missing = table.concat(missing, ","),
 				weapon = f.state.weapon, hand = f.state.hand, corner = if f.view then f.corner else nil, poses = poses,
-				clock = f.state.time, own = id == world.yourId,
+				clock = f.state.time, own = id == world.yourId, hung = hung,
 			}
 		end
 		local models, blades = {}, 0
@@ -348,13 +387,25 @@ return function(probe: RemoteEvent, client: Client)
 				blades += 1
 			end
 		end
+		local beside = world.options.parent.Parent -- the client keeps what hangs on pieces beside the bodies
+		local onPieces = beside and beside:FindFirstChild("Ornaments")
 		probe:FireServer({
 			kind = "snapshot", fighters = fighters, models = models, blades = blades, errors = errors,
+			onPieces = if onPieces then #onPieces:GetChildren() else 0,
 			-- Since the last snapshot.
 			renderStepped = renderStepped, heartbeats = heartbeats, renders = world.renders - renders,
 			frameAge = math.min(os.clock() - lastRender, 1e6),
 		})
 		renderStepped, heartbeats, renders = 0, 0, world.renders
+	end
+
+	local sessionRemote = (probe.Parent :: Instance):FindFirstChild(SessionModel.REMOTE) :: RemoteEvent?
+	if sessionRemote then
+		sessionRemote.OnClientEvent:Connect(function(answer: any)
+			if type(answer) == "table" and answer.refused then
+				probe:FireServer({ kind = "refused", what = answer.refused, why = answer.why })
+			end
+		end)
 	end
 
 	probe.OnClientEvent:Connect(function(command: any)
@@ -389,8 +440,32 @@ return function(probe: RemoteEvent, client: Client)
 				camera.CameraType = Enum.CameraType.Scriptable
 				camera.CFrame = CFrame.lookAt(command.at + Vector3.new(0, 18, 30), command.at)
 			end
+		elseif command.cmd == "freeze" then
+			-- The picture stands still at one moment of a move, for a photograph: when fighter `id` is `at` seconds into
+			-- `move`, or, without a move, after `at` seconds. The game goes on behind it. "thaw" lets it run again.
+			frozen += 1
+			local mine, began = frozen, os.clock()
+			local till = began + 12
+			local connection: RBXScriptConnection
+			connection = RunService.RenderStepped:Connect(function()
+				local f = if command.id then world.fighters[command.id] else nil
+				local action = f and f.state.action
+				local due = if command.move then action ~= nil and action.move == command.move and f.state.actionT >= command.at else os.clock() - began >= command.at
+				if mine ~= frozen or os.clock() > till then
+					connection:Disconnect()
+				elseif due then
+					connection:Disconnect()
+					rawset(world, "render", function() end)
+					probe:FireServer({ kind = "frozen", at = if action then f.state.actionT else os.clock() - began })
+				end
+			end)
+		elseif command.cmd == "thaw" then
+			frozen += 1
+			rawset(world, "render", nil)
+		elseif command.cmd == "ask" then
+			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "fight" then
-			mode = "fight"
+			mode, friends = "fight", command.friends == true
 		elseif command.cmd == "stop" then
 			mode = "idle"
 			lowerGuard = math.huge

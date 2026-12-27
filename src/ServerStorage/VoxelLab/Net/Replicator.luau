@@ -7,6 +7,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 
 local Replicator = {}
 Replicator.__index = Replicator
@@ -20,7 +21,7 @@ export type Transport = {
 
 type Sent = {
 	fighter: any, rev: number, gridRevision: number, count: number, occupancy: buffer, cracks: buffer,
-	action: any, flinch: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?,
+	action: any, flinch: any, supports: any, missing: any, alive: boolean, weapon: string?, hand: string?, look: string?,
 	growth: any, grown: Protocol.Growth?, -- the fighter's own record, and what was told of it
 	vitals: boolean, -- something was spent or earned since the owner was told
 	side: string?, safe: boolean, elite: boolean,
@@ -118,6 +119,7 @@ local function snapshot(self: Replicator, sent: Sent): Protocol.Spawn
 		weapon = s.weapon, hand = s.hand, motion = motion(f),
 		time = now, startTime = now - (s.actionT or 0), action = s.action, grown = sent.grown,
 		side = sent.side, safe = sent.safe, elite = sent.elite, held = sent.held,
+		skin = f.skin, look = sent.look,
 	}
 end
 
@@ -139,7 +141,7 @@ function Replicator.spawned(self: Replicator, f: any)
 	local sent: Sent = {
 		fighter = f, rev = 0, gridRevision = grid.revision, count = grid.count,
 		occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid), action = s.action, flinch = s.flinch, supports = s.supports,
-		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand, growth = nil, grown = nil, vitals = true, loadout = nil,
+		missing = s.missing, alive = alive(f), weapon = s.weapon, hand = s.hand, look = f.character.look, growth = nil, grown = nil, vitals = true, loadout = nil,
 		side = f.side, safe = f.safe == true, elite = f.elite == true, held = f.character.held,
 	}
 	table.insert(self.fighters, sent)
@@ -163,15 +165,15 @@ end
 
 -- Pieces the engine replicates by itself (severed parts, corpses, dropped weapons) are marked with when they came off, whom
 -- they belonged to and whose blow it was, so that clients can show them together with the wound. Call before flushing.
--- structures: those of the world, which know whose they were. Anything else belongs to whoever was struck nearest to it
--- since the last flush, or else to the nearest fighter.
+-- structures: those of the world, which know whose they were and what they wear. Anything else belongs to whoever was struck
+-- nearest to it since the last flush, or else to the nearest fighter.
 function Replicator.mark(self: Replicator, folder: Instance, structures: { any }?)
 	local now = self.clock()
 	self.marked = now
-	local sources: { [Instance]: number }? = nil
-	local function sourceOf(piece: Instance): number?
+	local sources: { [Instance]: { of: number?, skin: string? } }? = nil
+	local function sourceOf(piece: Instance): (number?, string?)
 		if not sources then
-			local all: { [Instance]: number }, ids: { [number]: number } = {}, {}
+			local all: { [Instance]: { of: number?, skin: string? } }, ids: { [number]: number } = {}, {}
 			for _, sent in self.fighters do
 				local s = sent.fighter.character.structure
 				if s then
@@ -179,11 +181,15 @@ function Replicator.mark(self: Replicator, folder: Instance, structures: { any }
 				end
 			end
 			for _, s in structures or {} do
-				all[s.view.model] = ids[s.source]
+				all[s.view.model] = { of = ids[s.source], skin = if s.grid.look then s.grid.look.skin else nil }
 			end
 			sources = all
 		end
-		return (sources :: { [Instance]: number })[piece]
+		local source = (sources :: { [Instance]: { of: number?, skin: string? } })[piece]
+		if source then
+			return source.of, source.skin
+		end
+		return nil, nil
 	end
 	for _, piece in folder:GetChildren() do
 		if not piece:IsA("Model") or piece:GetAttribute(Protocol.PIECE.stamp) then
@@ -198,7 +204,8 @@ function Replicator.mark(self: Replicator, folder: Instance, structures: { any }
 				owner, best = id, away
 			end
 		end
-		local known = sourceOf(piece)
+		local known, skin = sourceOf(piece)
+		piece:SetAttribute(Protocol.PIECE.skin, skin)
 		if known then
 			owner = known
 			local parts = 0
@@ -369,21 +376,23 @@ function Replicator.flush(self: Replicator)
 			sent.alive, sent.missing = isAlive, s.missing
 			broadcast(self, { type = "status", id = f.id, stamp = stamp, by = by, alive = isAlive, missing = missingLimbs(f), pieces = pieces })
 		end
-		if s.weapon ~= sent.weapon or s.hand ~= sent.hand then
-			sent.weapon, sent.hand = s.weapon, s.hand
-			broadcast(self, { type = "equipped", id = f.id, stamp = stamp, by = by, weapon = s.weapon, hand = s.hand })
-		end
-		-- the character knows it at once; its state (now.held) only from its next step on, and by then it may fly
-		local held: Protocol.Held? = f.character.held
-		if held ~= sent.held then
-			local whose = ((held or sent.held) :: Protocol.Held).by
-			sent.held = held
-			broadcast(self, { type = "held", id = f.id, stamp = Protocol.stamp(now), by = whose, held = held })
+		if s.weapon ~= sent.weapon or s.hand ~= sent.hand or f.character.look ~= sent.look then
+			sent.weapon, sent.hand, sent.look = s.weapon, s.hand, f.character.look
+			broadcast(self, { type = "equipped", id = f.id, stamp = stamp, by = by, weapon = s.weapon, hand = s.hand, look = sent.look })
 		end
 		-- Actions are never mutated (a change is a clone), so identity is enough.
 		if s.action ~= sent.action then
 			sent.action = s.action
 			broadcast(self, { type = "action", id = f.id, time = now, startTime = now - (s.actionT or 0), action = s.action })
+		end
+		-- The character knows it at once; its state only from its next step on, and with that comes the fall. The two belong
+		-- together, the fall first: a client that heard "free" alone would have the body on its own legs in the air.
+		local held: Protocol.Held? = f.character.held or (if isAlive then s.held else nil)
+		if held ~= sent.held then
+			local whose = ((held or sent.held) :: Protocol.Held).by
+			sent.held = held
+			broadcast(self, { type = "held", id = f.id, stamp = Protocol.stamp(now), by = whose, held = held,
+				from = if held then nil else { pos = s.frame.Position, yaw = Locomotion.yawOf(s.frame.LookVector, 0), air = s.air, t = s.actionT } })
 		end
 		-- How large a grown weapon is at any moment follows from when it began to grow.
 		if f.growth ~= sent.growth then

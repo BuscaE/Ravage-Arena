@@ -35,6 +35,7 @@ export type StandIn = {
 local StandIns = {}
 
 local FLAT = Vector3.new(1, 0, 1)
+local GIANT = 2.3 -- studs of radius of the great opponents
 local EVADED, ARRIVES = 0.17, 0.05 -- seconds: the middle of what nothing can hit in a roll; from a blow being live to its touch
 
 StandIns.skills = {
@@ -57,6 +58,11 @@ local ANSWERS: { [string]: { guard: number, roll: number } } = {
 
 -- Where it strikes, and where next once iron has stopped a blow: the middle, the legs, the head.
 local AIMS = { -0.15, -0.6, 0.02 }
+
+local QUICK = 0.4 -- seconds of windup up to which a swing slips by as often as `slip` says; hardly anybody misses a slow one
+
+local QUAKES = 0.15 -- seconds earlier when the ground will shake: it spares whoever has rolled already
+local RUSHED = 0.12 -- seconds earlier for a whole body that comes running: it has to be let past
 
 local function draw(rng: Random, range: { number }): number
 	return rng:NextNumber(range[1], range[2])
@@ -214,7 +220,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 
 	local mine = reachOf(held, 1.9) + 0.1 + self.depth -- where the outer third of the blade arrives, a step included
 	local theirs = reachOf(seen.weapon, 2.5)
-	local coming = seen.action == "Attack" and not seen.stopped and not recovering(seen) and distance < theirs + 1.8
+	local struck = if seen.action == "Attack" and seen.move then Weapons.get(seen.actionWeapon :: string).moves[seen.move] else nil
+	local rush = struck and struck.rush -- comes from far off, and all the way
+	local coming = seen.action == "Attack" and not seen.stopped and not recovering(seen) and distance < (if rush then rush.distance + 3 else theirs + 1.8)
 		and seen.look:Dot(-direction) > 0.2
 	local open = recovering(seen)
 	if open and self.used ~= seen.actionId then
@@ -229,10 +237,10 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		self.judged = seen.actionId
 		self.reaction = draw(rng, self.skill.reaction)
 		local answers = ANSWERS[self.style]
-		if rng:NextNumber() >= self.skill.slip then
+		if rng:NextNumber() >= self.skill.slip * math.clamp(QUICK / seen.startup, 0.35, 1) then
 			local roll = rng:NextNumber() * (answers.guard + answers.roll)
 			local move = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
-			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < 0.5 + self.skill.reads / 2 then
+			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < 0.7 + self.skill.reads * 0.3 then
 				roll = answers.guard + answers.roll -- most people know what no guard holds
 			end
 			self.answer = if answers.guard + answers.roll == 0 then nil elseif roll < answers.guard then "Guard" else "Roll"
@@ -240,8 +248,14 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 			if self.answer == "Roll" then
 				-- aside, away, or past the other; and not at once if the blow is slow
 				local way = rng:NextNumber()
-				self.rollWay = if way < 0.4 then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
+				self.rollWay = if way < 0.4 or rush then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
 				local remaining = seen.startup - seen.t - (now - seen.at)
+				if rush and struck then
+					remaining += math.max(distance - 3.5, 0) / rush.distance * struck.active - RUSHED
+				end
+				if move.quake then
+					remaining -= QUAKES
+				end
 				self.rollAt = now + math.max(remaining + ARRIVES - EVADED + rng:NextNumber(-1, 1) * self.skill.timing, 0)
 				self.answerUntil = math.max(self.answerUntil, self.rollAt :: number + 0.3)
 			end
@@ -292,6 +306,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	local wish = direction * math.clamp(off / 0.8, -0.9, 1)
 	if math.abs(off) < 1.5 and self.style ~= "Masher" and self.style ~= "Spammer" and self.style ~= "Repeater" then
 		wish += across * 0.35
+	end
+	if not going and (enemy.character.kit.radius or 0) >= GIANT then
+		wish += across * 0.8 -- nobody stays before something that size
 	end
 	self.legs:steer(wish, face)
 

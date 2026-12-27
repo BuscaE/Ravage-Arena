@@ -11,8 +11,8 @@ LIGHTS = (((48, 0, 35), 0.80), ((60, 0, -60), 0.20), ((-55, 0, 20), 0.36))  # ch
 AMBIENT, BACKGROUND = 0.26, (0.20, 0.215, 0.24)
 # A place instead of a review sheet, see Arena/view_arena.py: { "sun": direction to it, "warm": its colour, "shade": colour
 # of the light from everywhere, "haze": (colour, share per stud, studs from which on), "sky": (colour at the horizon, overhead),
-# "lamps": [(point, colour, range)], "rooms": [(low corner, high corner)] with a roof, where only a fifth of the shade
-# arrives }, all linear.
+# "lamps": [(point, colour, range[, half the angle of a cone that points down])], "rooms": [(low corner, high corner)] with a roof, where only a fifth of the shade
+# arrives, "fine": sharp shadows, for a few figures instead of a whole arena }, all linear.
 SCENE = {}
 
 
@@ -123,13 +123,13 @@ def render(path, width, height):
     key = np.clip(normal @ suns[0][0], 0, None) * suns[0][1]
     soft = AMBIENT + sum(np.clip(normal @ d, 0, None) * e for d, e in suns[1:]) + 0.06 * normal[:, 2]
 
-    seen = index >= 0
+    seen, wide = index >= 0, bool(SCENE) and not SCENE.get("fine")
     ys, xs = np.nonzero(seen)
     which, value = index[seen], near[seen]
     depth = 1 / value if perspective else -value
     reach = depth / scale if perspective else 1 / scale
     q = np.column_stack(((xs + 0.5 - w / 2) * reach, (ys + 0.5 - h / 2) * reach, -depth))
-    lit = _sunlit([f[0] for f in kept if not f[3]], q @ turn.T + eye + normal[which] * (0.12 if SCENE else 0.03), suns[0][0], *((3000, 0.2) if SCENE else ()))
+    lit = _sunlit([f[0] for f in kept if not f[3]], q @ turn.T + eye + normal[which] * (0.12 if wide else 0.03), suns[0][0], *((3000, 0.2) if wide else ()))
     pixels = np.empty((h, w, 3))
     pixels[:] = BACKGROUND
     if SCENE:
@@ -160,10 +160,12 @@ def _place(pixels, q, turn, eye, which, colour, glow, normal, sunlight, seen, sc
     for low_corner, high_corner in SCENE.get("rooms", ()):
         inside |= ((at > low_corner) & (at < high_corner)).all(1)
     light = np.array(SCENE["shade"]) * (0.8 + 0.2 * n[:, 2:3]) * np.where(inside, 0.2, 1)[:, None] + np.array(SCENE["warm"]) * sunlight[:, None]
-    for point, tint, reach in SCENE["lamps"]:
+    for point, tint, reach, *cone in SCENE["lamps"]:
         way = np.array(point) - at
         far = np.linalg.norm(way, axis=1)
         faces = np.clip((way * n).sum(1) / np.maximum(far, 1e-3), 0, None)
+        if cone and cone[0]:
+            faces = faces * np.clip((way[:, 2] / np.maximum(far, 1e-3) - math.cos(cone[0])) / 0.12, 0, 1)
         light += np.array(tint) * (faces * np.clip(1 - far / reach, 0, 1) ** 2)[:, None]
     lit = np.where(glow[which][:, None], colour[which] * 1.4, colour[which] * light)
     tint, share, begins = SCENE["haze"]

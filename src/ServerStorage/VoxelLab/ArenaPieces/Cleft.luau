@@ -5,16 +5,16 @@ return {
 	points = {
 	},
 	moves = {
-		Leaf = { by = { 0, -9.4, 0 } },
+		Leaf = { by = { 0, -11, 0 } },
 	},
 	parts = {
-		{ name = "RockLeft", shape = "Block", size = { 8, 24, 7 }, cf = { -7, 11, 3.9, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 98, 100 }, material = "Slate", solid = true },
-		{ name = "RockRight", shape = "Block", size = { 8, 24, 7 }, cf = { 7, 11, 3.9, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 104, 98, 100 }, material = "Slate", solid = true },
-		{ name = "RockTop", shape = "Block", size = { 6.4, 14.4, 7 }, cf = { 0, 16.2, 3.9, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 78, 73, 78 }, material = "Slate", solid = true },
-		{ name = "CragLeft", shape = "Block", size = { 5, 13, 4 }, cf = { -5.6, 5.4, 1.4, 0.98769, 0.15643, 0, -0.15643, 0.98769, 0, 0, 0, 1 }, color = { 78, 73, 78 }, material = "Slate" },
-		{ name = "CragRight", shape = "Block", size = { 5, 12, 4 }, cf = { 5.8, 5, 1.6, 0.98163, -0.19081, 0, 0.19081, 0.98163, 0, 0, 0, 1 }, color = { 92, 86, 88 }, material = "Slate" },
-		{ name = "CragTop", shape = "Block", size = { 9, 4, 4 }, cf = { 0, 12.4, 1.4, 0.99452, -0.10453, 0, 0.10453, 0.99452, 0, 0, 0, 1 }, color = { 104, 98, 100 }, material = "Slate" },
-		{ name = "Plate", shape = "Block", size = { 6, 9, 0.6 }, cf = { 0, 4.5, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 74, 74, 82 }, material = "Metal", group = "Leaf" },
-		{ name = "PlateBar", shape = "Block", size = { 6, 0.9, 1 }, cf = { 0, 6.45, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 88, 76, 74 }, material = "Metal", group = "Leaf" },
+		{ name = "RockLeft", shape = "Block", size = { 8, 24, 7 }, cf = { -7, 11, 3.9, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 100, 86, 80 }, material = "Slate", solid = true },
+		{ name = "RockRight", shape = "Block", size = { 8, 24, 7 }, cf = { 7, 11, 3.9, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 100, 86, 80 }, material = "Slate", solid = true },
+		{ name = "RockTop", shape = "Block", size = { 6.4, 14.4, 7 }, cf = { 0, 16.2, 3.9, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 60, 60 }, material = "Slate", solid = true },
+		{ name = "CragLeft", shape = "Block", size = { 5, 13, 4 }, cf = { -5.6, 5.4, 1.4, 0.98769, 0.15643, 0, -0.15643, 0.98769, 0, 0, 0, 1 }, color = { 70, 60, 60 }, material = "Slate" },
+		{ name = "CragRight", shape = "Block", size = { 5, 12, 4 }, cf = { 5.8, 5, 1.6, 0.98163, -0.19081, 0, 0.19081, 0.98163, 0, 0, 0, 1 }, color = { 84, 70, 66 }, material = "Slate" },
+		{ name = "CragTop", shape = "Block", size = { 9, 4, 4 }, cf = { 0, 12.4, 1.4, 0.99452, -0.10453, 0, 0.10453, 0.99452, 0, 0, 0, 1 }, color = { 100, 86, 80 }, material = "Slate" },
+		{ name = "Plate", shape = "Block", size = { 6, 9, 0.6 }, cf = { 0, 4.5, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 72, 70, 76 }, material = "Metal", group = "Leaf" },
+		{ name = "PlateBar", shape = "Block", size = { 6, 0.9, 1 }, cf = { 0, 6.45, 1.4, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 108, 74, 62 }, material = "Metal", group = "Leaf" },
 	},
 }

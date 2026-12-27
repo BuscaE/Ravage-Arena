@@ -25,7 +25,7 @@ return function(t)
 		local full = state("Results", endless(-1), { person(-1, "In", { name = "Örk the 3rd", ready = true, vote = "Nexus", kills = 7 }), person(5123456789, "Queue", { alive = false, loaded = false, fighter = 0 }) }, {
 			ends = 1234.5, since = 1000.25, choices = { { arena = "Nexus", title = "The Nexus", votes = 2 }, { arena = "Colosseum", title = "Colosseum", votes = 0 } },
 			course = { phase = "Lost", ends = 1230, title = "The Pack", wave = 12, left = 3, kinds = { "Raider*", "Raider" }, boss = false, returns = 0, round = 0, goal = 0, won = 0 },
-			results = { why = "Fallen", wave = 12, seconds = 431.5, winner = 0, lines = { { id = -1, name = "Örk the 3rd", kills = 7, monsters = 1, helped = 2, falls = 1, rounds = 0, best = 12, record = true } } },
+			results = { why = "Fallen", wave = 12, seconds = 431.5, winner = 0, lines = { { id = -1, name = "Örk the 3rd", kills = 7, monsters = 1, helped = 2, falls = 1, rounds = 0, best = 12, record = true, limbs = 9, parries = 4, wave = 12 } } },
 		})
 		local wire = SessionModel.write(full)
 		for name, value in wire do expect.truthy(({ string = true, number = true, boolean = true })[type(value)], `{name} can be an attribute`) end
@@ -86,6 +86,11 @@ return function(t)
 			expect.equal(can(m, id, "leave"), "yes"); expect.equal(can(m, id, "again"), "running")
 		end
 		expect.equal(can(m, 3, "leave"), "outside"); expect.equal(can(m, 3, "change"), "outside"); expect.equal(can(m, 3, "join"), "yes")
+		-- between two waves whoever stands may be ready for the next
+		m.course = { phase = "Breath", ends = 110 }
+		expect.equal(can(m, 1, "ready"), "yes"); expect.equal(can(m, 2, "ready"), "outside"); expect.equal(can(m, 3, "ready"), "outside"); expect.equal(can(m, 1, "vote"), "begun")
+		expect.equal(SessionModel.hurries(m, 1, 105), true); expect.equal(SessionModel.hurries(m, 1, 107.5), false, "it comes already"); expect.equal(SessionModel.hurries(m, 2, 105), false); expect.equal(SessionModel.hurries(m, 9, 105), false)
+		m.people[1].ready = true; expect.equal(SessionModel.hurries(m, 1, 105), false); m.course.phase = "Fight"; expect.equal(can(m, 1, "ready"), "begun")
 		-- results: again, unless others wait; then the hall is theirs for a while
 		local r = state("Results", endless(1), { person(1, "In"), person(3, "Hall") })
 		expect.equal(can(r, 1, "again"), "yes"); expect.equal(can(r, 3, "again"), "outside")

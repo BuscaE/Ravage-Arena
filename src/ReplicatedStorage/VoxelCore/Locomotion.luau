@@ -78,7 +78,9 @@ local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER -
 -- Out of the hand of somebody who throws it: studs along the ground, seconds until the body lies there, and the height it
 -- starts from. Everybody flies the same. Whoever is only let go of falls from where they are.
 Locomotion.THROW = table.freeze({ distance = 17, time = 0.7, height = 5 })
-local GRAVITY = 60 -- studs/s^2 of both: about that of a hop
+local GRAVITY = 60 -- studs/s^2 of both, and of every other fall (Falling): about that of a hop
+Locomotion.GRAVITY = GRAVITY
+Locomotion.GIVES = 0.6 -- share of a push with which somebody on one leg flies off
 
 -- Share of its speed that is left to a body that moves without all of its legs and does not hop.
 local PACE: { [string]: number } = { Limp = 0.6, Crawl = 0.25, Kneel = 0 }
@@ -167,10 +169,10 @@ function Locomotion.roll(t: number): (number, number)
 	return Locomotion.ROLL.distance, 0
 end
 
--- Whether an action is a fall through the air that somebody else began: Thrown or Dropped, two staggers. Nothing changes its
--- way but a wall, and nothing else can be done in it.
+-- Whether an action is a fall through the air: Thrown or Dropped, which somebody else began, or Falling, where there is no ground
+-- (Falling); staggers all three. Nothing changes its way but a wall, and nothing else can be done in it.
 function Locomotion.airborne(action: Pose.Action?): boolean
-	return action ~= nil and action.kind == "Stagger" and (action.move == "Thrown" or action.move == "Dropped")
+	return action ~= nil and action.kind == "Stagger" and (action.move == "Thrown" or action.move == "Dropped" or action.move == "Falling")
 end
 
 -- Seconds to fall from this height.
@@ -190,10 +192,37 @@ local function dashing(action: Pose.Action): (Weapons.Move?, number, number)
 	return nil, 0, 0
 end
 
+local function smooth(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+-- Up a wall and down from it, at time t of a blow: how far the body has turned to the wall, how far it is on it (both 0..1), and
+-- how high, as a share of the climb. Shares of the windup: it turns, goes up, and waits there; in the active window it lets go,
+-- turns back in the air and comes down as whatever falls does.
+function Locomotion.climbed(action: Pose.Action, t: number): (number, number, number)
+	local move = dashing(action)
+	if not move or not move.rush or not move.rush.climb or t <= 0 then
+		return 0, 0, 0
+	end
+	local stop = action.stopAt or math.huge
+	local at = math.min(t, stop)
+	local u, v = at / action.startup, (at - action.startup) / move.active
+	local turned, on = smooth((u - 0.05) / 0.16), smooth(u / 0.2) -- it rears up first, else its nose is in the wall
+	local high = smooth((u - 0.08) / 0.5)
+	if v > 0 then
+		turned, on = 1 - smooth(v / 0.5), 1 - smooth(v / 0.42)
+		high = math.max(0, 1 - v * v)
+	end
+	local left = 1 - smooth((t - at) / 0.2)
+	return turned * left, on * left, high
+end
+
 -- Height of the feet at action time t of such a fall or of a leap, studs; 0 for every other action. In an arc, and straight down
--- from where something stopped it (stopAt). Dropped: its duration says from how high.
+-- from where something stopped it (stopAt). Dropped: its duration says from how high. How far down a fall over an edge goes no
+-- action knows.
 function Locomotion.lifted(action: Pose.Action?, t: number): number
-	if not action then
+	if not action or action.move == "Falling" then
 		return 0
 	end
 	t = math.max(t, 0)
@@ -201,6 +230,11 @@ function Locomotion.lifted(action: Pose.Action?, t: number): number
 	local at = math.min(t, stop)
 	if not Locomotion.airborne(action) then
 		local move, _, lift = dashing(action)
+		local climb = move and move.rush and move.rush.climb
+		if climb then
+			local _, _, high = Locomotion.climbed(action, at)
+			return math.max(0, climb.height * high - GRAVITY / 2 * (t - at) ^ 2)
+		end
 		local u = if move and lift > 0 then math.clamp((at - action.startup) / move.active, 0, 1) else 0
 		return if u > 0 then math.max(0, 4 * lift * u * (1 - u) - GRAVITY / 2 * (t - at) ^ 2) else 0
 	elseif action.move == "Dropped" then
@@ -226,7 +260,7 @@ function Locomotion.carried(action: Pose.Action?, t: number): (number, number, b
 			local under = u > 0 and u < 1 and t < (action.stopAt or math.huge)
 			return distance * math.clamp(u, 0, 1), if under then distance / move.active else 0, under
 		end
-	elseif Locomotion.airborne(action) then
+	elseif Locomotion.airborne(action) and action.move ~= "Falling" then
 		local throw = Locomotion.THROW
 		local over = math.min(throw.time, action.stopAt or math.huge)
 		local speed = if action.move == "Thrown" then throw.distance / throw.time else 0
@@ -258,6 +292,9 @@ function Locomotion.combat(action: Pose.Action?, actionT: number): (number, numb
 	local move = weapon and weapon.moves[action.move :: string]
 	if not weapon or not move then
 		return 1, 0
+	end
+	if move.rush and move.rush.climb and actionT < action.startup then
+		return 0, 0 -- it hangs on a wall
 	end
 	local factor, lunge = 0, 0
 	local strike = action.startup + move.active
@@ -324,7 +361,7 @@ function Locomotion.shove(s: State, velocity: Vector3)
 		end
 		s.momentum = 0
 	else
-		local most = math.min(speed * 0.6, 10)
+		local most = math.min(speed * Locomotion.GIVES, 10)
 		thrown(s, v.Unit * most)
 	end
 end
@@ -366,7 +403,7 @@ end
 
 -- Whether an action is one that Locomotion.carried knows a distance for.
 local function rides(action: Pose.Action): boolean
-	return action.kind == "Roll" or Locomotion.airborne(action) or dashing(action) ~= nil
+	return action.kind == "Roll" or (Locomotion.airborne(action) and action.move ~= "Falling") or dashing(action) ~= nil
 end
 
 -- t: action time at the start of this slice; negative while the action has not begun.

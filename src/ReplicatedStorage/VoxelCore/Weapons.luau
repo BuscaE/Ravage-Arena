@@ -46,7 +46,10 @@ export type Grab = { into: string }
 -- A blow with the whole body, which runs or leaps straight ahead through its active window, whatever its legs want: studs, and
 -- how high its feet get. crash: seconds it staggers when something solid ends that. The boxes of such a move are in the frame of the
 -- body, from the ground between its feet, and not in that of a hand.
-export type Rush = { distance: number, lift: number, crash: number }
+-- climb: it goes up a wall while it warns, and leaps from there.
+export type Rush = { distance: number, lift: number, crash: number, climb: Climb? }
+-- height: studs its feet get above the ground. gap: studs between the wall and the middle of a body that stands beside it.
+export type Climb = { height: number, gap: number }
 -- opens: share of its active window at which the hand lets go. breaks: cubic studs cut out of the arm that open it before.
 export type Throws = { opens: number, breaks: number }
 -- A move that needs a full meter. Every number is tuned here and nowhere else.
@@ -81,10 +84,14 @@ export type Guard = {
 	parryStagger: number,
 	-- A blade can only be on one side of a body at a time, so a guard covers a line: the side the blow comes from, as
 	-- the defender sees it. Each line holds one pose per GUARD_PITCHES entry, right-hand view:
-	-- { hand yaw, hand pitch, blade yaw, blade pitch, elbow bend }; positive yaw = to the right.
+	-- { hand yaw, hand pitch, blade yaw, blade pitch, elbow bend }; positive yaw = to the right. Of something strapped to the
+	-- arm the first pair counts from the shoulder as the body behind it has turned it, the second is where its outer side
+	-- faces, and positive = outward.
 	lines: { [string]: { { number } } },
 	blocks: { [string]: string }, -- move name -> the line that meets it, for a right-handed attacker
 	default: string,
+	-- Of a guard that does not go over to the other side: the line a blade would need there. Blows it would meet get in.
+	open: string?,
 }
 export type Weapon = {
 	id: string, version: number,
@@ -106,6 +113,8 @@ export type Weapon = {
 	charge: number?, -- share of the meter per cubic stud of body this weapon destroys (Vitals)
 	heft: number?, -- 0 light .. 1 heavy, for effects and body animation
 	flesh: boolean?, -- a limb: a blade that meets it goes into it, only a guard stops it
+	-- The move that takes the place of all others for a body without an arm that could hold anything. Nobody else gets it.
+	armless: string?,
 }
 
 local MonsterWeapons = require(script.Parent.MonsterWeapons)
@@ -150,118 +159,118 @@ local SWORD_BLOCKS = {
 -- other line reaches. The '...Off' lines are for attacker and defender using different hands.
 local LONGSWORD_LINES = {
 	Left = {
-		{ -1.46, -0.26, -1.73, -0.81, 0.10 },
-		{ -1.38, 0.03, -1.58, -0.64, 0.21 },
-		{ -1.58, 0.51, -1.55, -0.51, 0.37 },
-		{ -1.29, 0.88, -1.68, -0.48, 0.56 },
-		{ -1.60, 0.88, -1.91, 0.10, 0.76 },
+		{ -1.28, -1.00, -1.99, 0.37, 0.10 },
+		{ -1.28, -0.81, -1.99, 0.37, 0.31 },
+		{ -1.48, -0.63, -2.50, 0.91, 0.16 },
+		{ -1.53, -0.62, -2.60, 1.11, 0.23 },
+		{ -1.38, -0.63, -2.05, 0.95, 0.28 },
 	},
 	Right = {
-		{ -0.46, -0.18, 1.97, -1.54, 0.71 },
-		{ -0.52, 1.05, 1.91, -1.45, 0.72 },
-		{ -0.20, 1.26, 1.82, -1.32, 0.29 },
-		{ 0.17, 1.35, 1.13, -1.22, 0.32 },
-		{ 0.04, 1.03, 1.17, -0.58, 0.21 },
+		{ 0.29, -0.10, 1.32, -1.55, 1.60 },
+		{ 0.19, 0.78, 1.33, -1.55, 1.19 },
+		{ 0.42, 0.93, 0.99, -1.55, 0.67 },
+		{ 0.17, 0.73, 1.28, -1.55, 0.77 },
+		{ 0.76, 1.35, 1.41, -1.06, 0.93 },
 	},
 	High = {
-		{ 0.12, 1.35, -1.29, -0.22, 1.01 },
-		{ 0.16, 1.25, -1.42, -0.07, 0.73 },
-		{ -0.25, 0.88, -1.89, 0.65, 0.53 },
-		{ -0.29, 0.88, -1.87, 0.76, 0.55 },
-		{ -0.29, 0.88, -1.87, 0.76, 0.55 },
+		{ 0.31, 0.89, -1.46, 0.28, 0.47 },
+		{ 0.29, 0.89, -1.42, 0.31, 0.46 },
+		{ 0.36, 0.92, -1.37, 0.42, 0.47 },
+		{ 0.28, 0.96, -1.35, 0.33, 0.47 },
+		{ 0.30, 1.02, -1.40, 0.31, 0.47 },
 	},
 	Diagonal = {
-		{ -0.81, 0.31, -1.75, -0.33, 0.27 },
-		{ -0.79, 0.38, -1.71, -0.18, 0.27 },
-		{ -0.81, 0.67, -1.56, -0.15, 0.38 },
-		{ -0.82, 1.02, -1.34, -0.10, 0.54 },
-		{ -0.82, 1.02, -1.34, -0.10, 0.54 },
+		{ -1.12, 0.51, -2.60, -0.68, 0.72 },
+		{ -0.98, 0.75, -2.60, -0.75, 0.51 },
+		{ -1.23, 1.03, -2.27, -0.30, 0.41 },
+		{ -1.12, 1.30, -2.09, -0.53, 0.35 },
+		{ -0.93, 1.22, -1.94, -0.28, 0.33 },
 	},
 	DiagonalOff = {
-		{ -0.32, 1.18, 1.89, -1.18, 0.42 },
-		{ -0.23, 1.26, 1.44, -1.20, 0.35 },
-		{ -0.27, 1.35, 0.78, -0.99, 0.40 },
-		{ 0.42, 1.35, 0.02, -0.24, 0.37 },
-		{ 0.36, 0.76, 0.49, -0.08, 0.80 },
+		{ 0.19, 0.87, 1.77, -0.65, 0.28 },
+		{ -0.15, 0.83, 2.07, -0.69, 0.35 },
+		{ -0.44, 1.03, 2.01, -0.33, 0.35 },
+		{ -0.36, 1.01, 1.60, -0.28, 0.35 },
+		{ 0.17, 1.09, 1.52, -0.29, 0.36 },
 	},
 	LeftOff = {
-		{ -1.49, -0.50, -0.72, -1.08, 0.29 },
-		{ -1.30, -0.28, -1.15, -0.99, 0.23 },
-		{ -1.52, 0.50, -0.81, -0.91, 0.60 },
-		{ -1.26, 1.01, -0.82, -0.54, 0.42 },
-		{ -1.26, 1.04, -0.75, -0.54, 0.42 },
+		{ -1.60, -0.21, -0.94, -1.50, 0.38 },
+		{ -1.60, 0.00, -0.93, -1.53, 0.38 },
+		{ -1.54, 0.18, -1.01, -1.55, 0.53 },
+		{ -1.60, 0.64, -1.46, -1.39, 0.48 },
+		{ -1.60, 0.49, -1.21, -1.14, 0.45 },
 	},
 	RightOff = {
-		{ 0.70, 0.63, 1.77, -1.22, 0.66 },
-		{ 1.03, 0.71, 1.67, -1.21, 0.85 },
-		{ 0.87, 0.96, 1.56, -0.96, 0.98 },
-		{ 0.82, 1.32, 1.41, -0.63, 1.06 },
-		{ 0.81, 1.35, 1.32, -0.22, 1.10 },
+		{ 0.86, -0.02, 1.36, -1.38, 0.73 },
+		{ 0.71, 0.35, 1.53, -1.17, 0.81 },
+		{ 0.73, 0.61, 1.44, -0.90, 0.73 },
+		{ 0.22, 0.84, 1.07, -0.71, 0.80 },
+		{ 0.32, 0.97, 1.26, -1.06, 0.81 },
 	},
 	HighOff = {
-		{ 1.01, 0.71, -1.65, 0.45, 0.51 },
-		{ 1.01, 0.71, -1.65, 0.45, 0.51 },
-		{ 0.93, 0.68, -1.45, 0.57, 0.52 },
-		{ 0.93, 0.68, -1.45, 0.57, 0.52 },
-		{ 0.93, 0.68, -1.45, 0.57, 0.52 },
+		{ 0.38, 0.85, -1.47, 0.39, 0.44 },
+		{ 0.41, 0.97, -1.22, 0.38, 0.46 },
+		{ 0.42, 0.98, -1.16, 0.52, 0.39 },
+		{ 0.27, 0.92, -1.37, 0.40, 0.47 },
+		{ 0.30, 1.08, -1.42, 0.32, 0.47 },
 	},
 }
 local KATANA_LINES = {
 	Left = {
-		{ -1.60, -0.49, -1.50, -0.82, 0.27 },
-		{ -1.43, -0.09, -1.84, -0.70, 0.21 },
-		{ -1.53, 0.16, -1.30, -0.24, 1.42 },
-		{ -0.59, 0.60, -2.10, -0.22, 1.13 },
-		{ -1.35, 0.58, -0.80, -0.18, 1.00 },
+		{ -1.10, -0.79, -1.95, -0.08, 0.10 },
+		{ -1.37, -0.72, -2.07, 0.48, 0.10 },
+		{ -1.37, -0.44, -2.45, 0.60, 0.10 },
+		{ -1.27, -0.64, -2.60, 1.11, 0.18 },
+		{ -1.38, -0.63, -2.05, 0.76, 0.31 },
 	},
 	Right = {
-		{ -0.41, -0.10, 2.02, -1.55, 0.36 },
-		{ -0.33, 0.82, 2.00, -1.50, 0.10 },
-		{ -0.01, 1.09, 1.74, -1.29, 0.48 },
-		{ -0.17, 1.20, 1.63, -1.04, 0.56 },
-		{ -0.17, 1.20, 1.63, -1.04, 0.56 },
+		{ 0.28, -0.14, 1.15, -1.55, 0.85 },
+		{ 0.34, 0.62, 1.22, -1.55, 0.90 },
+		{ 0.34, 0.68, 1.38, -1.55, 0.88 },
+		{ 0.41, 0.82, 1.28, -1.55, 0.94 },
+		{ -0.02, 0.93, 1.32, -1.35, 0.63 },
 	},
 	High = {
-		{ 0.14, 0.64, -2.05, -0.00, 0.96 },
-		{ 0.45, 0.96, -1.61, 0.28, 0.74 },
-		{ -0.25, 0.97, -1.65, 0.36, 0.71 },
-		{ -0.43, 1.09, -1.70, 0.49, 0.51 },
-		{ -0.43, 1.09, -1.70, 0.49, 0.51 },
+		{ 0.11, 0.80, -1.65, 0.35, 0.37 },
+		{ 0.10, 0.90, -1.67, 0.32, 0.48 },
+		{ 0.36, 0.89, -1.43, 0.41, 0.44 },
+		{ 0.28, 0.87, -1.32, 0.46, 0.50 },
+		{ 0.35, 1.04, -1.42, 0.04, 0.46 },
 	},
 	Diagonal = {
-		{ -0.80, 0.26, -1.94, -0.32, 0.25 },
-		{ -0.77, 0.30, -1.90, -0.33, 0.20 },
-		{ -0.77, 0.63, -1.69, -0.29, 0.10 },
-		{ -0.83, 1.02, -1.45, -0.22, 0.13 },
-		{ -0.19, 0.34, -2.35, 0.41, 0.65 },
+		{ -1.53, 0.61, -2.33, -0.82, 0.40 },
+		{ -1.08, 0.91, -2.30, -0.73, 0.40 },
+		{ -1.18, 0.74, -2.22, -0.33, 0.47 },
+		{ -0.70, 1.02, -1.82, -0.42, 0.31 },
+		{ -0.69, 1.12, -1.74, -0.34, 0.32 },
 	},
 	DiagonalOff = {
-		{ -0.85, -0.17, 1.55, 0.13, 0.35 },
-		{ -0.35, 1.01, 2.07, -1.04, 0.40 },
-		{ -0.51, 1.08, 1.45, -0.19, 0.91 },
-		{ -0.08, 1.06, 1.55, -1.22, 0.57 },
-		{ -0.32, 0.97, 1.55, -1.55, 0.68 },
+		{ -0.34, 0.61, 1.77, -0.53, 0.38 },
+		{ -0.24, 0.81, 2.13, -0.44, 0.37 },
+		{ -0.30, 0.94, 1.97, -0.36, 0.35 },
+		{ -0.39, 0.98, 1.91, -0.32, 0.36 },
+		{ -0.32, 1.04, 1.90, -0.34, 0.35 },
 	},
 	LeftOff = {
-		{ -1.46, -0.35, -1.05, -1.49, 0.20 },
-		{ -1.06, -0.36, -1.20, -1.44, 0.23 },
-		{ -1.53, 0.16, -1.30, -0.24, 1.42 },
-		{ -0.43, 0.60, -2.07, -0.22, 1.37 },
-		{ -0.43, 0.54, -1.14, 0.24, 1.75 },
+		{ -1.60, -0.28, -0.90, -1.49, 0.35 },
+		{ -1.59, -0.20, -0.90, -1.52, 0.34 },
+		{ -1.40, 0.18, -0.92, -1.17, 0.36 },
+		{ -1.41, 0.61, -1.10, -0.74, 0.47 },
+		{ -1.38, 0.41, -0.93, -0.95, 0.37 },
 	},
 	RightOff = {
-		{ 1.13, 0.21, 2.31, -1.53, 0.16 },
-		{ 1.27, 0.21, 2.30, -1.54, 0.16 },
-		{ 0.96, 0.60, 2.36, -1.05, 0.46 },
-		{ -0.50, 1.33, 1.52, -0.40, 1.35 },
-		{ -0.47, 1.14, 1.52, -0.69, 1.06 },
+		{ 0.90, -0.19, 1.39, -1.26, 0.51 },
+		{ 0.51, 0.42, 1.32, -1.24, 0.74 },
+		{ 0.51, 0.59, 1.19, -1.04, 0.81 },
+		{ 0.34, 0.84, 0.93, -0.73, 0.87 },
+		{ 0.31, 0.92, 1.15, -1.03, 0.76 },
 	},
 	HighOff = {
-		{ 0.65, 1.35, -1.75, 0.56, 0.40 },
-		{ 0.65, 1.24, -1.41, 0.52, 0.52 },
-		{ 0.63, 1.18, -1.14, 0.67, 0.59 },
-		{ 0.63, 1.18, -1.14, 0.67, 0.59 },
-		{ 0.63, 1.18, -1.14, 0.67, 0.59 },
+		{ 0.46, 0.81, -1.48, 0.39, 0.46 },
+		{ 0.40, 0.69, -1.39, 0.23, 0.46 },
+		{ 0.36, 0.82, -1.26, 0.20, 0.44 },
+		{ 0.31, 0.87, -1.17, 0.23, 0.46 },
+		{ 0.34, 1.03, -1.34, 0.02, 0.47 },
 	},
 }
 local HAMMER_LINES = {
@@ -315,12 +324,21 @@ for _, more in { MORE_BLOCKS, MonsterWeapons.blocks } do
 		KIT_BLOCKS[name] = line
 	end
 end
+-- A shield stands where it stands, whatever comes: over the head against blows from above, else in front. Whoever asks for a
+-- line of a blade gets the same.
+local SHIELD_BLOCKS: { [string]: string } = { Left = "Front", Right = "Front", Diagonal = "Front", LeftOff = "Front", RightOff = "Front", DiagonalOff = "Front" }
+for name, line in KIT_BLOCKS do
+	SHIELD_BLOCKS[name] = if line == "High" then "High" else "Front"
+end
 
 -- Flesh goes at once; armour of 200 cracks under the first cut and gives way to the second at the same place.
 local BLADE = 130
 local SWORD_CUT: DamageProfile = { id = "SwordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2, impulse = 0.8, stagger = 0, shove = 0 }
 local GREAT_CUT: DamageProfile = { id = "GreatCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 5, impulse = 0.9, stagger = 0, shove = 4 }
 local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 100, minSpeed = 6, mass = 6, impulse = 1, stagger = 0.4, maxCells = 6, shove = 12, unblockable = true }
+-- The same foot when there is nothing else left to fight with: the whole weight goes behind it. About nine clean ones finish a
+-- body, and whoever is hit by one goes down: against a blade that is the only moment somebody without arms gets.
+local DRIVE: DamageProfile = { id = "Drive", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 1, stagger = 0.6, maxCells = 18, shove = 18, unblockable = true, fells = true }
 
 local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
 local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
@@ -437,8 +455,11 @@ Weapons.all = {
 	Kick = {
 		id = "Kick", version = 1, hands = 0, limbs = { "RightLeg", "LeftLeg" }, bend = -0.15,
 		boxes = { { size = Vector3.new(0.7, 0.7, 0.55), offset = CFrame.new(0, 0, -0.05) } },
-		moves = { Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT) },
-		openers = { "Kick" },
+		moves = {
+			Kick = move("Kick", 0.3, 0.12, 0.4, 0.2, 0.3, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), BOOT),
+			Drive = move("Drive", 0.42, 0.12, 0.42, 0.2, 0.42, {}, arc(math.pi / 2, -35, 25, 0, -35, 35, 14), DRIVE),
+		},
+		openers = { "Kick" }, armless = "Drive",
 		clashRecoil = 0.4,
 	},
 	-- Balanced: medium speed, the best all-round guard.
@@ -501,7 +522,7 @@ Weapons.all = {
 } :: { [string]: Weapon }
 
 -- The leg alone reaches less than the distance at which bodies are kept apart plus a step: the kick steps into it.
-Weapons.all.Kick.moves.Kick.lunge = 0.9
+Weapons.all.Kick.moves.Kick.lunge, Weapons.all.Kick.moves.Drive.lunge = 0.9, 1.2
 
 -- The opponents' weapons. Numbers are a start and not yet balanced.
 local ARMS = { "RightArm", "LeftArm" }
@@ -565,15 +586,37 @@ Weapons.all.Spear = {
 for _, m in Weapons.all.Spear.moves do
 	m.boxes = SPEAR_HEAD
 end
--- The arm behind a shield pushes with it. The box is a stand-in until the shield is modelled.
+-- A wall on the left arm. In its guard it covers the front and the side it is on; it leaves open the side of the spear, the back,
+-- what comes over its rim, and it does not hold heavy blows (CombatState.holds): those go into the iron and push it aside.
 Weapons.all.Shield = {
 	id = "Shield", version = 1, hands = 0, limbs = { "LeftArm" }, bend = 0.6, needs = "Shield",
-	-- A stand-in until there is a clip that turns the outer side of the arm to the front. The Sentinel's shield is then
-	-- { size = Vector3.new(1.8, 2.4, 0.6), offset = CFrame.new(0, 0.7, -0.6) }.
-	boxes = { { size = Vector3.new(1.8, 1.8, 0.4), offset = CFrame.new(0, 0, -0.2) } },
+	-- the Sentinel's own shield and a little more, so that a blade is stopped before it touches the voxels
+	boxes = { { size = Vector3.new(2, 2.6, 0.8), offset = CFrame.new(0, 0.7, -0.6) } },
 	strapped = CFrame.fromMatrix(Vector3.zero, -Vector3.zAxis, Vector3.yAxis, Vector3.xAxis), -- -Z: the outer side of the arm, +Y: the elbow
 	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
 	openers = { "Bash" },
+	guard = {
+		raise = 0.2, lower = 0.2, parryWindow = 0.12, parryStagger = 0.6,
+		lines = {
+			-- Fitted to the body of the clip Shield_Guard and to the ways of all light blows (tools/guardfit/shield.luau): met before
+			-- the body by those from the front and the shield's side, after it by those from the side of the spear.
+			Front = {
+				{ -0.48, -1.03, 0.64, -0.11, 1.97 },
+				{ -0.47, -1.03, 0.64, -0.13, 1.96 },
+				{ -0.37, -0.95, 0.58, -0.07, 2.05 },
+				{ -0.55, -0.80, 0.52, -0.12, 2.12 },
+				{ -0.53, -0.40, 0.48, -0.10, 2.03 },
+			},
+			High = {
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+				{ -0.37, 0.04, 0.65, 0.48, 1.86 },
+			},
+		},
+		blocks = SHIELD_BLOCKS, default = "Front", open = "Right",
+	},
 	clashRecoil = 0.45, clashWeight = 1.6, heft = 0.7,
 }
 Weapons.all.Shield.moves.Bash.limb = "LeftArm"
@@ -678,6 +721,14 @@ function Weapons.natural(own: { string }?, plates: { [string]: boolean }): { str
 	return list
 end
 
+-- How a limb holds what this action is done with, if that is fixed to its lower bone; nil: in its hand, as the pose has it.
+function Weapons.strap(action: any, limb: string): CFrame? -- action: Pose.Action?
+	if action and (action.kind == "Guard" or action.kind == "Attack") and action.limb == limb then
+		return Weapons.all[action.weapon].strapped
+	end
+	return nil
+end
+
 function Weapons.get(id: string): Weapon
 	return assert(Weapons.all[id], `unknown weapon {id}`)
 end
@@ -701,6 +752,16 @@ function Weapons.guardAgainst(w: Weapon, move: string, attackerSide: number, def
 		line ..= "Off"
 	end
 	return line
+end
+
+-- Whether a guard leaves open the side a move comes from, given the hand of the attacker (side +1 right, -1 left).
+function Weapons.open(w: Weapon, move: string, attackerSide: number): boolean
+	local guard = w.guard
+	local line = KIT_BLOCKS[move]
+	if not guard or not guard.open or not line then
+		return false
+	end
+	return (if attackerSide < 0 then OPPOSITE[line] or line else line) == guard.open
 end
 
 -- { hand yaw, hand pitch, blade yaw, blade pitch, bend } of a line at an aim, for the hand on `side`.
@@ -787,6 +848,8 @@ function Weapons.validate(w: Weapon)
 		end
 		if m.rush then
 			assert(m.rush.distance > 0 and m.rush.lift >= 0 and m.rush.crash > 0 and m.boxes and not m.ultimate, `{name}: rush`)
+			local climb = m.rush.climb
+			assert(not climb or (climb.height > 0 and climb.gap > 0 and m.rush.lift == 0), `{name}: climb`)
 		end
 		local what = m.ultimate
 		if what then
@@ -816,6 +879,7 @@ function Weapons.validate(w: Weapon)
 	for _, id in (w.slots or {}) :: { [string]: string } do
 		assert(table.find(w.openers, id), `{w.id}: slot move {id} is not an opener`)
 	end
+	assert(not w.armless or (w.hands == 0 and w.moves[w.armless] and not table.find(w.openers, w.armless)), `{w.id}: armless`)
 	if w.ultimate then
 		assert(w.moves[w.ultimate] and w.moves[w.ultimate].ultimate, `{w.id}: ultimate {w.ultimate} is not one`)
 		positive(w.charge or 0, `{w.id}.charge`)

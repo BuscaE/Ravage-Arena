@@ -58,6 +58,7 @@ local services: { [string]: any } = {
 		PreferredInput = roblox.Enum.PreferredInput and roblox.Enum.PreferredInput.KeyboardAndMouse, GetPropertyChangedSignal = signal,
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
+	StarterGui = { SetCoreGuiEnabled = function() end },
 	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
@@ -69,7 +70,7 @@ local services: { [string]: any } = {
 	},
 	Players = { GetPlayers = function() return {} end },
 	StudioTestService = { GetTestArgs = function() return nil end },
-	HttpService = {}, AssetService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = {},
+	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = {},
 }
 for _, name in SERVICES do
 	services[name] = node(name, nil)
@@ -242,7 +243,9 @@ local function look(folder)
 	end
 end
 roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for i, part in parts do part.CFrame = frames[i] end end)
-roblox.implementMethod("Workspace", "GetServerTimeNow", function() return clock end)
+-- As large as the real one (seconds since 1970): what says "long ago" with a 0 must be long ago here too.
+-- Never a whole number: Lune keeps those with 32 bits in an attribute (1700000034 is read as 1700000000), the engine with 64.
+roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 1.7e9 + 1 / 7 + clock end)
 
 -- What the client's own modules touch (tests with t.here).
 roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)
@@ -288,9 +291,16 @@ function Random_:NextInteger(a, b) return math.min(b, a + math.floor(self:next()
 
 local debug_ = setmetatable({ profilebegin = function() end, profileend = function() end }, { __index = debug })
 local virtual = false -- while the server script runs (t.here.serve): os.clock is the simulation's too
-local os_ = setmetatable({ clock = function() return if virtual then clock else os.clock() end }, { __index = os })
+local spawned = setmetatable({}, { __mode = "k" }) :: any -- threads of the server script -> seconds of work they have done
+local WORK = 0.001 -- what a spawned thread has done between two looks at the clock, so that work with a budget is spread over frames as in the engine
+local os_ = setmetatable({ clock = function()
+	if not virtual then return os.clock() end
+	local co = coroutine.running()
+	if spawned[co] then spawned[co] += WORK end
+	return clock + (spawned[co] or 0)
+end }, { __index = os })
 -- While the server script runs, a thread that waits does so in the simulation's time, and G.step wakes it.
-local sleepers: { { at: number, thread: thread } }, spawned = {}, setmetatable({}, { __mode = "k" }) :: any
+local sleepers: { { at: number, thread: thread } } = {}
 local function resume(co: thread, ...)
 	local ok, why = coroutine.resume(co, ...)
 	if not ok then error(debug.traceback(co, tostring(why)), 0) end
@@ -305,7 +315,7 @@ local task_ = {
 	spawn = function(fn, ...)
 		if not virtual or type(fn) ~= "function" then return taskLib.spawn(fn, ...) end
 		local co = coroutine.create(fn)
-		spawned[co] = true
+		spawned[co] = 0
 		resume(co, ...)
 		return co
 	end,
@@ -439,14 +449,14 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	function G.now() return clock end
 	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once, and what it
 	-- sends is heard at once, unless `C.character` and `line` say otherwise (UnitTest/Game). Returns
-	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), changed(), gui, camera, world }.
+	-- { receive(remote, payload), frame(dt, wish), press(action), release(action), device(kind), changed(), gui, camera, world }.
 	function G.client(player, line: ((remote: string, payload: any) -> ())?)
 		local gui, presses, releases, received = roblox.Instance.new("Folder"), {}, {}, {}
 		local C: any = { gui = gui, camera = workspaceInstance.CurrentCamera }
 		services.Players.LocalPlayer = setmetatable({ WaitForChild = function() return gui end }, { __index = function(_, key)
 			return if key == "Character" and line then C.character else player[key]
 		end })
-		for _, name in { "ChildAdded", "DescendantAdded" } do property("Instance", name, signal) end
+		for _, name in { "ChildAdded", "ChildRemoved", "DescendantAdded", "AncestryChanged" } do property("Instance", name, signal) end
 		local changed = wire()
 		property("Instance", "AttributeChanged", function() return changed end)
 		method("Instance", "WaitForChild", function(i, name) return i:FindFirstChild(name) end)
@@ -459,6 +469,8 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 			end)
 			property(class, "OnClientEvent", function(remote) received[remote.Name] = received[remote.Name] or wire(); return received[remote.Name] end)
 		end
+		local device = wire()
+		services.UserInputService.GetPropertyChangedSignal = function() return device end
 		local walk, pace = roblox.Vector3.zero, 0
 		method("Humanoid", "Move", function(_, way) walk = way end)
 		run.UnbindFromRenderStep = function(_, name) steps[name] = nil end
@@ -478,12 +490,14 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		function C.receive(remote, payload) received[remote].fire(payload) end
 		function C.press(name) presses[name].fire() end
 		function C.release(name) releases[name].fire() end
+		function C.device(kind) services.UserInputService.PreferredInput = kind; device.fire() end
 		-- one frame as the engine runs it: input, camera, the own view, physics
 		function C.frame(dt, wish)
 			local model = if line then C.character else player.Character
 			local root, humanoid = model and model:FindFirstChild("HumanoidRootPart"), model and model:FindFirstChildOfClass("Humanoid")
 			if root then root.Position, humanoid.MoveDirection = root.CFrame.Position, wish or roblox.Vector3.zero end
 			for _, name in { "Mover", "CombatViewLevel", "CombatView" } do steps[name](dt) end
+			if root then root.Position = root.CFrame.Position end -- one and the same in the engine
 			steps.PreSimulation(dt)
 			if not root then return end
 			if humanoid.EvaluateStateMachine then

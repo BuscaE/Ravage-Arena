@@ -12,17 +12,17 @@
 
 local Protocol = {}
 
-Protocol.VERSION = 6
+Protocol.VERSION = 8
 Protocol.FOLDER = "CombatNet"
 -- How the game stands is written in attributes of the folder (SessionModel), and Gate1 to Gate4: where the gates are that are called.
 Protocol.PIECES = { "Combat", "Structures" } -- where in workspace severed parts, corpses and dropped weapons lie
-Protocol.PIECE = table.freeze({ stamp = "Stamp", of = "Of", by = "By", parts = "Parts" }) -- attributes of each, see Replicator.mark
+Protocol.PIECE = table.freeze({ stamp = "Stamp", of = "Of", by = "By", parts = "Parts", skin = "Skin" }) -- attributes of each, see Replicator.mark
 -- Move names by wire index. Fixed, so it does not depend on which weapon is held; append only.
 Protocol.MOVES = table.freeze({
 	"Slash", "Backslash", "Chop", "Kick", "Kesa", "Rise", "Crosscut", "Swing", "Smash",
 	"AirSlash", "FlashDash", "Titan", -- ultimates
 	"Cut", "Cleave", "Stab", "LeftCut", "RightCut", "Cross", "Dart", "Thrust", "Sweep", "Bash", "Execute", "Reap",
-	"Maul", "Slam", "Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike", "Throw",
+	"Maul", "Slam", "Seize", "Ram", "Claw", "Bite", "Pounce", "Drop", "Crush", "Stomp", "Strike", "Throw", "Drive",
 })
 -- What a blow did, in the order of the wire; append only. See the plan, "Impact events".
 Protocol.IMPACTS = table.freeze({
@@ -58,6 +58,10 @@ local WORDS = {
 	"Players", "Opponents",
 	-- somebody in a hand
 	"Throw", "Thrown", "Dropped", "held",
+	-- the kick of a body without arms
+	"Drive",
+	-- no ground under it, and the ground again
+	"Falling", "Landing",
 }
 Protocol.WORDS = table.freeze(WORDS)
 Protocol.MAX_LOADOUT = 4
@@ -97,6 +101,7 @@ export type Spawn = {
 	weapon: string?, hand: string?, motion: Motion,
 	time: number, startTime: number, action: Action?, grown: Growth?,
 	side: string?, safe: boolean, elite: boolean, held: Held?,
+	skin: string?, look: string?, -- what it wears (Kit.get), and how the weapon in its hand looks (WeaponModel.build)
 }
 -- stamp: when it happened, see Protocol.stamp. by: the fighter whose blow it follows from. A client shows such a change when
 -- that blow arrives on its screen.
@@ -110,11 +115,14 @@ export type Body = {
 export type ActionChange = { type: "action", id: number, time: number, startTime: number, action: Action? }
 -- alive: the fighter is still a posed body; false once it has been left to physics.
 export type StatusChange = { type: "status", id: number, stamp: number, by: number?, alive: boolean, missing: { string }, pieces: number? }
-export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string? }
+export type Equipped = { type: "equipped", id: number, stamp: number, by: number?, weapon: string?, hand: string?, look: string? }
 -- Whom blows go past (CombatState.spares), and whether it is one of the better ones of its kind. Told the moment it changes.
 export type Stance = { type: "stance", id: number, side: string?, safe: boolean, elite: boolean }
--- held: nil: it is free again. by: who has it, or had it.
-export type Grasp = { type: "held", id: number, stamp: number, by: number, held: Held? }
+-- held: nil: it is free again, and `from` says where: how it stood in the air `t` seconds into the fall that comes with it (the
+-- action sent just before). In a hand a body turns half round in a tenth of a second, so nobody can tell that from what they saw last.
+export type Freed = { pos: Vector3, yaw: number, air: number, t: number }
+-- by: who has it, or had it.
+export type Grasp = { type: "held", id: number, stamp: number, by: number, held: Held?, from: Freed? }
 export type Removed = { type: "removed", id: number }
 export type Shove = { type: "shove", stamp: number, velocity: Vector3 }
 -- What a blow did. by, on: fighters. swing: low byte of the id of the attacker's action,
@@ -569,10 +577,14 @@ function Protocol.encode(message: Message): buffer
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports); writeNames(w, m.missing); u8(w, if m.alive then 1 else 0)
 		word(w, m.weapon); word(w, m.hand); writeMotion(w, m.motion)
 		f64(w, m.time); f64(w, m.startTime); writeOptionalAction(w, m.action); writeGrowth(w, m.grown); writeStance(w, m); writeHeld(w, m.held)
+		word(w, m.skin); word(w, m.look)
 	elseif m.type == "stance" then
 		u16(w, m.id); writeStance(w, m)
 	elseif m.type == "held" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by); writeHeld(w, m.held)
+		if not m.held then
+			vec(w, m.from.pos); f32(w, m.from.yaw); f32(w, m.from.air); f32(w, m.from.t)
+		end
 	elseif m.type == "body" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u16(w, m.rev % 65536)
 		blob(w, m.occupancy); blob(w, m.cracks); writeSupports(w, m.supports)
@@ -597,7 +609,7 @@ function Protocol.encode(message: Message): buffer
 	elseif m.type == "status" then
 		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); u8(w, if m.alive then 1 else 0); writeNames(w, m.missing); u8(w, math.min(m.pieces or 0, 255))
 	elseif m.type == "equipped" then
-		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); word(w, m.weapon); word(w, m.hand)
+		u16(w, m.id); u16(w, m.stamp); u16(w, m.by or 0); word(w, m.weapon); word(w, m.hand); word(w, m.look)
 	elseif m.type == "removed" then
 		u16(w, m.id)
 	elseif m.type == "shove" then
@@ -657,10 +669,13 @@ function readers.spawn(r)
 	local action = readOptionalAction(r)
 	local grown = readGrowth(r)
 	local side, safe, elite = readStance(r)
+	local held = readHeld(r)
+	local skin = rword(r)
 	return {
 		type = "spawn", id = id, rev = rev, kit = kit, resolution = resolution, occupancy = occupancy, cracks = cracks,
 		supports = supports, missing = missing, alive = alive, weapon = weapon, hand = hand, motion = motion,
-		time = time, startTime = startTime, action = action, grown = grown, side = side, safe = safe, elite = elite, held = readHeld(r),
+		time = time, startTime = startTime, action = action, grown = grown, side = side, safe = safe, elite = elite, held = held,
+		skin = skin, look = rword(r),
 	}
 end
 -- The id of a fighter, 0 for none.
@@ -706,8 +721,8 @@ function readers.status(r)
 end
 function readers.equipped(r)
 	local id, stamp, by = ru16(r), ru16(r), rfighter(r)
-	local weapon = rword(r)
-	return { type = "equipped", id = id, stamp = stamp, by = by, weapon = weapon, hand = rword(r) }
+	local weapon, hand = rword(r), rword(r)
+	return { type = "equipped", id = id, stamp = stamp, by = by, weapon = weapon, hand = hand, look = rword(r) }
 end
 function readers.stance(r)
 	local id = ru16(r)
@@ -716,7 +731,13 @@ function readers.stance(r)
 end
 function readers.held(r)
 	local id, stamp, by = ru16(r), ru16(r), ru16(r)
-	return { type = "held", id = id, stamp = stamp, by = by, held = readHeld(r) }
+	local held = readHeld(r)
+	if held then
+		return { type = "held", id = id, stamp = stamp, by = by, held = held }
+	end
+	local pos = rvec(r)
+	local yaw, air = rf32(r), rf32(r)
+	return { type = "held", id = id, stamp = stamp, by = by, from = { pos = pos, yaw = yaw, air = air, t = rf32(r) } }
 end
 function readers.removed(r)
 	return { type = "removed", id = ru16(r) }

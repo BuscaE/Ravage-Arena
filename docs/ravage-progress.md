@@ -2,6 +2,88 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## The first skins are worn, the shop has its books (2026-12-27, accepted: `eaded4b`; merged since: `cbc2046`)
+| what | where | result |
+|---|---|---|
+| whole suite on `eaded4b` (Sentinel's shield, Stalker on walls, window in big bodies) | local | 1001 of 1003; red: guard pose (I_Weapons), S_Minds "the same Raider" (ai). **Accepted, `ravage-arena` stands here** |
+| every mode with two real clients on `81431ff` (great opponent every fifth wave, "ready", shorter gate) | Studio | 60 of 60 checks |
+| duel of two without arms, with the new kick `Drive` | Studio, two clients | won after 11 s and 11 kicks (before: 50 s, 85). Bots: 19 s on average, 16 duels |
+| duel in IronVanguard and Daybreak | Studio, two clients | the same ornaments on both screens and as the server's grid says: 56 whole, 55 with an arm off, 23 on the corpse |
+| ornaments on severed limbs and corpses, every rendered frame | Studio, solo | 0.0000 studs of slip, no frame without them when the engine takes a piece over |
+| 18 ornaments struck off | Studio, solo | on the floor, at rest and anchored after about 1 s, gone after 8 s, none through the floor |
+| eight dressed bodies against eight plain ones | Studio, once each, busy computer | 1559 and 1593 parts, 35 and 34 draw calls, 17.9 and 17.7 ms of render time |
+| change of arena after wave 5 | Studio, solo | Move 2.3 s, then the breath; a Stalker closed wave 5 |
+| menu, two waves and READY on an iPhone 7 (667 x 375) | Studio's device simulator | everything fits; READY and the announcement cover the player: with systems |
+| Stalker goes up a pillar and leaps | Studio, solo | right; one of four leaps was lost on a barricade that gave way too late (repaired `3ab94dd`, seen again with a frame of 0.4 s) |
+| Colossus behind the player | Studio, solo | the player is seen, the arena before him is not: with systems |
+| accounts, till, catalogue against a stand-in store that fails, is late, answers twice | local | 5/5, 7/7, 19/19; never run against a real store or a real purchase |
+
+Decided: the whole haft of the Hammer blocks, also between the fists; turning is limited softly while a blade cuts (being built); whoever is thrown down by an armless kick keeps the weapon for now. All prices in Robux are proposals (`Catalogue.DECIDED = false`), no product exists.
+
+Open: whole suite on `cbc2046` (running), falling over edges (`ra/hazards`), guards clear of the body (`ra/animation`), milder first meetings with monsters and S_Minds (`ra/ai`), READY on phones, the Colossus before the lens and the turning limit (`ra/systems`), "ready" counting from the last blow (`ra/modes`), four more Basic characters (`ra/skins`), rewards and the asks of the shop (`ra/shop`). Frame times on a quiet computer are still unknown.
+
+## Arenas finished, monsters with minds, the shop planned (2026-12-27, accepted: `b591ea3`; merged since: `97a55a9`)
+| what | where | result |
+|---|---|---|
+| whole suite on `b591ea3` (menu, four finished arenas) | local | 970 of 971; red: guard pose (I_Weapons). **Accepted, `ravage-arena` stands here** |
+| whole suite on `71ef976` (Stalker, Colossus, new difficulty) | local | 982 of 986; red: guard pose; Q_Encounter "a real wave" and S_Minds "the same Raider" (both with ai); the cost of ten spike fields was the busy computer (alone 18 ms, limit 40) |
+| every mode with two real clients on `a512460` | Studio | all checks passed; nobody moves or stands too near before a fight |
+| duel of two without arms (new part `bare` of the match session) | Studio, two clients | won after 50 s and 85 kicks: too slow, combat works on it |
+| Endless, five waves, gate falls, next arena | Studio, solo | Colosseum to Nexus; the new arena stood after 0.4 s, the gate stayed down 4.8 s (shorter on `ra/modes`) |
+| menu during a fight | Studio, solo | opens, does not strike; a click beside the panel does nothing |
+| Stalker against somebody who stands still, Easy | Studio, solo | bites, leaps from 11 studs, dead after 17 s |
+| Colossus, the same | Studio, solo | one Sweep after 2.2 s of warning takes 1024 of 1493 voxels: too much, ai and destruction work on it |
+| doors of Nexus, Underground, Wasteland half open | Studio | right, nothing comes through the walls |
+
+Found by looking: fires never flickered in the real game (math.noise with the server time, repaired). Pump Hall was never too dark, my pictures were: hold the real camera in place for 2 s before a picture.
+
+Decided: a great opponent closes every arena from wave 5 on in all difficulties (`ra/ai` b55c002, being measured). The shop: `docs/ravage-shop-plan.md`; being built are the code for skins, IronVanguard and Daybreak, then a look in Studio before anything is made in number.
+
+Open: Sentinel's shield guard (`ra/animation`), falling over edges (`ra/hazards`), "ready" between waves (`ra/modes`, one test failed once in 17 runs), a strong kick for whoever has no arms (`ra/combat`), the Stalker on walls (`ra/destruction`), a great monster hides the player from the camera (`ra/systems`), phone and pad in Studio, frame times on a quiet computer.
+
+## The menu, and every mode played by two real clients without a fault (2026-12-26, `5600b26` and destruction `0c13573`)
+| what | where | result |
+|---|---|---|
+| menu: three modes, difficulty, alone or together, lobby with the vote for an arena, leaving, a run, results, once more | Studio, solo play, by mouse | right, no errors; phone and pad not looked at in Studio |
+| shared run, duel, going again, leaving a match, Free For All, leaving the server | Studio, two clients | 61 of 61 checks |
+| the same over 100 ms each way with jitter and loss | Studio, two clients, before the menu | 49 of 51: the camera at the start of a duel (repaired since), and the bots walked off the Nexus (they look where they step now) |
+| server frames while fighting, two players, busy computer | Studio | p50 17, p95 23, p99 108, longest 402 ms; the long ones are not explained yet |
+| Ravager's Ram on a real player | Studio, solo play | warning 1 s, knocked down, an arm lost, up again after about 1.4 s |
+| first opponent on Easy against somebody who does not move | Studio, solo play | 45 s and more, one arm lost |
+| blows at one place until the Ravager's arm goes | local | Hammer 2 to 4, Longsword 3 to 5, Katana 3 to 8 and more |
+
+Not good yet:
+- A great monster close by hides the player from the camera.
+- The new difficulty (`ra/ai`) is not merged: what is in the game is too hard. Stalker and Colossus are in no wave.
+- Falling over an edge is being built.
+- Studio's recorder yields no pictures on this busy computer; moves were looked at in stills (ProbeClient "freeze").
+
+## Two real players in every mode, all four arenas in play (2026-12-26, `2103825`)
+New tool: `tools/multiplayer.py match [slow] [run,duel,left,free,gone]` (`UnitTest/MatchSession`): one server and two real clients open,
+join and play matches over the session's remote, as a menu would; a bot moves and strikes for each.
+
+| what | where | result |
+|---|---|---|
+| shared Endless run: one falls, is back whole with the next wave; both fall, the run is over | Studio, two clients | right |
+| teammates strike at each other before the wave | Studio, two clients | 11 and 13 blows within reach, 0 cells lost |
+| Duel, best of three; again; one leaves in the middle | Studio, two clients | right; round 1 begins with the two NOT facing each other (the camera keeps its old direction) |
+| Duel before places were held until Fight | Studio, two clients | rounds decided 0.5 to 0.9 s after Fight; since `bba7136` 2 to 3 s, by two bots that only strike |
+| Free For All: falls, returns after 4 s | Studio, two clients | right; back 11 to 15 studs from the other at first, 64 to 71 since `bba7136` |
+| a client leaves the server during a match | Studio, two clients | the other wins, the server goes on |
+| bodies on both screens against the server, at rest | Studio, two clients | all the same; capsule and body never apart |
+| a Ravager's Seize and throw on a real player | Studio, solo play | lifted and thrown 17 studs, no voxel lost; the capsule flew another way (32 studs off for a second). Repaired in `01b7a63`, not seen again yet |
+| layouts TheGrid, PumpHall, FallenTower, TheSlagworks, 200 seeds each | local | right, none the plain one (they were red at `e44a4bc`) |
+| spikes, 60 men at random places | local | 1 dead, 37 lose a leg; with one leg already gone 33 of 60 dead |
+| all tests at `e44a4bc` | local | 868 of 884; 10 pieces that go below the ground on purpose, the 4 layouts above, the guard test, one gate test |
+| types | local | 0 findings |
+
+Not good yet:
+- Whoever goes over an edge of the Nexus falls like a statue and dies; opponents never go over one. Falling is being built.
+- Too hard: simulated average players fall in wave 2 or 3 at every difficulty.
+- Nexus, Wasteland and Underground are rough versions; the traps there have not been looked at in Studio.
+- Records are not saved in Studio (the place does not let it at its data stores), and saving has never been tried on a real server.
+- Frame times on a quiet machine: still not measured.
+
 ## Endless as one shared run, arenas from data, traps (2026-12-26, `6ae85ec`)
 Plan: `ravage-modes-plan.md`.
 | what | where | result |
@@ -142,5 +224,5 @@ Known before the work started:
 | 3 ultimates | in work |
 | 4 humanoids, personalities, adaptation | in work (all models built, gaps in the armour; personalities) |
 | 5 monsters | in work (anatomies, model of the Ravager) |
-| 6 arena, encounters, balance, multiplayer, performance | not started |
+| 6 arena, encounters, balance, multiplayer, performance | in work (13 layouts, traps, three modes, two real clients; balance and performance open) |
 | 7 improvement loop | not started |

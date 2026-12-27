@@ -21,7 +21,7 @@ Venue.__index = Venue
 export type Venue = typeof(setmetatable({} :: Fields, Venue))
 
 -- All there are. A new arena is one line here.
-Venue.ARENAS = { require(Lab.Arenas.Colosseum) } :: { Schema.Definition }
+Venue.ARENAS = { require(Lab.Arenas.Colosseum), require(Lab.Arenas.Underground), require(Lab.Arenas.Nexus), require(Lab.Arenas.Wasteland) } :: { Schema.Definition }
 
 local MAN = 1 -- Kit.radius of a player
 local RISK = { 0.3, 0.9 } -- how dangerous the ground is where players fight each other

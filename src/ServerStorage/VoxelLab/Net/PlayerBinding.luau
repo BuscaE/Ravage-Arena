@@ -30,6 +30,7 @@ PlayerBinding.UNSEEN = 20 -- seconds after which it is fair game although its cl
 local PING_SAMPLES = 9
 local FALLEN = 10 -- studs under a start place at which somebody has fallen out of the world
 
+export type Outfit = { skin: string?, looks: { [string]: string }? } -- see Kit.get; by weapon, see WeaponModel.build
 export type Options = {
 	arena: any,
 	replicator: Replicator.Replicator,
@@ -40,16 +41,18 @@ export type Options = {
 	holds: ((at: Vector3) -> boolean)?, -- whether a player may be there; nil: everywhere
 	returns: ((fallen: number, player: Player) -> boolean)?, -- whether somebody who fell so many seconds ago stands up again; nil: after RESPAWN
 	body: ((player: Player) -> boolean)?, -- whether this player has a body now, asked in every step; nil: always
-	stance: ((player: Player) -> (string?, boolean))?, -- side and safe of the body (Arena.spares), in every step; nil: neither
+	-- Side and safe of the body (Arena.spares), and whether it has to stay where it is; asked in every step. nil: none of it.
+	stance: ((player: Player) -> (string?, boolean, boolean?))?,
 }
 type Bound = {
-	player: Player, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
+	player: Player, outfit: Outfit, fighter: any, model: Model?, humanoid: Humanoid?, guard: MovementGuard.MovementGuard?,
 	pings: { number }, rtt: number, fellAt: number?,
 	voxels: number, -- of the whole body
 	bornAt: number, awakeAt: number?, -- when it was put in, and from when on opponents may go for it
 	known: boolean, -- this player's client has shown a body before
 	connected: boolean, -- its game has loaded (Player.Presence)
 	follow: Follow.Follow?,
+	still: boolean, -- its feet stay where they are
 }
 type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
 export type PlayerBinding = typeof(setmetatable({} :: Fields, PlayerBinding))
@@ -165,7 +168,7 @@ local function lead(self: PlayerBinding, b: Bound, fighter: any, root: BasePart,
 			guard:grant(state.action.id, studs, seconds, now)
 		end
 		return follow:step(dt, {
-			root = root, now = now, speedCap = PlayerBinding.speedFor(status, state.action, state.actionT),
+			root = root, now = now, speedCap = if b.still then 0 else PlayerBinding.speedFor(status, state.action, state.actionT),
 			groundAt = options.groundAt, hop = status ~= nil and status.locomotion == "Hop", advance = fighter.machine.advance,
 		})
 	end
@@ -177,9 +180,15 @@ local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: Move
 	local options = self.options
 	local side: string?, safe: boolean? = nil, nil
 	if options.stance then
-		side, safe = options.stance(b.player)
+		local still: boolean? = nil
+		side, safe, still = options.stance(b.player)
+		b.still = still == true
 	end
-	local fighter = options.arena:spawn({ kitName = options.kit, frame = frame, weapon = weapon, loadout = options.loadout, side = side, safe = safe })
+	local looks: { [number]: string } = {}
+	for place, id in options.loadout do
+		looks[place] = (b.outfit.looks or {})[id]
+	end
+	local fighter = options.arena:spawn({ kitName = options.kit, skin = b.outfit.skin, frame = frame, weapon = weapon, loadout = options.loadout, looks = looks, side = side, safe = safe })
 	if meters then
 		fighter.vitals.meters = table.clone(meters)
 	end
@@ -246,6 +255,14 @@ end
 
 local function wanted(self: PlayerBinding, b: Bound): boolean
 	return b.connected and (not self.options.body or self.options.body(b.player))
+end
+
+-- What this player's bodies wear, from the next one on.
+function PlayerBinding.dress(self: PlayerBinding, player: Player, outfit: Outfit)
+	local b = self.bound[player]
+	if b then
+		b.outfit = outfit
+	end
 end
 
 -- A new, whole fighter now, at a new place.
@@ -325,7 +342,7 @@ function PlayerBinding.add(self: PlayerBinding, player: Player)
 	if self.bound[player] then
 		return
 	end
-	local b: Bound = { player = player, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false, connected = false, follow = nil }
+	local b: Bound = { player = player, outfit = {}, fighter = nil, model = nil, humanoid = nil, guard = nil, pings = {}, rtt = 0, fellAt = nil, voxels = 0, bornAt = 0, awakeAt = nil, known = false, connected = false, follow = nil, still = false }
 	self.bound[player] = b
 	local function connected()
 		b.connected = true
@@ -386,6 +403,12 @@ function PlayerBinding.standing(self: PlayerBinding, player: Player): boolean
 	return b ~= nil and b.fighter ~= nil and b.fighter.status.alive
 end
 
+-- Whether this one may not leave its place now.
+function PlayerBinding.still(self: PlayerBinding, player: Player): boolean
+	local b = self.bound[player]
+	return b ~= nil and b.still
+end
+
 -- Share of the body that is left, 0 for none.
 function PlayerBinding.whole(self: PlayerBinding, player: Player): number
 	local b = self.bound[player]
@@ -422,7 +445,8 @@ function PlayerBinding.step(self: PlayerBinding, now: number)
 			continue
 		end
 		if stance then
-			b.fighter.side, b.fighter.safe = stance(player)
+			local side, safe, still = stance(player)
+			b.fighter.side, b.fighter.safe, b.still = side, safe, still == true
 		end
 		if not b.fellAt then
 			table.insert(b.pings, player:GetNetworkPing())

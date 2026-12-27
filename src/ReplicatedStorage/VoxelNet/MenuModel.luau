@@ -24,10 +24,12 @@ export type View = {
 }
 -- What a player has set for the next match, kept as long as they are here.
 export type Pick = { mode: string, difficulty: string, open: boolean, hazards: boolean, formats: { [string]: string } }
+-- Of a ground plan, in shares of a square. round: 0..0.5 of the shorter side. line: only its outline.
+export type Shape = { x: number, y: number, w: number, h: number, turn: number?, round: number?, line: boolean? }
 export type Figure = { title: string, value: string }
 export type Result = {
 	title: string, below: string, grave: boolean, record: string?, -- record: said in ember, when there is one
-	figures: { Figure }, columns: { string }, rows: { { name: string, cells: { string }, own: boolean, first: boolean } },
+	figures: { Figure }, columns: { string }, rows: { { name: string, note: string, cells: { string }, own: boolean, first: boolean } },
 	clock: number?, actions: { Action },
 }
 
@@ -154,6 +156,44 @@ function MenuModel.terms(match: SessionModel.Match): string
 	return if mode and mode.id == "Duel" and match.hazards then `{title}, with traps` else title
 end
 
+-- An arena by its title, and with its layout: "The Colosseum: The Old Ring". The server names an arena by its id.
+function MenuModel.titled(arena: string): string
+	local plan = MenuModel.PLANS[arena]
+	return if plan then plan.title else arena
+end
+-- The lines of its ground plan; arena: its id or its title.
+function MenuModel.plan(arena: string): { Shape }
+	for id, plan in MenuModel.PLANS do
+		if id == arena or plan.title == arena then
+			return plan.shapes
+		end
+	end
+	return {}
+end
+function MenuModel.placed(arena: string, layout: string): string
+	local title = MenuModel.titled(arena)
+	return if layout == "" then title elseif title == "" then layout else `{title}: {layout}`
+end
+
+-- What stands on the curtain while the arena changes; nil: it does not.
+function MenuModel.change(state: State): string?
+	local match, course = state.match, state.course
+	if not match then
+		return nil
+	elseif state.stage == "Loading" then
+		local mode = SessionModel.mode(match.mode)
+		return `{if mode then mode.title else match.mode}, {MenuModel.terms(match)}`
+	elseif state.stage == "Match" and course and course.phase == "Move" then
+		return `Wave {course.wave}`
+	end
+	return nil
+end
+
+-- When somebody comes in whose role is Next.
+function MenuModel.enters(state: State): string
+	return if state.match and state.match.mode == "Endless" then "You come in with the next wave" else "You come in at once"
+end
+
 function MenuModel.view(state: State, me: number, now: number, pick: Pick): View
 	local view: View = {
 		page = "None", title = "", below = "", clock = nil, cards = {}, picked = 1, rows = {}, seats = {}, places = {}, empty = 0, actions = {},
@@ -192,7 +232,7 @@ function MenuModel.view(state: State, me: number, now: number, pick: Pick): View
 		if own.role == "In" then
 			table.insert(view.actions, action(state, me, now, "leave", "Leave the fight", { kind = "leave" }, false))
 		elseif inside then
-			view.below = if own.role == "Next" then `{view.below}. You come in with the next wave.` else `{view.below}. You are in the next match.`
+			view.below = if own.role == "Next" then `{view.below}. {MenuModel.enters(state)}.` else `{view.below}. You are in the next match.`
 			table.insert(view.actions, action(state, me, now, "leave", "Rather not", { kind = "leave" }, false))
 		else
 			local place = SessionModel.place(state, me)
@@ -264,7 +304,7 @@ function MenuModel.strip(state: State, me: number): string?
 	elseif state.stage ~= "Match" or own.role == "In" then
 		return nil
 	elseif own.role == "Next" then
-		return "You come in with the next wave"
+		return MenuModel.enters(state)
 	elseif own.role == "Queue" then
 		return "You are in the next match"
 	end
@@ -301,7 +341,11 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 			table.insert(out.figures, { title = `Best, {MenuModel.terms(match)}`, value = tostring(mine.best) })
 			out.record = if mine.record then "Your farthest yet" else nil
 		end
-		out.columns = { "Felled", "Monsters", "Helped", "Falls" }
+		if mine and #r.lines == 1 then -- nobody to compare with: it stands large by itself
+			table.insert(out.figures, 3, { title = "Limbs", value = tostring(mine.limbs) })
+			table.insert(out.figures, 4, { title = "Parries", value = tostring(mine.parries) })
+		end
+		out.columns = { "Felled", "Limbs", "Parries", "Helped", "Falls" }
 	else
 		local winner = nil
 		for _, line in r.lines do
@@ -309,7 +353,7 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 		end
 		out.title = if r.winner == 0 then "Draw" elseif r.winner == me then "Victory" else `{winner or "Somebody"} wins`
 		out.grave = r.winner ~= 0 and r.winner ~= me and mine ~= nil
-		out.columns = if duel then { "Rounds", "Falls" } else { "Kills", "Falls" }
+		out.columns = if duel then { "Rounds", "Limbs", "Parries", "Falls" } else { "Kills", "Limbs", "Parries", "Falls" }
 		out.figures = { { title = "Time", value = MenuModel.time(r.seconds) } }
 	end
 	if #r.lines > 1 then
@@ -317,12 +361,12 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 			if i > MenuModel.SEATS then
 				break
 			end
-			local cells = if endless then { line.kills, line.monsters, line.helped, line.falls } elseif duel then { line.rounds, line.falls } else { line.kills, line.falls }
+			local cells = if endless then { line.kills, line.limbs, line.parries, line.helped, line.falls } else { if duel then line.rounds else line.kills, line.limbs, line.parries, line.falls }
 			local words = {}
 			for k, n in cells do
 				words[k] = tostring(n)
 			end
-			out.rows[i] = { name = line.name, cells = words, own = line.id == me, first = line.id == r.winner or (endless and i == 1) }
+			out.rows[i] = { name = line.name, note = if endless and line.wave < r.wave then `until wave {line.wave}` else "", cells = words, own = line.id == me, first = line.id == r.winner or (endless and i == 1) }
 		end
 	end
 	local own = SessionModel.person(state, me)
@@ -337,9 +381,7 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 	return out
 end
 
--- Ground plans, for a vote: what makes an arena what it is, seen from above, in shares of a square. round: 0..0.5 of the
--- shorter side. line: only its outline.
-export type Shape = { x: number, y: number, w: number, h: number, turn: number?, round: number?, line: boolean? }
+-- Arenas by their id: the title, and a ground plan for a vote and for the change to it, which shows what makes the arena what it is.
 local function ringOf(n: number, radius: number, size: number, from: number): { Shape }
 	local out: { Shape } = {}
 	for i = 0, n - 1 do
@@ -352,20 +394,20 @@ local COLOSSEUM = ringOf(4, 0.27, 0.09, 0.67)
 table.insert(COLOSSEUM, { x = 0.5, y = 0.5, w = 0.94, h = 0.94, round = 0.5, line = true })
 table.insert(COLOSSEUM, { x = 0.5, y = 0.5, w = 0.24, h = 0.24, round = 0.5, line = true })
 MenuModel.PLANS = {
-	Colosseum = COLOSSEUM,
-	Underground = {
+	Colosseum = { title = "The Colosseum", shapes = COLOSSEUM },
+	Underground = { title = "The Underground", shapes = {
 		{ x = 0.5, y = 0.5, w = 0.96, h = 0.58, line = true }, { x = 0.5, y = 0.27, w = 0.8, h = 0.05 }, { x = 0.5, y = 0.73, w = 0.8, h = 0.05 },
 		{ x = 0.3, y = 0.5, w = 0.12, h = 0.16 }, { x = 0.52, y = 0.44, w = 0.12, h = 0.1 }, { x = 0.72, y = 0.55, w = 0.16, h = 0.1 },
-	},
-	Nexus = {
+	} },
+	Nexus = { title = "The Nexus", shapes = {
 		{ x = 0.5, y = 0.5, w = 0.34, h = 0.34, line = true }, { x = 0.15, y = 0.5, w = 0.2, h = 0.2, line = true }, { x = 0.85, y = 0.5, w = 0.2, h = 0.2, line = true },
 		{ x = 0.5, y = 0.13, w = 0.2, h = 0.2, line = true }, { x = 0.5, y = 0.87, w = 0.2, h = 0.2, line = true },
 		{ x = 0.29, y = 0.5, w = 0.08, h = 0.05 }, { x = 0.71, y = 0.5, w = 0.08, h = 0.05 }, { x = 0.5, y = 0.28, w = 0.05, h = 0.1 }, { x = 0.5, y = 0.72, w = 0.05, h = 0.1 },
-	},
-	Wasteland = {
+	} },
+	Wasteland = { title = "The Wasteland", shapes = {
 		{ x = 0.5, y = 0.5, w = 0.72, h = 0.72, turn = 12, line = true }, { x = 0.36, y = 0.42, w = 0.3, h = 0.05, turn = 28 },
 		{ x = 0.68, y = 0.56, w = 0.22, h = 0.05, turn = 28 }, { x = 0.4, y = 0.7, w = 0.1, h = 0.1, turn = 40 }, { x = 0.66, y = 0.32, w = 0.08, h = 0.08, turn = 65 },
-	},
-} :: { [string]: { Shape } }
+	} },
+} :: { [string]: { title: string, shapes: { Shape } } }
 
 return MenuModel

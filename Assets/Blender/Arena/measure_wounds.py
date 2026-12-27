@@ -1,7 +1,7 @@
 """How well a cut stands out in the arena's light: every paint of every body, weapon and set piece against the colour of open
 flesh, in the sun, in the shade and beside a fire. A cut is Neon and keeps its colour; light only changes what is around it.
 
-  python measure_wounds.py [--all] [--least 20]          (plain Python, no Blender)
+  python measure_wounds.py [--arena Underground] [--all] [--least 20]          (plain Python, no Blender)
 
 Reads the paints from the kits, weapons and pieces and the light from ArenaLight.luau, so it measures what is in the game.
 The distance is CIEDE2000: under 10 two colours are taken for each other, from 20 on they are plainly different. The engine's
@@ -25,8 +25,18 @@ def read(*path):
     return open(os.path.join(*path), encoding="utf-8").read()
 
 
-def paints():
-    """{(r, g, b): [who, ...]} of everything that is no Neon, and the colour of a wound."""
+ROOFED = ("Underground", "Nexus")  # under a roof the engine lights the shade with Ambient, under the sky with OutdoorAmbient
+ARENAS = {  # name -> its light, its kit, what its ground looks like (ArenaLook)
+    "Colosseum": ("Afternoon", "colosseum", ("Paving", "Sand", "Stone")),
+    "Underground": ("Underground", "underground", ("Concrete",)),
+    "Nexus": ("Nexus", "nexus", ("Deck",)),
+    "Wasteland": ("Wasteland", "wasteland", ("Scorched", "Ash")),
+}
+
+
+def paints(kit, looks):
+    """{(r, g, b): [who, ...]} of everything in that arena that is no Neon, and the colour of a wound."""
+    own = set(re.findall(r'(?:Piece|_torn_wall|_service|_container)\("(\w+)"', read(HERE, "kits", kit + ".py")))
     out, wounds = {}, set()
 
     def add(rgb, who):
@@ -42,27 +52,32 @@ def paints():
                 add(rgb, name)
     for folder, mark in ((os.path.join(CORE, "WeaponModels"), "weapon "), (os.path.join(LAB, "ArenaPieces"), "arena ")):
         for path in sorted(glob.glob(os.path.join(folder, "*.luau"))):
+            if mark == "arena " and os.path.basename(path)[:-5] not in own:
+                continue
             for *rgb, material in re.findall(r'color = \{ (\d+), (\d+), (\d+) \}, material = "(\w+)"', read(path)):
                 if material != "Neon":
                     add(rgb, mark + os.path.basename(path)[:-5])
-    ground = re.search(r"local SAND, PAVING, SEAM = (.*)", read(LAB, "ArenaPlace.luau"))[1]
-    for name, rgb in zip(("sand", "paving", "seam"), re.findall(r"\((\d+), (\d+), (\d+)\)", ground)):
-        add(rgb, "arena " + name)
+    for name in looks:
+        add(re.search(rf"\b{name} = \{{ color = Color3\.fromRGB\((\d+), (\d+), (\d+)\)", read(LAB, "ArenaLook.luau")).groups(), "ground " + name)
     assert len(wounds) == 1, wounds
     return out, wounds.pop()
 
 
-def light():
-    text = read(LAB, "ArenaLight.luau")
+def light(name):
+    whole = read(LAB, "ArenaLight.luau")
+    block = re.search(rf"^\t{name} = \{{\n(.*?)^\t\}},", whole, re.M | re.S)
+    if not block:
+        return None
+    text = block[1]
 
     def number(name):
         return float(re.search(rf"\b{name} = ([\d.]+)", text)[1])
 
     def colour(name):
         return tuple(int(v) / 255 for v in re.search(rf"\b{name} = Color3\.fromRGB\((\d+), (\d+), (\d+)\)", text).groups())
-    glow = re.search(r"glow\.Color, glow\.Brightness, glow\.Range, glow\.Shadows = Color3\.fromRGB\((\d+), (\d+), (\d+)\), ([\d.]+), ([\d.]+)", text)
+    glow = re.search(r"glow\.Color, glow\.Brightness, glow\.Range, glow\.Shadows = Color3\.fromRGB\((\d+), (\d+), (\d+)\), ([\d.]+), ([\d.]+)", whole)
     return {
-        "sun": number("Brightness") / 2.4, "shift": colour("ColorShift_Top"), "shade": colour("OutdoorAmbient"),
+        "sun": number("Brightness") / 2.4, "shift": colour("ColorShift_Top"), "shade": colour("Ambient" if name in ROOFED else "OutdoorAmbient"),
         "contrast": float(re.search(r"Contrast = ([\d.]+)", text)[1]), "saturation": float(re.search(r"Saturation = (-?[\d.]+)", text)[1]),
         "fire": tuple(int(v) / 255 for v in glow.groups()[:3]), "bright": float(glow[4]), "range": float(glow[5]),
     }
@@ -128,9 +143,9 @@ PLACES = {  # share of the sun, share of the fire
 }
 
 
-def measure(l):
+def measure(l, kit, looks):
     """[(distance, place, paint, who)] with the worst face and the worse model of every paint in every place, closest first."""
-    table, wound = paints()
+    table, wound = paints(kit, looks)
     rows = []
     for rgb, who in table.items():
         for place, faces in PLACES.items():
@@ -141,14 +156,22 @@ def measure(l):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--arena", choices=ARENAS)
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--least", type=float, default=20)
     args = ap.parse_args()
-    rows = measure(light())
-    for distance, place, rgb, who in rows if args.all else rows[:16]:
-        print(f"{distance:5.1f}  {place:10s}  {str(rgb):16s} {', '.join(who)}")
-    under = [r for r in rows if r[0] < args.least]
-    print(f"closest {rows[0][0]:.1f}; {len(under)} of {len(rows)} under {args.least:g}")
+    for arena in [args.arena] if args.arena else ARENAS:
+        name, kit, looks = ARENAS[arena]
+        l = light(name)
+        if not l:
+            print(f"== {arena}: has no light of its own yet")
+            continue
+        rows = measure(l, kit, looks)
+        own = [r for r in rows if any(w.startswith(("arena", "ground")) for w in r[3])]
+        print(f"== {arena}: closest {rows[0][0]:.1f}; of all paints {sum(r[0] < args.least for r in rows)} of {len(rows)} under {args.least:g}; "
+              f"of the arena's own {sum(r[0] < args.least for r in own)} of {len(own)}")
+        for distance, place, rgb, who in rows if args.all else own[:8]:
+            print(f"{distance:5.1f}  {place:10s}  {str(rgb):16s} {', '.join(who)}")
 
 
 if __name__ == "__main__":

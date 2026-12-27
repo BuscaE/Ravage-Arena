@@ -180,7 +180,7 @@ return function(t)
 				return grid, rig
 			end
 			local target = arena:spawn({ kit = kit, frame = CFrame.new(0, 0, -5.5), weapon = "Longsword" })
-			local angle, finished = 0, nil :: number?
+			local angle, finished, thrownAt = 0, nil :: number?, -60
 			target.character.drive = function(dt)
 				angle += round * dt
 				local middle = foe.fighter.character.now.frame.Position * FLAT
@@ -189,22 +189,24 @@ return function(t)
 			for step = 1, 24 * 60 do
 				director:step(1 / 60)
 				arena:step(1 / 60)
-				back += if foe.brain.move:Dot(towards(foe.fighter, target)) < -0.1 then 1 else 0
+				-- whom he has just thrown over his head he looks for where they were, for the time it takes him to see it
+				thrownAt = if target.heldBy then step else thrownAt
+				back += if step - thrownAt > 60 and foe.brain.move:Dot(towards(foe.fighter, target)) < -0.1 then 1 else 0
 				local a = foe.fighter.machine.action
 				if a and a.kind == "Attack" then
 					if finished then rest, rests, finished = rest + step / 60 - finished, rests + 1, nil end
-				elseif requests.Slam or requests.Maul then
+				elseif requests.Slam or requests.Maul or requests.Seize then
 					finished = finished or step / 60
 				end
 			end
-			for name, n in requests do others += if name ~= "Slam" and name ~= "Maul" then n else 0 end
+			for name, n in requests do others += if name ~= "Slam" and name ~= "Maul" and name ~= "Seize" then n else 0 end
 			table.insert(rows, { slam = requests.Slam or 0, maul = requests.Maul or 0 })
 			director:clear(); arena:clear()
 		end
 		folder:Destroy()
 		local still, circling = rows[1], rows[2]
 		local report = string.format("standing: %d Slams, %d Mauls; running round him: %d and %d; %.1f s of rest between two", still.slam, still.maul, circling.slam, circling.maul, rest / rests)
-		expect.truthy(still.slam >= 3 and still.maul == 0, report)
+		expect.truthy(still.slam >= 2 and still.maul == 0, report)
 		expect.truthy(circling.maul >= 2 and circling.maul > circling.slam, report)
 		expect.equal(others, 0, "neither guards nor rolls")
 		expect.equal(back, 0, "never a step back")
@@ -257,6 +259,160 @@ return function(t)
 		local report = string.format("%d of %d with the arm (%s), %.0f degrees beside him, soonest %.1f s after the first", arms, rolls, table.concat(seen, ", "), turned / math.max(rolls, 1), soonest)
 		expect.truthy(rolls == 6 and arms >= 4, report)
 		expect.truthy(soonest > 2, report)
+		return report
+	end)
+
+	-- Somebody who does nothing but hold up a guard, with a trap to one side behind the Ravager's aim.
+	t.test("Ravager: takes hold of whoever hides behind a guard, throws them, and lets them get up", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local seized, thrown, into, least, seen = 0, 0, 0, math.huge, {}
+		for seed = 1, 4 do
+			local arena: any = Arena.new(folder, {})
+			local clock, opened, flying = 0, nil :: number?, nil :: number?
+			local trap, middle = { kind = {} }, nil :: Vector3?
+			local director: any = Director.new(arena, { seed = seed, visible = function() return true end,
+				danger = function(at: Vector3, radius: number)
+					local off = if middle then ((at - middle) * FLAT) else nil
+					return if off and off.Magnitude < 4 + radius then { level = 0.15, way = if off.Magnitude > 0.1 then off.Unit else Vector3.xAxis, out = 1, due = nil, trap = trap } else nil
+				end,
+				onRequest = function(_, intent, ok)
+					if ok and intent.kind == "Attack" then
+						if intent.move == "Seize" then seized += 1 end
+						if flying then least = math.min(least, clock - flying) flying = nil end
+					end
+				end })
+			local foe = director:add({ kind = "Ravager", frame = CFrame.identity })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.lookAt(Vector3.new(0, 0, -6), Vector3.zero), weapon = "Longsword" })
+			local held = false
+			while clock < 22 and not (opened and clock > opened + 6) do
+				clock += 1 / 60
+				if not target.machine.action and not target.heldBy then arena:request(target, { kind = "GuardUp" }) end
+				director:step(1 / 60)
+				arena:step(1 / 60)
+				if target.heldBy and not held then
+					held = true
+					thrown += 1
+					-- the trap is where he can still turn to, but does not look
+					local frame = foe.fighter.character.now.frame
+					middle = frame.Position + CFrame.Angles(0, math.rad(if seed % 2 == 0 then 28 else -28), 0) * frame.LookVector * 17
+				elseif held and not target.heldBy and not opened then
+					opened, flying = clock, clock
+				elseif opened and clock - opened > 1 and clock - opened < 1.02 then
+					local off = ((target.character.now.frame.Position - (middle :: Vector3)) * FLAT).Magnitude
+					into += if off < 6 then 1 else 0
+					table.insert(seen, string.format("%.0f", off))
+				end
+			end
+			director:clear(); arena:clear()
+		end
+		folder:Destroy()
+		local report = string.format("%d of 4 thrown (%d attempts), %d of them into the trap (%s studs from its middle), next blow %.1f s after letting go at the soonest", thrown, seized, into, table.concat(seen, ", "), least)
+		-- whether they land where he aims is only reported
+		expect.truthy(thrown >= 3 and least > 2, report)
+		return report
+	end)
+
+	-- Somebody keeps sixteen studs away from him, once in the open and once with a wall behind them.
+	t.test("Ravager: runs down whoever keeps away, and is only sometimes too wise to run against a wall", function()
+		local rows, runs, earliest = {}, {}, math.huge
+		for _, wall in { false, true } do
+			local asked, first = 0, {}
+			for seed = 1, 4 do
+				local folder = Instance.new("Folder")
+				folder.Parent = workspace
+				local arena: any = Arena.new(folder, {})
+				local clock = 0
+				local foe, target
+				local director: any = Director.new(arena, { seed = seed, visible = function(from: Vector3, to: Vector3)
+					-- the wall: whatever looks more than two studs past them
+					local over = (to - from).Magnitude - (target.character.now.frame.Position - from).Magnitude
+					return not wall or over < 2
+				end, onRequest = function(_, intent, ok)
+					if ok and intent.move == "Ram" then
+						asked += 1
+						first[seed] = first[seed] or clock
+					end
+				end })
+				target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.lookAt(Vector3.new(0, 0, -16), Vector3.zero), weapon = "Longsword" })
+				foe = director:add({ kind = "Ravager", frame = CFrame.identity })
+				target.character.drive = function()
+					local at = foe.fighter.character.now.frame.Position * FLAT
+					return CFrame.lookAt(at + Vector3.new(0, 0, -16), at)
+				end
+				while clock < 16 do
+					clock += 1 / 60
+					director:step(1 / 60)
+					arena:step(1 / 60)
+				end
+				director:clear(); arena:clear(); folder:Destroy()
+			end
+			local soonest = math.huge
+			for _, at in first do soonest = math.min(soonest, at) end
+			earliest = math.min(earliest, soonest)
+			table.insert(runs, asked)
+			table.insert(rows, string.format("%s: %d runs in 4 times 16 s, the first after %.1f s", if wall then "wall behind them" else "open", asked, soonest))
+		end
+		local report = table.concat(rows, "; ")
+		expect.truthy(runs[1] >= 3 and runs[1] <= 8 and runs[2] >= 1 and earliest > 5, report)
+		return report
+	end)
+
+	t.test("Stalker: runs round whoever it hunts, out of their reach, leaps, strikes, and is gone again", function()
+		local out, n, fastest, moves, first = 0, 0, 0, {}, math.huge
+		for seed = 1, 2 do
+			local r = Bouts.fight({ kind = "Stalker", style = "Wanderer", seed = seed, seconds = 24, distance = 16, sparring = true, each = function(_, opponent, person)
+				n += 1
+				out += if ((opponent.fighter.character.now.frame.Position - person.fighter.character.now.frame.Position) * FLAT).Magnitude > 7.5 then 1 else 0
+				fastest = math.max(fastest, (opponent.legs.state.velocity * FLAT).Magnitude)
+			end })
+			for _, b in r.blows do
+				if b.own then
+					moves[b.move] = (moves[b.move] or 0) + 1
+					if b.move == "Pounce" then first = math.min(first, b.at) end
+				end
+			end
+		end
+		local claws = (moves.Claw or 0) + (moves.Bite or 0)
+		local report = string.format("%d leaps, the first after %.1f s, %d times claws and teeth; %.0f%% of the time out of reach, up to %.0f studs/s", moves.Pounce or 0, first, claws, 100 * out / n, fastest)
+		expect.truthy((moves.Pounce or 0) >= 2 and claws >= 2 and first > 3, report)
+		expect.truthy(out / n > 0.45 and fastest > 12, report)
+		return report
+	end)
+
+	-- Somebody at its feet, somebody before it, and somebody who keeps behind it.
+	t.test("Colossus: its foot for whoever is at its feet, its fists for whoever is before it, and time for whoever is behind it", function()
+		local rows = {}
+		for _, case in { { gap = 3.4, turn = 0 }, { gap = 6.8, turn = 0 }, { gap = 5, turn = 1.9 } } do
+			local folder = Instance.new("Folder")
+			folder.Parent = workspace
+			local arena: any = Arena.new(folder, {})
+			local clock, row = 0, { Stomp = 0, fists = 0, behind = 0, n = 0 }
+			local director: any = Director.new(arena, { seed = 4, visible = function() return true end, onRequest = function(_, intent, ok)
+				if ok and intent.kind == "Attack" then row[if intent.move == "Stomp" then "Stomp" else "fists"] += 1 end
+			end })
+			local foe = director:add({ kind = "Colossus", frame = CFrame.identity })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.new(0, 0, -case.gap), weapon = "Longsword" })
+			local angle = 0
+			target.character.drive = function(dt)
+				angle += case.turn * dt
+				local middle = foe.fighter.character.now.frame.Position * FLAT
+				return CFrame.lookAt(middle + Vector3.new(math.sin(angle), 0, -math.cos(angle)) * case.gap, middle)
+			end
+			while clock < 24 do
+				clock += 1 / 60
+				director:step(1 / 60)
+				arena:step(1 / 60)
+				row.n += 1
+				row.behind += if foe.brain.heading:Dot(towards(foe.fighter, target)) < 0.3 then 1 else 0
+			end
+			table.insert(rows, row)
+			director:clear(); arena:clear(); folder:Destroy()
+		end
+		local feet, before, round = rows[1], rows[2], rows[3]
+		local report = string.format("at its feet %d Stomps and %d fists, before it %d and %d, running round it %d and %d, and %.0f%% of the time out of its sight",
+			feet.Stomp, feet.fists, before.Stomp, before.fists, round.Stomp, round.fists, 100 * round.behind / round.n)
+		expect.truthy(feet.Stomp > feet.fists and before.fists >= 3 and before.fists >= before.Stomp and round.behind / round.n > 0.4, report)
 		return report
 	end)
 

@@ -2,7 +2,8 @@
 -- Who comes in which wave of an endless run. Pure: the seed of the run and the number of the wave decide, so the same wave
 -- can be asked for again, and with more players it is the same idea with more of them in it.
 -- A wave has a purse that grows (Difficulty) and a theme, which says who goes together. A theme never comes twice in a row,
--- and whoever may come for the first time does so at once and first of all, because every kind asks a question of its own.
+-- and whoever may come for the first time does so soon, at best on their own, because every kind asks a question of its own.
+-- A great opponent closes every arena.
 -- What the theme leaves in the purse makes masters of some and all of them a little better.
 
 local Archetypes = require(script.Parent.Parent.AI.Archetypes)
@@ -19,6 +20,7 @@ export type Fight = {
 }
 export type Source = (wave: number, players: number) -> Fight
 type Kind = { price: number, front: boolean?, quick: boolean?, great: boolean? }
+type Idea = { theme: string, title: string, first: string?, new: { [string]: boolean }, came: { string } }
 type Theme = {
 	titles: { string }, weight: number,
 	roles: { string }, -- of one after the other, from the start again: front, quick, any, other (none that is there), same
@@ -56,12 +58,15 @@ local ORDER = { "Duel", "Pair", "ShieldAndKnife", "Pack", "Hunt", "Company" } --
 local NEWCOMER, GREAT = "Newcomer", "Great"
 local ESCORT: Theme = { titles = {}, weight = 0, roles = { "any" }, least = 1, most = 2 }
 
-local EVERY = 5 -- waves between two great opponents
+local EVERY = 5 -- waves from one great opponent to the next; the arena changes after it (Difficulty.rotate)
+local NEW = 4 -- times rather somebody who has not been there yet, when they come among others
 local MORE = 0.75 -- of a purse for every further player: they also get in each other's way
 local MASTER = 0.5 -- share of its price that a master costs more
-local BETTER = 0.12 -- most skill that is bought with what is left
+local BETTER = 0.06 -- most skill that is bought with what is left
 local BESIDE = 0.6 -- share of what a great opponent leaves in the purse that goes to those who come with it
+local FIRST = 0.08 -- how much worse than the rest somebody is whose question is new: it is asked before it is pressed
 local UNEVEN = 0.07 -- how far one is better or worse than the rest
+local EASY = 3 -- waves in which nobody hangs back: whoever has just begun would think that nothing happens
 local MOST = 6 -- bodies at once, whatever else is said (frame time)
 local TWO_GREAT = 1.9 -- times the price of one in the purse from which two may come
 
@@ -101,8 +106,8 @@ local function has(list: { string }, kind: string): boolean
 	return table.find(list, kind) ~= nil
 end
 
--- Fills a theme from a purse. Returns the kinds and what is left.
-local function fill(theme: Theme, purse: number, kinds: { string }, players: number, rng: Random): ({ string }, number)
+-- Fills a theme from a purse, rather with those who are `new`. Returns the kinds and what is left.
+local function fill(theme: Theme, purse: number, kinds: { string }, players: number, rng: Random, new: { [string]: boolean }?): ({ string }, number)
 	local out: { string }, left = {}, purse
 	local most = theme.most + (players - 1) * math.ceil(theme.most / 3)
 	while #out < most do
@@ -124,7 +129,7 @@ local function fill(theme: Theme, purse: number, kinds: { string }, players: num
 		end
 		local kind = draw(rng, fits, function(x)
 			local price = Waves.KINDS[x].price
-			return if theme.dear then price ^ 2 else 1
+			return (if theme.dear then price ^ 2 else 1) * (if new and new[x] then NEW else 1)
 		end)
 		if not kind then
 			break
@@ -135,10 +140,13 @@ local function fill(theme: Theme, purse: number, kinds: { string }, players: num
 	return out, left
 end
 
-local function temperOf(profile: Difficulty.Profile, along: number, rng: Random, rather: string?): string
+-- timid: somebody who circles and waits may come. Not to whoever has nobody else to look at, and not to somebody new.
+local function temperOf(profile: Difficulty.Profile, along: number, rng: Random, rather: string?, timid: boolean): string
 	local names = {}
 	for name in profile.tempers do
-		table.insert(names, name)
+		if timid or name ~= "Cowardly" then
+			table.insert(names, name)
+		end
 	end
 	table.sort(names)
 	return draw(rng, names, function(name)
@@ -150,50 +158,44 @@ end
 -- The waves of one run.
 function Waves.new(difficulty: string, seed: number): Source
 	local profile = assert(Difficulty.all[difficulty], `there is no difficulty {difficulty}`)
-	local themes: { { theme: string, title: string, first: string? } } = {} -- of the waves so far; does not depend on who plays
-
-	local firstGreat = math.huge
-	for _, kind in KINDS do
-		if Waves.KINDS[kind].great and Archetypes[kind] then
-			firstGreat = math.min(firstGreat, profile.unlock[kind] or math.huge)
-		end
-	end
+	-- of the waves so far; does not depend on who plays. new: who had not been there before it, came: who came
+	local themes: { Idea } = {}
 
 	local function rngOf(wave: number, salt: number): Random
 		return Random.new((seed % 1e6) * 1013 + wave * 31 + salt)
 	end
 
-	-- A kind that may come for the first time, and has not come yet; of several the one that has waited longest.
-	local function newcomer(wave: number): string?
-		local met: { [string]: boolean } = {}
-		for _, t in themes do
-			if t.first then
-				met[t.first] = true
+	-- Those who may come and have not come yet, and of them the one that has waited longest.
+	local function newcomers(wave: number, great: boolean): ({ [string]: boolean }, string?)
+		local new: { [string]: boolean }, first: string? = {}, nil
+		for _, kind in allowed(profile, wave, great) do
+			local met = false
+			for _, t in themes do
+				met = met or has(t.came, kind)
+			end
+			if not met then
+				new[kind] = true
+				first = if not first or profile.unlock[kind] < profile.unlock[first] then kind else first
 			end
 		end
-		local new: string? = nil
-		for _, kind in allowed(profile, wave, false) do
-			if not met[kind] and (not new or profile.unlock[kind] < profile.unlock[new]) then
-				new = kind
-			end
-		end
-		return new
+		return new, first
 	end
 
-	local function themeOf(wave: number): { theme: string, title: string, first: string? }
+	local function themeOf(wave: number): Idea
 		local rng = rngOf(wave, 1)
 		local before = themes[wave - 1]
-		if wave >= firstGreat and (wave - firstGreat) % EVERY == 0 then
+		local great = wave % EVERY == 0
+		local new, longest = newcomers(wave, great)
+		if great then
 			local greats = allowed(profile, wave, true)
 			local last = themes[wave - EVERY]
 			local kind = draw(rng, greats, function(x: string): number
-				return if profile.unlock[x] > wave - EVERY then 20 elseif last and last.first == x then 0.2 else 1
+				return if last and last.first == x or longest and not new[x] then 0 else 1
 			end) or greats[1]
-			return { theme = GREAT, title = `The {kind}`, first = kind }
+			return { theme = GREAT, title = `The {kind}`, first = kind, new = new, came = { kind } }
 		end
-		local new = newcomer(wave)
-		if new and (not before or before.theme ~= NEWCOMER or wave <= 2) then
-			return { theme = NEWCOMER, title = `The {new}`, first = new }
+		if longest and (not before or before.theme ~= NEWCOMER) then
+			return { theme = NEWCOMER, title = `The {longest}`, first = longest, new = new, came = { longest } }
 		end
 		local purse, kinds = profile.purse(wave), allowed(profile, wave, false)
 		local dearest = 0
@@ -203,7 +205,7 @@ function Waves.new(difficulty: string, seed: number): Source
 		local fits = {}
 		for _, name in ORDER do
 			local theme = Waves.THEMES[name]
-			local out = fill(theme, purse, kinds, 1, rngOf(wave, 2))
+			local out = fill(theme, purse, kinds, 1, rngOf(wave, 2), new)
 			if (not before or before.theme ~= name) and #out >= theme.least and purse <= theme.most * dearest * 1.6 then
 				table.insert(fits, name)
 			end
@@ -212,7 +214,7 @@ function Waves.new(difficulty: string, seed: number): Source
 			return Waves.THEMES[x].weight
 		end) or "Duel"
 		local titles = Waves.THEMES[name].titles
-		return { theme = name, title = titles[rng:NextInteger(1, #titles)], first = nil }
+		return { theme = name, title = titles[rng:NextInteger(1, #titles)], first = nil, new = new, came = (fill(Waves.THEMES[name], purse, kinds, 1, rngOf(wave, 2), new)) }
 	end
 
 	return function(wave: number, players: number): Fight
@@ -230,14 +232,14 @@ function Waves.new(difficulty: string, seed: number): Source
 			local price = Waves.KINDS[first].price
 			who, left = { first }, purse - price
 			local other = allowed(profile, wave, true)
-			local second: string? = if left >= price * (TWO_GREAT - 1) and #other > 1 and wave > firstGreat + EVERY
+			local second: string? = if left >= price * (TWO_GREAT - 1) and #other > 1 and wave > 2 * EVERY
 				then draw(rng, other, function(x: string): number
 					return if x == first or Waves.KINDS[x].price > left then 0 else 1
 				end) else nil
 			if second and second ~= first and Waves.KINDS[second].price <= left then
 				table.insert(who, second)
 				left -= Waves.KINDS[second].price
-			elseif wave > firstGreat or players > 1 then
+			elseif wave > EVERY or players > 1 then
 				-- the first one comes alone; later there is somebody beside it, so that it is not only a matter of patience
 				local budget = left * BESIDE
 				local beside, rest = fill(ESCORT, budget, kinds, players, rng)
@@ -253,7 +255,7 @@ function Waves.new(difficulty: string, seed: number): Source
 				left = rest
 			end
 		else
-			who, left = fill(theme, purse, kinds, players, rng)
+			who, left = fill(theme, purse, kinds, players, rng, t.new)
 			if #who == 0 then
 				who = { "Gladiator" }
 			end
@@ -270,12 +272,14 @@ function Waves.new(difficulty: string, seed: number): Source
 			left -= if elite then cost else 0
 			table.insert(comers, {
 				kind = kind, elite = elite, skill = 0,
-				personality = if Waves.KINDS[kind].great then nil else temperOf(profile, along, rng, theme and theme.temper),
+				personality = if Waves.KINDS[kind].great then nil else temperOf(profile, along, rng, theme and theme.temper, #who > 1 and i > 1 and wave > EASY),
 			})
 		end
 		local better = math.clamp(left / spent, 0, 1) * BETTER
-		for _, c in comers do
-			c.skill = math.clamp(profile.skill(wave) + better + rng:NextNumber(-UNEVEN, UNEVEN), 0, 1)
+		for i, c in comers do
+			local great = Waves.KINDS[c.kind].great
+			local skill = (if great then profile.great(wave) else profile.skill(wave) + better) - (if i == 1 and t.theme == NEWCOMER then FIRST else 0)
+			c.skill = math.clamp(skill + rng:NextNumber(-UNEVEN, UNEVEN) * (if great then 0.5 else 1), 0, 1)
 		end
 		return {
 			wave = wave, theme = t.theme, title = t.title, comers = comers, boss = t.theme == GREAT,

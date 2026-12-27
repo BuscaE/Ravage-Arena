@@ -5,6 +5,8 @@
 local Schema = require(script.Parent.Parent.Schema)
 
 local HIGH, RUN = 4, 14
+-- On the rock in the south-east, 3 studs behind the edge of the ground a body may be on (Wasteland: CORNERS 2 and 3).
+local SLAG = CFrame.lookAt(Vector3.new(46.5, 0, 31.67), Vector3.new(44, 0, 30))
 local SLOPE = math.atan2(HIGH, RUN)
 local SHELF = CFrame.new(38.5, 0, 2) * CFrame.Angles(0, math.rad(-3), 0)
 local ground: { Schema.Slab } = {
@@ -22,9 +24,9 @@ local obstacles: { Schema.Obstacle } = {
 	{ piece = "Wreck", at = CFrame.new(14, 0, 28) * CFrame.Angles(0, -0.35, 0) },
 	{ piece = "Boulder", at = CFrame.new(-10, 0, -37) },
 	{ piece = "BrokenWall", at = CFrame.new(-28, 0, -1) * CFrame.Angles(0, 1.2, 0) },
-	{ piece = "Drum", at = CFrame.new(9.5, 0, 13), id = "DrumMiddle" },
+	{ piece = "Drum", at = CFrame.new(9.5, 0, 12.3), id = "DrumMiddle" },
 	{ piece = "Drum", at = CFrame.new(-15.5, 0, -26.5), id = "DrumNorth" },
-	{ piece = "Drum", at = CFrame.new(-13, 0, 27), id = "DrumSouth" },
+	{ piece = "Drum", at = CFrame.new(-13, 0, 27.4), id = "DrumSouth" },
 }
 local FIRE, BLAST = Vector3.new(6, 7, 6), Vector3.new(14, 7, 14)
 local fires: { Schema.Trap } = {}
@@ -34,15 +36,16 @@ for i, at in {
 	fires[i] = { id = `Vent{i}`, kind = "FireVent", at = at, size = FIRE, turn = i * 0.618 % 1 }
 end
 local drums: { Schema.Trap } = {
-	{ id = "BlastMiddle", kind = "Drum", at = CFrame.new(9.5, 0, 13), size = BLAST, of = "DrumMiddle" },
+	{ id = "BlastMiddle", kind = "Drum", at = CFrame.new(9.5, 0, 12.3), size = BLAST, of = "DrumMiddle" },
 	{ id = "BlastNorth", kind = "Drum", at = CFrame.new(-15.5, 0, -26.5), size = BLAST, of = "DrumNorth" },
-	{ id = "BlastSouth", kind = "Drum", at = CFrame.new(-13, 0, 27), size = BLAST, of = "DrumSouth" },
+	{ id = "BlastSouth", kind = "Drum", at = CFrame.new(-13, 0, 27.4), size = BLAST, of = "DrumSouth" },
 }
 local all = table.clone(fires)
 for _, drum in drums do table.insert(all, drum) end
 
 local layout: Schema.Layout = {
 	name = "TheSlagworks", title = "The Slagworks",
+	items = { { piece = "SlagFall", at = SLAG } } :: { Schema.Item },
 	ground = ground, obstacles = obstacles,
 	traps = {
 		{ name = "Plain", of = { fires[1], fires[3] }, least = 2, most = 2, danger = 0.2 },

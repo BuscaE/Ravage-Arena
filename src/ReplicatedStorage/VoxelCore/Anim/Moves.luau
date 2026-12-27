@@ -9,6 +9,7 @@ local Clip = require(script.Parent.Clip)
 local Library = require(script.Parent.Library)
 local Skeleton = require(script.Parent.Skeleton)
 local Strain = require(script.Parent.Strain)
+local Daze = require(script.Parent.Daze)
 local Gait = require(script.Parent.Gait)
 local Pose = require(script.Parent.Parent.Pose)
 local Weapons = require(script.Parent.Parent.Weapons)
@@ -142,6 +143,14 @@ local function stab(scene: Scene, p: Posture.Posture, action: Action, move: Weap
 	local dir, edge, along = SwingPose.thrust(move, action.pitch, action.startup, t, arm.side)
 	local trunk = Skeleton.trunk(k, p)
 	local origin = k.pelvis + k.torso + arm.shoulder
+	if Weapons.get(action.weapon).strapped then
+		-- a shield lies across the line: the body pushes it, and the arm goes where its clip has it, up and down with the aim
+		local shoulder = trunk.torsoAt + trunk.torso * arm.shoulder
+		local tilt = CFrame.Angles(math.asin(dir.Y), 0, 0)
+		Skeleton.place(arm, p, trunk, shoulder + CFrame.identity:Lerp(tilt, weight) * (Skeleton.hand(arm, p, trunk) - shoulder))
+		Skeleton.face(arm, p, trunk, dir, weight)
+		return
+	end
 	Skeleton.place(arm, p, trunk, Skeleton.hand(arm, p, trunk):Lerp(origin + dir * math.min(along, k.arm), weight))
 	Skeleton.point(arm, p, trunk, weight, function(): CFrame
 		return SwingPose.frame(dir, edge)
@@ -348,7 +357,8 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 	local move = w.moves[action.move :: string]
 	local kicking = action.limb == "LeftLeg" or action.limb == "RightLeg"
 	local leap = kicking and hopping(scene)
-	local clip = Library.get(if leap then "Kick_Leap" else `{action.weapon}_{action.move}`, action.limb == "LeftArm" or action.limb == "LeftLeg")
+	local jump = `{action.weapon}_{action.move}Leap` -- on one leg a kick is a jump, and each may have its own
+	local clip = Library.get(if not leap then `{action.weapon}_{action.move}` elseif Library.own(jump) then jump else "Kick_Leap", (action.limb == "LeftArm" and not w.strapped) or action.limb == "LeftLeg")
 	local at = math.min(t, action.stopAt or math.huge)
 	local s = if at < action.startup then at / action.startup
 		elseif at < action.startup + move.active then 1 + (at - action.startup) / move.active
@@ -367,6 +377,9 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 		at -= thrown * move.active
 	else
 		Clip.sample(clip, s, out)
+	end
+	if move.rush then
+		Posture.blend(out, scene.base, 0.75 * scene.legs, out, 1, 9) -- its back works as in any other run
 	end
 	if kicking then
 		Strain.add(scene.strain, out)
@@ -433,8 +446,15 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 			out[c] += (scene.base[c] - rest[c]) * share
 		end
 	end
+	local dazed, since = Daze.of(action, move, t)
+	if since > 0 then
+		Daze.biped(out, dazed, since)
+	end
 	if scene.k.kind and not kicking then
 		support(scene, out, if action.limb == "LeftArm" then "RightArm" else "LeftArm", down)
+		if move.rush then -- it runs on both fists, and stands on them when a wall has stopped it
+			support(scene, out, action.limb, down)
+		end
 		out[38] = down
 	end
 end
@@ -443,23 +463,77 @@ local function direction(yaw: number, pitch: number): Vector3
 	return Vector3.new(math.cos(pitch) * math.sin(yaw), math.sin(pitch), -math.cos(pitch) * math.cos(yaw))
 end
 
+-- How a body stands behind a guard, read off where its hand is: the trunk turns towards it, the knees give under a high
+-- one and follow a low one down. In radians to the hand's own side and leg lengths.
+local function braced(handYaw: number, handPitch: number): (number, number)
+	local ahead = handYaw + 0.25
+	local turn = if ahead < 0 then 1.2 * math.tanh(1.3 * ahead) else 0.7 * math.tanh(2.23 * ahead)
+	local low, high = math.max(0, -handPitch - 0.2), math.max(0, handPitch - 0.3)
+	return turn, 0.05 + 0.20 * math.min(low, 0.7) + 0.07 * math.min(high, 1)
+end
+
 local function guard(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local k = scene.k
 	local w = Weapons.get(action.weapon)
 	local g = w.guard :: Weapons.Guard
-	local clip = Library.get(`{action.weapon}_Guard`, action.limb == "LeftArm")
+	local strapped = w.strapped ~= nil -- a shield: it goes with the forearm, and the other hand has a weapon of its own
+	local clip = Library.get(`{action.weapon}_Guard`, action.limb == "LeftArm" and not strapped)
 	Clip.sample(clip, scene.state.time / clip.length, out)
-	ground(scene, out, if hopping(scene) then 1 else scene.legs)
-	-- The weapon is where the guard line puts it, whatever the body does behind it.
-	local arm = k.arms[if action.limb == "LeftArm" then 2 else 1]
-	local handYaw, handPitch, bladeYaw, bladePitch, bend = Weapons.guardPose(w, action.move or g.default, action.pitch, arm.side)
+	local arm, other = k.arms[if action.limb == "LeftArm" then 2 else 1], k.arms[if action.limb == "LeftArm" then 1 else 2]
+	local side = arm.side
+	local handYaw, handPitch, bladeYaw, bladePitch, bend = Weapons.guardPose(w, action.move or g.default, action.pitch, side)
 	local far = math.sqrt(arm.a * arm.a + arm.b * arm.b + 2 * arm.a * arm.b * math.cos(bend))
-	local trunk = Skeleton.trunk(k, out)
-	Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
-	Skeleton.point(arm, out, trunk, 1, function(): CFrame
-		return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
-	end)
-	local trailing = Library.get(`{action.weapon}_Idle`).info.Trails ~= nil -- its stance has it low behind the body
+	local legs = if hopping(scene) then 1 else scene.legs
+	if strapped then
+		ground(scene, out, legs)
+		-- held out from the shoulder as the body has it
+		local trunk = Skeleton.trunk(k, out)
+		Skeleton.place(arm, out, trunk, trunk.torsoAt + trunk.torso * arm.shoulder + direction(handYaw, handPitch) * far)
+		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch), 1)
+	elseif w.hands == 2 then
+		ground(scene, out, legs)
+		local trunk = Skeleton.trunk(k, out)
+		Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
+		Skeleton.point(arm, out, trunk, 1, function(): CFrame
+			return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
+		end)
+	else
+		local turn, sink = braced(handYaw * side, handPitch)
+		-- whatever way the clip is turned: it is written for a guard held straight ahead
+		local more = -turn * side - (out[4] + out[7])
+		out[2] -= sink
+		out[4] += 0.4 * more
+		out[7] += 0.6 * more
+		out[5] += 0.10 * math.max(0, handPitch - 0.3) - 0.10 * math.max(0, -handPitch - 0.2)
+		out[8] += 0.12 * math.max(0, handPitch - 0.3) - 0.18 * math.max(0, -handPitch - 0.2)
+		out[9] -= 0.10 * turn * side
+		local aside, ahead = out[1], out[3]
+		ground(scene, out, legs)
+		-- a step throws the hips about; behind a blade that stays where it is they do not go with it
+		out[1], out[3] = aside + 0.3 * (out[1] - aside), ahead + 0.3 * (out[3] - ahead)
+		-- The weapon is where the guard line puts it, seen from the shoulder of a body that stands like that, whatever else
+		-- moves this one.
+		local shoulder = k.pelvis - Vector3.new(0, sink * k.leg, 0) + CFrame.Angles(0, -turn * side, 0) * (k.torso + arm.shoulder)
+		local trunk = Skeleton.trunk(k, out)
+		local hand, dir = shoulder + direction(handYaw, handPitch) * far, direction(bladeYaw, bladePitch)
+		Skeleton.place(arm, out, trunk, hand)
+		Skeleton.point(arm, out, trunk, 1, function(): CFrame
+			return SwingPose.frame(dir, -Vector3.zAxis)
+		end)
+		local own = trunk.torsoAt + trunk.torso * other.shoulder
+		if w.offhand and out[38] > 0 then
+			-- it lets go of a handle that the turned shoulder would have to strain for
+			local need = (hand - dir * w.offhand - own).Magnitude / other.length
+			out[38] *= 1 - smooth((need - 0.88) / 0.12)
+		elseif not w.offhand and not w.dual then
+			-- the shoulder that is turned away takes its arm out of the blade's reach, bent in front of the ribs
+			local c, away = other.first, smooth(-turn / 0.8)
+			out[c] += (-0.30 - out[c]) * away
+			out[c + 1] += (-0.42 - out[c + 1]) * away
+			out[c + 2] += (-0.34 - out[c + 2]) * away
+		end
+	end
+	local trailing = not strapped and Library.get(`{action.weapon}_Idle`).info.Trails ~= nil -- its stance has it low behind the body
 	local released = action.releasedAt
 	local up = math.min(t, released or math.huge) / g.raise
 	if up < 1 then
@@ -488,7 +562,7 @@ end
 
 local REACTIONS: { [string]: string } = {
 	Parried = "React_Parried", ArmLost = "React_ArmLost", LegLost = "React_LegLost", WeaponLost = "React_WeaponLost",
-	Draw = "React_Draw", Refused = "React_Refused",
+	Draw = "React_Draw", Refused = "React_Refused", ShieldOpen = "React_ShieldOpen", Landing = "React_Land",
 }
 
 -- Knocked off its feet: turned over in the direction it is pushed until it lies on whatever is lowest, and up again. A push
@@ -561,8 +635,38 @@ local function knockdown(scene: Scene, action: Action, t: number, out: Posture.P
 	end
 end
 
+-- No ground under it any more (action.move "Falling"; the abyss or the ground ends it, its duration says nothing). It tips
+-- over the way it was going or was pushed, slower and slower, and never gets quite round.
+local TIPS = 1.45 -- radians it comes to in the end
+local function falling(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
+	local k, state = scene.k, scene.state
+	local clip = Library.get("React_Fall", state.hand == "LeftArm")
+	Clip.sample(clip, t / clip.length, out)
+	if k.kind then
+		for c = 1, 12 do out[c] += scene.base[c] end -- its trunk has another shape
+		Posture.blend(out, scene.base, 0.5, out, 27, 36) -- and its legs are short
+	end
+	if state.weapon then
+		-- the hand that has something does not let go of it, and swings it less; the other lets go
+		local arm = k.arms[if state.hand == "LeftArm" then 2 else 1]
+		Posture.blend(out, scene.base, 0.25, out, arm.first, arm.first + 3)
+		Posture.blend(out, scene.base, 1, out, arm.first + 4, arm.first + 6)
+	end
+	local way = action.yaw or math.pi
+	local over = TIPS * (1 - math.exp(-1.7 * t))
+	out[39], out[40], out[41] = math.cos(way) * over, math.sin(way) * over, 0
+	local into = if k.kind then 0.4 else 0.2
+	if t < into then
+		pass(scene, origin(scene, action, t, depth), out, t / into, out)
+	end
+end
+
 local function stagger(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local why = action.move
+	if why == "Falling" then
+		falling(scene, action, t, out, depth)
+		return
+	end
 	if why == "Feint" then
 		pass(scene, origin(scene, action, t, depth), scene.base, math.min(1, t / action.duration), out)
 		return
@@ -574,6 +678,9 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	local missing, state = scene.state.missing, scene.state
 	if not why and not action.yaw and action.from and action.from.stopAt then
 		why = "Parried" -- a blow that the defender stopped, not one that arrived
+	end
+	if not why and action.from and action.from.kind == "Guard" and Weapons.get(action.from.weapon).strapped and not missing[action.from.limb] then
+		why = "ShieldOpen" -- nothing but a blow that no shield holds goes through it
 	end
 	if (why == "LimbLost" or why == "WeaponLost") and missing[action.limb] then
 		why = if action.limb == "LeftLeg" or action.limb == "RightLeg" then "LegLost" else "ArmLost"
@@ -613,8 +720,8 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		ground(scene, out, if hopping(scene) and why ~= "LegLost" then 1 else scene.legs)
 	end
 	-- a hand that still holds something keeps holding it
-	if state.weapon and why ~= "Parried" and why ~= "Draw" then
-		keep(scene, out, 0.6)
+	if state.weapon and why ~= "Parried" and why ~= "Draw" and not (why == "ShieldOpen" and state.weapon == "Spear") then
+		keep(scene, out, if why == "Landing" then 0.15 else 0.6) -- deep down there is no room for it under the hand
 	end
 	-- the blow moves the trunk at once, arms and feet are pulled along
 	local slow = why == "Draw" and (Weapons.get(state.weapon or action.weapon).heft or 0) > 0.9 -- nobody whips out a great weapon
@@ -629,12 +736,15 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		end
 	elseif not name and from and from.move == "Knockdown" then
 		into *= 2 -- half on the ground still: no blow brings it upright at once
+	elseif not name then
+		into *= 1 + 0.4 * scene.base[38] -- both hands on it: it goes with the shoulders, and its point is far away
 	end
 	if t < 3 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (3 * into))
 	end
-	if s > 0.6 then
-		pass(scene, out, scene.base, (s - 0.6) / 0.4, out)
+	local back = if why == "ShieldOpen" then 0.82 else 0.6
+	if s > back then
+		pass(scene, out, scene.base, (s - back) / (1 - back), out)
 	end
 end
 

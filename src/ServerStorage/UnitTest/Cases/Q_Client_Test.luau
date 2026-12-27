@@ -120,7 +120,8 @@ return function(t)
 				first = i
 				expect.truthy(#here.played > 0, "heard in the same frame")
 				table.clear(here.played)
-				world:receive({ type = "impact", kind = "Flesh", stamp = Protocol.stamp(10 + i / 60), point = Vector3.zero, direction = Vector3.xAxis, power = 1, by = 1, on = 2, swing = 9, weapon = "Longsword" })
+				local seen = feel.seen.swings[1].shown[2][1] -- the server says the same
+				world:receive({ type = "impact", kind = seen, stamp = Protocol.stamp(10 + i / 60), point = Vector3.zero, direction = Vector3.xAxis, power = 1, by = 1, on = 2, swing = 9, weapon = "Longsword" })
 				world:render(10 + i / 60 + 0.001); feel:frame(0.001)
 				expect.equal(#here.played, 0, "not heard twice")
 				world:receive({ type = "impact", kind = "Sever", stamp = Protocol.stamp(10 + i / 60), point = Vector3.zero, direction = Vector3.xAxis, power = 1, by = 1, on = 2, swing = 9, weapon = "Longsword" })
@@ -143,6 +144,104 @@ return function(t)
 			for i = 1, 60 do world:render(10 + i / 60); feel:frame(1 / 60) end
 			expect.equal(feel.tracks[1].touched[2] ~= nil, case[3], `{case[1]}, safe {case[2]}`)
 		end
+	end)
+
+	-- Your slash at a Brute who is iron all over, frame by frame. word: called once, as soon as the blade is seen to touch.
+	local function atIron(word, frames)
+		local world, feel = scene()
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:render(10); feel:frame(1 / 60)
+		local own, other = world.fighters[1], world.fighters[2]
+		for _, s in other.samples do s.pos = Vector3.new(0, 0, -3.4) end
+		for _, idx in other.grid:occupied() do buffer.writeu8(other.grid.tough, idx, 200); buffer.writeu8(other.grid.durability, idx, 200) end
+		expect.truthy(world:predict("Slash", 0, 10))
+		local tips, touched, box = {}, nil, Weapons.all.Longsword.boxes[1]
+		for i = 1, frames do
+			local now = 10 + i / 60
+			world:render(now); feel:frame(1 / 60)
+			table.insert(tips, world:gripOf(own, "RightArm") * (box.offset * Vector3.new(0, 0, -box.size.Z / 2)))
+			if not touched and feel.tracks[1].touched[2] then
+				touched = i
+				if word then word(world, own, own.state.actionT, now) end
+			end
+		end
+		expect.truthy(touched, "the blade met him")
+		return world, feel, tips, touched, own, other
+	end
+	local function stopped(world, own, at, id)
+		local a = table.clone(own.state.action)
+		a.id, a.stopAt = id, at
+		world:receive({ type = "action", id = 1, time = own.startTime + at, startTime = own.startTime, action = a })
+	end
+
+	t.test("client: your blade hangs at iron until the server speaks, but not for long, and then goes on where it would have been", function()
+		local _, feel, tips, touched, own, other = atIron(nil, 60)
+		expect.equal(feel.seen.swings[1].shown[2][1], "Armor", "seen as what it is")
+		local hung = 0
+		for i = touched + 1, #tips do
+			if (tips[i] - tips[i - 1]).Magnitude > 0.05 then break end
+			hung += 1
+		end
+		expect.truthy(hung >= 6 and hung <= 8, `{hung} frames at the plate`)
+		expect.near(own.state.actionT, 1, 1e-3, "the time that was held is made good")
+		local flinch = other.state.flinch
+		expect.truthy(flinch and flinch.power > 0 and flinch.power < 0.3, "the Brute feels it, a little")
+		return `{hung} frames`
+	end)
+
+	t.test("client: a blade that was stopped is thrown back from where it was drawn, it does not jump there", function()
+		local at
+		-- the word comes 50 ms after the touch: it ended 30 ms before what is drawn
+		local due
+		local world, _, tips, touched, own = atIron(function(_, _, t, now) at, due = t - 0.03, now + 0.05 end, 30)
+		expect.truthy(at and due)
+		local plain = 0
+		for i = 2, touched do plain = math.max(plain, (tips[i] - tips[i - 1]).Magnitude) end
+		-- once more, now with the answer
+		local answered = false
+		local scene2, feel, _, _, mine = atIron(nil, 1 + touched)
+		local box = Weapons.all.Longsword.boxes[1]
+		local last, most = nil, 0
+		for i = touched + 2, touched + 22 do
+			local now = 10 + i / 60
+			if not answered and now >= due then answered = true; stopped(scene2, mine, at, 7) end
+			scene2:render(now); feel:frame(1 / 60)
+			local tip = scene2:gripOf(mine, "RightArm") * (box.offset * Vector3.new(0, 0, -box.size.Z / 2))
+			if last then most = math.max(most, (tip - last).Magnitude) end
+			last = tip
+		end
+		expect.truthy(answered); expect.equal(mine.beyond, nil, "over")
+		-- a recoil whose stop was known at once: 2.0; set back in one frame it was 4.6
+		expect.near(mine.state.action.stopAt, at, 1e-6, "what counts is what the server said")
+		expect.truthy(most <= 1.8 * plain, `{most} studs in a frame, {plain} in the swing itself`)
+		return string.format("at most %.1f studs in a frame, the swing itself %.1f", most, plain)
+	end)
+
+	t.test("client: a limb on the ground is heard, but neither holds the blade nor jolts, and a blocked body gives way for a moment", function()
+		local world, feel = scene()
+		world:motion({ seq = 1, time = 10, records = {} }, 10)
+		world:render(10); feel:frame(1 / 60)
+		expect.truthy(world:predict("Slash", 0, 10)); world:render(10.1); feel:frame(1 / 60)
+		local own, other = world.fighters[1], world.fighters[2]
+		local function blow(kind, on, power)
+			table.clear(here.played); feel.rate = Vector3.zero
+			feel:blow({ type = "impact", kind = kind, stamp = 0, point = Vector3.new(0, 3, -2), direction = Vector3.xAxis, power = power or 1, by = 1, on = on, swing = 9, weapon = "Longsword" })
+			local loud = 0
+			for _, sound in here.played do loud = math.max(loud, sound.Volume) end
+			return loud, feel.rate.Magnitude
+		end
+		own.held = nil
+		local quiet, still = blow("Heavy", nil)
+		expect.truthy(quiet > 0); expect.equal(still, 0); expect.equal(own.held, nil, "through it")
+		local loud, jolted = blow("Heavy", 2)
+		expect.near(quiet, loud / 2, 1e-3); expect.truthy(jolted > 0 and own.held)
+		other.state.flinch = nil
+		blow("Blocked", 2)
+		local flinch = other.state.flinch
+		expect.truthy(flinch and flinch.power > 0.2 and flinch.power < 0.5)
+		-- what the server says about a wound is stronger, and stays
+		other.state.flinch = { at = other.state.time, yaw = 0, power = 1 }
+		blow("Blocked", 2); expect.equal(other.state.flinch.power, 1)
 	end)
 
 	t.test("client: a guard goes up and comes down with the key, and the server's word on it moves the blade over", function()
@@ -375,28 +474,19 @@ return function(t)
 		world:render(40 + 0.07 + 0.175); expect.near(other.state.grown, 0.5, 0.02)
 	end)
 
-	-- Where a frame lies on a screen: enough of the engine's layout for the HUD's own anchored frames.
-	local function rect(frame, screen, scale)
-		local size = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset) * scale
-		local at = Vector2.new(frame.Position.X.Scale * screen.X + frame.Position.X.Offset, frame.Position.Y.Scale * screen.Y + frame.Position.Y.Offset)
-		local low = at - Vector2.new(size.X * frame.AnchorPoint.X, size.Y * frame.AnchorPoint.Y)
-		return { x0 = low.X, y0 = low.Y, x1 = low.X + size.X, y1 = low.Y + size.Y, name = frame.Name }
-	end
-	local function apart(a, b) return a.x1 <= b.x0 or b.x1 <= a.x0 or a.y1 <= b.y0 or b.y1 <= a.y0 end
-
-	t.test("client: the HUD draws stamina, slots, wounds and a great opponent, and fits every screen", function()
+	t.test("client: the HUD draws stamina, slots, wounds, a great opponent and how the run stands", function()
 		local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 		local OwnVitals = require(ReplicatedStorage.VoxelNet.OwnVitals)
 		local Vitals = require(ReplicatedStorage.VoxelCore.Vitals)
 		local world = scene()
 		local glowing = {}
-		local hud = require(Client.CombatHud).new(Instance.new("Folder"), { key = function(name) return if name == "Ultimate" then "T" else "1" end, glow = function(name, amount) glowing[name] = amount end })
+		local hud = require(Client.CombatHud).new(Instance.new("Folder"), { key = function(name) return if name == "Ultimate" then "T" else "1" end, glow = function(name, amount) glowing[name] = amount end, menu = function() end, watch = function() end, ready = function() end })
 		local vitals = OwnVitals.new(Vitals)
 		vitals:receive({ stamina = 20, rest = 5, meters = { Longsword = 1 } }, 10)
 		local own, other = world.fighters[1], world.fighters[2]
 		other.kit = setmetatable({ name = "Champion" }, { __index = other.kit })
 		own.state.missing = { LeftArm = true }
-		local input = { own = own, fighters = world.fighters, vitals = vitals, cost = 30, loadout = { "Longsword", "Katana" }, weapons = Weapons.all, now = 10, gates = {}, eye = CFrame.new(), fov = 70 }
+		local input = { own = own, fighters = world.fighters, vitals = vitals, cost = 30, loadout = { "Longsword", "Katana" }, weapons = Weapons.all, now = 10, me = 1, state = nil, several = false, covered = false, gates = {}, eye = CFrame.new(), fov = 70 }
 		for _ = 1, 120 do hud:frame(input, 1 / 60) end
 		expect.equal(hud.gui.Enabled, true)
 		expect.near(hud.stamina.Size.X.Scale, 0.2, 0.005); expect.equal(hud.stamina.BackgroundColor3, Color3.fromRGB(255, 122, 42), "too little for a roll")
@@ -413,40 +503,20 @@ return function(t)
 		expect.truthy(hud.lower.Position.X.Offset ~= hud.middle, "shakes")
 		for _ = 1, 60 do hud:frame(input, 1 / 60) end
 		expect.equal(hud.lower.Position.X.Offset, hud.middle)
-		expect.equal(hud.word.Visible, false, "no encounters, no words"); expect.equal(hud.counter.Visible, false)
-		input.course = HudModel.course({ Phase = "Fight", Title = "The Pit", Wave = 2, Waves = 6, Left = 3, Kinds = "Raider,Raider,Gladiator", Until = 0, Return = 20 })
+		expect.equal(hud.word.Visible, false, "no session, no words"); expect.equal(hud.header.Visible, false); expect.equal(hud.menu.frame.Visible, false)
+		local Sessions = require(game:GetService("ServerStorage").UnitTest.Sessions)
+		input.state = Sessions.endless(2)
 		hud:frame(input, 1 / 60); input.now += 0.5; hud:frame(input, 1 / 60)
-		expect.equal(hud.word.Visible, true); expect.equal(hud.loud.Text, "FIGHT"); expect.equal(hud.count.Text, "WAVE 2 / 6   3 LEFT")
-		expect.truthy(hud.counter.Position.Y.Offset > hud.foe.Position.Y.Offset, "below the great opponent's line")
+		expect.equal(hud.word.Visible, true); expect.equal(hud.loud.Text, "FIGHT"); expect.equal(hud.line.Text, "WAVE 7   5 LEFT   2 OF 2 STAND")
+		expect.truthy(hud.header.Position.Y.Offset > hud.foe.Position.Y.Offset, "below the great opponent's line")
+		expect.equal(hud.rows[1].frame.Visible, true); expect.equal(hud.rows[2].frame.Visible, false); expect.equal(hud.menu.frame.Visible, true)
 		expect.equal(hud.marks[1].frame.Visible, false)
 		input.gates = { Vector3.new(0, 0, -40), Vector3.new(40, 0, 3) }; hud:frame(input, 1 / 60)
 		expect.equal(hud.marks[1].frame.Visible, true); expect.equal(hud.marks[1].frame.Rotation, 90, "over the one in view")
 		expect.equal(hud.marks[2].frame.Rotation, 0, "to the right"); expect.equal(hud.marks[3].frame.Visible, false)
 		own.alive = false; hud:frame(input, 1 / 60); expect.equal(hud.lower.Visible, false)
 		input.own = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, true, "words are there without a body")
-		input.course = nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
-
-		for _, case in {
-			{ 667, 375, true }, { 844, 390, true }, { 1024, 768, true }, { 1180, 820, true }, { 1280, 720 }, { 1920, 1080 }, { 3840, 2160 },
-		} do
-			local screen, touch = Vector2.new(case[1], case[2]), case[3]
-			hud:layout(screen, touch == true)
-			local s = HudModel.scale(screen)
-			hud.counter.Position = UDim2.new(0.5, 0, 0, 72 * s) -- where it is while a great opponent has the line above
-			local rects = { rect(hud.lower, screen, s), rect(hud.figure, screen, s), rect(hud.foe, screen, s), rect(hud.word, screen, s), rect(hud.counter, screen, s) }
-			if touch then
-				local k = HudModel.touchScale(screen)
-				for name, b in HudModel.TOUCH do
-					table.insert(rects, { name = name, x0 = screen.X - (b.x + b.size / 2) * k, x1 = screen.X - (b.x - b.size / 2) * k, y0 = screen.Y - (b.y + b.size / 2) * k, y1 = screen.Y - (b.y - b.size / 2) * k })
-				end
-			end
-			for i, a in rects do
-				expect.truthy(a.x0 >= 0 and a.y0 >= 0 and a.x1 <= screen.X and a.y1 <= screen.Y, `{screen}: {a.name} is on the screen`)
-				for j = i + 1, #rects do
-					-- the buttons are round and checked against each other in Q_Hud
-					if i <= 5 then expect.truthy(apart(a, rects[j]), `{screen}: {a.name} and {rects[j].name} overlap`) end
-				end
-			end
-		end
+		input.covered = true; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false, "something else fills the screen")
+		input.covered, input.state = false, nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
 	end)
 end

@@ -46,14 +46,19 @@ local function respite(self: Mind.Mind, view: Mind.View, now: number)
 end
 
 local MEASURE = 10.5 -- studs at which it stops coming and takes the measure of a newcomer
+local UNPROVOKED = 6 -- seconds before it runs somebody down who only keeps away: never the first thing it does
 
 -- Somebody new has come near: it takes its guard and looks at them, so that they can look at it.
 local function greet(self: Mind.Mind, view: Mind.View, now: number)
-	if self.met[view.target] or view.distance > math.max(MEASURE, view.reach + 2.5) then
+	local rush = self.archetype.rush -- whoever can run somebody down takes their measure from that far
+	if self.met[view.target] or view.distance > math.max(MEASURE, view.reach + 2.5, if rush then rush.far else 0) then
 		return
 	end
 	local taken = Mind.draw(self.rng, self.temper.greet)
 	self.met[view.target] = now + taken
+	if not self.proven then
+		self.rushAt = now + taken + UNPROVOKED
+	end
 	if self.temper.guard >= SHOWN then
 		Defence.show(self, view, now, taken * self.rng:NextNumber(0.4, 0.7))
 	end
@@ -93,6 +98,10 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 					return
 				end
 			end
+			if Offence.push(self, view, now) then
+				self.state = "Attack"
+				return
+			end
 			Approach.read(self, view, now)
 			Defence.hold(self, view, now)
 		elseif action.kind == "Attack" then
@@ -116,8 +125,16 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	local punishing = now < self.punishUntil
 	local ready = rested(self, target, now)
 	local turn = ready and self.io.claim(target)
+	if turn and Offence.rush(self, view, now) then
+		return
+	end
+	local gathers = turn and Offence.gathers(self, view, now)
+	turn = turn and not gathers
 	Offence.intend(self, view, turn, now)
 	local wanted = Footwork.wanted(self, view, turn, now)
+	if gathers then
+		wanted = (self.archetype.rush :: any).near + 2
+	end
 	if not (punishing and turn) and Defence.ward(self, view, now) then
 		self.state = "Guard"
 		return
@@ -126,7 +143,7 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 		if Offence.strike(self, view, punishing, now) then
 			return
 		end
-	elseif not turn then
+	elseif not turn and not gathers then
 		self.io.release(true)
 	end
 	Footwork.place(self, view, wanted, turn, punishing, now)
@@ -143,7 +160,7 @@ function Brain.react(self: Brain, now: number)
 		return
 	end
 	Senses.notice(self, now, function(by, seen)
-		Defence.answer(self, by, seen, Body.weapon(self), now)
+		Defence.answer(self, by, seen, now)
 	end)
 	Defence.feel(self, now)
 	Defence.raise(self, now)

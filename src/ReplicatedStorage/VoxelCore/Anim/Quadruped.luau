@@ -10,11 +10,13 @@ local Clip = require(script.Parent.Clip)
 local Gait = require(script.Parent.Gait)
 local Keys = require(script.Parent.Keys)
 local Strain = require(script.Parent.Strain)
+local Daze = require(script.Parent.Daze)
 local Skeleton = require(script.Parent.Skeleton)
 local Biped = require(script.Parent.Biped)
 local Pose = require(script.Parent.Parent.Pose)
 local Rig = require(script.Parent.Parent.Rig)
 local Weapons = require(script.Parent.Parent.Weapons)
+local Locomotion = require(script.Parent.Parent.Locomotion)
 
 type State = Pose.State
 type Posture = Body.Posture
@@ -27,6 +29,7 @@ local TURN_STEP = 0.6 -- leg lengths from the middle of the body at which turnin
 local FALL = 0.8 -- seconds a dying body is posed
 local GLIDE = 0.09 -- seconds an interrupted action runs on
 local MOVED = 1.7 -- leg lengths the pelvis is moved at most
+local ON_WALL = 6 -- studs more than that when it goes up a wall
 local LAY = 1.42 -- rad a body on its side is turned over
 local FIRST, EACH = Body.FIRST, Body.EACH
 local HAUNCH = 0.34 -- leg lengths
@@ -66,6 +69,35 @@ local STRIKES: { [string]: { [boolean]: Clip.Clip } } = {
 		FrontRightZ = { 0.6, -0.3, 1, -0.42, 1.5, -0.95, 2, -0.8, 2.35, -0.6 }, FrontRightPitch = { 0.6, 0.5, 1, 0.35, 1.5, -0.25, 2, 0.1 },
 	})),
 	-- Ducks behind its paws, jaws open, and thrusts the whole head forward; they shut on whatever is between them.
+	-- Flat behind its paws, the haunches rocking, then stretched out through the air, and down on the forepaws.
+	Pounce = strike(Keys.blow({ 0.7, 0.5, 0.75 }, {}, {
+		Y = { 0.55, -0.19, 0.95, -0.2, 1.15, 0.12, 1.7, 0.02, 2.02, -0.08, 2.15, -0.17, 2.45, -0.1 }, Z = { 0.55, 0.34, 0.95, 0.38, 1.2, -0.12, 2.1, -0.2, 2.5, -0.08 },
+		Pitch = { 0.55, -0.1, 0.95, -0.12, 1.12, 0.4, 1.5, 0.05, 1.9, -0.34, 2.15, -0.2, 2.5, -0.05 },
+		Roll = { 0.45, 0, 0.55, 0.1, 0.65, -0.1, 0.75, 0.1, 0.85, -0.1, 0.95, 0 },
+		BendPitch = { 0.55, 0.2, 0.95, 0.24, 1.15, -0.18, 1.6, -0.1, 2, 0.2, 2.4, 0.1 },
+		HeadPitch = { 0.55, 0.05, 0.95, 0.05, 1.3, -0.1, 1.9, 0.2, 2.3, 0 }, Jaw = { 0.6, 0.2, 1, 0.5, 1.8, 0.9, 2.2, 0.3 },
+		TailPitch = { 0.55, 0.5, 0.95, 0.6, 1.3, -0.2, 2, 0.3, 2.5, 0 }, TailYaw = { 0.5, 0.3, 0.65, -0.3, 0.8, 0.3, 0.95, 0 },
+		FrontRightY = { 0.9, 0, 1.12, 0.5, 1.6, 0.7, 1.95, 0.05, 2.05, 0 }, FrontLeftY = { 0.9, 0, 1.14, 0.44, 1.6, 0.66, 1.92, 0.05, 2.05, 0 },
+		FrontRightZ = { 0.5, -0.1, 0.9, -0.12, 1.2, -0.75, 1.6, -0.95, 2, -0.5, 2.5, -0.2 }, FrontLeftZ = { 0.5, -0.1, 0.9, -0.12, 1.24, -0.65, 1.6, -0.9, 2, -0.42, 2.5, -0.15 },
+		FrontRightPitch = { 0.9, 0, 1.3, -0.4, 1.8, 0.2, 2.1, 0 }, FrontLeftPitch = { 0.9, 0, 1.3, -0.4, 1.8, 0.2, 2.1, 0 },
+		BackRightY = { 1.04, 0, 1.25, 0.22, 1.7, 0.45, 2, 0.06, 2.08, 0 }, BackLeftY = { 1.06, 0, 1.28, 0.2, 1.7, 0.42, 2.02, 0.06, 2.1, 0 },
+		BackRightZ = { 0.6, 0.02, 1, 0.1, 1.25, 0.95, 1.6, 0.7, 2, -0.1, 2.5, 0 }, BackLeftZ = { 0.6, 0.02, 1, 0.1, 1.28, 0.9, 1.6, 0.66, 2, -0.16, 2.5, 0 },
+		BackRightPitch = { 1, 0, 1.3, 0.8, 1.8, 0.3, 2.05, 0 }, BackLeftPitch = { 1, 0, 1.3, 0.8, 1.8, 0.3, 2.05, 0 },
+	})),
+	-- On the wall it presses itself flat and looks over its back at whom it wants. Then as in Pounce, but down.
+	Drop = strike(Keys.blow({ 1.3, 0.55, 0.85 }, {}, {
+		Y = { 0.55, 0, 0.8, -0.2, 0.97, -0.24, 1.15, 0.1, 1.6, 0.02, 2.02, -0.1, 2.15, -0.2, 2.45, -0.1 }, Z = { 0.6, 0, 0.9, -0.12, 1.2, 0, 2.1, -0.2, 2.5, -0.08 },
+		Pitch = { 1.4, 0, 1.7, -0.3, 1.95, -0.3, 2.15, -0.2, 2.5, -0.05 }, Roll = { 0.7, 0, 0.78, 0.08, 0.86, -0.08, 0.94, 0 },
+		BendPitch = { 0.6, 0, 0.9, 0.2, 1.15, -0.2, 1.6, -0.1, 2, 0.2, 2.4, 0.1 },
+		HeadPitch = { 0.5, 0, 0.68, 1.15, 0.97, 1.25, 1.2, 0.3, 1.9, 0.2, 2.3, 0 }, Jaw = { 0.66, 0, 0.8, 0.8, 1, 0.6, 1.8, 0.9, 2.2, 0.3 },
+		TailPitch = { 0.1, 3.8, 0.25, 3.8, 0.5, 0.6, 0.9, 0.5, 1.3, -0.2, 2, 0.3, 2.5, 0 }, TailYaw = { 0.6, 0, 0.7, 0.4, 0.82, -0.4, 0.94, 0 },
+		FrontRightY = { 0.98, 0, 1.15, 0.5, 1.6, 0.7, 1.95, 0.05, 2.05, 0 }, FrontLeftY = { 0.98, 0, 1.17, 0.44, 1.6, 0.66, 1.92, 0.05, 2.05, 0 },
+		FrontRightZ = { 0.98, 0, 1.22, -0.7, 1.6, -0.95, 2, -0.5, 2.5, -0.2 }, FrontLeftZ = { 0.98, 0, 1.25, -0.62, 1.6, -0.9, 2, -0.42, 2.5, -0.15 },
+		FrontRightPitch = { 0.98, 0, 1.3, -0.4, 1.8, 0.2, 2.1, 0 }, FrontLeftPitch = { 0.98, 0, 1.3, -0.4, 1.8, 0.2, 2.1, 0 },
+		BackRightY = { 1.02, 0, 1.25, 0.22, 1.7, 0.45, 2, 0.06, 2.08, 0 }, BackLeftY = { 1.02, 0, 1.28, 0.2, 1.7, 0.42, 2.02, 0.06, 2.1, 0 },
+		BackRightZ = { 1, 0, 1.25, 0.9, 1.6, 0.7, 2, -0.1, 2.5, 0 }, BackLeftZ = { 1, 0, 1.28, 0.86, 1.6, 0.66, 2, -0.16, 2.5, 0 },
+		BackRightPitch = { 1, 0, 1.3, 0.8, 1.8, 0.3, 2.05, 0 }, BackLeftPitch = { 1, 0, 1.3, 0.8, 1.8, 0.3, 2.05, 0 },
+	})),
 	Bite = strike(Keys.blow({ 0.5, 0.12, 0.55 }, {}, {
 		Y = { 0.7, -0.12, 1, -0.1, 1.6, 0.02, 2, 0.02, 2.4, -0.04 }, Z = { 0.7, 0.34, 0.95, 0.34, 2, -0.42, 2.3, -0.36 }, Pitch = { 0.7, -0.06, 1.5, 0.08, 2, 0.06 },
 		BendPitch = { 0.7, 0.16, 1, 0.16, 2, -0.12, 2.4, -0.08 }, HeadPitch = { 0.7, 0.16, 1, 0.12, 2, -0.12, 2.4, -0.16 },
@@ -269,6 +301,55 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 		return 0
 	end
 
+	-- In a leap it is carried and does not run, nor where a blow has ended one: what is left of its speed is what the legs have to do.
+	local function leaping(s: State, action: Pose.Action, t: number): State
+		local from = action.from
+		if action.kind ~= "Attack" and from then
+			action, t = from, (action.fromT or 0) + t
+		end
+		local move = if action.kind == "Attack" then Weapons.get(action.weapon).moves[action.move :: string] else nil
+		if not move or not move.rush or t <= action.startup or s.vel.Z >= 0 then
+			return s
+		end
+		s = table.clone(s)
+		s.vel = Vector3.new(s.vel.X, 0, math.min(0, s.vel.Z + move.rush.distance / move.active))
+		return s
+	end
+
+	-- On a wall it goes as on the ground, only that the ground stands upright and it goes faster than its place on the map says.
+	local function onWall(s: State, action: Pose.Action, t: number): State
+		local _, on, high = Locomotion.climbed(action, t)
+		if on <= 0 or t >= action.startup then
+			return s
+		end
+		local _, _, before = Locomotion.climbed(action, t - 0.02)
+		local rush = Weapons.get(action.weapon).moves[action.move :: string].rush :: Weapons.Rush
+		s = table.clone(s)
+		s.vel, s.turn, s.phase = Vector3.new(0, 0, -on * (high - before) / 0.02 * (rush.climb :: Weapons.Climb).height), 0, TAU * 2.6 * t
+		return s
+	end
+
+	-- How the ground under its paws is turned: up the wall it climbs, and back while it leaps or falls from there.
+	local function tipOf(s: State): CFrame?
+		local action, t, share = s.action, s.actionT, 1
+		if action and action.kind ~= "Attack" and action.from then
+			share, action, t = 1 - smooth(t / math.min(0.25, action.duration)), action.from, action.fromT or 0
+		end
+		if not action or action.kind ~= "Attack" or share <= 0 then
+			return nil
+		end
+		local turned, on = Locomotion.climbed(action, t)
+		if turned <= 0 and on <= 0 then
+			return nil
+		end
+		local look = s.frame.LookVector
+		local yaw = ((action.yaw or 0) - math.atan2(-look.X, -look.Z) + math.pi) % TAU - math.pi
+		local rush = Weapons.get(action.weapon).moves[action.move :: string].rush :: Weapons.Rush
+		local foot = CFrame.new(k.middle.X, 0, k.middle.Z)
+		return foot * CFrame.Angles(0, yaw * turned * share, 0) * CFrame.new(0, 0, -(rush.climb :: Weapons.Climb).gap * on * share)
+			* CFrame.Angles(math.pi / 2 * on * share, 0, 0) * foot:Inverse()
+	end
+
 	-- out is what an action wants; over the first `into` seconds it comes out of what was there before.
 	local function enter(s: State, action: Pose.Action, t: number, into: number, out: Posture, high: number, depth: number): number
 		if t >= into then
@@ -297,7 +378,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 					x -= math.min(x - 1 + 0.15, 0.5) * (1 - math.exp(-stopped / 0.08)) -- thrown back the way it came
 				end
 				local left = action.duration - (action.stopAt :: number)
-				share = 1 - smooth((stopped - 0.3 * left) / (0.7 * left))
+				share = 1 - (if move.rush then smooth(stopped / 0.28) else smooth((stopped - 0.3 * left) / (0.7 * left))) -- out of a leap it lands on its paws
 			end
 			local clip = clips[action.limb == "FrontLeftLeg"]
 			local q = Body.new()
@@ -310,8 +391,11 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 			p[5] += 0.35 * aim * reach
 			p[10] += 0.4 * aim * reach
 			local paw = smooth(x / 0.45) * (1 - smooth((x - 2.25) / 0.7)) * share
+			if move.rush and move.rush.climb then
+				paw *= smooth((x - 0.98) / 0.14) -- until then they hold on to the wall
+			end
 			for _, g in k.legs do
-				if g.name == action.limb then
+				if g.name == action.limb or (move.rush and not s.missing[g.name]) then -- in a leap all four leave the ground
 					local c = g.first
 					-- aimed higher or lower it turns about the shoulder
 					local y, z = q[c + 1] - 1, q[c + 2]
@@ -322,6 +406,10 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 					end
 				end
 			end
+		end
+		local dazed, since = Daze.of(action, move, t)
+		if since > 0 then
+			Daze.quadruped(p, dazed, since)
 		end
 		return enter(s, action, t, (if action.from then 0.6 else 0.3) * action.startup, p, 0, depth)
 	end
@@ -373,7 +461,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 	end
 
 	posture = function(s: State, action: Pose.Action, t: number, p: Posture, depth: number): number
-		base(s, p)
+		base(if action.kind == "Attack" then onWall(leaping(s, action, t), action, t) else leaping(s, action, t), p)
 		if action.kind == "Attack" then
 			return attack(s, action, t, p, depth)
 		elseif action.kind == "Stagger" then
@@ -385,6 +473,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 		return 0
 	end
 
+	local rump = Vector3.new(k.middle.X, 0.5 * L, k.pelvis.Z + 0.55 * L) -- the lowest of it in a body that stands upright
 	return {
 		animate = function(s: State): (Rig.Poses, number?, { [string]: CFrame }?)
 			local p = Body.new()
@@ -394,8 +483,13 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 			else
 				base(s, p)
 			end
-			local locals, grips, low = Body.pose(k, p, s.missing)
-			-- Pose.solve puts the lowest paw on the ground; here it is known how high that is meant to be.
+			local tip = tipOf(s)
+			local locals, grips, low = Body.pose(k, p, s.missing, tip)
+			-- Pose.solve puts the lowest paw on the ground; here it is known how high that is meant to be. A body that turns up a wall
+			-- does so about its middle: what is behind that goes down, but not into the ground.
+			if tip then
+				low += math.max(0, -math.max(0, s.air) - math.min(low, (tip * rump).Y))
+			end
 			return locals, (if #s.supports > 0 then low else 0) + high, grips
 		end,
 		gait = function(s: State, _move: Vector3, _turn: number, dt: number): number
@@ -403,7 +497,7 @@ function Quadruped.new(spec: Skeleton.Spec): Biped.Animator
 			return TAU * paceOf(s, front + back).cadence * dt
 		end,
 		STRIDE = 1.8 * L,
-		shift = MOVED * L,
+		shift = MOVED * L + ON_WALL,
 		fall = FALL,
 	}
 end

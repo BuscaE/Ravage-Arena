@@ -5,7 +5,8 @@
 --
 -- A wave cannot hang. Whoever has had nothing to do with any player for ASTRAY seconds comes in again by another way. Is that
 -- because the player keeps running, it goes on like that; does the player stay and it does not come all the same, it is taken
--- out after GONE seconds, the wave is counted without it, and it is written down, because then something is wrong.
+-- out after GONE seconds, the wave is over without it, and it is written down, because then something is wrong. Such a wave
+-- has not been earned (counted): nobody gets a best wave by standing where no opponent finds them.
 
 export type Comer = { kind: string, personality: string?, skill: number?, elite: boolean?, [string]: any }
 export type Fight = {
@@ -44,7 +45,7 @@ export type Io = {
 	mood: ((opponent: any) -> Mood)?, -- Busy: in the fight. Chasing: after somebody who keeps running. Lost: neither
 	bring: ((opponent: any) -> any)?, -- it comes in again by another way
 	report: ((opponent: any, what: string) -> ())?,
-	-- The arena changes: `move` begins it, `moved` says when it stands and everybody is in it.
+	-- The arena changes: `move` begins it, `moved` goes over to it as soon as it stands and says whether everybody is in it.
 	move: ((wave: number) -> ())?, moved: (() -> boolean)?,
 }
 type Entered = { it: any, idle: number, brought: number }
@@ -52,6 +53,8 @@ type Fields = {
 	io: Io, rest: number, wave: number, fight: Fight, phase: Phase, clock: number, ends: number?,
 	coming: { Comer }, opponents: { Entered }, nextEntry: number, left: number,
 	called: boolean, -- those who come are there already
+	through: boolean, -- in Move: everybody is in the next arena
+	given: boolean, unearned: number, -- somebody of this wave was taken out; how many of the waves before were won like that
 	why: string?, -- once it is over: Fallen (all of them), or Left (nobody stayed)
 }
 
@@ -64,7 +67,8 @@ Encounters.FIRST = 5 -- before the very first
 Encounters.WON, Encounters.LOST, Encounters.GREAT = 3, 4, 7 -- seconds an end is left to be seen; GREAT: that of a great opponent
 Encounters.ENTRY = 0.9 -- seconds between two who enter
 Encounters.CALL = 3 -- seconds before a fight at which its gates are called
-Encounters.MOVE = 5 -- seconds that a change of the arena is shown at least
+Encounters.MOVE = 2.5 -- seconds that a change of the arena is shown at least: its name can be read
+Encounters.COVER = 0.8 -- seconds of that before it goes through: by then the curtain is down on every screen
 Encounters.STUCK = 30 -- seconds after that at which it goes on in the old one
 Encounters.ASTRAY, Encounters.GONE = 25, 60 -- seconds, see above
 Encounters.RETURN = 1.5 -- seconds a fallen player lies there at least, when a breath lets them back
@@ -73,7 +77,7 @@ Encounters.RETURN = 1.5 -- seconds a fallen player lies there at least, when a b
 function Encounters.new(io: Io, breath: number?): Encounters
 	return setmetatable({
 		io = io, rest = breath or Encounters.BREATH, wave = 1, fight = nil :: any, phase = "Empty", clock = 0, ends = nil,
-		coming = {}, opponents = {}, nextEntry = 0, left = 0, called = false, why = nil,
+		coming = {}, opponents = {}, nextEntry = 0, left = 0, called = false, through = false, given = false, unearned = 0, why = nil,
 	} :: Fields, Encounters)
 end
 
@@ -148,6 +152,7 @@ local function minded(self: Encounters, o: Entered, dt: number): boolean
 		if io.report then
 			io.report(o.it, "has not come near anybody and is taken out")
 		end
+		self.given = true
 		io.leave(o.it)
 		return false
 	elseif o.idle >= Encounters.ASTRAY * (o.brought + 1) and io.bring then
@@ -204,19 +209,27 @@ local function onward(self: Encounters, players: number)
 	local changes = self.fight.last and io.move and self.phase == "Won"
 	if self.phase == "Won" then
 		self.wave += 1
+		self.unearned += if self.given then 1 else 0
+		self.given = false
 	end
 	if changes then
 		sendAway(self)
 		io.clean();
 		(io.move :: any)(self.wave)
+		self.through = false
 		enter(self, "Move", Encounters.MOVE)
 	else
 		breathe(self, self.rest, players)
 	end
 end
 
+-- It goes through as early as it can: the clients then have the rest of the time to show it.
 local function moved(self: Encounters): boolean
-	return not self.io.moved or self.io.moved() or self.clock >= (self.ends or 0) + Encounters.STUCK
+	local late = self.clock - (self.ends or 0)
+	if not self.through and late >= Encounters.COVER - Encounters.MOVE then
+		self.through = not self.io.moved or self.io.moved()
+	end
+	return late >= 0 and (self.through or late >= Encounters.STUCK)
 end
 
 function Encounters.step(self: Encounters, dt: number)
@@ -244,11 +257,25 @@ function Encounters.step(self: Encounters, dt: number)
 		if alive > 0 then
 			begin(self, players)
 		end
-	elseif over and (self.phase == "Won" or (self.phase == "Move" and moved(self))) then
+	elseif (over and self.phase == "Won") or (self.phase == "Move" and moved(self)) then
 		onward(self, players)
 	elseif over and self.phase == "Lost" then
 		finish(self, "Fallen")
 	end
+end
+
+-- Nobody needs the rest of this breath: the fight begins in so many seconds, if it is not nearer already.
+function Encounters.hurry(self: Encounters, seconds: number)
+	local soon = self.clock + (if self.called then seconds else math.max(seconds, Encounters.CALL))
+	if self.phase == "Breath" and self.ends and self.ends > soon then
+		self.ends = soon
+		tell(self)
+	end
+end
+
+-- The wave this run has earned: the one it is in, without those that ended because somebody was taken out.
+function Encounters.counted(self: Encounters): number
+	return self.wave - self.unearned
 end
 
 -- Whether a player who is not in the fight, or fell so many seconds ago, may have a whole body now.

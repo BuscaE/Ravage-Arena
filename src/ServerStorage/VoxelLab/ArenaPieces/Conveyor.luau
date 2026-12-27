@@ -13,8 +13,8 @@ return {
 		{ name = "Leg3", shape = "Block", size = { 1, 2, 4 }, cf = { 9, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "Concrete" },
 		{ name = "Drum1", shape = "Cylinder", size = { 4.4, 1.5, 1.5 }, cf = { -11.2, 2.6, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 118, 130 }, material = "Metal" },
 		{ name = "Drum2", shape = "Cylinder", size = { 4.4, 1.5, 1.5 }, cf = { 11.2, 2.6, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0 }, color = { 112, 118, 130 }, material = "Metal" },
-		{ name = "CrateA", shape = "Block", size = { 3.4, 2.4, 3 }, cf = { -5.5, 4.6, 0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 62, 84, 82 }, material = "Metal" },
+		{ name = "CrateA", shape = "Block", size = { 3.4, 2.4, 3 }, cf = { -5.5, 4.6, 0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal" },
 		{ name = "CrateLid", shape = "Block", size = { 3.6, 0.5, 3.2 }, cf = { -5.5, 6.05, 0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
-		{ name = "Block", shape = "Block", size = { 4.4, 1.6, 2.6 }, cf = { 4.6, 4.2, -0.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 92, 76, 68 }, material = "Metal" },
+		{ name = "Block", shape = "Block", size = { 4.4, 1.6, 2.6 }, cf = { 4.6, 4.2, -0.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 126, 74, 66 }, material = "Metal" },
 	},
 }

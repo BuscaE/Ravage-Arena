@@ -11,6 +11,8 @@
 -- for the server, which does not believe a capsule.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.VoxelCore.Config)
+local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 local GateMotion = require(ReplicatedStorage.VoxelNet.GateMotion)
 local Veil = require(ReplicatedStorage.VoxelNet.Veil)
 local Footprint = require(script.Parent.Arenas.Footprint)
@@ -55,6 +57,7 @@ type Fields = {
 	loose: Folder, -- splinters: no wall and no ground to anybody
 	named: { [string]: { model: Model, solid: Solid, number: number } }, -- obstacles with an id; number: in the configuration
 	barricades: { Barricade }, splinters: { Splinters }, last: { [any]: Vector3 }, bodies: { any }, restore: (() -> ())?,
+	took: number, -- seconds the bodies have moved since `last`
 }
 
 local ArenaPlace = {}
@@ -131,15 +134,7 @@ end
 -- A set piece. Fire is for the clients to draw: particles are not sent, only the emitter is.
 local function put(self: Place, piece: string, at: CFrame): Model
 	local model = ArenaPiece.build(piece, at)
-	local body, own = Footprint.body(piece)
-	if body and not own then
-		hollow(model)
-		unseen("Body", body.size, at * body.at).Parent = model
-	end
-	local flame = (model.PrimaryPart :: BasePart):FindFirstChild("Flame")
-	if flame then
-		ArenaLight.fire(flame :: Attachment)
-	end
+	ArenaLight.points(model.PrimaryPart :: BasePart, self.configuration.light)
 	model.Parent = self.model
 	return model
 end
@@ -205,8 +200,8 @@ local function enclose(self: Place)
 	end
 end
 
--- What shuts an entrance, and what lies behind it.
-local function entrance(self: Place, e: Schema.Entrance): Gate
+-- What shuts an entrance, and what lies behind it. stays: it never opens; then only bars show the room.
+local function entrance(self: Place, e: Schema.Entrance, stays: boolean): Gate
 	local at = self.center * e.at
 	local model = ArenaPiece.build(e.piece, at)
 	for _, name in Footprint.moves(e.piece) do
@@ -221,7 +216,7 @@ local function entrance(self: Place, e: Schema.Entrance): Gate
 	model:SetAttribute("Since", 0)
 	model:AddTag(GateMotion.TAG)
 	model.Parent = self.model
-	if e.room then
+	if e.room and (Footprint.barred(e.piece) or not stays) then
 		put(self, e.room, at)
 	end
 	fence(self, at, e.width + 1, e.height, 1)
@@ -271,7 +266,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		configuration = configuration, center = center, folder = parent, model = model, ground = {}, options = o,
 		radius = Within.depth(configuration.within, Vector3.zero), gates = {}, thresholds = {}, fences = fences, starts = {}, solids = {}, loose = loose,
 		grid = Grid.new(configuration, breathe),
-		named = {}, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil,
+		named = {}, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil, took = 0,
 	} :: Fields, ArenaPlace)
 	loose.Parent, fences.Parent = model, model
 	if o.budget then
@@ -300,7 +295,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		breathe()
 	end
 	for i, e in configuration.entrances do
-		self.gates[i] = entrance(self, e)
+		self.gates[i] = entrance(self, e, false)
 		for _, w in e.waiting do
 			local p = spot(self, Places.OPPONENT, self.gates[i].frame * w.at)
 			p:SetAttribute(Places.GATE, i)
@@ -309,7 +304,7 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		breathe()
 	end
 	for _, e in configuration.closed do
-		entrance(self, e)
+		entrance(self, e, true)
 		breathe()
 	end
 	if configuration.edge == "Fence" then
@@ -494,14 +489,29 @@ function ArenaPlace.struck(self: Place, impact: { kind: string, point: Vector3, 
 	end
 end
 
-local function trample(self: Place, f: any, speed: number, way: Vector3)
+-- Where a dash or a throw takes a body within the next dt seconds, and how fast.
+local function coming(now: any, dt: number): (Vector3, number)
+	local action = now.action
+	if not action or action.kind == "Roll" then
+		return Vector3.zero, 0
+	end
+	local reached, speed = Locomotion.carried(action, now.actionT + dt)
+	local way = Locomotion.direction(Locomotion.yawOf(now.frame.LookVector, 0), if action.kind == "Attack" then math.pi else action.yaw or 0)
+	return way * (reached - Locomotion.carried(action, now.actionT)), speed
+end
+
+-- speed, way: of its last step. What it has done is not enough to go by: the first step of a dash can end at the barricade already, and
+-- whoever is held up there has lost the rest of its way.
+local function trample(self: Place, f: any, speed: number, way: Vector3, dt: number)
 	local kit, action = f.character.kit, f.character.now.action
-	if (kit.weight or 1) < GIANT and (speed < FAST or (action and action.kind == "Roll")) then
+	local ahead, dash = coming(f.character.now, dt)
+	if (kit.weight or 1) < GIANT and (math.max(speed, dash) < FAST or (action and action.kind == "Roll")) then
 		return
 	end
+	way = if ahead.Magnitude > 0.05 then ahead else way
 	local at = f.character.now.frame.Position
 	for _, b in self.barricades do
-		if b.model and gap(b, at + Vector3.yAxis) < (kit.radius or 1) + TOUCH then
+		if b.model and math.min(gap(b, at + Vector3.yAxis), gap(b, at + ahead + Vector3.yAxis)) < (kit.radius or 1) + TOUCH then
 			shatter(self, b, at + Vector3.yAxis * 2, if way.Magnitude > 0.05 then way else b.at.Position - at)
 		end
 	end
@@ -530,14 +540,14 @@ end
 -- fighters: those of the Arena. Before the arena's own step, so that whoever charges is not held up by what they break.
 function ArenaPlace.step(self: Place, dt: number, fighters: { any })
 	self.bodies = fighters
-	local last = self.last
-	self.last = {}
+	local last, took = self.last, self.took
+	self.last, self.took = {}, math.min(dt, Config.MaxStep) -- however long a frame hangs, the bodies move no longer than that
 	for _, f in fighters do
 		if f.status.alive then
 			local at = f.character.now.frame.Position
 			self.last[f] = at
 			local way = (at - (last[f] or at)) * FLAT
-			trample(self, f, if dt > 0 then way.Magnitude / dt else 0, way)
+			trample(self, f, if took > 0 then way.Magnitude / took else 0, way, self.took)
 		end
 	end
 	local now = workspace:GetServerTimeNow()

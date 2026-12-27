@@ -11,7 +11,7 @@ return function(t)
 
 	for i, kinds in { { "Raider", "Raider", "Brute" }, { "Gladiator", "Assassin", "Sentinel" }, { "Assassin", "Executioner", "Raider", "Gladiator" } } do
 		t.test(`group: {table.concat(kinds, ", ")} take turns that can be read`, function()
-			local r = Bouts.group({ kinds = kinds, style = "Allround", seed = i, seconds = 25, sparring = true })
+			local r = Bouts.group({ kinds = kinds, style = "Allround", seed = i, seconds = 10 * (#kinds + 1), sparring = true })
 			local least, rate = Bouts.rhythm(r)
 			local had, behind = {}, 0
 			for _, b in r.blows do
@@ -122,4 +122,35 @@ return function(t)
 			return string.format("%.0f studs out after %.1f s", deep, out :: number)
 		end)
 	end
+
+	-- Somebody stands five studs before the door and does not move.
+	t.test("gate: nobody strikes out of a doorway, not even at somebody who stands before it", function()
+		local rows = {}
+		for _, kind in { "Gladiator", "Raider", "Ravager" } do
+			local folder = Instance.new("Folder")
+			folder.Parent = workspace
+			local arena: any = Arena.new(folder, {})
+			local foe, first = nil :: any, nil :: number?
+			local director: any = Director.new(arena, { seed = 3, visible = function() return true end, onRequest = function(_, intent, ok)
+				if ok and intent.kind == "Attack" then first = first or -foe.fighter.character.now.frame.Position.Z end
+			end })
+			foe = director:add({ kind = kind, frame = CFrame.new(0, 0, 8), entrance = {
+				to = Vector3.new(0, 0, -4), bars = function() return nil end, passes = function() return true end,
+				inside = function(at: Vector3) return at.Z < 0 end,
+			} })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.lookAt(Vector3.new(0, 0, -5), Vector3.zero), weapon = "Longsword" })
+			local at = target.character.now.frame
+			target.character.drive = function() return at end
+			local clock = 0
+			while clock < 12 and not first do
+				clock += 1 / 60
+				director:step(1 / 60)
+				arena:step(1 / 60)
+			end
+			director:clear(); arena:clear(); folder:Destroy()
+			table.insert(rows, string.format("%s %.1f studs out after %.1f s", kind, first or -99, clock))
+			expect.truthy(first and (first >= 2 or kind == "Ravager" and clock > 2 and clock < 7), rows[#rows]) -- he does not get past, and clears the way
+		end
+		return table.concat(rows, "; ")
+	end)
 end

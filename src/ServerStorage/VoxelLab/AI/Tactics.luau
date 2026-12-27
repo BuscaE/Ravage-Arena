@@ -28,11 +28,12 @@ function Tactics.body(f: any): Body
 		return known
 	end
 	local unit = kit.unit or Config.BaseVoxelSize
-	local arm, leg = kit.limbs.RightArm, kit.limbs.RightLeg
+	local arm, leg = kit.limbs.RightArm or kit.limbs.FrontRightLeg, kit.limbs.RightLeg or kit.limbs.BackRightLeg
 	local grid = f.character.structure.grid
+	local ahead = math.max((grid.sz / 2 - arm.root.Z) * unit, 0) -- on four legs the paws that strike are far before the middle
 	local body = {
 		shoulder = arm.root.Y * unit,
-		arm = ((arm.root - arm.mid).Magnitude + (arm.mid - arm.tip).Magnitude) * unit,
+		arm = ((arm.root - arm.mid).Magnitude + (arm.mid - arm.tip).Magnitude) * unit + (if ahead > 0.6 then ahead else 0),
 		hip = leg.root.Y * unit,
 		leg = ((leg.root - leg.mid).Magnitude + (leg.mid - leg.tip).Magnitude) * unit,
 		radius = grid.sx * grid.voxelSize * 0.2,
@@ -130,11 +131,12 @@ function Tactics.finishable(seen: Perception.Seen): boolean
 end
 
 -- One of the strikes that `fits`, by weight; finishing blows only when `finishing`, and then before the others.
-function Tactics.strike(strikes: { Archetypes.Strike }, rng: Random, finishing: boolean, fits: ((Archetypes.Strike) -> boolean)?): Archetypes.Strike?
+function Tactics.strike(strikes: { Archetypes.Strike }, rng: Random, finishing: boolean, fits: ((Archetypes.Strike) -> boolean | number)?): Archetypes.Strike?
 	local total, list = 0, {}
 	for _, s in strikes do
-		if (finishing or not s.finish) and (not fits or fits(s)) then
-			local weight = if s.finish then s.weight * 3 else s.weight
+		local fit: boolean | number = if s.finish and not finishing then false elseif fits then fits(s) else true
+		if fit then
+			local weight = (if s.finish then s.weight * 3 else s.weight) * (if type(fit) == "number" then fit else 1)
 			total += weight
 			table.insert(list, { strike = s, upto = total })
 		end
@@ -168,6 +170,16 @@ function Tactics.combo(weapon: string, first: string?, most: number, chain: numb
 		move = if #plan < most and rng:NextNumber() < chain then pick(w.moves[move :: string].next) else nil
 	end
 	return plan
+end
+
+-- Is there a blow among them that goes beside the other?
+function Tactics.wild(strikes: { Strikes.Strike }): boolean
+	for _, s in strikes do
+		if s.wild then
+			return true
+		end
+	end
+	return false
 end
 
 -- Is there a blow among them for somebody at its side?

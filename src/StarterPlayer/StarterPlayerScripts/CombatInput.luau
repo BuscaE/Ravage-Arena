@@ -18,11 +18,16 @@ export type Handlers = {
 	pickup: () -> (),
 	roll: () -> (), -- where the player is walking to
 	ultimate: () -> (), -- of the weapon in hand
+	menu: () -> (), -- opens and shuts it
+	watch: (turn: number) -> (), -- the next one or the one before of those who still fight
+	ready: () -> (), -- for the next wave
 }
 
 type Definition = {
 	name: string, label: string?, keys: { Enum.KeyCode },
+	set: string?, -- when it counts: Combat (nil), Watch, Ready or Menu, see Controls.use
 	together: { Enum.KeyCode }?, -- two buttons that mean this when both are down, whichever comes first
+	onPad: string?, -- a gamepad has no button left for it: the one that another action shares with it, see Feint in CombatClient
 	press: (Handlers) -> (), release: ((Handlers) -> ())?,
 }
 
@@ -41,6 +46,10 @@ local ACTIONS: { Definition } = {
 	{ name = "Draw1", keys = { Enum.KeyCode.One, Enum.KeyCode.DPadLeft }, press = function(h) h.draw(1) end },
 	{ name = "Draw2", keys = { Enum.KeyCode.Two, Enum.KeyCode.DPadRight }, press = function(h) h.draw(2) end },
 	{ name = "Draw3", keys = { Enum.KeyCode.Three, Enum.KeyCode.DPadDown }, press = function(h) h.draw(3) end },
+	{ name = "WatchNext", set = "Watch", keys = { Enum.KeyCode.E, Enum.KeyCode.ButtonR1 }, press = function(h) h.watch(1) end },
+	{ name = "WatchBefore", set = "Watch", keys = { Enum.KeyCode.Q, Enum.KeyCode.ButtonL1 }, press = function(h) h.watch(-1) end },
+	{ name = "Ready", set = "Ready", keys = { Enum.KeyCode.N }, onPad = "L1", press = function(h) h.ready() end },
+	{ name = "Menu", set = "Menu", keys = { Enum.KeyCode.M, Enum.KeyCode.ButtonSelect }, press = function(h) h.menu() end },
 }
 
 type Button = { button: TextButton, edge: UIStroke }
@@ -92,6 +101,8 @@ local function keyOf(def: Definition): string?
 	local pad = device == Enum.PreferredInput.Gamepad
 	if pad and def.together then
 		return "L3 + R3"
+	elseif pad and def.onPad then
+		return def.onPad
 	end
 	for _, key in def.keys do
 		local onPad = string.find(key.Name, "^Button") ~= nil or string.find(key.Name, "^DPad") ~= nil
@@ -103,13 +114,21 @@ local function keyOf(def: Definition): string?
 	return nil
 end
 
-export type Controls = { key: (action: string) -> string?, glow: (action: string, amount: number) -> () }
+export type Controls = {
+	key: (action: string) -> string?, glow: (action: string, amount: number) -> (),
+	use: (fights: boolean, watches: boolean, waits: boolean) -> (), -- which keys count now; the menu's always do
+}
 
 -- Returns what the HUD has to know about the controls.
 return function(handlers: Handlers): Controls
 	local player = Players.LocalPlayer
-	local context = Instance.new("InputContext")
-	context.Name = "Combat"
+	local contexts: { [string]: InputContext } = {}
+	for _, name in { "Combat", "Watch", "Ready", "Menu" } do
+		local context = Instance.new("InputContext")
+		context.Name, context.Enabled = name, name == "Menu"
+		contexts[name] = context
+	end
+	local down: { [string]: () -> () } = {} -- what is held, and what letting it go does
 	local actions: { [string]: InputAction } = {}
 	for _, def in ACTIONS do
 		local action = Instance.new("InputAction")
@@ -128,19 +147,26 @@ return function(handlers: Handlers): Controls
 				binding.Parent = action
 			end
 		end
+		local release = def.release
+		local function letGo()
+			if release and down[def.name] then
+				down[def.name] = nil
+				release(handlers)
+			end
+		end
 		action.Pressed:Connect(function()
+			if release then
+				down[def.name] = letGo
+			end
 			def.press(handlers)
 		end)
-		local release = def.release
-		if release then
-			action.Released:Connect(function()
-				release(handlers)
-			end)
-		end
-		action.Parent = context
+		action.Released:Connect(letGo)
+		action.Parent = contexts[def.set or "Combat"]
 		actions[def.name] = action
 	end
-	context.Parent = player
+	for _, context in contexts do
+		context.Parent = player
+	end
 
 	local gui: ScreenGui? = nil
 	local buttons: { [string]: Button } = {}
@@ -149,7 +175,7 @@ return function(handlers: Handlers): Controls
 			gui, buttons = touchButtons(actions, player:WaitForChild("PlayerGui"))
 		end
 		if gui then
-			gui.Enabled = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+			gui.Enabled = contexts.Combat.Enabled and UserInputService.PreferredInput == Enum.PreferredInput.Touch
 		end
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
@@ -169,6 +195,18 @@ return function(handlers: Handlers): Controls
 				end
 			end
 			return keys[name]
+		end,
+		use = function(fights: boolean, watches: boolean, waits: boolean)
+			contexts.Watch.Enabled, contexts.Ready.Enabled = watches, waits
+			if contexts.Combat.Enabled ~= fights then
+				contexts.Combat.Enabled = fights
+				refresh()
+				if not fights then
+					for _, letGo in down do
+						letGo()
+					end
+				end
+			end
 		end,
 		glow = function(name: string, amount: number)
 			local b = buttons[name]

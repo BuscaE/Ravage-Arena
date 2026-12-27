@@ -23,8 +23,7 @@ local LIKE: { [string]: string } = {
 local MOVE_LIKE: { [string]: string } = {
 	Gladius_Cut = "Longsword_Slash", Gladius_Cleave = "Katana_Kesa", Gladius_Stab = "Longsword_Slash",
 	TwinBlades_RightCut = "Katana_Crosscut", TwinBlades_LeftCut = "Katana_Crosscut", TwinBlades_Cross = "Katana_Kesa",
-	TwinBlades_Dart = "Longsword_Slash", Spear_Thrust = "Longsword_Slash", Spear_Sweep = "Longsword_Slash",
-	Shield_Bash = "Longsword_Slash",
+	TwinBlades_Dart = "Longsword_Slash", Spear_Sweep = "Longsword_Slash",
 	Longsword_AirSlash = "Longsword_Backslash", Katana_FlashDash = "Katana_Crosscut", Hammer_Titan = "Hammer_Smash",
 	Cleaver_Execute = "Hammer_Smash", Cleaver_Reap = "Hammer_Swing", Cleaver_Cleave = "Hammer_Swing",
 }
@@ -92,7 +91,7 @@ for id, w in Weapons.all do
 	for move in w.moves do
 		assert(Library.has(`{id}_{move}`), `there is no clip for {id} {move}`)
 	end
-	for _, name in if w.guard then { "Guard", "Idle", "Walk", "Run" } else {} do
+	for _, name in if w.guard and w.strapped then { "Guard" } elseif w.guard then { "Guard", "Idle", "Walk", "Run" } else {} do
 		assert(Library.has(`{id}_{name}`), `there is no clip for {id} {name}`)
 	end
 end

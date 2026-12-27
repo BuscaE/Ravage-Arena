@@ -34,6 +34,12 @@ export type Archetype = {
 	past: number?, -- share of its rolls that go past the other, into their back; the rest go aside or away
 	whiff: Range, -- stands still this long after a swing that hit nothing
 	recover: Range, -- and this long after one that landed
+	grabs: Range?, -- seconds between two times it takes hold of somebody, if its weapon has a blow for that; nil: never
+	-- how it runs down, or leaps on, whoever keeps away from it: from how far off, seconds between two times, and the chance to
+	-- see that there is a wall behind them and it would only strike that
+	rush: { move: string, near: number, far: number, every: Range, wits: number }?,
+	runs: number?, -- how many times its walk it can run; it runs to where it wants to be, and turns its back for that
+	kills: number?, -- chance to see that somebody can be finished, and to do it; nil: always (Skill)
 	stiff: number?, -- share of its turnRate that is left meanwhile and once a blow has been struck: whoever is beside it then stays there
 	blows: number, -- most blows in one attack
 	strikes: { [string]: { Strike } }, -- by weapon; one that is not listed is swung by its openers and follow-ups
@@ -133,14 +139,43 @@ local Archetypes: { [string]: Archetype } = {
 	Ravager = {
 		kit = "Ravager", tempo = 1, tells = { light = 0.7, heavy = 0.9, chain = 0.5 }, steady = 4, weapon = "RavagerFists", loadout = {}, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 110, fov = 1.5, hearing = 12, memory = 9, turnRate = 1.5,
-		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.1, 1.7 }, recover = { 0.8, 1.3 }, stiff = 0.15, blows = 1, relentless = true, anger = 0.9,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.6, 2.3 }, recover = { 1.2, 1.8 }, stiff = 0.15, blows = 1, relentless = true, anger = 0.9,
 		insight = 0, rage = 0.2,
 		temper = {
-			bold = 1, aggression = 0.6, cooldown = { 2, 3.2 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
-			feint = 0, heavy = 0, mistake = 0.1, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
+			bold = 1, aggression = 0.6, cooldown = { 2.5, 3.8 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
+			feint = 0, heavy = 0, mistake = 0, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.8, circle = 0, probe = 0,
 		},
+		rush = { move = "Ram", near = 12, far = 20, every = { 10, 16 }, wits = 0.35 }, grabs = { 11, 17 },
 		strikes = Strikes, respite = { 1.2, 2 },
+	},
+	-- A hunter: circles where nobody reaches it, leaps, rakes with its claws, and is gone again. It turns its back to run and is
+	-- open for a moment after every leap; on three legs it leaps no more.
+	Stalker = {
+		kit = "Stalker", tempo = 1, tells = { light = 0.55, heavy = 0.7, chain = 0.45 }, steady = 1.5, weapon = "StalkerClaws", loadout = {}, personality = "Balanced",
+		reaction = { 0.22, 0.32 }, reflex = { 0.25, 0.35 }, sight = 110, fov = 3.1, hearing = 14, memory = 9, turnRate = 6.5,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 0.8, 1.3 }, recover = { 0.5, 0.9 }, blows = 2, flank = 0.8, runs = 2, anger = 0.4,
+		insight = 0, rage = 0.3,
+		temper = {
+			bold = 1, aggression = 0.7, cooldown = { 2.8, 4.6 }, patience = 1.2, greet = { 0.8, 1.4 }, charge = 0.6, meet = 0.2, punish = 0.25, chain = 0.45,
+			feint = 0, heavy = 0.1, mistake = 0, kick = 0, guard = 0, ward = 0, brace = 0, backstep = 0.5, roll = 0, wary = 0.95, leave = 0.9,
+			flinch = 0.6, shaken = { 0.5, 1 }, preferred = 5.5, yield = 1, walk = 1, circle = 0.9, probe = 0.3,
+		},
+		rush = { move = "Pounce", near = 9, far = 14, every = { 4, 7 }, wits = 0.5 },
+		strikes = Strikes, respite = { 1.2, 2 },
+	},
+	-- As slow as it is large. Nobody stays before it: the way is round it, to a leg, and off again before the foot comes down.
+	Colossus = {
+		kit = "Colossus", tempo = 1, tells = { light = 0.75, heavy = 1, chain = 0.6 }, steady = 8, weapon = "ColossusFists", loadout = {}, personality = "Balanced",
+		reaction = { 0.32, 0.45 }, reflex = { 0.35, 0.45 }, sight = 140, fov = 1.6, hearing = 14, memory = 12, turnRate = 1.1,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.2, 1.8 }, recover = { 1.2, 1.8 }, stiff = 0.2, blows = 1, relentless = true, anger = 0.5,
+		insight = 0, rage = 0.1,
+		temper = {
+			bold = 1, aggression = 0.7, cooldown = { 1.8, 3 }, patience = 1.5, greet = { 0.8, 1.4 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
+			feint = 0, heavy = 0, mistake = 0, kick = 0, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
+			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 1, circle = 0, probe = 0,
+		},
+		strikes = Strikes, respite = { 1.5, 2.5 },
 	},
 	-- Everything the others can do, and he learns. He turns away what he has seen too often and earns his ultimates.
 	Champion = {

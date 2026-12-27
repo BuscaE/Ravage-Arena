@@ -1,8 +1,10 @@
 --!strict
--- The Execution Grounds: the fight is in the middle and the middle is small. Four pits lie round it, and between them four lanes, 12
+-- The Execution Grounds: the fight is in the middle and the middle is small. There stands the scaffold, two low steps up, with the block on
+-- it, and over it hangs the great wheel. Four pits lie round it, and between them four lanes, 12
 -- wide, lead out to a ring of posts, low walls and barricades. Whoever holds the middle can be come at from four sides; whoever
 -- leaves it has to choose a lane, and a lane can be closed.
 
+local ColosseumRing = require(script.Parent.Parent.ColosseumRing)
 local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
@@ -11,7 +13,7 @@ local polar = Draw.polar
 -- As seen towards one gate; four times.
 local QUARTER: { Schema.Obstacle } = {
 	{ piece = "LowWall", at = polar(45, 32) }, -- behind each pit, before the side door
-	{ piece = "ExecutionPost", at = polar(21, 29) }, { piece = "ExecutionPost", at = polar(69, 29, 90) },
+	{ piece = "ExecutionPost", at = polar(21, 29) }, { piece = "Gibbet", at = polar(69, 29) },
 	{ piece = "Barricade", at = polar(22, 40, 158), breaks = true },
 	{ piece = "Brazier", at = polar(-14, 45) },
 }
@@ -49,16 +51,25 @@ for i = 0, 3 do
 		plug = { at = at, size = Vector3.new(PIT.X, 6, PIT.Z), look = "Sand" },
 	}
 	lanes[i + 1] = { id = `Lane{i + 1}`, kind = "Spikes", at = polar(90 * i, 27), size = SPIKES, turn = i * 0.25 }
-	gates[i + 1] = { id = `Grille{i + 1}`, kind = "RingGate", at = polar(90 * i, 35), size = GRILLE, turn = i % 2 * 0.5 }
+	gates[i + 1] = { id = `Grille{i + 1}`, kind = "RingGate", at = polar(90 * i, 35), size = GRILLE, turn = (i * 0.25 + 0.5) % 1 }
 end
 local function both(a: { Schema.Trap }, b: { Schema.Trap }): { Schema.Trap }
 	return table.move(b, 1, #b, #a + 1, table.clone(a))
 end
 
+local items = ColosseumRing.items(nil, { [2] = false, [6] = false, [10] = false, [14] = false }) -- the wheel is what one looks up to
+table.insert(items, { piece = "ExecutionFloor", at = CFrame.identity })
+table.insert(items, { piece = "GreatWheel", at = CFrame.identity })
+table.insert(items, { piece = "Scaffold", at = CFrame.identity })
+table.insert(ground, { at = CFrame.new(0, 1.3, 0), size = Vector3.new(15, 2, 15), look = "Stone" })
+table.insert(ground, { at = CFrame.new(0, 2.6, 0), size = Vector3.new(10, 2, 10), look = "Stone" })
+local obstacles = Draw.turned(QUARTER, 4)
+table.insert(obstacles, { piece = "HeadsmanBlock", at = CFrame.new(0, 2.6, 0) })
+
 local layout: Schema.Layout = {
 	name = "ExecutionGrounds", title = "The Execution Grounds",
-	items = { { piece = "ExecutionFloor", at = CFrame.identity } },
-	obstacles = Draw.turned(QUARTER, 4), ground = ground,
+	items = items,
+	obstacles = obstacles, ground = ground,
 	traps = {
 		{ name = "Plain", of = { lanes[1], lanes[3] }, least = 2, most = 2, danger = 0.25 },
 		{ name = "Four Pits", of = pits, least = 2, most = 4, danger = 0.6 },
@@ -69,7 +80,7 @@ local layout: Schema.Layout = {
 		{ "South", "East", "North", "West" }, { "South", "North", "NorthEast", "SouthWest" }, { "East", "West", "SouthEast", "NorthWest" },
 		{ "South", "NorthEast", "NorthWest" }, { "North", "SouthEast", "SouthWest" },
 	},
-	starts = Draw.round({ CFrame.new(-3, 0, 8) * CFrame.Angles(0, math.pi, 0), CFrame.new(3, 0, 8) * CFrame.Angles(0, math.pi, 0) }, 4),
-	duel = Draw.round({ polar(0, 11) }, 2),
+	starts = Draw.round({ CFrame.new(-3, 0, 10.4) * CFrame.Angles(0, math.pi, 0), CFrame.new(3, 0, 10.4) * CFrame.Angles(0, math.pi, 0) }, 4),
+	duel = Draw.round({ polar(0, 12) }, 2),
 }
 return layout

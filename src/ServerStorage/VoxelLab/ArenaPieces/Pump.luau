@@ -7,7 +7,7 @@ return {
 	body = { size = { 11.6, 12, 11.6 }, offset = { 0, 6, 0 } },
 	parts = {
 		{ name = "Base", shape = "Cylinder", size = { 1.2, 14, 14 }, cf = { 0, 0.6, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 92, 94, 98 }, material = "Concrete" },
-		{ name = "Tank", shape = "Cylinder", size = { 7.6, 11.6, 11.6 }, cf = { 0, 5, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 62, 84, 82 }, material = "Metal" },
+		{ name = "Tank", shape = "Cylinder", size = { 7.6, 11.6, 11.6 }, cf = { 0, 5, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal" },
 		{ name = "Flange", shape = "Cylinder", size = { 0.8, 12.6, 12.6 }, cf = { 0, 5, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "Shoulder", shape = "Cylinder", size = { 0.9, 12.4, 12.4 }, cf = { 0, 9.25, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal" },
 		{ name = "Head", shape = "Cylinder", size = { 2.2, 6, 6 }, cf = { 0, 10.8, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal" },

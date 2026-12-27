@@ -8,7 +8,7 @@ local BY_LINE = {
 	High = { { "Longsword", "Chop" }, { "Hammer", "Smash" } },
 }
 local KNOTS = { -0.6, -0.3, 0, 0.25, 0.5 }
-local PITCHES = { -0.5, -0.35, -0.22, -0.08, 0.04, 0.18, 0.3 }
+local PITCHES = { -0.5, -0.25, -0.08, 0.1, 0.3 }
 local started = os.clock()
 local w = Weapons.get(WEAPON)
 local guard = w.guard
@@ -24,6 +24,7 @@ local real = ClashSweep.resolve
 local defenders = {}
 local VoxelGrid = require(Core.VoxelGrid)
 local function loseRightArm(arena, f)
+	local name = f.character.now.weapon
 	local st = f.character.structure
 	local cut = { map = {}, at = {}, order = {}, duplicates = 0 }
 	for _, idx in st.grid:occupied() do
@@ -31,7 +32,7 @@ local function loseRightArm(arena, f)
 	end
 	arena.world:cut(st, cut, 255)
 	for _ = 1, 150 do arena:step(1 / 60) end
-	assert(arena:request(f, { kind = "Pickup" }))
+	if not arena:request(f, { kind = "Pickup" }) then assert(f.character:equip(name)) end -- it may have flown too far
 	for _ = 1, 60 do arena:step(1 / 60) end
 end
 -- leftSide "defender": the guard is in the left hand; "attacker": the blow is left-handed. Both use DiagonalOff.
@@ -47,7 +48,9 @@ local function record(kitName, leftSide, distance, pitch)
 		local contacts = self.contacts[swing]
 		local hits = contacts and contacts[v.character.structure]
 		if hits then
-			for _, t in hits.at do body = math.min(body, t) end
+			for idx, t in hits.at do
+				if not isArm(v.character.structure, idx) then body = math.min(body, t) end
+			end
 		end
 	end
 	assert(arena:request(v, { kind = "GuardUp" }))
@@ -62,10 +65,10 @@ local function record(kitName, leftSide, distance, pitch)
 	if not defenders[key] then
 		defenders[key] = { c = v.character, state = held, at = at }
 	end
-	return { attack = leftSide, key = key, kit = kitName, pitch = pitch, at = at, body = body, segments = segments, boxes = Weapons.get("Katana").boxes }
+	return { attack = leftSide, key = key, kit = kitName, pitch = pitch, distance = distance, at = at, body = body, segments = segments, boxes = Weapons.get("Katana").boxes }
 end
 local scenes = {}
-for _, kitName in { "Player", "Raider" } do
+for _, kitName in { "Player", "Raider", "Brute" } do
 	for _, leftSide in if WEAPON == "Hammer" then { "attacker" } else { "defender", "attacker" } do
 		for _, distance in { 2.5, 3.5, 4.5 } do
 			for _, pitch in PITCHES do
@@ -84,19 +87,37 @@ local function gripFor(key, pitch)
 	action.pitch, action.move = pitch, "DiagonalOff"
 	state.action = action
 	d.c.prev, d.c.now, d.c.solvedNow = state, state, false
-	return d.c:gripAt(1, action.limb)
+	local grip = d.c:gripAt(1, action.limb)
+	flesh[grip] = arms(d.c)
+	return grip
 end
-local function score(list)
-	local grips, n = {}, 0
+local function judge(list)
+	local grips, worth, n, late, missed = {}, 0, 0, 0, 0
 	for _, s in list do
-		local key = s.key .. s.pitch
-		grips[key] = grips[key] or gripFor(s.key, s.pitch)
 		-- the recorded grip belongs to a defender standing at another distance
 		local o = s.offset
 		if not o then o = s.at - defenders[s.key].at; s.offset = o end
-		if stoppedBy(w.boxes, s, grips[key], o.X, o.Y, o.Z) then n += if s.kit == "Brute" then 0.5 else 1 end
+		-- nobody aims a guard exactly: from the usual distance it is also tried held too low and too high
+		for _, aside in if s.distance == 3.5 then ASIDE else { 0 } do
+			local pitch = math.clamp(s.pitch + aside, -0.6, 0.5)
+			local key = s.key .. pitch
+			grips[key] = grips[key] or gripFor(s.key, pitch)
+			local good, lead = stoppedBy(guard.boxes or w.boxes, s, grips[key], o.X, o.Y, o.Z)
+			if good and aside == 0 then
+				worth += value(s, lead)
+				n += 1
+				late += lead
+			elseif good then
+				worth += 0.4 * value(s, lead)
+			elseif aside ~= 0 then
+				missed += 1
+			end
+		end
 	end
-	return n
+	return worth, n, late, missed
+end
+local function score(list)
+	return (judge(list))
 end
 local function rough(i)
 	local sum = 0
@@ -112,8 +133,8 @@ local function byKit()
 	for _, kitName in { "Player", "Raider", "Brute" } do
 		local list = {}
 		for _, s in scenes do if s.kit == kitName then table.insert(list, s) end end
-		local n = score(list) * (if kitName == "Brute" then 2 else 1)
-		table.insert(parts, `{kitName} {n}/{#list}`)
+		local _, n, late = judge(list)
+		table.insert(parts, string.format("%s %d/%d %.0fms", kitName, n, #list, 1000 * late / math.max(n, 1)))
 	end
 	return table.concat(parts, " ")
 end
@@ -122,15 +143,15 @@ local affected = {}
 for i = 1, 5 do
 	affected[i] = {}
 	for _, s in scenes do
-		if s.pitch > (KNOTS[i - 1] or -9) and s.pitch < (KNOTS[i + 1] or 9) then table.insert(affected[i], s) end
+		if s.pitch > (KNOTS[i - 1] or -9) - (if s.distance == 3.5 then 0.2 else 0) and s.pitch < (KNOTS[i + 1] or 9) + (if s.distance == 3.5 then 0.2 else 0) then table.insert(affected[i], s) end
 	end
 end
-optimize(knots, affected, score, rough, clearance(WEAPON, LINE), tonumber("@T@"))
+optimize(knots, affected, score, rough, clearance(WEAPON, LINE), tonumber("@T@"), { @S@ })
 local out = {}
 for i = 1, 5 do
 	table.insert(out, string.format("\t\t{ %.2f, %.2f, %.2f, %.2f, %.2f },", table.unpack(knots[i])))
 end
-print("after", byKit(), "rounds", round, os.clock() - started)
+print("after", byKit(), os.clock() - started)
 local by, order = {}, {}
 for _, s in scenes do
 	if not by[s.attack] then by[s.attack] = {}; table.insert(order, s.attack) end
@@ -138,8 +159,20 @@ for _, s in scenes do
 end
 for _, name in order do
 	local n = 0
-	for _, s in by[name] do n += score({ s }) * (if s.kit == "Brute" then 2 else 1) end
-	print("ATTACK", name, n, #by[name])
+	local late, usual, all = 0, 0, 0
+	local wrong, tried = 0, 0
+	for _, s in by[name] do
+		local _, one, lead, missed = judge({ s })
+		wrong += missed
+		tried += if s.distance == 3.5 then 2 else 0
+		n += one
+		late += lead
+		if s.distance == 3.5 and math.abs(s.pitch + 0.08) < 0.2 then
+			usual += one
+			all += 1
+		end
+	end
+	print("ATTACK", name, n, #by[name], "ordinary", usual, all, string.format("aimed 0.2 off %d %d, %.0f ms before the body", tried - wrong, tried, 1000 * late / math.max(n, 1)))
 end
 print("KNOTS " .. WEAPON .. " " .. LINE)
 print(table.concat(out, "\n"))

@@ -15,6 +15,6 @@ return {
 		{ name = "Face", shape = "Block", size = { 7.8, 5.8, 1.6 }, cf = { 0, 3.05, 5.3, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal", group = "Ram" },
 		{ name = "Tooth1", shape = "Block", size = { 7.8, 0.9, 0.6 }, cf = { 0, 1.65, 4.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal", group = "Ram" },
 		{ name = "Tooth2", shape = "Block", size = { 7.8, 0.9, 0.6 }, cf = { 0, 4.35, 4.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 70, 76, 88 }, material = "Metal", group = "Ram" },
-		{ name = "Body", shape = "Block", size = { 6.4, 4.6, 9.4 }, cf = { 0, 3, 10.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 62, 84, 82 }, material = "Metal", group = "Ram" },
+		{ name = "Body", shape = "Block", size = { 6.4, 4.6, 9.4 }, cf = { 0, 3, 10.8, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal", group = "Ram" },
 	},
 }

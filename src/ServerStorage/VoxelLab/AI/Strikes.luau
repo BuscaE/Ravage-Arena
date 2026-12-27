@@ -9,10 +9,16 @@
 -- are rare: they take both legs of whoever is just stepping into a blow of their own.
 export type Strike = { move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?,
 	beside: boolean?, -- true: for somebody at its side, without turning to them first; false: only for somebody in front of it
+	wild: boolean?, -- a blunder: beside the other, whether they stand or come; it scratches or takes an arm, and opens the one who strikes
+	grab: boolean?, -- takes hold of them: seldom, unless they hide behind a guard
 }
 
 local function strike(move: string, pitch: number, yaw: number, near: number, far: number, weight: number, finish: boolean?): Strike
 	return { move = move, pitch = pitch, yaw = yaw, near = near, far = far, weight = weight, finish = finish }
+end
+
+local function wild(move: string, pitch: number, yaw: number, near: number, far: number): Strike
+	return { move = move, pitch = pitch, yaw = yaw, near = near, far = far, weight = 1, wild = true }
 end
 
 local Strikes: { [string]: { Strike } } = {
@@ -27,6 +33,8 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Slash", -0.2, 0, 3.8, 5.5, 2, true),
 		strike("Backslash", -0.2, 0, 3.6, 5, 1, true),
 		strike("Chop", -0.1, 0, 4.4, 5.4, 2, true),
+		wild("Chop", -0.3, 35, 3, 6.4),
+		wild("Chop", -0.3, -35, 3, 6.4),
 	},
 	Katana = { -- deadly from 3.8 to 5.8 like the longsword
 		strike("Kesa", -0.6, 35, 3.4, 6.6, 4), -- an arm, or a deep cut
@@ -39,6 +47,7 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Kesa", -0.2, 0, 4, 5.5, 2, true),
 		strike("Rise", -0.2, 0, 3.4, 5.4, 1, true),
 		strike("Crosscut", -0.2, 0, 4, 5.5, 2, true),
+		wild("Kesa", -0.3, 50, 3.4, 6.8),
 	},
 	Hammer = { -- gaps at the start of the windup: the step into the blow is in them
 		strike("Swing", 0, 35, 2.8, 6.2, 8), -- an arm, or a crushed shoulder
@@ -47,6 +56,8 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Smash", -0.2, -20, 4, 6, 3), -- the other arm
 		strike("Swing", 0, 0, 4.5, 7, 2, true),
 		strike("Smash", 0, 0, 3.5, 6, 2, true),
+		wild("Smash", -0.3, 40, 3.4, 7),
+		wild("Smash", -0.3, -35, 3.4, 7),
 	},
 	Gladius = { -- the thrusts wound and take an arm; a low cut takes both legs of whoever is just stepping into a blow
 		strike("Stab", -0.2, 0, 3.4, 6.6, 6), -- an arm, or a hole
@@ -55,6 +66,8 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Cut", -0.2, 20, 6, 6.9, 3), -- an arm, with the tip
 		strike("Cut", -0.2, 0, 3.4, 5, 2, true),
 		strike("Cleave", -0.1, 0, 3.8, 5, 2, true),
+		wild("Stab", -0.2, 38, 3.4, 6.6),
+		wild("Stab", -0.2, -30, 3.4, 6.6),
 	},
 	TwinBlades = { -- turned aside or low they take limbs from any gap
 		strike("LeftCut", 0, 0, 2.6, 4, 4), -- an arm
@@ -69,6 +82,8 @@ local Strikes: { [string]: { Strike } } = {
 		strike("LeftCut", -0.2, 0, 3, 4.4, 2, true),
 		strike("Cross", -0.2, 0, 3, 4.4, 2, true),
 		strike("Dart", -0.4, 0, 3.6, 5.4, 2, true),
+		wild("Dart", -0.3, 35, 3, 5.6),
+		wild("Dart", -0.3, -35, 3, 5.6),
 	},
 	Spear = { -- the point wounds, the sweep takes a limb or kills; nothing nearer than its head
 		strike("Thrust", -0.2, 0, 4.6, 7.8, 5), -- a hole in the trunk
@@ -80,12 +95,28 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Sweep", -0.2, 0, 5, 5.6, 2, true),
 		strike("Sweep", -0.4, 20, 5, 5.6, 2, true),
 		strike("Thrust", -0.2, 0, 5.6, 6.8, 1, true), -- into a hole that is there
+		wild("Thrust", -0.2, 32, 3.6, 7.6),
+		wild("Thrust", -0.2, -30, 3.6, 7.6),
 	},
 	-- Whatever these touch they crush. Which one comes tells where one stands: the arm goes all the way round, the fists come
 	-- down in front.
 	RavagerFists = {
 		{ move = "Slam", pitch = 0, yaw = 0, near = 3.4, far = 7.4, weight = 1, beside = false },
 		{ move = "Maul", pitch = -0.4, yaw = 0, near = 3.4, far = 7.2, weight = 1, beside = true },
+		{ move = "Seize", pitch = 0, yaw = 0, near = 4, far = 7.8, weight = 0.25, beside = false, grab = true },
+	},
+	-- Every one of them costs a leg or an arm of whoever stands there, none of them the life.
+	StalkerClaws = {
+		{ move = "Claw", pitch = 0.1, yaw = 0, near = 2.6, far = 6.2, weight = 2 },
+		{ move = "Claw", pitch = -0.2, yaw = 0, near = 2.6, far = 6.4, weight = 1 }, -- a leg
+		{ move = "Bite", pitch = -0.2, yaw = 0, near = 2.6, far = 7.2, weight = 1 },
+	},
+	-- All of them kill. The foot is for its feet; one step out from there the arms come down.
+	ColossusFists = {
+		{ move = "Stomp", pitch = 0, yaw = 0, near = 0, far = 5.4, weight = 2.5 },
+		{ move = "Sweep", pitch = 0, yaw = 0, near = 4.6, far = 8.4, weight = 2 },
+		{ move = "Strike", pitch = 0, yaw = 0, near = 5, far = 8.2, weight = 2, beside = false },
+		{ move = "Crush", pitch = 0, yaw = 0, near = 5.4, far = 9.4, weight = 1.5, beside = false },
 	},
 	Cleaver = { -- between the two rims everything it meets is cut in half
 		strike("Execute", -0.6, 20, 3.2, 5.6, 4), -- an arm
@@ -96,6 +127,7 @@ local Strikes: { [string]: { Strike } } = {
 		strike("Execute", -0.2, 0, 4, 6.2, 3, true),
 		strike("Reap", -0.2, 0, 3.8, 6.4, 3, true),
 		strike("Cleave", -0.2, 0, 5.2, 7.2, 2, true),
+		wild("Execute", -0.3, 40, 3.6, 7),
 	},
 }
 

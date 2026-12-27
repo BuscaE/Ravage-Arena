@@ -54,6 +54,7 @@ return function(t: any)
 				for i, c in f.comers do
 					expect.truthy(Archetypes[c.kind], where)
 					expect.truthy(wave >= profile.unlock[c.kind], where)
+					expect.truthy(c.personality ~= "Cowardly" or (wave > 3 and i > 1), where)
 					expect.truthy(c.skill >= 0 and c.skill <= 1, where)
 					expect.truthy(c.personality == nil or Personalities.all[c.personality], where)
 				end
@@ -121,7 +122,7 @@ return function(t: any)
 	end)
 
 	t.test("waves: every kind that may come is introduced in time, great opponents every five waves", function()
-		local worst = 0
+		local worst, least, fifth = 0, math.huge, {}
 		for _, difficulty in Difficulty.ORDER do
 			local profile = Difficulty.all[difficulty]
 			for seed = 1, SEEDS do
@@ -136,21 +137,32 @@ return function(t: any)
 					if Archetypes[kind] then
 						local late = (met[kind] or math.huge) - first
 						worst = math.max(worst, late)
-						expect.truthy(late <= 6, `{difficulty}, seed {seed}: {kind} may come from wave {first} on and came in wave {met[kind]}`)
+						expect.truthy(late <= (if Waves.KINDS[kind].great then 10 else 6), `{difficulty}, seed {seed}: {kind} may come from wave {first} on and came in wave {met[kind]}`)
 					end
 				end
-				for i = 2, #greats do expect.equal(greats[i] - greats[i - 1], 5, `{difficulty}, seed {seed}`) end
-				expect.truthy(#greats >= 7, `{difficulty}: {#greats} great opponents`)
+				for i, wave in greats do
+					expect.equal(wave, 5 * i, `{difficulty}, seed {seed}: a great opponent closes every arena`)
+					local first, before = source(wave, 1).comers[1].kind, if i > 1 then source(wave - 5, 1).comers[1].kind else nil
+					expect.truthy(first ~= before, `{difficulty}, seed {seed}, wave {wave}: the {first} again`)
+				end
+				expect.equal(#greats, LAST / 5, difficulty)
+				fifth[source(5, 1).comers[1].kind] = true
+				-- whoever has played for ten minutes has seen a monster and four kinds of men
+				local seen = 0
+				for kind, wave in met do seen += if wave <= 8 and not Waves.KINDS[kind].great then 1 else 0 end
+				least = math.min(least, seen)
 			end
 		end
-		return `at most {worst} waves late`
+		expect.truthy(fifth.Ravager and fifth.Stalker, "the first great one is not always the same")
+		expect.truthy(least >= 4, `only {least} kinds of men in eight waves`)
+		return `at most {worst} waves late; at least {least} kinds of men in the first eight waves`
 	end)
 
 	t.test("difficulty: each is harder than the one before, everything grows and everything stops", function()
 		local before: Difficulty.Profile? = nil
 		for _, name in Difficulty.ORDER do
 			local p = Difficulty.all[name]
-			for _, key in { "purse", "skill", "elite", "together", "attackers", "danger" } do
+			for _, key in { "purse", "skill", "great", "elite", "together", "attackers", "danger" } do
 				local rises = (p :: any)[key]
 				for wave = 1, 100 do
 					expect.truthy(rises(wave + 1) >= rises(wave), `{name}: {key} falls after wave {wave}`)

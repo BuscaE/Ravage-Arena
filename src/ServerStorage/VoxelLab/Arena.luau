@@ -27,9 +27,11 @@ local Ultimates = require(script.Parent.Ultimates)
 local Lead = require(script.Parent.Lead)
 local Harm = require(script.Parent.Harm)
 local Grabs = require(script.Parent.Grabs)
+local Climbs = require(script.Parent.Climbs)
 
 export type Fighter = {
 	id: number, kitName: string,
+	skin: string?, -- what it wears, see Kit.get
 	character: Character.Character, machine: CombatState.Machine,
 	status: Integrity.Status, -- verdict of the last batch that changed the body
 	rtt: number, -- round trip of the player's last request, seconds; 0 = controlled by the server
@@ -38,6 +40,7 @@ export type Fighter = {
 	tempo: number, tells: CombatState.Tells?, -- see CombatState.Caps
 	steady: number, -- cubic studs of wound that break its blow
 	loadout: { [number]: string }, -- place -> weapon it carries, the one in hand included
+	looks: { [number]: string }, -- place -> how that weapon looks, if it has a look of its own
 	vitals: Vitals.Vitals,
 	paid: number, -- id of the last action that was paid for
 	growth: Ultimates.Growth?, -- while its weapon is larger than itself
@@ -67,7 +70,7 @@ export type Listener = {
 	died: ((Fighter, cause: string, by: Fighter?, what: string?) -> ())?,
 	held: ((Fighter, by: Grabs.Body?) -> ())?, -- somebody has taken hold of it; nil: it is free again
 }
-export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number?, side: string?, safe: boolean? }
+export type SpawnOptions = { kit: any?, kitName: string?, frame: CFrame, weapon: string?, loadout: { string }?, tempo: number?, tells: CombatState.Tells?, steady: number?, resolution: number?, side: string?, safe: boolean?, skin: string?, looks: { [number]: string }? }
 -- A danger of the arena under way, see Harm. by: who set it off, if anybody did.
 type Danger = { attack: Attack.Attack, by: Fighter?, over: boolean, met: ((Fighter, voxels: number) -> ())? }
 type Swing = { fighter: Fighter, attack: Attack.Attack, segments: { Attack.Segment }, done: boolean, holds: string? }
@@ -109,6 +112,9 @@ local LUMP, LUMPS = 30, 3 -- voxels from which on a part of a body bursts on its
 -- Whoever answers a blow against the ground with a roll keeps their footing, for so many seconds after it as well: such
 -- blows are announced long before they land, and the roll that answers them is over by then.
 local FOOTING = 0.35
+-- Seconds in which a shield that was pushed aside covers nothing. Whoever did it recoils for 0.4 of them; the next light blow of
+-- somebody who is ready for it arrives before the shield is up again, that of somebody who waits does not.
+local SHOVED = 0.75
 local BLAME = 3 -- seconds for which whoever struck, shoved or parried a body answers for what happens to it
 local HIGH = 1 -- studs; whoever dies further above the ground does not fold up on their feet
 local HEAVY = 0.1 -- share of its voxels a body loses to a blow that shakes it as hard as it can be shaken
@@ -214,19 +220,24 @@ local function sync(self: Arena, f: Fighter): Attack.Attack?
 end
 
 function Arena.spawn(self: Arena, options: SpawnOptions): Fighter
-	local character = Character.new(self.world, options.kit or Kit.get(options.kitName or "Humanoid"), options.frame, options.resolution or self.resolution, options.weapon)
+	local loadout: { [number]: string } = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {}
+	local looks: { [number]: string } = table.clone(options.looks or {})
+	local kit = options.kit or Kit.get(options.kitName or "Humanoid", options.skin)
+	local inHand = if options.weapon then looks[table.find(loadout, options.weapon) or 0] else nil
+	local character = Character.new(self.world, kit, options.frame, options.resolution or self.resolution, options.weapon, inHand)
 	local f: Fighter = {
-		id = self.nextId, kitName = options.kitName or "Humanoid", character = character, machine = CombatState.new(),
+		id = self.nextId, kitName = options.kitName or "Humanoid", skin = kit.skin, character = character, machine = CombatState.new(),
 		status = assert(character.structure.status, "a fighter's kit needs a body plan"), rtt = 0, reported = false, guard = nil, tempo = options.tempo or 1, tells = options.tells,
 		steady = options.steady or character.kit.steady or CombatState.STEADY,
-		loadout = if options.loadout then table.clone(options.loadout) elseif options.weapon then { options.weapon } else {},
+		loadout = loadout, looks = looks,
 		vitals = Vitals.new(), paid = 0, growth = nil, side = options.side, safe = options.safe, rolled = nil, wronged = nil,
 	}
 	self.nextId += 1
 	character.onDrop = function(model: Model, weapon: string)
+		local look = model:GetAttribute("Look")
 		for place, id in f.loadout do
-			if id == weapon then
-				f.loadout[place] = nil
+			if id == weapon and f.looks[place] == look then
+				f.loadout[place], f.looks[place] = nil, nil
 				break
 			end
 		end
@@ -326,14 +337,15 @@ local function pickup(self: Arena, f: Fighter): (boolean, string?)
 		return false, "nothing in reach"
 	end
 	local d = table.remove(world.drops, best) :: World.Drop
+	local look = d.model:GetAttribute("Look") :: string?
 	d.model:Destroy()
 	for place = 1, PLACES do
 		if not f.loadout[place] then
-			f.loadout[place] = d.weapon
+			f.loadout[place], f.looks[place] = d.weapon, look
 			break
 		end
 	end
-	return c:equip(d.weapon), nil
+	return c:equip(d.weapon, look), nil
 end
 
 local function draw(self: Arena, f: Fighter, place: number?): (boolean, string?)
@@ -345,7 +357,7 @@ local function draw(self: Arena, f: Fighter, place: number?): (boolean, string?)
 	if ok then
 		f.guard = nil
 		f.character:unequip()
-		f.character:equip(weapon)
+		f.character:equip(weapon, f.looks[place :: number])
 	end
 	local ended = sync(self, f)
 	if ended then
@@ -357,8 +369,8 @@ end
 -- The line and height that meet the swing coming at a fighter, as far as its player can have seen it.
 local function guardLine(self: Arena, f: Fighter): (string?, number?)
 	local c = f.character
-	local weapon = c.now.weapon
-	if not weapon then
+	local with, arm = CombatState.guards(capsOf(f))
+	if not with then
 		return nil, nil
 	end
 	local threats: { CombatState.Threat } = {}
@@ -372,7 +384,18 @@ local function guardLine(self: Arena, f: Fighter): (string?, number?)
 			end
 		end
 	end
-	return CombatState.guardLine(weapon, c.now.frame, threats, if c.now.hand == "LeftArm" then -1 else 1)
+	return CombatState.guardLine(with.id, c.now.frame, threats, if arm == "LeftArm" then -1 else 1)
+end
+
+-- Whether a fighter could go up a wall where it stands, with this move of its own; the yaw at which it would look at it.
+function Arena.climbable(self: Arena, f: Fighter, name: string): number?
+	for _, id in f.character.kit.natural or {} do
+		local move = Weapons.get(id).moves[name]
+		if move and move.rush and move.rush.climb then
+			return Climbs.wall(f.character.now.frame.Position, move.rush.climb, self.walls, self.group)
+		end
+	end
+	return nil
 end
 
 -- What a fighter wants to do. rtt is the player's round trip in seconds; leave it out for fighters run by the server.
@@ -400,7 +423,8 @@ function Arena.request(self: Arena, f: Fighter, intent: Intent, rtt: number?): (
 		pitch += (Weapons.get(growth.weapon).moves[growth.move].ultimate :: Weapons.Grow).aim
 	end
 	local ok, why = CombatState.request(f.machine, {
-		kind = intent.kind, move = move, pitch = pitch, yaw = intent.yaw, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+		kind = intent.kind, move = move, pitch = pitch, advance = math.min(f.rtt / 2, Config.MaxAdvance),
+		yaw = if intent.kind == "Attack" and type(move) == "string" then Arena.climbable(self, f, move) else intent.yaw,
 	}, self.clock, capsOf(f))
 	if ok then
 		f.guard = if aimed then { pitch = pitch or 0 } else nil
@@ -497,8 +521,9 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			end,
 			-- Nobody braces against a blow from behind, even where the raised weapon sticks out into its path.
 			against = function(attacker: number): boolean
-				local swing = byId[attacker].character.attack
-				if swing and swing.profile.unblockable then
+				local blow = byId[attacker].character.now.action
+				local by = if blow then Weapons.get(blow.weapon) else nil
+				if blow and by and not CombatState.holds(weapon, by, by.moves[blow.move :: string]) then
 					return false
 				end
 				local frame = c.now.frame
@@ -581,6 +606,23 @@ local function tell(self: Arena, by: Fighter?, attack: Attack.Attack, on: Fighte
 		weapon = attack.weapon or attack.danger,
 		swing = if by then math.floor(attack.id % SWINGS) else nil, -- a wave belongs to the swing that sent it
 	})
+end
+
+-- Whether this blow has gone into the shield somebody guards with because no shield holds it (CombatState.holds): that pushes the
+-- shield aside, and whoever stood behind it is open.
+local function pushedOpen(f: Fighter, by: Fighter, attack: number, marks: { World.Mark }): boolean
+	local action, blow = f.machine.action, by.character.now.action
+	local guard = if action and action.kind == "Guard" and not action.releasedAt then Weapons.get(action.weapon) else nil
+	local with = if blow and blow.kind == "Attack" then Weapons.get(blow.weapon) else nil
+	if not guard or not guard.strapped or not with or CombatState.holds(guard, with, with.moves[(blow :: Pose.Action).move :: string]) then
+		return false
+	end
+	for _, m in marks do
+		if m.attack == attack and m.kind == "Shield" then
+			return true
+		end
+	end
+	return false
 end
 
 -- Whether a wound can break a blow of this fighter now.
@@ -991,7 +1033,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					if profile.shove > 0 then
 						push(self, victim, way * profile.shove)
 					end
-					local stagger = staggerOf(victim, profile.stagger)
+					local stagger = math.max(staggerOf(victim, profile.stagger), if attacker and pushedOpen(victim, attacker, id, r.marks) then SHOVED else 0)
 					local fells = profile.fells and (victim.character.kit.weight or 1) < GIANT
 					if stagger > 0 or fells then
 						CombatState.interrupt(victim.machine, {
@@ -1073,7 +1115,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 	-- 2. Every body moves.
 	debug.profilebegin("VoxelPose")
 	self.clock += dt
-	local crashed = {}
+	local crashed: { Attack.Attack } = {}
 	local function solid(from: Vector3, to: Vector3): Vector3?
 		return Obstacles.hit(from, to, self.walls, self.group)
 	end
@@ -1097,9 +1139,25 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT }, self.clock)
 					sync(self, f)
 				elseif c.attack and rush and crashes(c, dt) then
-					tell(self, f, c.attack, nil, { kind = "Wall", point = c:led(1, now.frame) * Vector3.new(0, CHEST, -(c.kit.radius or 1)), direction = now.frame.LookVector, power = 1 })
-					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT, duration = rush.crash }, self.clock)
-					table.insert(crashed, sync(self, f) :: Attack.Attack)
+					local chest, ahead = now.frame.Position + Vector3.yAxis * CHEST, now.frame.LookVector
+					local wall = solid(chest, chest + ahead * ((c.kit.radius or 1) + EDGE)) -- else it is only the edge of a drop
+					if wall then
+						tell(self, f, c.attack, nil, { kind = "Wall", point = wall, direction = ahead, power = 1 })
+					end
+					c.attack.stoppedAt = now.actionT
+					if world.contacts[c.attack] then
+						table.insert(crashed, c.attack)
+					end
+					CombatState.interrupt(f.machine, { kind = "Wall", at = now.actionT, duration = if wall then rush.crash else nil }, self.clock)
+					sync(self, f)
+				end
+			end
+			local fell = c.fell
+			if fell then -- over an edge, or down again: what it was doing is broken off, and what that has cut already counts
+				CombatState.interrupt(f.machine, { kind = fell.kind, duration = fell.duration }, self.clock)
+				local cut = sync(self, f)
+				if cut then
+					table.insert(crashed, cut)
 				end
 			end
 			anticipate(self, f, dt)
@@ -1174,6 +1232,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 				tell(self, s.fighter, s.attack, bodies[e.structure], Impacts.missed(e))
 			end
 		end
+		if s.attack.rush then
+			world:hold(s.attack) -- it runs on, and whoever it has struck falls at once
+		end
 		local spent, holds = world:spent(s.attack)
 		noteTouches(self, s.attack)
 		s.holds = holds
@@ -1212,7 +1273,8 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		if attack then
 			local other = if b and against then { boxes = Weapons.boxes(Weapons.get(against.weapon), against.move), grip = b.character:gripAt(e.alpha, against.limb) } else nil
 			local point, direction, power = Impacts.stopped(attack, e.alpha, other, e.point)
-			table.insert(met, { a = a, b = b, attack = attack, touch = { kind = e.kind, point = point, direction = direction, power = power } })
+			local kind = if e.kind == "Blocked" and against and Weapons.get(against.weapon).strapped then "Shield" else e.kind
+			table.insert(met, { a = a, b = b, attack = attack, touch = { kind = kind, point = point, direction = direction, power = power } })
 		end
 	end
 	debug.profileend()

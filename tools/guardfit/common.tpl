@@ -40,9 +40,14 @@ end
 local Clear = require(game:GetService("ServerStorage").VoxelLab.GuardClearance)
 local PITCH_OF = { -0.6, -0.3, 0, 0.25, 0.5 }
 local PARTNER = { Left = "Right", Right = "Left", LeftOff = "RightOff", RightOff = "LeftOff" }
-local LOW = { -1.6, -0.5, -2.6, -1.55, 0.1 }
+local LOW = { -2.0, -1.0, -2.6, -1.55, 0.1 }
 local HIGH = { 1.6, 1.35, 2.6, 1.55, 1.8 }
 local GRAZE, HAFT = 0.09, 0.29 -- a little inside the limits of the test (0.1, 0.3)
+local WALKS = {}
+local PACE = 13 * (0.65 - 0.25 * (Weapons.get("@W@").heft or 0.5)) -- a little more than Locomotion.combat leaves a guard
+for _, vel in { Vector3.new(0, 0, -PACE), Vector3.new(PACE, 0, 0), Vector3.new(-PACE, 0, 0) } do
+	for i = 0, 3 do table.insert(WALKS, { vel, i * math.pi / 2 }) end
+end
 local function clearance(weapon, line)
 	local probes = {}
 	for _, name in { "Player", "Raider", "Brute" } do
@@ -67,83 +72,81 @@ local function clearance(weapon, line)
 				end
 			end
 		end
+		if i == 3 then -- and on the move, level: ahead and to both sides, at the worst moments of the stride
+			for _, probe in probes do
+				for _, use in uses do
+					for _, step in WALKS do
+						probe.walk(step[1], step[2])
+						local d = probe.measure(use[2], 0, use[1], 1, if most == 0 then GRAZE else nil)
+						sum += math.max(0, d.core - GRAZE) + math.max(0, d.behind - GRAZE)
+						if sum > most then break end
+					end
+					probe.walk(Vector3.zero, 0)
+					if sum > most then return sum end
+				end
+			end
+		end
 		return sum
 	end
 end
 
-local function optimize(knots, affected, score, rough, violation, budget)
+-- Stops as many of the recorded blows as it can with poses that keep clear of the body, stay near `shape` (what the guard
+-- should look like: one pose per knot) and change little from one knot to the next.
+local ROUNDS = 25
+local FAR, ROUGH = @F@, 0.02 -- share of the blows a squared radian away from the shape, or between two knots, has to be worth
+local function optimize(knots, affected, score, rough, violation, budget, shape)
+	if budget == 0 then return end -- the table as it is, only judged
 	local random = Random.new(7)
 	local function gauss() return math.sqrt(-2 * math.log(1 - random:NextNumber())) * math.cos(2 * math.pi * random:NextNumber()) end
-	local function propose(i)
-		local new = table.clone(knots[i])
-		local kind = random:NextNumber()
-		if kind < 0.15 then
-			for p = 1, 5 do new[p] = random:NextNumber(LOW[p], HIGH[p]) end
-		elseif kind < 0.23 and knots[i - 1] then
-			new = table.clone(knots[i - 1])
-		elseif kind < 0.31 and knots[i + 1] then
-			new = table.clone(knots[i + 1])
-		else
-			local size = if kind < 0.65 then 0.45 else 0.12
-			for p = 1, 5 do
-				if random:NextNumber() < 0.6 then new[p] = math.clamp(new[p] + gauss() * size, LOW[p], HIGH[p]) end
-			end
+	local function near(from, size, share)
+		local new = table.clone(from)
+		for p = 1, 5 do
+			if random:NextNumber() < share then new[p] = math.round(math.clamp(new[p] + gauss() * size, LOW[p], HIGH[p]) * 100) / 100 end
 		end
-		for p = 1, 5 do new[p] = math.round(new[p] * 100) / 100 end
 		return new
 	end
-	local t0 = os.clock()
-	-- A broad search per knot first: the best of the allowed poses, most of them near the one the table started with.
-	-- Stopping is cheap to judge and clearance is not, so only a pose that would be an improvement is checked for it.
-	local free, start = {}, {}
-	for i = 1, 5 do start[i] = table.clone(knots[i]) end
-	for n, i in { 3, 2, 4, 1, 5 } do
-		local list, until_ = affected[i], t0 + budget * n / 5
-		local best, found = -math.huge, nil :: { number }?
-		local tries = 0
-		while os.clock() < until_ or (not found and tries < 1500 and os.clock() < until_ + budget) do
-			tries += 1
-			local kind, new = random:NextNumber(), nil
-			if kind < 0.45 then
-				new = table.clone(start[i])
-				local size = random:NextNumber(0.15, 0.9)
-				for p = 1, 5 do new[p] = math.round(math.clamp(new[p] + gauss() * size, LOW[p], HIGH[p]) * 100) / 100 end
-				knots[i] = new
-			elseif kind < 0.7 and found then
-				knots[i] = found
-				new = propose(i)
-			else
-				new = {}
-				for p = 1, 5 do new[p] = math.round(random:NextNumber(LOW[p], HIGH[p]) * 100) / 100 end
-			end
-			knots[i] = new
-			local value = score(list) - 0.15 * rough(i)
-			if value > best and violation(i, 0) == 0 then best, found = value, new end
-		end
-		free[i] = found ~= nil
-		knots[i] = found or start[i]
-		print("FEASIBLE", i, free[i], tries, best, #list, os.clock() - t0)
-	end
-	-- then stop as much as possible without giving that up
-	local t1 = os.clock()
-	while os.clock() - t1 < budget do
-		for i = 1, 5 do
-			local list = affected[i]
-			if #list == 0 or not free[i] then continue end
-			local best = score(list) - 0.15 * rough(i)
-			for _ = 1, 25 do
-				if os.clock() - t1 >= budget then break end
-				local old = knots[i]
-				knots[i] = propose(i)
-				local value = score(list) - 0.15 * rough(i)
-				if value >= best and violation(i, 0) == 0 then best = value else knots[i] = old end
-			end
-		end
-		if not (free[1] or free[2] or free[3] or free[4] or free[5]) then break end
+	local function worth(i)
+		local far = 0
+		for p = 1, 5 do far += (knots[i][p] - shape[i][p]) ^ 2 end
+		return score(affected[i]) - (FAR * far + ROUGH * rough(i)) * #affected[i]
 	end
 	for i = 1, 5 do
-		print("BLOCKED", i, violation(i, math.huge))
+		table.move(shape[i], 1, 5, 1, knots[i])
 	end
+	local free, best = {}, {}
+	for i = 1, 5 do
+		free[i] = violation(i, 0) == 0
+		print("SHAPE", i, score(affected[i]), #affected[i], "too deep by", violation(i, math.huge))
+	end
+	-- Stopping is cheap to judge and clearance is not, so only a pose that would be an improvement is checked for it.
+	local t0, round = os.clock(), 0
+	-- counted, not timed: a busy computer must not make a worse table. `budget` seconds are the least it gets.
+	while round < ROUNDS or os.clock() - t0 < budget do
+		if os.clock() - t0 > 8 * budget then break end
+		round += 1
+		local heat = math.max(0.15, 1 - round / (0.7 * ROUNDS)) -- wide steps first
+		for _, i in { 3, 2, 4, 1, 5 } do
+			best[i] = if free[i] then worth(i) else -math.huge
+			for _ = 1, 30 do
+				local old = knots[i]
+				local kind = random:NextNumber()
+				knots[i] = if kind < 0.1 and knots[i - 1] then near(knots[i - 1], 0.1, 0.6)
+					elseif kind < 0.2 and knots[i + 1] then near(knots[i + 1], 0.1, 0.6)
+					elseif kind < 0.35 then near(shape[i], 0.6 * heat, 1)
+					else near(old, random:NextNumber(0.05, 0.6) * heat, 0.6)
+				local value = worth(i)
+				if value > best[i] and violation(i, 0) == 0 then
+					best[i], free[i] = value, true
+				else
+					knots[i] = old
+				end
+			end
+		end
+	end
+	for i = 1, 5 do
+		print("KNOT", i, if free[i] then "clear" else "BLOCKED", score(affected[i]), #affected[i], "worth", worth(i), "too deep by", violation(i, math.huge))
+	end
+	print("rounds", round)
 end
 
 -- For the search only: blades as thick segments and the swing sampled in advance, in plain numbers. What it finds is
@@ -162,7 +165,7 @@ local function segment(cf, size)
 end
 
 local function sampled(scene)
-	local list = {}
+	local list, times = {}, {}
 	for _, seg in scene.segments do
 		if seg.time > scene.body then break end
 		local travel = 0
@@ -174,13 +177,14 @@ local function sampled(scene)
 		for k = 0, n do
 			if seg.time + k / n * seg.dt <= scene.body then
 				local pose = seg.from:Lerp(seg.to, k / n)
+				table.insert(times, seg.time + k / n * seg.dt)
 				for _, box in scene.boxes do
 					for _, v in { segment(pose * box.offset, box.size) } do table.insert(list, v) end
 				end
 			end
 		end
 	end
-	return list
+	return list, times
 end
 
 -- squared distance between the segments p + s*d and q + t*e, s and t in 0..1
@@ -214,11 +218,45 @@ local function guardSegments(boxes, grip)
 	return guard
 end
 
--- does the guard, moved by (ox, oy, oz) to where this scene's defender stands, meet the swing before the body is touched?
+-- the arms of the body that holds this guard, as thick segments: a blade that finds them first has not been stopped
+local Region = require(Core.VoxelGrid).Region
+local function isArm(structure, idx)
+	local region = buffer.readu8(structure.grid.region, idx)
+	return region == Region.RightArm or region == Region.LeftArm
+end
+local bones = {}
+local function arms(c)
+	local at = c:poseAt(1)
+	local list = {}
+	for name, limb in c.kit.limbs do
+		if (name == "RightArm" or name == "LeftArm") and not at.state.missing[name] then
+			if not bones[c.kit] then
+				bones[c.kit] = {}
+				for _, b in c.structure.grid:boneBounds() do bones[c.kit][b.bone] = b end
+			end
+			local unit = c.structure.grid.voxelSize
+			for _, bone in { limb.lower, limb.tail } do -- where the forearm is one bone, twice the same
+				local b = bones[c.kit][bone]
+				if b then
+					local low, high = Vector3.new(b.x0, b.y0, b.z0) * unit, Vector3.new(b.x1 + 1, b.y1 + 1, b.z1 + 1) * unit
+					local s = { segment(at.corner * at.poses[bone] * CFrame.new((low + high) / 2), high - low) }
+					s[7] *= 0.9
+					table.insert(list, s)
+				end
+			end
+		end
+	end
+	return list
+end
+local flesh = setmetatable({}, { __mode = "k" }) -- by grip: those arms
+local SHELTERED = if Weapons.get("@W@").guard.boxes then 0.025 else 0 -- as in Arena: a haft shelters the fists on it
+
+-- Does the guard, moved by (ox, oy, oz) to where this scene's defender stands, meet the swing before the body is touched?
+-- If so, how long before the body would have been touched the blade last goes through it: so much too late may it not come up.
 local function stoppedBy(boxes, scene, grip, ox, oy, oz)
 	local list = scene.samples
 	if not list then
-		list = sampled(scene)
+		list, scene.times = sampled(scene)
 		scene.samples = list
 	end
 	local guard = guardSegments(boxes, grip)
@@ -226,15 +264,30 @@ local function stoppedBy(boxes, scene, grip, ox, oy, oz)
 		local reach = list[i + 6] + g[7]
 		return apart(list[i] - ox, list[i + 1] - oy, list[i + 2] - oz, list[i + 3], list[i + 4], list[i + 5], g[1], g[2], g[3], g[4], g[5], g[6]) < reach * reach
 	end
-	local hot = scene.hot
-	if hot and meets(hot[1], guard[hot[2]]) then return true end
-	for i = 1, #list, 7 do
-		for n, g in guard do
-			if meets(i, g) then
-				scene.hot = { i, n }
-				return true
+	local own = flesh[grip] or {}
+	local step = 7 * #scene.boxes -- all that the weapon is at one instant
+	local last, touched = nil, math.huge
+	for from = 1, #list, step do
+		local now = scene.times[(from - 1) / step + 1]
+		if now > touched + SHELTERED then break end
+		for i = from, from + step - 1, 7 do
+			for _, g in guard do
+				if meets(i, g) then last = now end
+			end
+		end
+		for i = from, from + step - 1, 7 do
+			for _, a in own do
+				if touched == math.huge and meets(i, a) then touched = now end
 			end
 		end
 	end
-	return false
+	return last ~= nil, if last then scene.body - last else 0
+end
+
+local ASIDE = { 0, -0.2, 0.2 }
+-- What stopping this blow is worth: most for the ordinary ones, from the usual distance and with a usual aim, and less for
+-- a guard so far out that the blade is through where it stands long before it is at the body: raised a moment late it is useless.
+local function value(scene, lead)
+	local ordinary = scene.distance == 3.5 and math.abs(scene.pitch + 0.08) < 0.2
+	return (if ordinary then 2 else 0.75) * (1 - 0.6 * math.clamp((lead - 0.005) / 0.03, 0, 1))
 end
