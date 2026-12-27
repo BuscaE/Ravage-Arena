@@ -1,6 +1,8 @@
 # Fits the guard poses in Weapons.luau to the strikes of the kit characters. Run from anywhere; LUNE=path to lune.
 #   guardfit.py fit <Longsword|Katana|Hammer> <line> [seconds]   search one line (line: Left Right High Diagonal
 #                                                                DiagonalOff LeftOff RightOff HighOff)
+#   guardfit.py arena <weapon> <line> [seconds]                  second pass: its middle knots in real duels, from the fit
+#   guardfit.py judge <weapon> <kit>                             real duels at aims that neither of the two has seen
 #   guardfit.py apply                                            write the fitted lines; others stay as they are
 #   guardfit.py duels <weapon> <Player|Raider|Brute>             real one-button duels, right-handed
 #   guardfit.py left <weapon> <kit> <defender|attacker>          the same with one side left-handed
@@ -13,6 +15,8 @@
 # A blow counts as stopped if the guard meets it before it is at an arm or the body. Worth most: the ordinary distance and aim,
 # a guard that may come up late (it meets the blade shortly before the body would), and one that also holds if it is aimed 0.2
 # too high or too low. A fit of 0 seconds only judges the table as it is.
+# The recorded paths are only like a duel: "arena" goes on from the fit in $GUARDFIT_OUT (or $GUARDFIT_FROM), at least 1500
+# seconds, and nothing it finds counts before "judge" has seen it. 95 of 96 at the aims of a search were once 90 at others.
 # $GUARDFIT_SHAPE (default 0.08): the share of the blows that a squared radian away from the shape has to win.
 # $GUARDFIT_FROM: a folder with earlier results to go on from instead of the shapes, for a second pass.
 # $GUARDFIT_LOOK: six numbers with commas, a shape to try instead of the one in the table.
@@ -87,6 +91,12 @@ def fit(weapon, line, seconds):
     return run("fit_%s_%s" % (weapon, line), template, {"W": weapon, "L": line, "T": seconds,
         "S": ", ".join("{ %s }" % ", ".join("%.2f" % v for v in row) for row in shape(weapon, line))})
 
+def arena(weapon, line, seconds):
+    if not os.environ.get("GUARDFIT_FROM"):
+        os.environ["GUARDFIT_FROM"] = OUT
+    return run("fit_%s_%s" % (weapon, line), "arena.tpl", {"W": weapon, "L": line, "T": seconds,
+        "S": ", ".join("{ %s }" % ", ".join("%.2f" % v for v in row) for row in shape(weapon, line))})
+
 def apply():
     crlf = b"\r\n" in open(WEAPONS_LUAU, "rb").read()
     text = read(WEAPONS_LUAU)
@@ -114,6 +124,10 @@ if __name__ == "__main__":
     mode, args = sys.argv[1], sys.argv[2:]
     if mode == "fit":
         code = fit(args[0], args[1], args[2] if len(args) > 2 else "90")
+    elif mode == "arena":
+        code = arena(args[0], args[1], args[2] if len(args) > 2 else "1500")
+    elif mode == "judge":
+        code = run("judge_%s_%s" % tuple(args), "judge.tpl", {"W": args[0], "K": args[1]})
     elif mode == "seed":
         code = seed()
     elif mode == "apply":

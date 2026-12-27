@@ -167,8 +167,8 @@ return function(t)
 		expect.truthy(guard(-0.05, 0.3))
 
 		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
-		-- The arsenal on the bodies that carry it in the game. The tests' coarse body holds only the test sword: its upper arm stands
-		-- out further than anybody's, and a guard made for it would come too early for all the others.
+		-- The arsenal on the bodies that carry it in the game. The tests' coarse body (Humanoid) is not among them: nobody in the
+		-- game has it, its upper arm stands out further than anybody's, and a guard made for it would come too early for all others.
 		for _, held in { { "Sword" }, { "Longsword", "Player" }, { "Longsword", "Raider" }, { "Longsword", "Brute" }, { "Longsword", "Champion" }, { "Gladius", "Gladiator" }, { "Katana", "Player" } } do
 			local id, kit = held[1], held[2]
 			for _, distance in { 2.5, 3, 3.5 } do
