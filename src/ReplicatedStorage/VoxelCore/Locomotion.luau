@@ -49,6 +49,11 @@ local Locomotion = {}
 Locomotion.STEP = 1 / 240
 Locomotion.RADIUS = 1.1 -- studs around the middle of a man that are his; larger bodies say so (Kit.radius)
 Locomotion.APART = 2 * Locomotion.RADIUS -- studs between the middles of two living men
+-- Degrees per second that a body turns at most while its blade cuts, a player's and any other. The camera is as free as ever, the
+-- body comes after it. Without a limit a cut that is thrown round lands where only the own screen sees it: what the server knows
+-- of the turn is a tenth of a second old. To feel the difference: math.huge is as if there were none.
+Locomotion.CUT_TURN = 300
+local AFTER_CUT = 0.15 -- seconds in which a body gets back to its full speed of turning
 local PART_RATE, PART_SPEED = 4, 2 -- 1/s and studs/s at which two that overlap ease apart
 local KNOCK_DECAY = 6 -- 1/s, as for bodies that are not driven
 local AIR_CONTROL = 1.5 -- studs/s^2
@@ -78,7 +83,9 @@ local ROLL_SPEED = (Locomotion.ROLL.distance - RISING * ROLL_REST / 2) / (OVER -
 -- Out of the hand of somebody who throws it: studs along the ground, seconds until the body lies there, and the height it
 -- starts from. Everybody flies the same. Whoever is only let go of falls from where they are.
 Locomotion.THROW = table.freeze({ distance = 17, time = 0.7, height = 5 })
-local GRAVITY = 60 -- studs/s^2 of both: about that of a hop
+local GRAVITY = 60 -- studs/s^2 of both, and of every other fall (Falling): about that of a hop
+Locomotion.GRAVITY = GRAVITY
+Locomotion.GIVES = 0.6 -- share of a push with which somebody on one leg flies off
 
 -- Share of its speed that is left to a body that moves without all of its legs and does not hop.
 local PACE: { [string]: number } = { Limp = 0.6, Crawl = 0.25, Kneel = 0 }
@@ -167,10 +174,10 @@ function Locomotion.roll(t: number): (number, number)
 	return Locomotion.ROLL.distance, 0
 end
 
--- Whether an action is a fall through the air that somebody else began: Thrown or Dropped, two staggers. Nothing changes its
--- way but a wall, and nothing else can be done in it.
+-- Whether an action is a fall through the air: Thrown or Dropped, which somebody else began, or Falling, where there is no ground
+-- (Falling); staggers all three. Nothing changes its way but a wall, and nothing else can be done in it.
 function Locomotion.airborne(action: Pose.Action?): boolean
-	return action ~= nil and action.kind == "Stagger" and (action.move == "Thrown" or action.move == "Dropped")
+	return action ~= nil and action.kind == "Stagger" and (action.move == "Thrown" or action.move == "Dropped" or action.move == "Falling")
 end
 
 -- Seconds to fall from this height.
@@ -217,9 +224,10 @@ function Locomotion.climbed(action: Pose.Action, t: number): (number, number, nu
 end
 
 -- Height of the feet at action time t of such a fall or of a leap, studs; 0 for every other action. In an arc, and straight down
--- from where something stopped it (stopAt). Dropped: its duration says from how high.
+-- from where something stopped it (stopAt). Dropped: its duration says from how high. How far down a fall over an edge goes no
+-- action knows.
 function Locomotion.lifted(action: Pose.Action?, t: number): number
-	if not action then
+	if not action or action.move == "Falling" then
 		return 0
 	end
 	t = math.max(t, 0)
@@ -257,7 +265,7 @@ function Locomotion.carried(action: Pose.Action?, t: number): (number, number, b
 			local under = u > 0 and u < 1 and t < (action.stopAt or math.huge)
 			return distance * math.clamp(u, 0, 1), if under then distance / move.active else 0, under
 		end
-	elseif Locomotion.airborne(action) then
+	elseif Locomotion.airborne(action) and action.move ~= "Falling" then
 		local throw = Locomotion.THROW
 		local over = math.min(throw.time, action.stopAt or math.huge)
 		local speed = if action.move == "Thrown" then throw.distance / throw.time else 0
@@ -358,7 +366,7 @@ function Locomotion.shove(s: State, velocity: Vector3)
 		end
 		s.momentum = 0
 	else
-		local most = math.min(speed * 0.6, 10)
+		local most = math.min(speed * Locomotion.GIVES, 10)
 		thrown(s, v.Unit * most)
 	end
 end
@@ -381,12 +389,32 @@ local function switch(s: State, mode: Mode)
 	end
 end
 
+-- rad/s at which a body that turns with `rate` may do so at this time of its action.
+function Locomotion.turning(rate: number, action: Pose.Action?, t: number): number
+	if not action or action.kind ~= "Attack" or t < action.startup then
+		return rate
+	end
+	local weapon = Weapons.all[action.weapon]
+	local move = weapon and weapon.moves[action.move :: string]
+	local slow = math.rad(Locomotion.CUT_TURN)
+	if not move or slow >= rate then
+		return rate
+	end
+	local over = t - math.min(action.startup + move.active, action.stopAt or math.huge)
+	return slow + (rate - slow) * math.clamp(over / AFTER_CUT, 0, 1)
+end
+
+-- From one yaw towards another, by `most` rad at the farthest.
+function Locomotion.towards(yaw: number, face: number, most: number): number
+	return yaw + math.clamp((face - yaw + math.pi) % (2 * math.pi) - math.pi, -most, most)
+end
+
 local function turnTo(s: State, face: number?, rate: number, h: number): number
 	if not face then
 		return 0
 	end
 	local d = (face - s.yaw + math.pi) % (2 * math.pi) - math.pi
-	s.yaw += math.clamp(d, -rate * h, rate * h)
+	s.yaw = Locomotion.towards(s.yaw, face, rate * h)
 	return math.abs(d)
 end
 
@@ -400,7 +428,7 @@ end
 
 -- Whether an action is one that Locomotion.carried knows a distance for.
 local function rides(action: Pose.Action): boolean
-	return action.kind == "Roll" or Locomotion.airborne(action) or dashing(action) ~= nil
+	return action.kind == "Roll" or (Locomotion.airborne(action) and action.move ~= "Falling") or dashing(action) ~= nil
 end
 
 -- t: action time at the start of this slice; negative while the action has not begun.
@@ -436,7 +464,7 @@ local function walk(s: State, p: Params, input: Input, wish: Vector3, t: number,
 		s.rideT = nil
 	end
 	local factor, lunge = Locomotion.combat(action, math.max(t, 0))
-	turnTo(s, face, p.turn, h)
+	turnTo(s, face, Locomotion.turning(p.turn, action, t), h)
 	local target = Vector3.zero
 	if wish ~= Vector3.zero then
 		target = wish * (p.walk * directional(p, wish.Unit, s.yaw) * factor * (PACE[s.mode] or 1) * (input.pace or 1))
@@ -453,6 +481,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 	local action = input.action
 	local staggered = action ~= nil and action.kind == "Stagger" and action.move ~= "Draw" and action.move ~= "Feint"
 	local moving = wish ~= Vector3.zero and not staggered
+	local planted = Locomotion.turning(p.turnPlanted, action, t)
 
 	-- A kick on the only leg is a hop kick: the foot strikes at the top.
 	if action and action.kind == "Attack" and action.weapon == "Kick" and action.id ~= s.kick then
@@ -466,7 +495,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 	end
 
 	if s.stage == "Stand" then
-		local off = turnTo(s, input.face, p.turnPlanted, h)
+		local off = turnTo(s, input.face, planted, h)
 		s.velocity, s.air, s.momentum = Vector3.zero, math.min(0, s.air + STRAIGHTEN * h), 0
 		if moving then
 			hop(s, p.load, p.flight, p.height, p.land)
@@ -485,7 +514,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 	local moved = Vector3.zero
 
 	if s.stage == "Load" then
-		turnTo(s, input.face, p.turnPlanted, h)
+		turnTo(s, input.face, planted, h)
 		s.velocity, s.air = Vector3.zero, math.min(s.air, -p.crouch * u) -- never up again before take-off
 		if not s.forced and not moving then
 			s.momentum = 0
@@ -517,7 +546,7 @@ local function hopping(s: State, p: Params, input: Input, wish: Vector3, t: numb
 			enter(s, "Land")
 		end
 	else
-		turnTo(s, input.face, p.turnPlanted, h)
+		turnTo(s, input.face, planted, h)
 		s.velocity, s.air = Vector3.zero, 0
 		if over then
 			if moving then

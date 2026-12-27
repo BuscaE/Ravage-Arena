@@ -102,7 +102,7 @@ def wear(kit, skin):
     for name, bone, shape, size, cf, r, g, b, material, on in re.findall(
             r'name = "(\w+)", bone = "(\w+)", shape = "(\w+)", size = \{ ([^}]*) \}, cf = \{ ([^}]*) \}, color = \{ (\d+), (\d+), (\d+) \}, '
             r'material = "(\w+)", on = \{ ([^}]*) \}', text):
-        first = [int(v) for v in on.split(",")]
+        first = [int(v) for v in on.split(",") if v.strip()]  # a draft may have one that lies on nothing
         cells = [(i % sx, i // sx % sy, i // (sx * sy)) for at, n in zip(first[::2], first[1::2]) for i in range(at, at + n)]
         kit["dress"].append({"name": name, "bone": bone, "shape": shape, "size": [float(v) for v in size.split(",")],
                              "cf": [float(v) for v in cf.split(",")], "look": (int(r), int(g), int(b), material), "on": cells})

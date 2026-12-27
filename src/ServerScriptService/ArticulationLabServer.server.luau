@@ -5,6 +5,11 @@
 --   workspace.ArticulationLab.Command:Invoke("reset", resolution?)
 --   workspace.ArticulationLab.Command:Invoke("stats")
 
+-- Not in the game: only where the workspace's attribute Labs is true.
+if workspace:GetAttribute("Labs") ~= true then
+	return
+end
+
 local RunService = game:GetService("RunService")
 local Lab = game:GetService("ServerStorage").VoxelLab
 local Core = game:GetService("ReplicatedStorage").VoxelCore

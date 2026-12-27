@@ -596,18 +596,20 @@ local function falling(scene: Scene, action: Action, t: number, out: Posture.Pos
 	Clip.sample(clip, t / clip.length, out)
 	if k.kind then
 		for c = 1, 12 do out[c] += scene.base[c] end -- its trunk has another shape
+		Posture.blend(out, scene.base, 0.5, out, 27, 36) -- and its legs are short
 	end
 	if state.weapon then
 		-- the hand that has something does not let go of it, and swings it less; the other lets go
 		local arm = k.arms[if state.hand == "LeftArm" then 2 else 1]
-		Posture.blend(out, scene.base, 0.45, out, arm.first, arm.first + 3)
+		Posture.blend(out, scene.base, 0.25, out, arm.first, arm.first + 3)
 		Posture.blend(out, scene.base, 1, out, arm.first + 4, arm.first + 6)
 	end
 	local way = action.yaw or math.pi
-	local over = TIPS * (1 - math.exp(-1.1 * t))
+	local over = TIPS * (1 - math.exp(-1.7 * t))
 	out[39], out[40], out[41] = math.cos(way) * over, math.sin(way) * over, 0
-	if t < 0.16 then
-		pass(scene, origin(scene, action, t, depth), out, t / 0.16, out)
+	local into = if k.kind then 0.4 else 0.2
+	if t < into then
+		pass(scene, origin(scene, action, t, depth), out, t / into, out)
 	end
 end
 
@@ -671,7 +673,7 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	end
 	-- a hand that still holds something keeps holding it
 	if state.weapon and why ~= "Parried" and why ~= "Draw" and not (why == "ShieldOpen" and state.weapon == "Spear") then
-		keep(scene, out, 0.6)
+		keep(scene, out, if why == "Landing" then 0.15 else 0.6) -- deep down there is no room for it under the hand
 	end
 	-- the blow moves the trunk at once, arms and feet are pulled along
 	local slow = why == "Draw" and (Weapons.get(state.weapon or action.weapon).heft or 0) > 0.9 -- nobody whips out a great weapon
@@ -686,6 +688,8 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		end
 	elseif not name and from and from.move == "Knockdown" then
 		into *= 2 -- half on the ground still: no blow brings it upright at once
+	elseif not name then
+		into *= 1 + 0.4 * scene.base[38] -- both hands on it: it goes with the shoulders, and its point is far away
 	end
 	if t < 3 * into then
 		pass(scene, origin(scene, action, t, depth), out, t / into, out, t / (3 * into))

@@ -2,11 +2,48 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Leaps on every screen, the shop's counter, every layout can come first (2026-12-27, merged: `443955e`; whole suite 17 running)
+| what | where | result |
+|---|---|---|
+| whole suite on `cbc2046` | local | 1048 of 1053; red: guard pose (I_Weapons), S_Minds "the same Raider"; Q_Encounter "at the breath" and P_Landing "Kick" (both faults of the test, repaired); cost of ten spike fields (busy computer) |
+| Drop, Pounce, Ram, dash through a barricade, 24 in all (new session phase `leaps`), good and slow line | Studio, two clients | the same way and end on the server and both screens, no capsule put back; 69 of 71 checks each. Red: Studio's data store message (twice), standing pose 0.279 studs against 0.25 (good line), place after a push by Drop up to 0.66 studs apart (slow line) |
+| the dash through a barricade before the repair | local, by destruction | stopped at it on the own screen: 1.4 to 2.2 of 9 studs lost at 60 ms, put back 5 to 10 times at 150 ms |
+| Colossus 7 studs behind, standing and in a Sweep; a Ravager's corpse at the feet | Studio, solo | player and way ahead visible |
+| iPhone 7: announcement, READY after a won wave | Studio's device simulator | nothing covers the body, READY on the Feint button |
+| walking over the edge in The Core with the camera that leans out | Studio, solo, once | in sight for 1.2 s, 45 studs down, at most 36 studs/s |
+| 60 simulated servers: which layout comes first | local, by modes | 7 of 13 never (arena and layout from one number); since `8513db1` all 13 |
+| every mode with two real clients on `443955e` | Studio | 61 of 61 checks; The Slagworks, The Core, The Fallen Arena came by themselves |
+| the counter from the client's side, over the real remote, without a store | Studio, solo | gift of 150, every wrong ask refused or ignored, 5 answers and one "slow" to 20 asks, an own kill counts for the task of the day. **A paid wave has not been seen yet:** opponents held still by the probe were taken out, and such a wave pays nothing |
+| ArenaVeteran, DuneStrider (`6fb01a8`) | Studio, solo, own body in the Underground | accepted: told apart at a glance, the own blade stays clear |
+| six Chops of the Longsword against a Gladiator held still | Studio, solo, once | 298 of 1377 voxels lost, all limbs on, alive; four Backslashes then took the head. Combat measures blows per opponent |
+| rewards, counter, outfits: 41 deliberate breaks | local, by shop | all noticed. Never run against a real store or a real purchase; no page yet |
+
+Decided: IronVanguard may be sold, Daybreak only when it has its own effect; no cap on Endless's coins for now (somebody who never falls earns all Basic skins in about two hours on Normal: goes into the proposal for the user); The Grid's 23 studs in a duel stay; the direction at the start of a cut is not sent (4 of 48 blows disagree at 80 ms, 6 at 160).
+
+Open: guards (`ra/animation`: clean of the body, but Left covers a late guard worse), first meetings and S_Minds (`ra/ai`), fall on the arena's own ground only, edge kill (`ra/hazards`), the red lines above (`ra/destruction`), shop page (`ra/systems`), ArenaVeteran and DuneStrider (`ra/skins`), audit of the second mission (`ra/modes`).
+
+## Bodies fall over edges (2026-12-27, merged: `d57d282`, refused blows `a68d376`; not accepted yet, no whole suite has run on it)
+| what | where | result |
+|---|---|---|
+| kick over the edge of The Grid, first look (`a23f7ed`) | Studio, solo | **wrong:** the Gladiator stood alive on the place's Baseplate, 20 studs below. The local runner has no Baseplate, so no test saw it |
+| the same without the Baseplate (`d57d282`) | Studio, solo, once | y 20 to -34 in 1.26 s, dead, the wave counts him; 31 frames on the screen, none upwards |
+| own body walked over the edge | Studio, solo, once | the camera stays at the edge and looks after it, largest step between two frames 0.8 studs, then the results |
+| a sharp turn while the blade cuts: blows that only the screen or only the server saw, of 48 | local, by combat; `ra/combat` with systems' `a0b5ce1` | 80 ms: 13 without a limit, 4 with 300 degrees/s; 160 ms: 16 and 6 |
+| a blow that the server refuses | local, by combat (P_Refused 4/4) | the leg is drawn back in 0.15 s, at most 0.50 studs a frame (before: 1.83 in one frame at 120 ms each way) |
+| run, duel, free for all with two real clients on `a68d376`, 100 to 150 ms round trip, 0.5 % loss | Studio | 49 of 49 checks; duel in The Grid, free for all in Container Yard |
+| refused kicks with the same lag | Studio, solo | 8 refusals, no error; smoothness not judged, the computer was overloaded (five long frames a second) |
+
+Changed: the game destroys the template's Baseplate when it starts (the place keeps it). The two labs of the first days run only where the workspace's attribute `Labs` is true; by the old measurement one of them sent about 41 KB/s to every client. The traffic without it has not been measured again.
+
+Decided: turning is limited to 300 degrees/s while a blade cuts (`ra/systems`, not merged yet).
+
+Open: an edge kill counts six limbs in the results, landing only on the arena's own ground, a word and a sound for the edge kill (`ra/hazards`); another player's fall with two real clients; sliding off a deck slowly; a refused guard, and whether a blow that the server starts from its buffer jumps into its middle on the own screen (`ra/combat`, a suspicion from the code).
+
 ## The first skins are worn, the shop has its books (2026-12-27, accepted: `eaded4b`; merged since: `cbc2046`)
 | what | where | result |
 |---|---|---|
 | whole suite on `eaded4b` (Sentinel's shield, Stalker on walls, window in big bodies) | local | 1001 of 1003; red: guard pose (I_Weapons), S_Minds "the same Raider" (ai). **Accepted, `ravage-arena` stands here** |
-| every mode with two real clients on `81431ff` (great opponent every fifth wave, "ready", shorter gate) | Studio | 60 of 60 checks |
+| every mode with two real clients on `81431ff` (great opponent every fifth wave, "ready", shorter gate) | Studio | 59 of 59 checks |
 | duel of two without arms, with the new kick `Drive` | Studio, two clients | won after 11 s and 11 kicks (before: 50 s, 85). Bots: 19 s on average, 16 duels |
 | duel in IronVanguard and Daybreak | Studio, two clients | the same ornaments on both screens and as the server's grid says: 56 whole, 55 with an arm off, 23 on the corpse |
 | ornaments on severed limbs and corpses, every rendered frame | Studio, solo | 0.0000 studs of slip, no frame without them when the engine takes a piece over |

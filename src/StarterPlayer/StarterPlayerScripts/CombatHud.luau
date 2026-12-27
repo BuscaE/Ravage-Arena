@@ -53,25 +53,24 @@ type Fields = {
 	list: Frame, rows: { RowView },
 	watch: Frame, who: TextLabel, wait: TextLabel, before: Look.Button, next: Look.Button,
 	menu: Look.Button, strip: Look.Button, menuScales: { UIScale },
-	marks: { { frame: Frame, bars: { Frame } } }, viewport: Vector2, -- one for each gate that opens
+	marks: { { frame: Frame, bars: { Frame } } }, viewport: Vector2, area: Vector2, from: Vector2, -- marks: one for each gate that opens; the rest: see layout
 	shown: number, ghost: number, shaking: { [string]: number }, small: boolean, touch: boolean, middle: number, -- of the lower edge's bar
 }
 local CombatHud = {}
 CombatHud.__index = CombatHud
 export type CombatHud = typeof(setmetatable({} :: Fields, CombatHud))
 
--- Puts everything where it belongs on a screen of this size.
-function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
+-- Puts everything where it belongs on a screen of this size. area: what of it is free of notches and of Roblox's own bar, and
+-- from: where that begins. All of the HUD is in there; only what points at the world has to know of the rest.
+function CombatHud.layout(self: CombatHud, viewport: Vector2, area: Vector2, from: Vector2, touch: boolean)
 	local scale = HudModel.scale(viewport)
 	for _, s in self.scales do
 		s.Scale = scale
 	end
-	self.small, self.touch, self.viewport = math.min(viewport.X, viewport.Y) < SMALL, touch, viewport
-	self.middle = HudModel.middle(viewport, BAR.X * scale, touch)
+	self.small, self.touch, self.viewport, self.area, self.from = math.min(viewport.X, viewport.Y) < SMALL, touch, viewport, area, from
+	self.middle = HudModel.middle(viewport, area.X, BAR.X * scale, touch)
 	self.lower.Position = UDim2.new(0, self.middle, 1, -18)
 	self.top = scale
-	local words = math.max(viewport.Y * 0.2, 118 * scale)
-	self.word.Position = UDim2.new(0.5, 0, 0, words)
 	-- the left thumb steers where the silhouette would stand
 	self.figure.AnchorPoint = if touch then Vector2.zero else Vector2.new(0, 1)
 	self.figure.Position = if touch then UDim2.fromOffset(12, 8) else UDim2.new(0, 22, 1, -22)
@@ -82,9 +81,10 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, touch: boolean)
 		s.Scale = press
 	end
 	self.readyScale.Scale = press
-	self.ready.frame.Position = UDim2.new(0.5, 0, 0, words + 88 * scale)
+	self.ready.frame.Size = if touch then UDim2.fromOffset(126, 38) else UDim2.fromOffset(150, 38)
+	self.ready.frame.AnchorPoint = if touch then Vector2.one else Vector2.new(0.5, 0)
 	self.strip.frame.Position = if self.small then UDim2.new(1, -12, 0, 8 + 46 * press) else UDim2.new(1, -12 - 46 * press, 0, 8)
-	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 30) else UDim2.fromOffset(230, 40)
+	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 37) else UDim2.fromOffset(230, 40)
 end
 
 local function bodyOf(parent: Instance, at: UDim2, scale: number): (Frame, Limbs)
@@ -202,7 +202,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local who, wait = text(watch, "Who", UDim2.fromOffset(96, 5), UDim2.fromOffset(248, 30), 26, MIDDLE), text(watch, "Wait", UDim2.fromOffset(96, 34), UDim2.fromOffset(248, 20), 18, MIDDLE)
 	who.TextTruncate, wait.TextTransparency = Enum.TextTruncate.AtEnd, 0.2
 	local function turn(name: string, x: number, by: number): Look.Button
-		return Look.button(watch, name, UDim2.fromOffset(x, 8), UDim2.fromOffset(80, 44), 20, function()
+		return Look.button(watch, name, UDim2.fromOffset(x, 5), UDim2.fromOffset(80, 50), 20, function()
 			controls.watch(by)
 		end)
 	end
@@ -244,12 +244,17 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 		header = header, back = back, line = line, place = place, sides = sides, list = list, rows = rows,
 		watch = watch, who = who, wait = wait, before = turn("Before", 8, -1), next = turn("Next", 352, 1),
 		menu = menu, strip = strip, menuScales = menuScales, marks = marks,
-		viewport = Vector2.new(1280, 720), top = 1, shown = 1, ghost = 1, shaking = {}, small = false, touch = false, middle = 640,
+		viewport = Vector2.new(1280, 720), area = Vector2.new(1280, 662), from = Vector2.new(0, 58), top = 1, shown = 1, ghost = 1, shaking = {}, small = false, touch = false, middle = 640,
 	} :: Fields, CombatHud)
 	local function follow()
 		local camera = workspace.CurrentCamera
-		self:layout(if camera then camera.ViewportSize else Vector2.new(1280, 720), UserInputService.PreferredInput == Enum.PreferredInput.Touch)
+		local free, whole = GuiService:GetInsetArea(Enum.ScreenInsets.CoreUISafeInsets), GuiService:GetInsetArea(Enum.ScreenInsets.None)
+		self:layout(
+			if camera then camera.ViewportSize else Vector2.new(1280, 720), free.Max - free.Min, free.Min - whole.Min,
+			UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		)
 	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(follow)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(follow)
 	local watching: RBXScriptConnection? = nil
 	local function look()
@@ -391,7 +396,10 @@ local function point(self: CombatHud, input: Input)
 		local gate = input.gates[i]
 		mark.frame.Visible = gate ~= nil
 		if gate then
-			local at, angle, over = HudModel.pointer(input.eye, input.fov, self.viewport, gate + Vector3.yAxis * LINTEL, 56 * self.top)
+			local margin = 56 * self.top
+			local at, angle, over = HudModel.pointer(input.eye, input.fov, self.viewport, gate + Vector3.yAxis * LINTEL, margin)
+			at -= self.from
+			at = Vector2.new(math.clamp(at.X, margin, self.area.X - margin), math.clamp(at.Y, margin, self.area.Y - margin))
 			local push = (if over then -10 else 8) * beat * self.top
 			mark.frame.Position = UDim2.fromOffset(at.X + (if over then 0 elseif angle == 0 then push else -push), at.Y + (if over then push else 0))
 			mark.frame.Rotation = angle
@@ -483,16 +491,25 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	local eyes = if alive then own elseif watched then watched else own
 	local foe = self.model:foeOf(input.fighters, if eyes then eyes.state.frame.Position else nil)
 	showFoe(self, foe)
-	showHeader(self, HudModel.header(state, input.now), foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
+	-- The own body stands a little below the middle. On a phone there is only just room above it, so what is announced begins
+	-- right under what the top already says, or in its place while a great opponent has a bar there.
+	local crowded = self.small and foe ~= nil and word ~= nil
+	local words = if self.small then (if foe then 72 else 58) * self.top else math.max(self.viewport.Y * 0.2, 118 * self.top)
+	local below = UDim2.new(0.5, 0, 0, words + 88 * self.top)
+	self.word.Position = UDim2.new(0.5, 0, 0, words)
+	self.ready.frame.Position = if self.touch then UDim2.new(1, -12, 1, -22) else below
+	showHeader(self, if crowded then nil else HudModel.header(state, input.now), foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
 	showRows(self, input)
 	showWatch(self, if alive or (own ~= nil and not watched) then nil else HudModel.watch(state, input.me, input.watched, if watched then HudModel.names({ watched.kit.name }) else nil, input.several, input.fell))
 	local ready = HudModel.ready(state, input.me, input.now)
-	self.ready.frame.Visible, self.readyNote.Visible = ready ~= nil and ready.offer, ready ~= nil and ready.note ~= ""
+	-- a finger has a round one for it, see CombatInput; whoever has fallen has none, and room where they are
+	local plate = ready ~= nil and ready.offer and not (self.touch and alive)
+	self.ready.frame.Visible, self.readyNote.Visible = plate, ready ~= nil and ready.note ~= ""
 	if ready then
 		local key = self.controls.key("Ready")
 		Look.show(self.ready, if key and key ~= "" and not self.touch then `READY  {key}` else "READY", true, false, false)
 		self.readyNote.Text = ready.note
-		self.readyNote.Position = self.ready.frame.Position + UDim2.fromOffset(0, if ready.offer then 44 * self.readyScale.Scale else 0)
+		self.readyNote.Position = below + UDim2.fromOffset(0, if plate and not self.touch then 44 * self.readyScale.Scale else 0)
 	end
 	self.menu.frame.Visible = known
 	if known then

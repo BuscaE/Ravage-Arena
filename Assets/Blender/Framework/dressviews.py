@@ -7,13 +7,16 @@ turn    from the front, the side, behind and behind above, standing
 far     as others see it from 40 studs, from the front and from behind, beside the plain body with the plain weapon
 line    beside all opponents, front and back
 cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back
+outline every skin and every opponent in black from behind, as from 30 studs, and how far apart the outlines of the closest ones are
 hilt    a weapon alone: both flats, the edge, hilt and point near by
 hides   no picture: how much of the own blade and of an opponent the ornaments take from the player's view, beyond what the body hides anyway
 
+--quick, for drafts: coarse pictures, and the poses of the last run with --quick (kept in the temporary folder; delete them when the animation changed).
 A .jpg takes all views on one sheet, a folder a .png for each. It needs LUNE, because the poses are played by the game's modules. Always the software
 renderer (charkit/soft.py), with the light of an arena: --arena Colosseum (default), Underground, Nexus, Wasteland.
 """
 import argparse
+import hashlib
 import math
 import os
 import sys
@@ -38,14 +41,19 @@ from charkit import render, soft  # noqa: E402
 SWAP4 = stance.SWAP.to_4x4()
 BEHIND, ABOVE, ASIDE, DOWN, FIELD = 11.0, 6.7, -1.75, 20, 70  # VoxelNet/Shoulder: studs behind, up, to the right; degrees
 OPPONENTS = ("Raider:Katana", "Gladiator:Gladius", "Assassin:TwinBlades*2", "Sentinel:Spear", "Champion:Longsword", "Executioner:Cleaver", "Brute:Hammer")
+QUICK = "--quick" in sys.argv
 RUN, GUARD, BLOW = {"z": 12}, "GuardUp", {"Longsword": "Slash", "Katana": "Kesa", "Hammer": "Swing"}
 
 
 def poses(kit, weapon, moments):
     """[{bone name: matrix, "grip": matrix}] in the axes of the game, one for each (events, seconds)."""
-    out = []
+    out, kept = [], os.path.join(tempfile.gettempdir(), "dressviews_poses")
     for i, (events, at) in enumerate(moments):
-        dump = preview.play(scenes.Scene(f"dress{i}", weapon, events, at - 0.05, at, 2), kit, tempfile.gettempdir(), tag=str(os.getpid()))
+        dump = os.path.join(kept, hashlib.md5(repr((kit, weapon, events, at)).encode()).hexdigest() + ".txt")
+        if not (QUICK and os.path.exists(dump)):
+            fresh = preview.play(scenes.Scene(f"dress{i}", weapon, events, at - 0.05, at, 2), kit, tempfile.gettempdir(), tag=str(os.getpid()))
+            os.makedirs(kept, exist_ok=True)
+            os.replace(fresh, dump)
         moment = None
         for line in open(dump, encoding="utf-8"):
             kind, *rest = line.split() or ("",)
@@ -57,7 +65,6 @@ def poses(kit, weapon, moments):
                 m = Matrix((r[0:3], r[3:6], r[6:9])).to_4x4()
                 m.translation = (x, y, z)
                 moment["bones"][bone] = m
-        os.remove(dump)
         ground = moment["bones"].pop("G").inverted()
         moment["grip"] = ground @ moment["bones"].pop("W")
         moment["bones"] = {b: ground @ m for b, m in moment["bones"].items()}
@@ -102,7 +109,7 @@ def body(kit, cells, number, name):
     return render_kit.kit_object(part, name, hide=("Lost",), ember=True)
 
 
-def look(eye, way, width, height, path, field=FIELD, scale=None):
+def look(eye, way, width, height, path, field=FIELD, scale=None, window=None):
     cam = bpy.context.scene.camera
     data = cam.data
     if scale:
@@ -112,7 +119,7 @@ def look(eye, way, width, height, path, field=FIELD, scale=None):
     cam.location = eye
     cam.rotation_euler = Vector(way).to_track_quat("-Z", "Y").to_euler()
     bpy.context.view_layer.update()
-    soft.render(path, width, height)
+    soft.render(path, width, height, window)
 
 
 def clear(objects):
@@ -120,22 +127,6 @@ def clear(objects):
         mesh = ob.data
         bpy.data.objects.remove(ob)
         bpy.data.meshes.remove(mesh)
-
-
-def crop(path, x, y, width, height):
-    """Cuts out a window whose middle is at the share x, y of the picture (from the left, from below)."""
-    img = bpy.data.images.load(path)
-    w, h = img.size
-    px = np.empty(w * h * 4, dtype=np.float32)
-    img.pixels.foreach_get(px)
-    a, b = int(min(max(x * w - width / 2, 0), w - width)), int(min(max(y * h - height / 2, 0), h - height))
-    cut = px.reshape(h, w, 4)[b:b + height, a:a + width]
-    bpy.data.images.remove(img)
-    out = bpy.data.images.new("crop", width, height)
-    out.pixels.foreach_set(cut.ravel())
-    out.filepath_raw, out.file_format = path, "PNG"
-    out.save()
-    bpy.data.images.remove(out)
 
 
 def camera(fighter, weapon, kit, shot):
@@ -147,9 +138,7 @@ def camera(fighter, weapon, kit, shot):
         made = actor(kit, weapon, moment)
         tilt = math.radians(DOWN)
         way = Vector((0, -math.cos(tilt), -math.sin(tilt)))  # it looks along -Z of the game: -Y here
-        path = shot(f"camera{i}")
-        look(Vector((-ASIDE, 0, ABOVE)) - way * BEHIND, way, 1080, 1080, path)
-        crop(path, 0.62, 0.36, 700, 640)
+        look(Vector((-ASIDE, 0, ABOVE)) - way * BEHIND, way, 700, 640, shot(f"camera{i}"), window=(1080, 1080, 320, 69))
         clear(made)
 
 
@@ -188,6 +177,59 @@ def hides(fighter, weapon, kit, shot):
         clear(made)
 
 
+STUD = 52  # pixels; from 30 studs a screen 1080 high shows a stud with 26: the sheet is twice as large
+
+
+def mask(objects, azimuth, width=7.6, height=7.3):
+    """What a figure at the origin covers, seen from there at the height of its chest: rows from below."""
+    a, w, h = math.radians(azimuth), round(width * STUD), round(height * STUD)
+    eye, right = Vector((math.sin(a), -math.cos(a), 0)) * 30 + Vector((0, 0, 4)), Vector((math.cos(a), math.sin(a), 0))
+    way, polygons = -Vector((math.sin(a), -math.cos(a), 0)), []
+    for ob in objects:
+        q = [ob.matrix_world @ v.co - eye for v in ob.data.vertices]
+        q = [(p @ right, p.z, p @ way) for p in q]
+        spots = [(w / 2 + x * 30 / d * STUD, (z * 30 / d + 4 + 0.3) * STUD, 1 / d) for x, z, d in q]
+        polygons += [np.array([spots[i] for i in p.vertices]) for p in ob.data.polygons]
+    return soft._raster(polygons, w, h)[0] >= 0
+
+
+def outline(fighter, weapon, kit, shot):
+    """Both sides stand without weapons and in the pose in which they wait."""
+    skins = sorted(f[:-5] for f in os.listdir(os.path.join(stance.CORE, "Looks")) if f.endswith(".luau") and f != "Sample.luau")
+    figures = {fighter: fighter, **{n: f"{fighter}+{n}" for n in skins}}
+    [moment] = poses(fighter, "Longsword", [([], 1.0)])
+    cast = {}
+    for name, who in figures.items():
+        cast[name] = actor(dressed(who), None, moment)
+    for other in OPPONENTS:
+        who, _, arm = other.partition(":")
+        [stood] = poses(who, arm.replace("*2", ""), [([], 1.0)])
+        cast[who] = actor(dressed(who), None, stood)
+    behind = {name: mask(made, 180) for name, made in cast.items()}
+    aside = {name: mask(made, 145) for name, made in cast.items()}
+    for made in cast.values():
+        clear(made)
+    # All skins share a body and its pose, so the whole figure tells little about two of them: also only what is above the plain body's chin.
+    chin = [int(np.nonzero(m[fighter].any(1))[0].max() - 1.2 * STUD) for m in (behind, aside)]
+    names, close = list(cast), []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if a in skins or b in skins:
+                share = [(m[a] ^ m[b]).sum() / (m[a] | m[b]).sum() for m in (behind, aside)]
+                above = [(m[a][c:] ^ m[b][c:]).sum() / (m[a][c:] | m[b][c:]).sum() for m, c in zip((behind, aside), chin)]
+                close.append((sum(share) / 2, sum(above) / 2, a, b))
+    for share, above, a, b in sorted(close)[:12]:
+        print(f"OUTLINE {a} and {b} differ in {100 * share:.0f} % of what they cover, above the chin in {100 * above:.0f} %")
+    rows = [np.concatenate([m[n] for n in names[i:i + 7]] + [np.zeros_like(behind[names[0]])] * max(0, 7 - len(names[i:i + 7])), axis=1)
+            for i in range(0, len(names), 7) for m in (behind, aside)]
+    sheet = np.concatenate(rows[::-1], axis=0)
+    out = bpy.data.images.new("outlines", sheet.shape[1], sheet.shape[0])
+    out.pixels.foreach_set(np.dstack([np.where(sheet, 0.02, 0.62)] * 3 + [np.ones(sheet.shape)]).astype(np.float32).ravel())
+    out.filepath_raw, out.file_format = shot("line_outline"), "PNG"
+    out.save()
+    print("OUTLINE from the left:", ", ".join(names))
+
+
 def turned(fighter, weapon, kit, shot):
     [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
     made = actor(kit, weapon, moment)
@@ -206,9 +248,7 @@ def far(fighter, weapon, kit, shot):
         for k, (dress, arm) in enumerate(((kit, weapon), (plain, weapon and weapon.partition("+")[0]))):
             made += actor(dress, arm, moment, Matrix.Translation((4 - 8 * k, 0, 0)) @ Matrix.Rotation(spin, 4, "Z"))
         way = Vector((0, 1, -0.12)).normalized()
-        path = shot("far_" + name)
-        look(Vector((0, 0, 3)) - way * 40, way, 1920, 1080, path)
-        crop(path, 0.5, 0.5, 780, 300)
+        look(Vector((0, 0, 3)) - way * 40, way, 780, 300, shot("far_" + name), window=(1920, 1080, 570, 390))
         clear(made)
 
 
@@ -267,6 +307,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--views", default="camera,turn,far,line,cut")
     ap.add_argument("--arena", default="Colosseum", choices=moods.MOODS)
+    ap.add_argument("--quick", action="store_true")
     ap.add_argument("fighter")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
     who, _, weapon = args.fighter.partition(":")
@@ -275,6 +316,8 @@ def main():
     bpy.context.scene.collection.children.link(col)
     render.setup({"Reference": col}, 60)
     moods.set(args.arena, fine=True)
+    if QUICK:
+        soft.OVER = 1
     folder = tempfile.mkdtemp() if args.out.endswith(".jpg") else args.out
     os.makedirs(folder, exist_ok=True)
     views, strips = {}, []
@@ -290,7 +333,7 @@ def main():
             hilt(weapon, shot)
             bpy.data.objects["Review_Floor"].hide_render = False
         else:
-            {"camera": camera, "turn": turned, "far": far, "line": line, "cut": cut, "hides": hides}[view](name, weapon or None, kit, shot)
+            {"camera": camera, "turn": turned, "far": far, "line": line, "cut": cut, "hides": hides, "outline": outline}[view](name, weapon or None, kit, shot)
         if args.out.endswith(".jpg"):
             wide = [p for p in views[view] if "line_" in p or "hilt_flat" in p or "hilt_edge" in p]
             strips += wide

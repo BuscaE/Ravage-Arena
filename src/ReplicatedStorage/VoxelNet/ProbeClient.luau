@@ -390,7 +390,7 @@ return function(probe: RemoteEvent, client: Client)
 		local beside = world.options.parent.Parent -- the client keeps what hangs on pieces beside the bodies
 		local onPieces = beside and beside:FindFirstChild("Ornaments")
 		probe:FireServer({
-			kind = "snapshot", fighters = fighters, models = models, blades = blades, errors = errors,
+			kind = "snapshot", at = world.now, fighters = fighters, models = models, blades = blades, errors = errors,
 			onPieces = if onPieces then #onPieces:GetChildren() else 0,
 			-- Since the last snapshot.
 			renderStepped = renderStepped, heartbeats = heartbeats, renders = world.renders - renders,
@@ -492,6 +492,39 @@ return function(probe: RemoteEvent, client: Client)
 				slowest = math.max(slowest, RunService.Heartbeat:Wait())
 			until os.clock() - began > command.seconds
 			probe:FireServer({ kind = "ride", capsules = capsules, shown = shown, slowest = slowest })
+		elseif command.cmd == "film" then
+			-- Where some bodies are on this screen, frame by frame, and when a piece of the arena is gone from it. dash: the player
+			-- does their ultimate meanwhile; toward: where they look, nil: this screen only watches.
+			mode = "idle"
+			if command.toward then
+				look(command.toward, 0)
+			end
+			local bodies: { [string]: { any } } = {}
+			for _, id in command.ids do
+				bodies[tostring(id)] = {}
+			end
+			local began, drawn = os.clock(), world.renders
+			local gone: number? = nil
+			local pressed = not command.dash
+			repeat
+				local now = workspace:GetServerTimeNow()
+				if not pressed and os.clock() - began > 0.4 then
+					pressed = true
+					client.actions.ultimate()
+				end
+				for _, id in command.ids do
+					local f = world.fighters[id]
+					if f and f.view then
+						local s = f.state
+						table.insert(bodies[tostring(id)], { clock = now, t = s.time, p = s.frame.Position + Vector3.yAxis * s.air, move = s.action and s.action.move })
+					end
+				end
+				if command.piece and not gone and not command.piece:IsDescendantOf(workspace) then
+					gone = now
+				end
+				RunService.Heartbeat:Wait()
+			until os.clock() - began > command.seconds
+			probe:FireServer({ kind = "film", own = world.yourId, bodies = bodies, gone = gone, lacked = command.piece == nil, drawn = world.renders - drawn })
 		elseif command.cmd == "snapshot" then
 			snapshot(command.sabotage == true)
 		elseif command.cmd == "cheat" then

@@ -24,7 +24,8 @@ ClientWorld.__index = ClientWorld
 
 ClientWorld.DELAY = 0.07 -- the server assumes this when it rewinds targets
 ClientWorld.SAMPLES = 20
-ClientWorld.CATCH_UP = 0.25 -- by how much of its speed the clock of the own body is changed to meet the server's
+ClientWorld.CATCH_UP = 0.25 -- by how much of its speed the clock of the own body is changed to meet the server's, at the least
+local HURRY = 0.75 -- and at the most: the farther off it is the faster, but it never stands still
 ClientWorld.SIGHT = 60 -- studs: nobody puts his weapon down with somebody alive nearer than this
 ClientWorld.PREDICTION_TIMEOUT = 0.6 -- what the server has neither confirmed nor refused is given up after this
 ClientWorld.BUFFER = 0.25 -- seconds a roll that was asked for too early waits for the body to be free, as on the server
@@ -392,6 +393,27 @@ local function suffered(a: any): boolean
 	return a ~= nil and a.kind == "Stagger" and not OWN_AFFAIR[a.move or ""]
 end
 
+-- A blow of yours that the server refuses is not wiped off the screen but drawn back, like a feint. It exists only here (id 0),
+-- so nothing has to wait for its end.
+local TAKE_BACK = 0.15 -- seconds
+local function takenBack(a: any): boolean
+	return a ~= nil and a.id == 0 and a.kind == "Stagger" and a.move == "Feint"
+end
+
+-- What the server says your body does since `start`, and from when it is shown. It cannot know of a blow that it never let begin:
+-- if one is on screen, the body comes out of that, and from the beginning, or it would jump. It is over at the same time. Not a
+-- fall: its time is the way the body flies, and that is the server's.
+local function outOf(f: Fighter, a: any, start: number, now: number): (any, number)
+	local shown = f.state.action
+	if not a or a.kind ~= "Stagger" or a.from or Locomotion.airborne(a) or not shown or not (f.predicted or takenBack(shown)) then
+		return a, start
+	end
+	a = table.clone(a)
+	a.from, a.fromT = shown, f.state.actionT
+	a.duration = math.max(a.duration - math.max(0, now - start), 0.05)
+	return a, math.max(start, now)
+end
+
 local TRIP = 0.3 -- weight of the newest round trip in their mean
 local function actionChange(self: ClientWorld, m: any)
 	local f = self.fighters[m.id]
@@ -409,7 +431,7 @@ local function actionChange(self: ClientWorld, m: any)
 	if was and was.kind == "Attack" and not was.stopAt and swing and swing.stopAt and (swing.id == was.id or (p and p.action.move == swing.move)) then
 		f.beyond = { id = swing.id, at = f.state.actionT, since = self.now or m.time }
 	end
-	if p and not a then
+	if not a and (p or takenBack(was)) then
 		return -- the previous action ending; the swing just started on screen stays
 	end
 	if p and a and a.kind == p.action.kind and a.move == p.action.move then
@@ -438,10 +460,20 @@ local function actionChange(self: ClientWorld, m: any)
 end
 
 -- Shows again what was there before a prediction that did not come true.
-local function undo(f: Fighter)
+local function undo(self: ClientWorld, f: Fighter)
 	local p = f.predicted
-	if p then
-		f.predicted = nil
+	if not p then
+		return
+	end
+	f.predicted = nil
+	local now = self.now or p.startTime
+	if p.action.kind == "Attack" and now > p.startTime then
+		applyAction(f, {
+			id = 0, kind = "Stagger", move = "Feint", weapon = p.action.weapon, limb = p.action.limb, pitch = p.action.pitch, startup = 0,
+			duration = TAKE_BACK, from = p.action, fromT = now - p.startTime,
+		}, now)
+		f.ownClock, f.state.actionT = true, 0
+	else
 		applyAction(f, p.before.action, p.before.startTime)
 		f.ownClock = p.before.ownClock
 	end
@@ -453,7 +485,7 @@ local function refused(self: ClientWorld, m: any)
 	if wanted and wanted.seq == m.seq then
 		self.wanted = nil
 	elseif f and f.predicted and f.predicted.seq == m.seq then
-		undo(f)
+		undo(self, f)
 	else
 		return
 	end
@@ -596,7 +628,7 @@ function ClientWorld.roll(self: ClientWorld, yaw: number, now: number, seq: numb
 	end
 	local a = f.state.action
 	local t = math.max(0, now - f.startTime)
-	if a and not CombatState.rollable(a, t) then
+	if a and not CombatState.rollable(a, t) and not takenBack(a) then
 		local waits = if a.kind == "Attack" then a.stopAt ~= nil or t >= a.startup
 			else a.kind == "Roll" or a.move == "Feint" or a.move == "Draw"
 		if not waits then
@@ -626,7 +658,7 @@ function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: n
 	local guard = weapon and weapon.guard
 	local t = math.max(0, now - f.startTime)
 	if not guard or not hand or f.predicted or s.held
-		or (a and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and CombatState.rollable(a, t))) then
+		or (a and not takenBack(a) and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and CombatState.rollable(a, t))) then
 		return false
 	end
 	local arms = 0
@@ -673,7 +705,8 @@ end
 function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number, now: number, seq: number?): boolean
 	local f = self.fighters[self.yourId]
 	local weapons = self.options.weapons
-	if not f or not f.alive or f.state.action or not weapons then
+	local back = f and f.state.action
+	if not f or not f.alive or (back and not takenBack(back)) or not weapons then
 		return false
 	end
 	local weaponId = f.state.weapon
@@ -694,6 +727,7 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 		id = 0, kind = "Attack", weapon = weapon.id, move = move.id, limb = limb,
 		pitch = math.clamp(pitch + (if grow and grow.kind == "Grow" then grow.aim else 0), move.arc.pitchMin, move.arc.pitchMax),
 		startup = move.startup, duration = move.startup + move.active + move.recovery,
+		from = back, fromT = if back then f.state.actionT else nil,
 	}
 	begin(f, action, now, seq)
 	return true
@@ -926,12 +960,13 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			local freed = f.freed -- the fall came with it; the time of the one is rounded, that of the other is not
 			while f.actions[1] and f.actions[1].time <= shown + (if freed then 0.002 else 0) do
 				local m = table.remove(f.actions, 1) :: any
+				local action, start = outOf(f, m.action, m.startTime + now - shown, now) -- it lasts as long here as it does there
 				f.predicted, f.ownClock = nil, false
-				applyAction(f, m.action, m.startTime + now - shown) -- it lasts as long here as it does there
+				applyAction(f, action, start)
 			end
 			local p = f.predicted
 			if p and now > p.expires then
-				undo(f)
+				undo(self, f)
 			end
 			s.actionT = math.max(0, now - f.startTime)
 			local a = s.action
@@ -957,8 +992,9 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			-- from the one that blows are judged with, by more after every hitch.
 			local last = f.samples[#f.samples]
 			if last then
-				local most = ClientWorld.CATCH_UP * passed
-				s.time += math.clamp(last.clock + math.max(0, now + (self.offset or 0) - last.time) - s.time, -most, most)
+				local off = last.clock + math.max(0, now + (self.offset or 0) - last.time) - s.time
+				local most = math.clamp(math.abs(off), ClientWorld.CATCH_UP, HURRY) * passed
+				s.time += math.clamp(off, -most, most)
 				if not s.held then
 					local look = s.frame.LookVector
 					s.phase = InStep.step(f.inStep, s.phase, s.walk, s.frame.Position, math.atan2(-look.X, -look.Z), last, now + (self.offset or 0))

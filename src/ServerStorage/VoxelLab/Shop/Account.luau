@@ -15,13 +15,17 @@ export type Account = {
 	receipts: { [string]: { pack: string, currency: string, coins: number, at: number } }, -- by Roblox's id of the purchase; all of them, for ever
 	done: { string }, -- ids of the last changes, oldest first
 	marks: { [string]: boolean }, -- what is paid only once, and has been
-	day: { date: number, paid: { [string]: number } }, -- coins of today by source, for those with a limit
+	-- Of today (date: days since 1970): coins by source, for those with a limit; and what was done, for the tasks.
+	day: { date: number, paid: { [string]: number }, did: { [string]: number } },
 }
+export type Task = { what: string, goal: number, coins: number } -- so much of something in one day
 -- earn: once: a mark that this pays for; daily: of which source this is, and the most that it pays in a day.
--- receipt: its id is Roblox's. wear: a Body, or a Look on its weapon. bare: that is taken off; what: "Body" or the weapon.
+-- did: something done on that date. add: so much more; most: as far as this. Pays the tasks that are fulfilled by it, and `all`
+-- with the last one. receipt: its id is Roblox's. wear: a Body, or a Look on its weapon. bare: that is taken off; what: "Body" or the weapon.
 -- carry: the three weapons; whether each may be used is asked when a fight begins. wheel: the emotes.
 export type Change =
 	{ kind: "earn", id: string, currency: string, coins: number, once: string?, daily: { source: string, most: number }? }
+	| { kind: "did", id: string, currency: string, date: number, add: { [string]: number }, most: { [string]: number }, tasks: { Task }, all: number }
 	| { kind: "buy", id: string, item: Item }
 	| { kind: "receipt", id: string, pack: string, currency: string, coins: number }
 	| { kind: "wear", id: string, item: Item }
@@ -43,7 +47,7 @@ local RAISE: { [number]: (any) -> () } = {}
 function Account.new(): Account
 	return {
 		version = Account.VERSION, coins = {}, owned = {}, worn = { body = nil, looks = {}, loadout = {}, emotes = {} },
-		receipts = {}, done = {}, marks = {}, day = { date = 0, paid = {} },
+		receipts = {}, done = {}, marks = {}, day = { date = 0, paid = {}, did = {} },
 	}
 end
 
@@ -105,6 +109,22 @@ local function with(list: any, key: any, value: any): any
 	return out
 end
 
+-- The account's day is at least this one. A server whose clock is behind does not bring an old one back.
+local function turn(out: Account, date: number)
+	if date > out.day.date then
+		out.day = { date = date, paid = {}, did = {} }
+	end
+end
+
+-- How many of the tasks are fulfilled.
+function Account.fulfilled(did: { [string]: number }, tasks: { Task }): number
+	local n = 0
+	for _, task in tasks do
+		n += if (did[task.what] or 0) >= task.goal then 1 else 0
+	end
+	return n
+end
+
 local function pay(out: Account, currency: string, coins: number)
 	out.coins = with(out.coins, currency, math.min(Account.coins(out, currency) + coins, Account.MOST))
 end
@@ -123,12 +143,36 @@ function apply.earn(out, c, time)
 		out.marks = with(out.marks, c.once, true)
 	end
 	if c.daily then
-		local date = time // DAY
-		local day = if date > out.day.date then { date = date, paid = {} } else table.clone(out.day)
-		local before = day.paid[c.daily.source] or 0
+		turn(out, time // DAY)
+		local before = out.day.paid[c.daily.source] or 0
 		coins = math.clamp(c.daily.most - before, 0, coins)
-		day.paid = with(day.paid, c.daily.source, before + coins)
-		out.day = day
+		out.day = with(out.day, "paid", with(out.day.paid, c.daily.source, before + coins))
+	end
+	pay(out, c.currency, coins)
+	return nil, coins
+end
+
+function apply.did(out, c)
+	assert(Catalogue.CURRENCIES[c.currency].earned, "nobody earns these")
+	turn(out, c.date)
+	if c.date < out.day.date then
+		return nil, 0 -- that day is over, and its tasks with it
+	end
+	local before = out.day.did
+	local did = table.clone(before)
+	for what, n in c.add do
+		did[what] = (did[what] or 0) + n
+	end
+	for what, n in c.most do
+		did[what] = math.max(did[what] or 0, n)
+	end
+	out.day = with(out.day, "did", did)
+	local coins = 0
+	for _, task in c.tasks do
+		coins += if (before[task.what] or 0) < task.goal and (did[task.what] or 0) >= task.goal then task.coins else 0
+	end
+	if Account.fulfilled(before, c.tasks) < #c.tasks and Account.fulfilled(did, c.tasks) == #c.tasks then
+		coins += c.all
 	end
 	pay(out, c.currency, coins)
 	return nil, coins

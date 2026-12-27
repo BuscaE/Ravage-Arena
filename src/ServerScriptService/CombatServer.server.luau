@@ -7,6 +7,7 @@
 --              session at all, everybody has a body and can be hurt; "Menu": nothing begins until somebody asks for it.
 --   PlainFloor true: a bare floor in place of the arena.
 --   Layout     the name of a layout of the Colosseum: every match is played in it as it was drawn, the first without a change.
+--   Labs       true: the two labs of the first days (VoxelLabServer, ArticulationLabServer) are built as well.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +15,7 @@ local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Lab = ServerStorage.VoxelLab
+local CounterModel = require(ReplicatedStorage.VoxelNet.CounterModel)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Arena = require(Lab.Arena)
@@ -26,12 +28,23 @@ local Scene = require(Lab.Modes.Scene)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
+local Shop = require(Lab.Shop.Shop)
+
+-- Before anything else: a purchase that nobody answers counts as granted, and is lost (V_Shop_Test).
+local shop = Shop.open()
 
 local CENTER = CFrame.new(0, 20, 120) -- of the arena, on the ground; clear of the labs
 local LOADOUT = { "Longsword", "Katana", "Hammer" }
 local AUTO = "Menu" -- the players choose; "Endless", "FreeForAll", "Duel": it begins by itself, for tests
 
 Players.CharacterAutoLoads = false
+
+-- Under the arenas there is nothing but the dark: the floor that every new place comes with, 20 studs below, would catch
+-- whoever falls. The place itself keeps it, and so do the labs, which stand on it (attribute Labs).
+local template = workspace:FindFirstChild("Baseplate")
+if template and workspace:GetAttribute("Labs") ~= true then
+	template:Destroy()
+end
 
 -- Automated multiplayer tests bring dummies whose behaviour is the same every time, and want a floor with nothing on it.
 local args: any = if RunService:IsStudio() then (game:GetService("StudioTestService") :: any):GetTestArgs() else nil
@@ -81,6 +94,7 @@ local helloRemote: RemoteEvent = remote("RemoteEvent", "Hello")
 local worldRemote: RemoteEvent = remote("RemoteEvent", "World")
 local motionRemote: UnreliableRemoteEvent = remote("UnreliableRemoteEvent", "Motion")
 local sessionRemote: RemoteEvent = remote("RemoteEvent", SessionModel.REMOTE)
+local shopRemote: RemoteEvent = remote("RemoteEvent", CounterModel.REMOTE)
 net.Parent = ReplicatedStorage
 
 -- Studio traffic control: args.combat = false runs no game at all, only the measurement of what Studio itself sends.
@@ -124,6 +138,9 @@ if auto ~= "Free" then
 	local mode, difficulty = string.match(auto, "^(%a+):?(%a*)$")
 	host = Host.new({
 		arena = arena, scene = scene, net = net, remote = sessionRemote, records = Records.open(),
+		report = function(report)
+			shop:over(report)
+		end,
 		fixed = if layout then first else nil,
 		auto = if SessionModel.mode(mode) then { kind = "open", mode = mode, difficulty = if difficulty ~= "" then difficulty else nil } else nil,
 	})
@@ -179,6 +196,12 @@ if host then
 		(host :: Host.Host):close()
 	end)
 end
+game:BindToClose(function()
+	shop:close()
+end)
+shop:serve(shopRemote, binding, function(player: Player): string?
+	return if host then host:plays(player) else "Free"
+end)
 
 arena.listener = {
 	dropped = function(f: any, model: Model)
@@ -300,6 +323,9 @@ if RunService:IsStudio() then
 		if what == "model" then
 			return Probe.model(arena, id, bone)
 		end
+		if what == "fell" then
+			return Probe.fell(arena, id :: number)
+		end
 		if what == "order" then
 			return Probe.order(arena, id, bone)
 		end
@@ -307,7 +333,7 @@ if RunService:IsStudio() then
 	end
 	probe.Parent = ServerStorage
 	if args.combat then
-		task.spawn((require :: any)(if matches then ServerStorage.UnitTest.MatchSession else ServerStorage.UnitTest.Multiplayer), arena, binding, args)
+		task.spawn((require :: any)(if matches then ServerStorage.UnitTest.MatchSession else ServerStorage.UnitTest.Multiplayer), arena, binding, args, scene)
 	end
 end
 
@@ -316,6 +342,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if host then
 		host:step(dt)
 	end
+	shop:step()
 	if dummies then
 		dummies(dt, now)
 	end
