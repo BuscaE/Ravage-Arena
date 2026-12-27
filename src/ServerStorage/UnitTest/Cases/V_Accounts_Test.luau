@@ -7,58 +7,13 @@ return function(t)
 	local Accounts = require(Lab.Shop.Accounts)
 	local Account = require(Lab.Shop.Account)
 	local Till = require(Lab.Shop.Till)
+	local SlowStore = require(game:GetService("ServerStorage").UnitTest.SlowStore)
+	local world, copy = SlowStore.world, SlowStore.copy
 
 	local COAT = { id = "Coat", kind = "Body", tier = "Basic", currency = "Arena", price = 100, ready = true }
 	local EDGE = { id = "Edge", kind = "Look", tier = "Epic", currency = "Premium", price = 300, weapon = "Longsword", ready = true }
 	local PACK = { id = "P600", currency = "Premium", coins = 600, product = 77, proposal = 1 }
 
-	local function copy(v) if type(v) ~= "table" then return v end; local o = {}; for k, x in v do o[k] = copy(x) end; return o end
-	-- slow: seconds a call takes. fails: so many calls fail before they have done anything. lies: so many fail although they have
-	-- written. twice: a change is run once more, on what `between` leaves there.
-	local function world()
-		local W = { clock = 0, data = {}, slow = 0.2, fails = 0, lies = 0, twice = false, calls = 0, writes = 0, threads = {}, servers = 0, warnings = {} }
-		local function wait(seconds) table.insert(W.threads, { at = W.clock + seconds, co = coroutine.running() }); coroutine.yield() end
-		local function call() W.calls += 1; wait(W.slow); if W.fails > 0 then W.fails -= 1; error("the store is not there", 0) end end
-		local store = {
-			read = function(key) call(); return copy(W.data[key]) end,
-			update = function(key, change)
-				call()
-				local new = change(copy(W.data[key]))
-				if W.twice then if W.between then W.between() end; new = change(copy(W.data[key])) end
-				if new ~= nil then W.data[key] = copy(new); W.writes += 1 end
-				if W.lies > 0 then W.lies -= 1; error("no answer in time", 0) end
-			end,
-		}
-		function W.go(fn) local co = coroutine.create(fn); assert(coroutine.resume(co)) end
-		function W.server(more)
-			W.servers += 1
-			local io = {
-				store = store, server = `s{W.servers}`, now = function() return W.clock end, time = function() return 1728000000 + W.clock end,
-				wait = wait, spawn = W.go, random = function() return 0.5 end, warn = function(text) table.insert(W.warnings, text) end,
-			}
-			for k, v in more or {} do io[k] = v end
-			if io.store == "none" then io.store = nil end
-			return Accounts.new(io)
-		end
-		function W.run(seconds)
-			local ends = W.clock + seconds
-			while W.clock < ends - 1e-6 do
-				W.clock += 0.1
-				local due = W.threads
-				W.threads = {}
-				for _, x in due do if x.at <= W.clock + 1e-6 then assert(coroutine.resume(x.co)) else table.insert(W.threads, x) end end
-			end
-		end
-		-- Asks, runs until there is an answer, and gives it and how long it took.
-		function W.ask(seconds, fn, ...)
-			local args, out, from = { ... }, nil, W.clock
-			W.go(function() out = { fn(table.unpack(args)) } end)
-			while not out and W.clock < from + seconds do W.run(0.1) end
-			assert(out, `no answer in {seconds} s`)
-			return out[1], out[2], W.clock - from
-		end
-		return W
-	end
 	local function start(arena, premium) local a = Account.new(); a.coins = { Arena = arena, Premium = premium }; return a end
 	local function earn(A, id, coins) return A:put(id, { kind = "earn", id = A:name(), currency = "Arena", coins = coins }) end
 	local function coins(W, currency) return Account.coins(W.data.User_7, currency or "Arena") end
@@ -77,6 +32,9 @@ return function(t)
 		local W = world(); W.data.User_7 = start(50); W.slow = 4; local A = W.server(); A:load(7)
 		local why, paid = earn(A, 7, 10); expect.equal(why, nil); expect.equal(paid, nil, "nobody knows yet"); A:leave(7); W.run(9)
 		expect.equal(coins(W), 60); expect.equal(next(A.people), nil)
+		-- the wave is won after they have left: their part of it still counts
+		earn(A, 7, 5); A:put(7, { kind = "did", id = A:name(), currency = "Arena", date = 20000, add = { limbs = 3 }, most = {}, tasks = {}, all = 0 }); W.run(9)
+		expect.equal(coins(W), 65); expect.equal(W.data.User_7.day.did.limbs, 3); expect.equal(next(A.people), nil)
 	end)
 
 	t.test("accounts: a purchase shows when it is written; a late answer is waited for and takes the price once", function()
@@ -126,6 +84,21 @@ return function(t)
 		expect.truthy(W.calls < 40, `{W.calls} calls in ten minutes`); expect.equal(#W.warnings, 1)
 		W.fails, W.lies = 0, 2; W.run(120); expect.equal(coins(W), 1005); expect.equal(A:state(7), "open"); expect.equal(Account.coins(A:of(7), "Arena"), 1005)
 		return `{W.calls} calls`
+	end)
+
+	t.test("accounts: whoever cannot decide what to wear while the store is silent fills no queue; the last word counts", function()
+		local W = world(); W.data.User_7 = start(500); local A = W.server(); A:load(7); W.run(1); W.ask(5, A.buy, A, 7, COAT); W.fails = 6; earn(A, 7, 5); W.run(8)
+		for i = 1, 1001 do A:put(7, if i % 2 == 1 then { kind = "wear", id = A:name(), item = COAT } else { kind = "bare", id = A:name(), what = "Body" }) end
+		earn(A, 7, 5); expect.truthy(#A.people[7].queue <= 4, `{#A.people[7].queue} in the queue`); expect.equal(A:of(7).worn.body, "Coat")
+		W.run(120); expect.equal(W.data.User_7.worn.body, "Coat"); expect.equal(coins(W), 410)
+	end)
+
+	t.test("accounts: whoever changes again while the first change is being written loses no coins by it", function()
+		local W = world(); W.data.User_7 = start(500); local A = W.server(); A:load(7); W.run(1); W.ask(5, A.buy, A, 7, COAT); W.run(8); W.slow = 3
+		A:put(7, { kind = "wear", id = A:name(), item = COAT }); local queue = A.people[7].queue
+		for _ = 1, 200 do if queue[1].flying then break end; W.run(0.1) end; expect.equal(queue[1].flying, true)
+		earn(A, 7, 10); A:put(7, { kind = "bare", id = A:name(), what = "Body" }); W.run(60)
+		expect.equal(coins(W), 410); expect.equal(A:of(7).coins.Arena, 410); expect.equal(W.data.User_7.worn.body, nil, "the last word counts")
 	end)
 
 	t.test("accounts: where nothing can be saved, one call finds out; the account lasts as long as the server", function()
