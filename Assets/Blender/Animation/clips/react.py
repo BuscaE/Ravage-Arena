@@ -187,7 +187,20 @@ LANDING = [
     (T, READY),
 ]
 
+# A great weapon goes to the ground in front of him and takes the one hand along that still had hold of it: the shoulder is torn
+# down after it, a long step catches him with the knee almost on the ground, and he comes up with nothing in the hand.
+DRAGGED = [
+    (0.00, merged(READY, dict(hips=(0.0, -0.20, 0.10), hips_r=(12, 12, -4), chest=(16, 26, -8), R=(0.02, -0.40, 0.84), RE=20, L=(0.20, -0.90, 0.0)))),
+    (0.07, dict(hips=(0.02, -0.28, 0.18), hips_r=(16, 18, -7), chest=(20, 36, -14), head=(-4, 26, 6), R=(0.06, -0.70, 0.68), RF=(0.09, 0.02, 12, 10, 0.08))),
+    (0.10, dict(LF=(0.06, 0.22, 6, 0, 0))),
+    (0.16, dict(RF=(0.10, 0.50, 4, 0, 0), hips=(0.03, -0.40, 0.28), hips_r=(12, 20, -6), chest=(16, 40, -12), R=(0.12, -0.84, 0.50))),
+    (0.20, dict(LF=(0.07, 0.02, 10, 40, 0))),
+    (0.30, dict(hips=(0.02, -0.40, 0.28), hips_r=(6, 16, -3), chest=(8, 32, -6), head=(0, 18, 2), R=(0.30, -0.84, 0.22), RE=24)),
+    (0.40, dict(hips=(0.01, -0.24, 0.12), hips_r=(-8, 10, 0), chest=(-2, 20, 0), R=(0.10, -0.40, 0.44), RF=(0.09, 0.14, 18, 10, 0.06), LF=(0.06, 0.20, 8, 10, 0.02))),
+    (0.51, dict(RF=READY["RF"], LF=READY["LF"])),
+    (T, READY),
+]
 CLIPS = [Clip("React_" + name, (keys[-1][0],), keys) for name, keys in dict(
     DownBack=DOWN_BACK, DownFront=DOWN_FRONT, Back=BACK, Front=FRONT, Side=SIDE, Parried=PARRIED, ShieldOpen=SHIELD_OPEN, ArmLost=ARM, LegLost=LEG, WeaponLost=DISARMED, Draw=DRAW,
-    Refused=REFUSED, Land=LANDING).items()]
+    Refused=REFUSED, Land=LANDING, Dragged=DRAGGED).items()]
 CLIPS.append(Clip("React_Fall", (0.72,), FALLING, loop=True))

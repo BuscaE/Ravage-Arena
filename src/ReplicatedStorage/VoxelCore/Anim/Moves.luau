@@ -353,6 +353,25 @@ local function strike(scene: Scene, action: Action, move: Weapons.Move, s: numbe
 	return path, held, hand
 end
 
+-- A great weapon in the one hand that is left, in the middle of a blow (CombatState.clings): its weight pulls that shoulder down
+-- and round and the knees give, more and more to the end of the blow. The way of the head stays what it is, see strike. It
+-- begins with the wound that took the other arm, wherever in the blow that was.
+local ALONE = 0.12 -- seconds until it has him
+local function dragged(scene: Scene, action: Action, move: Weapons.Move, t: number, out: Posture.Posture)
+	local f = scene.state.flinch
+	local w = if f then smooth((scene.state.time - f.at) / ALONE) else 1
+	w *= 0.6 + 0.4 * smooth((t - action.startup) / move.active)
+	local arm = scene.k.arms[if action.limb == "LeftArm" then 2 else 1]
+	out[2] -= 0.13 * w
+	out[4] += 0.12 * arm.side * w
+	out[5] -= 0.12 * w
+	out[7] += 0.16 * arm.side * w
+	out[8] -= 0.24 * w
+	out[9] -= 0.26 * arm.side * w
+	out[11] += 0.18 * w -- the eyes stay on the opponent
+	out[arm.first + 1] -= 0.10 * w
+end
+
 local function attack(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local w = Weapons.get(action.weapon)
 	local move = w.moves[action.move :: string]
@@ -389,6 +408,9 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 			keep(scene, out, 0.75)
 		end
 	else
+		if w.hands == 2 and scene.state.missing[if action.limb == "LeftArm" then "RightArm" else "LeftArm"] then
+			dragged(scene, action, move, t, out)
+		end
 		ground(scene, out, if hopping(scene) then 1 else scene.legs)
 	end
 	if stopped > 0 then
@@ -574,7 +596,7 @@ end
 
 local REACTIONS: { [string]: string } = {
 	Parried = "React_Parried", ArmLost = "React_ArmLost", LegLost = "React_LegLost", WeaponLost = "React_WeaponLost",
-	Draw = "React_Draw", Refused = "React_Refused", ShieldOpen = "React_ShieldOpen", Landing = "React_Land",
+	Dragged = "React_Dragged", Draw = "React_Draw", Refused = "React_Refused", ShieldOpen = "React_ShieldOpen", Landing = "React_Land",
 }
 
 -- Knocked off its feet: turned over in the direction it is pushed until it lies on whatever is lowest, and up again. A push
@@ -709,6 +731,7 @@ local function dropped(scene: Scene, action: Action, t: number, out: Posture.Pos
 end
 
 local function stagger(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
+	local missing, state = scene.state.missing, scene.state
 	local why = action.move
 	if why == "Falling" or why == "Thrown" then
 		falling(scene, action, t, out, depth)
@@ -725,7 +748,6 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		knockdown(scene, action, t, out, depth)
 		return
 	end
-	local missing, state = scene.state.missing, scene.state
 	if not why and not action.yaw and action.from and action.from.stopAt then
 		why = "Parried" -- a blow that the defender stopped, not one that arrived
 	end
@@ -736,6 +758,10 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		why = if action.limb == "LeftLeg" or action.limb == "RightLeg" then "LegLost" else "ArmLost"
 	elseif why == "LimbLost" then
 		why = if hopping(scene) then "LegLost" else "ArmLost"
+	end
+	local from = action.from
+	if why == "WeaponLost" and not missing[action.limb] and from and from.kind == "Attack" and Weapons.get(from.weapon).hands == 2 then
+		why = "Dragged" -- one hand could not hold it any longer, and it takes him along as it falls
 	end
 	local s = t / action.duration
 	local name = why and REACTIONS[why]
@@ -780,7 +806,6 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 	-- the blow moves the trunk at once, arms and feet are pulled along
 	local slow = why == "Draw" and (Weapons.get(state.weapon or action.weapon).heft or 0) > 0.9 -- nobody whips out a great weapon
 	local into = math.min(if why == "LegLost" or slow then 0.13 elseif name then 0.09 else 0.065, 0.3 * action.duration)
-	local from = action.from
 	if not name and from and from.kind == "Attack" then
 		-- after its own blow the body is turned far away: thrown back as fast as a standing one, the weapon would whip around
 		local w = Weapons.get(from.weapon)
