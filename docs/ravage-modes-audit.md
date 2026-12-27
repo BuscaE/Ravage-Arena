@@ -138,7 +138,7 @@ real network and no real store.
 ## Part 7: Endless
 | demand | verdict | what shows it, or what is missing |
 |---|---|---|
-| alone; together, one shared run; goes on while one stands, ends when nobody does | met | `Encounters`, `Session`; U_Session; Studio with two clients (progress, 61 of 61). **Never with three or four** real clients |
+| alone; together, one shared run; goes on while one stands, ends when nobody does | met | `Encounters`, `Session`; U_Session; Studio with two clients (progress: every mode on `443955e`, 61 of 61). **Never with three or four** real clients |
 | 7.2 no return in the same wave; the state is kept | met | U_Session "one falls, is back with the next wave" |
 | ... watch the others | met | `Spectate`; Q_Hud "who has no body watches the players who stand"; choose with next and previous |
 | end: wave reached, kills, numbers, again | met | `MenuModel.results`; Q_Menu "a run that is lost ends with its results" |
@@ -163,7 +163,7 @@ real network and no real store.
 | 7.6 who comes when | otherwise | everything comes earlier than the mission suggests (Raider 2, Assassin 3, Brute 4, great ones 5, Sentinel 6, Executioner 8, Champion 11 on Normal). The mission calls its table a suggestion; decided with ai |
 | from 21 on: more, mixed, two monsters, better together, stranger arenas | partly | mixed: yes; two great ones only when the purse is enough; the rest has stopped growing |
 | 7.8 prepare, come, fight, count, won, reward, rest, next | met | `Encounters`; Q_Encounter |
-| the lost do not hold up a wave | met | 25 s: another way in, 60 s: out; Q_Encounter "a wave cannot hang". Whether it ever happens in a real layout: measured below |
+| the lost do not hold up a wave | met | 25 s: another way in, 60 s: out; Q_Encounter "a wave cannot hang". But it did happen in a real layout, see "Does everybody who comes find the player" |
 | no use in running away, time to prepare, no overlap, lost connections | met | Q_Encounter "nobody gets rid of a wave by running away"; U_Session "the connection is lost, in every stage" |
 | 7.9 another arena after so many waves, run goes on | met | every 5 (`rotate`, per difficulty); Q_Tour: from each arena into each other, 12 legs with the real server script; Studio: Colosseum to Nexus (progress) |
 | ... **order can be set** | partly | how often: yes. The order comes from the history and chance (`Rotation.next`), no list can be given |
@@ -216,7 +216,7 @@ real network and no real store.
 | not the same check for everybody; size, room, obstacles, way, players, traps | partly | `Check` knows the largest body that is expected; **which gate it then takes was not looked at** (see 4.4) |
 | room for the way in | met | rooms behind every entrance; P_Doors, P_Place "clear for the Colossus" (main gates of the Colosseum) |
 | giants never in walls | partly | the same fault, repaired with `Scene` |
-| nobody stuck; round things, narrow, giants, heights, traps, what breaks | met | `Grid`, `Guide`, `Route`; U_Arenas "grid" (3 tests), P_Place "way" (4 tests), S_Ground, Q_Arena "nobody gets stuck". The last one only in The Old Ring; for all layouts see the measurement below |
+| nobody stuck; round things, narrow, giants, heights, traps, what breaks | partly, **a fault** | `Grid`, `Guide`, `Route`; U_Arenas "grid" (3 tests), P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured now: two of 13 have places where somebody stops for good, see "Does everybody who comes find the player" |
 | no way: another entrance, or not this configuration | met | `Encounters` brings them in elsewhere; `Check` refuses |
 
 ## Part 13: Blender
@@ -249,7 +249,7 @@ real network and no real store.
 | demand | verdict | what shows it, or what is missing |
 |---|---|---|
 | arenas: load, differ, no overlap, ways | met | U_Arenas, Q_Tour; "visibly different": Studio list 1 |
-| traps: activation, warning, rest, server only, players, men and monsters | partly | U_Trap, U_Hazards, Q_Tour (somebody stands in every trap of the next arena). **No trap has been noted as seen in play in Studio** outside the Colosseum |
+| traps: activation, warning, rest, server only, players, men and monsters | partly | U_Trap, U_Hazards, Q_Tour (somebody stands in every trap of the next arena). In Studio only the 12 tests on the server have run: **progress names no trap that somebody has seen at work in a fight**, and says of the Nexus, the Wasteland and the Underground that nobody has looked |
 | Endless alone and together, shared, won, difficulty, rotation, death, end | met | above. Hard has never been played in Studio, Easy only its first opponent and one Stalker |
 | ... rewards right | partly | V_Rewards and V_Shop on paper; progress: "a paid wave has not been seen yet" |
 | Free For All | partly | two players instead of several |
@@ -266,19 +266,45 @@ real network and no real store.
 | 6, 7 traps and monsters | partly | Press, RingGate, three kinds untried |
 | 8 to 10 alone, together, three difficulties | partly | works; three or four together and Hard are unseen |
 | 11 always harder | partly | stops at wave 40 (Easy), 37 (Normal), 26 (Hard) |
-| 12, 13 company changes, monsters belong to it | met | |
-| 14 rotation | met | |
-| 15, 16 Free For All, Duel | met | with two real players |
+| 12, 13 company changes, monsters belong to it | met | 7.5; that the same kinds then come for ever is part of 11 |
+| 14 rotation | met | 7.9 |
+| 15, 16 Free For All, Duel | met | with two real clients, which a script led; no person has played either |
 | 17, 18 results, screens | partly | what was earned is not shown |
 | 19 nothing else broken | met | suite 17 at `443955e` was still running when this was written; before: 1048 of 1053 at `cbc2046`, reasons in progress |
 | 20 fast enough | not known | nobody has measured it |
 | final report | missing | the lead's; this file is what it can stand on |
 
+## Does everybody who comes find the player
+Measured for this file with `tools/reach.luau`: the real server script in the local runner, one player on Normal, ten waves in each layout as it is
+drawn for a run, the player somewhere else in every wave; whoever comes near is felled, and whoever has not come 22 s after they were first seen
+is written down. One seed for each layout: it finds places, it does not prove that there are no others.
+
+| layout | came | slowest | never |
+|---|---|---|---|
+| The Old Ring | 20 of 20 | 13.0 s | |
+| The Broken Colosseum | 20 of 20 | 12.7 s | |
+| The Execution Grounds | 20 of 20 | 14.0 s | |
+| The Fallen Arena | 20 of 20 | 15.5 s | |
+| **Assembly Line** | 19 of 20 | 18.0 s | a Colossus on the East Gallery, 13 studs before the player |
+| Pump Hall | 20 of 20 | 16.2 s | |
+| Container Yard | 19 of 20 | 19.7 s | the twentieth fell on its way; to what, I have not looked |
+| The Core | 20 of 20 | 18.9 s | |
+| **Twin Decks** | 17 of 20 | 11.7 s | an Assassin, a Gladiator and a Colossus, each at the corner of a bridge or an edge |
+| The Grid | 20 of 20 | 18.6 s | |
+| The Crater | 20 of 20 | 14.7 s | |
+| The Slagworks | 20 of 20 | 12.0 s | |
+| The Fallen Tower | 20 of 20 | 12.4 s | |
+
+Why in Twin Decks: the way leads past the corner of a drop, and `Legs` let nobody take a step that ends over the edge, not even along it. So they
+stood there until they were brought in elsewhere (25 s) or taken out (60 s), and a wave in which somebody is taken out does not count for the
+best one. The player has done nothing wrong and is told nothing. Repaired by hazards on `ra/hazards` (`a2a5e92`: along an edge as along a wall);
+with it, measured on both branches merged: 20 of 20, the slowest in 14.2 s. ASSEMBLY
+
 ## What only Studio can show
 Shortest way each. `Layout` and `Auto` are attributes of the workspace, see the head of `CombatServer`.
 
 1. **Each arena once at eye level, 1 minute each**: does it look like the place it is meant to be, and do its layouts differ at a glance? `Layout` knows
-   only the four of the Colosseum; the others come by vote in Free For All or a duel with two clients. (`Layout` for all 13: line 2 of the list below.)
+   only the four of the Colosseum; the others come by vote in Free For All or a duel with two clients. (`Layout` for all 13: line 3 of the list below.)
 2. **Every trap once in play** (16 kinds, about 10 minutes): Execution Grounds (pit, grille), Fallen Arena (stone, pillar), Container Yard (bulkhead, press,
    spikes), Pump Hall (steam, crusher), The Core (floor, barrier, beam), The Slagworks (drum, fire), The Fallen Tower (ruin, crust). Seen, heard, understood?
 3. **A Colossus at the gate**, after `Scene` has its lines: Endless in Broken Colosseum to wave 10. It must come through the large gate.
@@ -292,22 +318,23 @@ Small and certain first, then what the player meets most often, then the large o
 
 | # | what | who | size |
 |---|---|---|---|
-| 1 | giants through gates that fit | modes; `Gates` is done, three lines of `Scene` after `ra/hazards` | minutes |
-| 2 | `Layout` for all 13 layouts, so that each can be looked at alone | modes, in `CombatServer` after `ra/hazards` | minutes |
-| 3 | words of the difficulties only once | ai (`Difficulty.about` and `title` go: nobody reads them) | minutes |
-| 4 | floor, fire and crust with Stalker, Ravager, Colossus; barrier against a flying blow; Press and RingGate with giants: harm them, or write down why not | hazards | small |
-| 5 | what was earned, after a wave and in the results | shop (says it), modes (carries it in the results), systems (shows it) | small |
-| 6 | an end to the end of growth: after the limits something still rises slowly (masters, two great ones, the second striker on Normal, times of traps) | ai, asks lead | small |
-| 7 | invitation to a duel inside the server | modes (`SessionModel`, `Session`), systems (menu) | medium |
-| 8 | numbers: quiet computer, four clients, eight in a Free For All, one hour | lead; destruction explains the long frames | medium |
-| 9 | bots through whole runs on all three difficulties: where do they fall, and by what | ai | medium |
-| 10 | a few obstacles that change inside a layout, drawn and checked like traps | variation | medium |
-| 11 | review by somebody who has built none of it | lead | medium |
-| 12 | events of the arena from wave 10 on (for example: all traps awake at once, the light goes, a door stays open) | modes with hazards, asks lead | medium |
-| 13 | something that can be pushed: one kind, by formula like a thrown body and not by loose physics | hazards with destruction, asks lead | large |
-| 14 | hatch in the sand or the hall's floor as an entrance | variation, models | medium |
-| 15 | moving platform | hazards with systems, asks lead: the riskiest of all, because the own body is ahead of the server | large |
-| 16 | pictures of the arenas for the menu; own sounds for traps | models, systems; pictures and sounds have to be uploaded, which is the user's to allow | medium |
-| 17 | matchmaking between servers | after the game is published; needs the user | large |
+| 1 | nobody stops at an edge (Twin Decks) | hazards, done in `a2a5e92`; merge it | done |
+| 2 | giants through gates that fit | modes; `Gates` is done, three lines of `Scene` after `ra/hazards` | minutes |
+| 3 | `Layout` for all 13 layouts, so that each can be looked at alone | modes, in `CombatServer` after `ra/hazards` | minutes |
+| 4 | words of the difficulties only once | ai (`Difficulty.about` and `title` go: nobody reads them) | minutes |
+| 5 | floor, fire and crust with Stalker, Ravager, Colossus; barrier against a flying blow; Press and RingGate with giants: harm them, or write down why not | hazards | small |
+| 6 | what was earned, after a wave and in the results | shop (says it), modes (carries it in the results), systems (shows it) | small |
+| 7 | an end to the end of growth: after the limits something still rises slowly (masters, two great ones, the second striker on Normal, times of traps) | ai, asks lead | small |
+| 8 | invitation to a duel inside the server | modes (`SessionModel`, `Session`), systems (menu) | medium |
+| 9 | numbers: quiet computer, four clients, eight in a Free For All, one hour | lead; destruction explains the long frames | medium |
+| 10 | bots through whole runs on all three difficulties: where do they fall, and by what | ai | medium |
+| 11 | a few obstacles that change inside a layout, drawn and checked like traps | variation | medium |
+| 12 | review by somebody who has built none of it | lead | medium |
+| 13 | events of the arena from wave 10 on (for example: all traps awake at once, the light goes, a door stays open) | modes with hazards, asks lead | medium |
+| 14 | something that can be pushed: one kind, by formula like a thrown body and not by loose physics | hazards with destruction, asks lead | large |
+| 15 | hatch in the sand or the hall's floor as an entrance | variation, models | medium |
+| 16 | moving platform | hazards with systems, asks lead: the riskiest of all, because the own body is ahead of the server | large |
+| 17 | pictures of the arenas for the menu; own sounds for traps | models, systems; pictures and sounds have to be uploaded, which is the user's to allow | medium |
+| 18 | matchmaking between servers | after the game is published; needs the user | large |
 
 I would leave out: whom a trap is for (6.1 wants everybody), holograms, broken bridges, a memory of configurations beyond the server.
