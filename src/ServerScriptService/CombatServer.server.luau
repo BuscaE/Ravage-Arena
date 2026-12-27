@@ -307,7 +307,7 @@ if RunService:IsStudio() then
 	end
 	probe.Parent = ServerStorage
 	if args.combat then
-		task.spawn((require :: any)(if matches then ServerStorage.UnitTest.MatchSession else ServerStorage.UnitTest.Multiplayer), arena, binding, args)
+		task.spawn((require :: any)(if matches then ServerStorage.UnitTest.MatchSession else ServerStorage.UnitTest.Multiplayer), arena, binding, args, scene)
 	end
 end
 

@@ -29,7 +29,7 @@ function Checks.compare(server: { [string]: Body }, client: { [string]: Body }):
 	return out
 end
 
-export type Sample = { t: number, p: Vector3, clock: number? } -- clock: server time, where two machines are compared
+export type Sample = { t: number, p: Vector3, clock: number?, move: string? } -- clock: server time, where two machines are compared
 
 -- Largest amount, in studs, by which the horizontal travel between any two samples exceeds rate * time + allowance.
 -- Zero or less = never outside the legal range.
@@ -93,12 +93,52 @@ function Checks.behind(server: { Sample }, shown: { Sample }, near: number): (nu
 	return math.max(0, there - arrived), off(final)
 end
 
+-- One body in one frame, on the server or on a screen. clock: server time; t: its own time (Pose.State.time), by which the two sides
+-- can be laid on each other although a screen shows the past; p: where its feet are, their height included.
+export type Frame = Sample
+
+-- The most studs between a body on the server and on a screen at the same moment of its own time, and how many seconds later the screen
+-- shows it, in the middle. What only one of them has seen is left out.
+function Checks.apart(server: { Frame }, shown: { Frame }): (number, number)
+	local worst, late, i = 0, {} :: { number }, 1
+	for _, s in shown do
+		while server[i + 1] and server[i + 1].t < s.t do
+			i += 1
+		end
+		local a, b = server[i], server[i + 1]
+		if a and b and s.t >= a.t and b.t > a.t then
+			local u = (s.t - a.t) / (b.t - a.t)
+			worst = math.max(worst, (a.p:Lerp(b.p, u) - s.p).Magnitude)
+			local from, to = a.clock or 0, b.clock or 0
+			table.insert(late, (s.clock or 0) - (from + (to - from) * u))
+		end
+	end
+	table.sort(late)
+	return if #late > 0 then worst else math.huge, late[math.ceil(#late / 2)] or 0
+end
+
+-- Studs between the places where a body is at the end, here and there.
+function Checks.rest(server: { Frame }, shown: { Frame }): number
+	local a, b = server[#server], shown[#shown]
+	return if a and b then (a.p - b.p).Magnitude else math.huge
+end
+
+-- When a body was first seen doing one of these; nil: never.
+function Checks.did(frames: { Frame }, moves: { string }): number?
+	for _, f in frames do
+		if f.move and table.find(moves, f.move) then
+			return f.clock or 0
+		end
+	end
+	return nil
+end
+
 -- The most intents a token bucket lets through in this many seconds.
 function Checks.allowed(seconds: number, burst: number, rate: number): number
 	return math.floor(burst + rate * seconds) + 1
 end
 
-Checks.PHASES = { "rides", "fight", "join", "leave", "cheat", "traffic" }
+Checks.PHASES = { "rides", "fight", "join", "leave", "cheat", "traffic", "leaps" }
 
 -- Which phases to run (nil = all), and the words the report's header uses for them. A partial run says so and names
 -- what it left out, so that it cannot be read as a full one. Names that are not phases are returned to be failed.
