@@ -54,6 +54,7 @@ type Fields = {
 	round: number,
 	asleep: boolean, -- no round begins
 	gone: boolean, -- it has happened and is no more
+	cast: boolean, -- it is there for one round only (Hazards.cast)
 	under: any?, -- a trap that fell on this one; as long as it lies there, nothing comes out of the ground here
 	met: { [any]: number }, -- when it harmed a body in this round
 	asked: { [any]: number }, -- when it was last asked whether it meets a body
@@ -105,7 +106,7 @@ function Trap.new(site: Schema.Trap, kind: Kind, center: CFrame, now: number): T
 	times.Warning = math.max(times.Warning, Trap.LEAST, least - (HazardMotion.harms(kind.name, times) - times.Warning))
 	local self: Trap = setmetatable({
 		id = site.id, of = site.of, kind = kind, at = center * site.at, middle = (center * site.at).Position, size = site.size, times = times, idle = idle, when = set.when or kind.when, set = set,
-		state = "Idle" :: State, since = now, began = nil, next = now, round = 0, asleep = false, gone = false, under = nil, met = {}, asked = {},
+		state = "Idle" :: State, since = now, began = nil, next = now, round = 0, asleep = false, gone = false, cast = false, under = nil, met = {}, asked = {},
 		heading = nil, strength = 1, by = nil, held = nil, stop = nil, known = {}, reach = 0,
 	} :: Fields, Trap)
 	for _, area in HazardMotion.areas(kind.name, site.size) do

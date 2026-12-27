@@ -119,6 +119,7 @@ function Site.build(trap: Trap.Trap, parent: Instance, own: Model?): Site
 	model:SetAttribute("Id", trap.id)
 	model:SetAttribute("Kind", trap.kind.name)
 	model:SetAttribute("Size", trap.size)
+	model:SetAttribute("Cast", if trap.cast then true else nil)
 	for state, seconds in trap.times :: any do
 		model:SetAttribute(state, seconds)
 	end

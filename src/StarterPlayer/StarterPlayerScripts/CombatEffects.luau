@@ -22,6 +22,7 @@ export type CombatEffects = typeof(setmetatable({} :: Fields, CombatEffects))
 local IRON = Color3.fromRGB(168, 172, 182)
 CombatEffects.IRON = IRON
 local LIGHT_FADE = 14 -- per second
+local SHONE = 14 -- studs that the light of a flash reaches; in a colour of an Epic look half as far
 local FLASH, LIGHT, DIM = Color3.fromRGB(255, 250, 235), Color3.fromRGB(255, 236, 200), 0.35 -- DIM: how clear a flash with a colour is
 local PARTICLES = "rbxasset://textures/particles/"
 -- How sparks shine: the usual ones as light that is added to what is behind them, and so much of it that they are white whatever
@@ -112,7 +113,7 @@ function CombatEffects.new(parent: Instance): CombatEffects
 	local lightAt = Instance.new("Attachment")
 	lightAt.Name = "Light"
 	local light = Instance.new("PointLight")
-	light.Color, light.Range, light.Brightness, light.Shadows, light.Enabled = LIGHT, 14, 0, false, false
+	light.Color, light.Range, light.Brightness, light.Shadows, light.Enabled = LIGHT, SHONE, 0, false, false
 	light.Parent, lightAt.Parent = lightAt, anchor
 	local cracks: { Crack } = {}
 	for i = 1, CRACKS do
@@ -172,13 +173,13 @@ local function saving(): boolean
 end
 
 -- Whether there is time for something extra, `away` studs from the camera.
-local function spare(self: CombatEffects, away: number): boolean
+function CombatEffects.spare(self: CombatEffects, away: number): boolean
 	return away <= NEAR and self.pace <= PACE and not saving()
 end
 
 -- The rays of an Epic look.
 function CombatEffects.rays(self: CombatEffects, position: Vector3, away: number, color: ColorSequence)
-	if not spare(self, away) then
+	if not self:spare(away) then
 		return
 	end
 	local e = take(self, "rays", position, Vector3.yAxis)
@@ -202,7 +203,7 @@ end
 
 -- Light in the cracks of the ground around `position`, as far as `radius` studs: where there is ground. bodies: they are none.
 function CombatEffects.crack(self: CombatEffects, position: Vector3, away: number, radius: number, colors: Styles.Wave, bodies: Instance)
-	if radius <= 0 or not spare(self, away) then
+	if radius <= 0 or not self:spare(away) then
 		return
 	end
 	local crack = self.cracks[self.nextCrack]
@@ -244,6 +245,7 @@ function CombatEffects.flash(self: CombatEffects, position: Vector3, strength: n
 	e.LightEmission, e.Brightness = if color then SHINE.own.emission else 1, if color then SHINE.own.brightness else 5
 	throw(self, e, 1)
 	self.lightAt.Position, self.light.Color = position, color or LIGHT
+	self.light.Range = if color then SHONE / 2 else SHONE -- or the whole ground about them takes that colour
 	self.light.Brightness, self.light.Enabled = 5 * strength, true
 end
 

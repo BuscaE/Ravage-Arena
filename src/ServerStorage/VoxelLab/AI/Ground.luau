@@ -4,7 +4,9 @@
 -- How soon somebody understands a warning is theirs: their eyes, and the blunders they are prone to.
 
 local Locomotion = require(game:GetService("ReplicatedStorage").VoxelCore.Locomotion)
+local VoxelGrid = require(game:GetService("ReplicatedStorage").VoxelCore.VoxelGrid)
 local Mind = require(script.Parent.Mind)
+local World = require(script.Parent.Parent.World)
 
 local Ground = {}
 
@@ -21,6 +23,8 @@ local GIANT, SHARE = 2, 0.3 -- weight from which on a body is a giant, and how m
 local TWICE = 2.2 -- times its reaction until a warning on the ground is understood: nobody stares at their feet
 local OVERLOOKS, LATER = 0.6, { 0.5, 1.1 } -- how much of its blunders it makes here, and the seconds that costs
 local FORGETS = 6 -- seconds after which the same trap can only have begun again
+local SWINGS = 1.4 -- studs around the foremost cell of a head that belong to it as well: it is broad, and it moves
+local FLAT = Vector3.new(1, 0, 1)
 local BACK, NARROW = 5, 0.2 -- studs behind the other at which a trap is of use, and how near it has to be to that point
 local SHREWD = 0.6 -- insight from which on somebody thinks of that
 local FLIES = 17 -- studs that somebody flies who is thrown
@@ -57,6 +61,27 @@ local function radius(self: Mind.Mind): number
 	return (self.fighter.character.kit.radius or 1) + MARGIN
 end
 
+-- The foremost cell of its head, from its middle over the ground: on four legs the head is far outside its radius.
+local function snout(self: Mind.Mind): Vector3
+	local character = self.fighter.character
+	local s, frame = character.structure, character.now.frame
+	local grid, idx = s.grid, self.snout
+	if not idx or not grid:isOccupied(idx) then
+		local far = -math.huge
+		idx = nil
+		for _, cell in grid:occupied() do
+			if buffer.readu8(grid.region, cell) == VoxelGrid.Region.Head then
+				local ahead = (World.cellPosition(s, cell) - frame.Position):Dot(frame.LookVector)
+				if ahead > far then
+					idx, far = cell, ahead
+				end
+			end
+		end
+		self.snout = idx
+	end
+	return if idx then (World.cellPosition(s, idx) - frame.Position) * FLAT else Vector3.zero
+end
+
 local function rolls(self: Mind.Mind, way: Vector3): boolean
 	local look = self.fighter.character.now.frame.LookVector
 	return (self.io.request({ kind = "Roll", yaw = Locomotion.bearing(Locomotion.yawOf(look, 0), way) }))
@@ -69,7 +94,25 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 		return false
 	end
 	local at, size = self.fighter.character.now.frame.Position, radius(self)
-	local here = sense(at, size, SOON)
+	local head: Vector3? = nil
+	-- What threatens it if it stands there: its body, and from the warning on its head as well.
+	local function feels(there: Vector3): Mind.Danger?
+		local body = sense(there, size, SOON)
+		local before = head or snout(self)
+		head = before
+		if before.Magnitude <= size then
+			return body -- as with everybody on two legs
+		end
+		local first = sense(there + before, SWINGS, SOON)
+		if not first or not first.due then
+			return body
+		elseif not body or body.level < first.level then
+			return first
+		end
+		-- Both: out on the side that is nearest to the body, and as far as the head needs.
+		return if first.trap == body.trap and first.way:Dot(body.way) > 0.7 and first.out > body.out then first else body
+	end
+	local here = feels(at)
 	local crosses = now < self.crossesUntil
 	if fear(self, here) < WORTH or not sees(self, here, now) or (crosses and not (here and here.due)) then
 		here = nil
@@ -77,10 +120,11 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 	if here and here.due then
 		local action = self.fighter.machine.action
 		if not (action and action.kind == "Attack") then
-			self.move = here.way
+			local runs = self.archetype.runs or 1
+			self.move = here.way * runs
 			-- too late to walk, or no use
 			local pace = Locomotion.params(self.fighter.character.kit.name).walk
-			if not action and (here.trap.kind and here.trap.kind.rolled or here.out > pace * math.max(here.due, 0)) then
+			if not action and (here.trap.kind and here.trap.kind.rolled or here.out > pace * runs * math.max(here.due, 0)) then
 				rolls(self, here.way)
 			end
 			return true
@@ -97,7 +141,7 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 	local function ahead(way: Vector3): number
 		local worst = 0
 		for _, far in LOOK do
-			local there = sense(at + way * far, size, SOON)
+			local there = feels(at + way * far)
 			worst = math.max(worst, if sees(self, there, now) and not (crosses and not (there and there.due)) then fear(self, there) else 0)
 		end
 		return worst

@@ -346,6 +346,9 @@ local function change(self: ClientWorld, f: Fighter, m: any)
 		f.alive = m.alive
 		if not f.alive then
 			local view = f.view
+			if f.adorn then
+				f.adorn:leave()
+			end
 			if view and m.pieces then
 				self.remains:keep(m.id, m.stamp, "Piece", m.pieces, { view.model }, self.now or 0)
 				f.view = nil

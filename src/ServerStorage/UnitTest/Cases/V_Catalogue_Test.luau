@@ -74,6 +74,7 @@ return function(t)
 				if item.kind == "Body" then expect.truthy(Core.Looks:FindFirstChild(id), id) end
 				if item.kind == "Weapon" then expect.truthy(Weapons.all[id], id) end
 				if item.kind == "Look" then expect.truthy(Core.WeaponLooks:FindFirstChild(id), id) end
+				if item.kind == "Body" and item.tier == "Epic" then expect.truthy(Styles.bodies[id], `{id} is Epic and has nothing but its shape`) end
 				if item.kind == "Look" and item.tier == "Epic" then expect.truthy(Styles.all[id], `{id} is Epic and has no effect of its own`) end
 			end
 		end
