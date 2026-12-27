@@ -42,6 +42,30 @@ return function(t)
 		expect.equal(venue:pick(match, 1, nil, nil).arena, one.name, "not the same again"); expect.equal(venue:pick(match, 1, nil, "Nowhere").arena, "Other")
 	end)
 
+	t.test("venue: from the lines in the output the same can be drawn again", function()
+		local Configure, Rotation = require(Modes.Parent.Arenas.Configure), require(Modes.Parent.Arenas.Rotation)
+		local lines, drawn = {}, {}
+		local venue = Venue.new(8, nil, function(line) table.insert(lines, line) end)
+		local source = Waves.new("Hard", 4)
+		for i, mode in { "Endless", "FreeForAll", "Duel", "Endless", "FreeForAll", "Endless", "Duel", "Endless", "Endless", "FreeForAll" } do
+			drawn[i] = venue:pick(SessionModel.describe({ kind = "open", mode = mode, difficulty = "Hard" }, nil, 1), i * 3, source)
+		end
+		local history = {}
+		for i, c in drawn do
+			local arena, layout, seed, danger, entrances, largest, duel = lines[i]:match("(%a+), (%a+), seed (%d+); wish: danger ([%d%.]+), entrances (%d+), largest ([%d%.]+)(,? ?%a*);")
+			expect.truthy(arena, lines[i])
+			local definition
+			for _, d in Venue.ARENAS do definition = if d.name == arena then d else definition end
+			local again = Configure.pick(definition, tonumber(seed), history, { danger = tonumber(danger), entrances = tonumber(entrances), largest = tonumber(largest), duel = duel == ", duel" or nil })
+			expect.equal(again.layout, layout)
+			local function ids(of) local out = {}; for k, one in of do out[k] = one.id end; return table.concat(out, " ") end
+			expect.equal(ids(again.traps), ids(c.traps), lines[i]); expect.equal(ids(again.entrances), ids(c.entrances), lines[i])
+			expect.truthy(lines[i]:find(ids(c.traps), 1, true) and lines[i]:find(ids(c.entrances), 1, true), "and one can read what they are")
+			history = Rotation.note(history, again)
+		end
+		return lines[1]
+	end)
+
 	t.test("venue: which arena comes says nothing about how it is laid out: on the first server as on any other", function()
 		local seen = {}
 		for server = 1, 400 do
