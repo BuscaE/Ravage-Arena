@@ -732,12 +732,17 @@ return function(t)
 		o = o or {}
 		local guard = MovementGuard.new(at(0), 0)
 		local rejected, corrected, now, woke, next = 0, 0, 0, 0, 1
+		local rolled = {} -- how long the server has been rolling this body: it takes no more than 0.1 s of a hang
 		while now < seconds do
 			now += 1 / 60
 			local length = if hangs[next] and now >= hangs[next][1] then hangs[next][2] else 0
 			next += if length > 0 then 1 else 0
 			if not o.within then now += length end
 			if not o.deaf then guard:hung(now - woke, now) end
+			for i, start in o.rolls or {} do
+				if now - 0.05 >= start then rolled[i] = (rolled[i] or 0) + math.min(now - woke, 0.1) end
+				if rolled[i] and rolled[i] < SPAN then guard:grant(i, Locomotion.ROLL.distance, SPAN, now) end
+			end
 			woke = now
 			local seen = at(math.max(0, now - 0.05))
 			if o.within then now += length end
@@ -772,6 +777,34 @@ return function(t)
 			end
 		end
 		return `hopping, samples refused at worst: {table.concat(out, " ")}`
+	end)
+
+	t.test("movement guard: whoever rolls out of a run while the server hangs is not put back, but gets that roll once", function()
+		local worst, starts = 0, 3
+		local function moves(pace, studs)
+			local at = mover(pace, { starts }, studs)
+			return function(time) return Vector3.new(at(time), ROOT, 0) end
+		end
+		for _, length in { 0.2, 0.4, 0.6, 0.9, 1.4 } do
+			for _, within in { false, true } do
+				for before = -0.6, length + 0.1, 0.05 do -- the hang begins so long before the roll
+					local hangs = { { starts - before, length } }
+					local guard, rejected, corrected = stands(moves(WALK), 7, hangs, { within = within, rolls = { starts } })
+					expect.equal(corrected, 0, `a hang of {length} s, {before} s before the roll, within {within}: {guard.why}`)
+					worst = math.max(worst, rejected)
+					-- three times as far in the same time, and walking faster: never past what was granted and the pace that is allowed
+					local cheat = stands(moves(WALK * 1.5, 21), 7, hangs, { within = within, rolls = { starts } })
+					local most = WALK * MovementGuard.SLACK * (7 + 0.5) + MovementGuard.MARGIN + 7
+					expect.truthy(cheat.position.X <= most, `{length} s, {before} s before the roll: {cheat.position.X} of {most}`)
+				end
+			end
+		end
+		-- the hang has outlasted the roll here, but the server is still rolling: it has been granted, once
+		local guard, still = MovementGuard.new(Vector3.new(0, ROOT, 0), 0), { hop = false, air = 0 }
+		guard:grant(1, 7, SPAN, 0.1); guard:check(Vector3.new(0, ROOT, 0), 0.1, WALK, still)
+		for frame = 1, 90 do guard:check(Vector3.new(0, ROOT, 0), 0.1 + frame / 60, WALK, still); guard:grant(1, 7, SPAN, 0.1 + frame / 60) end
+		expect.equal(guard.ride, nil)
+		return `at most {worst} samples refused`
 	end)
 
 	t.test("movement guard: a hang of the server is worth its own time, once, and nobody can make use of it", function()

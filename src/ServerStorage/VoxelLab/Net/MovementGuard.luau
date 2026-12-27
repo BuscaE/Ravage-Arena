@@ -58,9 +58,10 @@ type Fields = {
 	crawl: number, -- what is left of the crawling allowance
 	still: number, -- seconds since the capsule last moved
 	hopping: boolean?,
-	ride: { id: number, studs: number, spare: number, ends: number }?, -- a roll or dash the server has started
+	ride: { id: number, studs: number, spare: number, from: number, ends: number }?, -- a roll or dash the server has started
 	spilt: number, -- studs that did not fit under the ceiling at the last sample
-	hang: { seconds: number, ends: number, studs: number?, crawl: number }?, -- the server's last hang; studs: what is left of it
+	hang: { seconds: number, ends: number, studs: number?, crawl: number, rode: boolean }?, -- the server's last hang; studs: what is left of it
+	rode: number?, -- the last roll or dash that was granted
 	holds: ((at: Vector3) -> boolean)?, -- whether a player may be there at all (open gateways); nil: everywhere
 }
 export type MovementGuard = typeof(setmetatable({} :: Fields, MovementGuard))
@@ -70,7 +71,7 @@ function MovementGuard.new(position: Vector3, now: number): MovementGuard
 		position = position, at = now, bank = MovementGuard.MARGIN, shoveStuds = 0, shoveUntil = 0, strikes = 0,
 		rejected = 0, yaw = 0, corrected = 0, why = nil,
 		footing = position.Y, airtime = 0, grounded = true, crawl = MovementGuard.CRAWL_MARGIN, still = 0, hopping = nil,
-		ride = nil, spilt = 0, hang = nil, holds = nil,
+		ride = nil, rode = nil, spilt = 0, hang = nil, holds = nil,
 	} :: Fields, MovementGuard)
 end
 
@@ -83,7 +84,7 @@ function MovementGuard.reset(self: MovementGuard, position: Vector3, now: number
 	self.position, self.at, self.bank, self.strikes = position, now, MovementGuard.MARGIN, 0
 	self.shoveStuds, self.shoveUntil = 0, 0
 	self.footing, self.airtime, self.grounded, self.crawl = position.Y, 0, true, MovementGuard.CRAWL_MARGIN
-	self.still, self.ride, self.spilt, self.hang = 0, nil, 0, nil
+	self.still, self.ride, self.rode, self.spilt, self.hang = 0, nil, nil, 0, nil
 end
 
 -- Takes the capsule for where it is, whatever way it came: it goes after a body that something else moves.
@@ -105,16 +106,18 @@ end
 -- The server has started an action (by id) that carries the body this many studs within `seconds`. Told once or at every
 -- step, it counts once; a new one takes the place of what was left of the last.
 function MovementGuard.grant(self: MovementGuard, id: number, studs: number, seconds: number, now: number)
-	local ride = self.ride
-	if not ride or ride.id ~= id then
-		self.ride = { id = id, studs = studs, spare = MovementGuard.RIDE_MARGIN, ends = now + seconds }
+	if self.rode ~= id then
+		self.rode = id
+		self.ride = { id = id, studs = studs, spare = MovementGuard.RIDE_MARGIN, from = now, ends = now + seconds }
 	end
 end
 
 -- The server has just stood still for so long, by its own clock. Told before the next sample; a second hang takes the place of the first.
 function MovementGuard.hung(self: MovementGuard, seconds: number, now: number)
-	if seconds > MovementGuard.WINDOW then -- a shorter one fits under the ceiling
-		self.hang = { seconds = math.min(seconds, MovementGuard.HANG), ends = now + MovementGuard.HANG_LATE, studs = nil, crawl = 0 }
+	if seconds > MovementGuard.STALL then
+		-- one shorter than the window fits under the ceiling
+		local studs = if seconds > MovementGuard.WINDOW then nil else 0
+		self.hang = { seconds = math.min(seconds, MovementGuard.HANG), ends = now + MovementGuard.HANG_LATE, studs = studs, crawl = 0, rode = false }
 	end
 end
 
@@ -136,12 +139,14 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 	end
 	local riding = ride ~= nil and now <= ride.ends
 	-- The ceiling follows the cap; a lower cap (a lost leg) also shrinks what was saved up. Nobody walks in a roll.
-	local filled, ceiling = self.bank + (if riding then 0 else rate * dt), rate * MovementGuard.WINDOW + MovementGuard.MARGIN
-	self.bank = math.min(filled, ceiling)
 	local hang = self.hang
 	if hang and now > hang.ends then
 		hang, self.hang = nil, nil
 	end
+	-- a hang that the roll was waiting for lay before it
+	local afoot = if not riding then dt elseif ride and hang then math.clamp(ride.from - (now - dt), 0, dt) else 0
+	local filled, ceiling = self.bank + rate * afoot, rate * MovementGuard.WINDOW + MovementGuard.MARGIN
+	self.bank = math.min(filled, ceiling)
 	local fresh = hang ~= nil and hang.studs == nil
 	if hang and fresh then
 		-- the hang may have come within a step, and its time was counted before anything of it was seen
@@ -149,6 +154,10 @@ function MovementGuard.check(self: MovementGuard, observed: Vector3, now: number
 	end
 	self.spilt = filled - self.bank
 	local open = if hang then hang.studs :: number else 0
+	if hang and ride and not hang.rode then
+		hang.rode = true
+		ride.spare += rate * hang.seconds -- the roll was over there before it began here; the bank still has to cover it
+	end
 	local moving = (observed - self.position).Magnitude >= 0.01
 	if ride and moving and self.still > MovementGuard.STALL then
 		ride.spare += rate * self.still -- walked while nothing arrived; the bank still has to cover it

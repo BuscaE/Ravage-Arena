@@ -158,7 +158,7 @@ end
 -- The body goes with its capsule from here on.
 local function lead(self: PlayerBinding, b: Bound, fighter: any, root: BasePart, guard: MovementGuard.MovementGuard, frame: CFrame)
 	local options = self.options
-	guard.ride = nil -- a new body counts its actions from the start
+	guard.ride, guard.rode = nil, nil -- a new body counts its actions from the start
 	local follow = PlayerBinding.follow(options.arena, fighter, guard)
 	fighter.character.drive = function(dt: number): (CFrame, number)
 		local now = os.clock()
