@@ -2,7 +2,7 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
-## Leaps on every screen, the shop's counter, every layout can come first (2026-12-27, accepted: `443955e`; merged since: `9948b6d`, `3ef281b`)
+## Leaps on every screen, the shop's counter, every layout can come first (2026-12-27, accepted: `443955e`; merged since: `9948b6d`, `3ef281b`, `a0725d8`)
 | what | where | result |
 |---|---|---|
 | whole suite on `cbc2046` | local | 1048 of 1053; red: guard pose (I_Weapons), S_Minds "the same Raider"; Q_Encounter "at the breath" and P_Landing "Kick" (both faults of the test, repaired); cost of ten spike fields (busy computer) |
@@ -18,6 +18,9 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | Gaoler, Nexus Warden (`9948b6d`) | Studio, solo | Gaoler accepted; the Warden's head is made anew (its frame reads as a bucket's handle) |
 | a kick over the edge, one run and a free-for-all on `3ef281b` | Studio, two clients | 57 passed, 0 failed. Dead after 1.34 s, back after 4.0 s, 1 kill, 0 limbs, told once to each; both see the fall without a jump upwards, both cameras stay up |
 | server frames in the fights of that session | the same | p50 17, p95 20, p99 163, longest 947 ms, on a busy computer: the long steps are still open |
+| coins and a purchase on `a0725d8` | Studio, two clients | 77 passed, 1 failed. Bought for 900 once, refused at a wrong price, with too few coins and a second time; seen by the other client. Duel and free-for-all paid as due. Failed: the two did not win wave 2 in 91 s, so **a paid Endless wave has still not been seen with real clients** |
+| shop page (`675570a`, `ra/systems`, not merged) | Studio, solo and iPhone 7 | all five tabs stand and fit; orange light swallows the colours of the skins, dark at the first opening, note lies across the head: being repaired |
+| Daybreak's effect | Studio, trail held still beside the plain one | too close to the plain one (ivory against bluish white): being made stronger, not on sale |
 | rounds between two stand-ins of equal skill, 875 so far (`ec003ea`, today's guards) | local | 53 % end with the first blow that lands; Katana beats Hammer 91 %, Longsword beats Hammer 89 %, Katana beats Longsword 54 %; median round 2.2 to 3.1 s |
 | a Chop of the Longsword on a player's body that stands still | Studio, solo, once | split from the skull down, dead |
 | every mode with two real clients on `443955e` | Studio | 61 of 61 checks; The Slagworks, The Core, The Fallen Arena came by themselves |
