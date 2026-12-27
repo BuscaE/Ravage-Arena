@@ -25,6 +25,7 @@ local Duel = require(game:GetService("ServerStorage").VoxelLab.Modes.Duel)
 local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeForAll)
 local Obstacles = require(game:GetService("ServerStorage").VoxelLab.Obstacles)
 local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
+local Checks = require(script.Parent.MultiplayerChecks)
 
 local PARTS = { "run", "duel", "left", "bare", "dressed", "free", "gone" }
 local OUTFIT, LOOK = "IronVanguard", "Daybreak"
@@ -52,8 +53,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	local errors: { string }, stored = {}, 0
 	LogService.MessageOut:Connect(function(message, kind)
-		if string.find(message, "StudioAccessToApisNotAllowed", 1, true) then
-			stored += 1 -- the engine's own complaint: this place does not let Studio at its data stores
+		if Checks.storeless(message) then
+			stored += 1
 		elseif kind == Enum.MessageType.MessageError then
 			table.insert(errors, message)
 		end
