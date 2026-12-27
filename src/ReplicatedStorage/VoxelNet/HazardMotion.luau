@@ -15,7 +15,8 @@ export type Area = { at: CFrame, size: Vector3 }
 local HazardMotion = {}
 
 -- On the model of a danger. Attributes: Kind, Size, Since (nil: it rests), the Times by name, Heading (degrees, of what can go
--- several ways), Strength (0..1, of what has to be broken first), Gone (when it was cleared away; nothing is left of it since).
+-- several ways), Strength (0..1, of what has to be broken first), Gone (when it was cleared away; nothing is left of it since),
+-- Held (the share at which something holds its moving parts up in this round).
 HazardMotion.TAG = "ArenaHazard"
 HazardMotion.ORDER = { "Warning", "Activation", "Active", "Deactivation", "Cooldown" } :: { State }
 HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fromRGB(30, 27, 30) -- the sign lit and at rest, in every arena
@@ -96,6 +97,11 @@ local CURVES: { [string]: Curve } = {
 		warn = function(u, seconds) return 0.05 * smooth(math.min(1, u * 1.5)) + 0.004 * math.sin(seconds * 45) * u end,
 		go = function(u) return 0.05 + 0.95 * u * u end, back = away, hits = 0.45, -- a man's height above the plate
 	},
+	-- Twice as high as a Press, and at a man's head at the same moment: it falls faster.
+	HighPress = {
+		warn = function(u, seconds) return 0.03 * smooth(math.min(1, u * 1.5)) + 0.002 * math.sin(seconds * 45) * u end,
+		go = function(u) return 0.03 + 0.97 * u * u end, back = away, hits = 0.79,
+	},
 	Crusher = {
 		warn = function(u, seconds) return if u < 0.3 then 0 else 0.035 + 0.015 * math.sin(seconds * 42) end,
 		go = function(u) return 0.05 + 0.95 * u * (2 - u) end, back = away, hits = 0,
@@ -116,20 +122,21 @@ function HazardMotion.curve(kind: string): Curve
 	return CURVES[kind] or PLAIN
 end
 
--- Where the moving parts are: 0 at rest, 1 all the way.
-function HazardMotion.share(kind: string, times: Times, seconds: number): number
+-- Where the moving parts are: 0 at rest, 1 all the way. held: no farther than that, something is in the way.
+function HazardMotion.share(kind: string, times: Times, seconds: number, held: number?): number
 	local curve = HazardMotion.curve(kind)
 	local state, inside, u = HazardMotion.at(times, seconds)
-	if state == "Idle" then
-		return 0
-	elseif state == "Warning" then
-		return if curve.warn then curve.warn(u, inside) else 0
+	local share = 0
+	if state == "Warning" then
+		share = if curve.warn then curve.warn(u, inside) else 0
 	elseif state == "Activation" then
-		return curve.go(u)
-	elseif state == "Active" or not curve.back then
-		return 1
+		share = curve.go(u)
+	elseif state == "Active" or (state ~= "Idle" and not curve.back) then
+		share = 1
+	elseif state == "Deactivation" and curve.back then
+		share = curve.back(u)
 	end
-	return if state == "Deactivation" then curve.back(u) else 0
+	return math.min(share, held or 1)
 end
 
 function HazardMotion.moved(move: Move, share: number): CFrame
@@ -143,6 +150,20 @@ end
 -- From when on it harms, in seconds after its warning began, and until when.
 function HazardMotion.harms(kind: string, times: Times): (number, number)
 	return times.Warning + HazardMotion.curve(kind).hits * times.Activation, times.Warning + times.Activation + times.Active
+end
+
+-- When its moving parts have come to that share of their way.
+function HazardMotion.comes(kind: string, times: Times, share: number): number
+	local go, low, high = HazardMotion.curve(kind).go, 0, 1
+	for _ = 1, 12 do
+		local u = (low + high) / 2
+		if go(u) < share then
+			low = u
+		else
+			high = u
+		end
+	end
+	return times.Warning + high * times.Activation
 end
 
 -- The sign on the ground: how far its plate has grown from the rim to the middle (it is full when the danger strikes, so it is

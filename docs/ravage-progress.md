@@ -2,6 +2,27 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Fair duels in sight, the shop stands, all Basic skins (2026-12-27, accepted: `65860da`; merged since: `8e733db`, whole suite 19 running)
+| what | where | result |
+|---|---|---|
+| whole suite 18 on `65860da` | local | 1184 of 1186; red: guard pose (animation), S_Minds (repaired by ai's `c37077d`, merged). **Accepted, `ravage-arena` stands here** |
+| run, shop, duel, edge on `28edf2b`, slow line | Studio, two clients | 90 of 90. **A won Endless wave was paid for the first time with real clients: 8 coins** |
+| the same on `fca9708` | the same | did not begin: no body in the hall after 90 s on a busy computer; 240 s are given now |
+| first light cut stops halfway in neck, belly, last leg of a player (WIP of destruction and combat, not merged) | local | rounds over with the first blow 52 % (1473 rounds) to 4 % (51), median 2.6 to 5.6 s; Hammer 3 of 12 against either sword. Too few to call the pairs balanced |
+| split head (`7be1c77`) | local by combat and ai; Studio, solo, once | first Chop kills the player in 0 of 12 cells instead of 4; 31 falls in 101 fights before and after. Seen: a cleft and he stands, the second Chop goes to the waist |
+| great opponents, average hand, 30 fights a cell (`c37077d`) | local, by ai | Ravager survived 67, 73, 40 % (aims 80, 65, 50; +-17); half of the runs end by wave 8, 5, 3 |
+| everybody finds the player, a Brute and a great one in every wave (`0db8175`) | local, by modes | 260 of 260 in 13 layouts, slowest 19.9 s. Its check of all layouts did not test the traps' frames (own correction); measured again on 312 draws: no fault |
+| Container Yard (`4f6badc`) | Studio, solo | the bulkhead warns, shuts, clears before the lens, opponents go round it. **Open: a Raider stood 17 s before the open one, 11 studs from the player** (modes) |
+| the till against somebody who wants coins for nothing (`ba71795`) | local, by shop | three faults found and closed (100 coins could become 200; one broken account stopped the shop; a silent store held the buyer for ever); 21 deliberate breaks noticed |
+| shop page (`89783e4`) | Studio, solo | colours true, note under the feet, sword clear of the panel. Open: the lamps of the stage come more than 5 s late at the first opening (systems) |
+| Daybreak's second effect | Studio, trail held still | nearly white, gold, amber: told at a glance; on sale |
+| NexusWarden, ForgedSteel, CrimsonEdge, Ironbreaker in the hand; WornWarrior in a guard; CrimsonEdge and Ironbreaker on the stage | Studio, solo | accepted. Traditional and Stonecrusher so far only in renders |
+| Underground: lamps 2.6 to 1.2, furnace 1.6 to 0.9 | Studio, solo (lamps seen, furnace not yet) | white armour keeps its shape |
+
+Decided: "light" belongs to the cut, whoever strikes it; shares against opponents come back through how they fight, not through bodies. Coins stay at 11 to 14 a minute. Things to push and moving platforms: not now. Next for the arenas: obstacles that vary inside a layout, then an invitation to a duel, then one small event for each theme.
+
+Red and known: Q_Fall "the kill goes to whoever pushed" (the coin notice takes the kill's line: systems).
+
 ## Leaps on every screen, the shop's counter, every layout can come first (2026-12-27, accepted: `443955e`; merged since: `9948b6d`, `3ef281b`, `a0725d8`)
 | what | where | result |
 |---|---|---|
@@ -12,7 +33,7 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | iPhone 7: announcement, READY after a won wave | Studio's device simulator | nothing covers the body, READY on the Feint button |
 | walking over the edge in The Core with the camera that leans out | Studio, solo, once | in sight for 1.2 s, 45 studs down, at most 36 studs/s |
 | 60 simulated servers: which layout comes first | local, by modes | 7 of 13 never (arena and layout from one number); since `8513db1` all 13 |
-| whole suite on `443955e` | local | 1146 of 1151; red: guard pose, S_Minds; three in Q_Arena through a fault of the runner (`443955e` asked a destroyed part for its tag), repaired in `4a701fa`, all three pass on `fb6d80b`. **Accepted, `ravage-arena` stands here** |
+| whole suite on `443955e` | local | 1146 of 1151; red: guard pose, S_Minds; three in Q_Arena through a fault of the runner (`443955e` asked a destroyed part for its tag), repaired in `4a701fa`, all three pass on `fb6d80b`. **Accepted** |
 | leaps again on `fb6d80b`, good and slow line | Studio, two clients | 73 passed and 0 failed each; 8 and 6 not tested (somebody still slid at the end of the film) |
 | longest server frame in each leap, and Arena.step in it | the same | 167 to 681 ms, of it 2 to 487 ms in Arena.step. The computer had no core free, but the step in which a barricade breaks is too dear: with destruction |
 | Gaoler, Nexus Warden (`9948b6d`) | Studio, solo | Gaoler accepted; the Warden's head is made anew (its frame reads as a bucket's handle) |

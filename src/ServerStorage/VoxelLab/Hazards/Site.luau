@@ -102,6 +102,7 @@ function Site.write(site: Site, trap: Trap.Trap, bodies: { any })
 	end
 	model:SetAttribute("Heading", trap.heading)
 	model:SetAttribute("Strength", trap.strength)
+	model:SetAttribute("Held", trap.held)
 	model:SetAttribute("Gone", if trap.gone then trap.since else nil)
 	model:SetAttribute("Since", trap.began)
 	harden(site, trap, bodies)

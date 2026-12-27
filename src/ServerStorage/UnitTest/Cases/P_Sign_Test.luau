@@ -8,7 +8,7 @@ return function(t)
 
 	local SIZES = { Vector3.new(6, 7, 6), Vector3.new(8, 3, 5), Vector3.new(10, 1, 10), Vector3.new(16, 8, 1), Vector3.new(14, 7, 14), Vector3.new(20, 5, 24) }
 	local PAINT, TOP = 0.0555, 0.115 -- paint ends here, traps begin above it and end here, the sign's teeth lie at 0.13
-	local TRAPS = { "Spikes", "SpikePit", "RingGate", "ElectricFloor", "FireVent", "Steam", "Barrier", "Sweep", "Press", "Crusher", "Bulkhead" }
+	local TRAPS = { "Spikes", "SpikePit", "RingGate", "ElectricFloor", "FireVent", "Steam", "Barrier", "Sweep", "Press", "HighPress", "Crusher", "Bulkhead" }
 	local FLOORS = { "RingFloor", "BrokenFloor", "FallenFloor", "ExecutionFloor", "HallFloor", "CoreDeck", "TwinDeck", "GridDeck", "AshFloor" }
 
 	-- Lowest and highest point of a part along the world's axes.

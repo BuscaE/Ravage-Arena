@@ -14,11 +14,16 @@ export type DamageProfile = {
 	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
 	impact: Impact?, -- a blunt weapon's head: resolved by VoxelCore.Impact instead of per contact
 	stops: boolean?, -- the swing ends at the first body it hits instead of passing through
+	jars: number?, -- seconds for which it staggers everybody whom it harms, whatever they weigh
 	fells: boolean?, -- whoever is harmed by it and is no giant is thrown off their feet instead of staggered
 	-- Of a blade: square studs of flesh it goes through in one body whose flesh clings to it (Anatomy.clings), before it sticks.
 	-- Every voxel the edge touches counts with one of its faces. nil: nothing but armour ever holds it.
 	depth: number?,
+	dent: Dent?, -- of a heavy blade
 }
+-- What a heavy blade does to the iron that holds it: `bite`, seconds in which it still cracks what it meets, instead of
+-- Config.BladeBite; `around`, studs of the plates beside the edge that crack with those it meets.
+export type Dent = { bite: number, around: number }
 -- How a blunt blow is spent. Distances in studs from the first contact, so they do not depend on the voxel size.
 export type Impact = {
 	window: number, -- seconds after the first contact in which contacts still belong to the blow; later ones are ignored
@@ -77,6 +82,7 @@ export type Move = {
 	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
 	light: boolean?, -- a quick cut that nobody can answer once it has begun: what holds against the first of these is up to the body
+	firm: number?, -- cubic studs of wound that it takes to break this blow, if that is more than the body behind it needs
 	thrust: Thrust?, quake: Quake?, grab: Grab?, throws: Throws?, rush: Rush?, ultimate: Ultimate?,
 }
 export type Guard = {
@@ -342,6 +348,10 @@ local BOOT: DamageProfile = { id = "Boot", kind = "Blunt", damage = 100, minSpee
 local DRIVE: DamageProfile = { id = "Drive", kind = "Blunt", damage = 100, minSpeed = 6, mass = 10, impulse = 1, stagger = 0.6, maxCells = 18, shove = 18, unblockable = true, fells = true }
 
 local LONGSWORD_CUT: DamageProfile = { id = "LongswordCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 2.4, impulse = 0.8, stagger = 0, shove = 1 }
+-- Whoever wears iron gets the heavy blow. A helmet is two voxels thick, and no two blows land on the same column of them, for
+-- a body breathes: the first Chop cracks it through and a little beside the edge, and the second goes in.
+local LONGSWORD_CHOP: DamageProfile = table.clone(LONGSWORD_CUT)
+LONGSWORD_CHOP.id, LONGSWORD_CHOP.dent = "LongswordChop", { bite = 0.03, around = 0.2 }
 local KATANA_CUT: DamageProfile = { id = "KatanaCut", kind = "Cut", damage = BLADE, minSpeed = 12, mass = 1.5, impulse = 0.55, stagger = 0, shove = 0 }
 local HAMMER_HEAD = 1.7 * 0.72 * 0.72 -- cubic studs
 local HAMMER_SWING: DamageProfile = {
@@ -374,7 +384,7 @@ local TITAN_BLOW: DamageProfile = { id = "TitanBlow", kind = "Blunt", damage = 2
 -- How deep a blade goes into a monster. Men are cut through whatever the number is; see DamageProfile.depth. The ultimates have
 -- none: nothing holds them.
 for profile, depth in {
-	[LONGSWORD_CUT] = 4, [KATANA_CUT] = 3.6, [GLADIUS_CUT] = 3.6, [TWIN_CUT] = 2.4, [SPEAR_CUT] = 3, [CLEAVER_CUT] = 7,
+	[LONGSWORD_CUT] = 4, [LONGSWORD_CHOP] = 4, [KATANA_CUT] = 3.6, [GLADIUS_CUT] = 3.6, [TWIN_CUT] = 2.4, [SPEAR_CUT] = 3, [CLEAVER_CUT] = 7,
 	[STAB] = 4, [DART] = 2.4, [THRUST] = 4,
 } :: { [DamageProfile]: number } do
 	profile.depth = depth
@@ -473,7 +483,7 @@ Weapons.all = {
 		moves = {
 			Slash = styled(move("Slash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Backslash", "Chop" }, arc(0, 80, -75, 1.0), LONGSWORD_CUT), 0.8, 1.3, 30, 25),
 			Backslash = styled(move("Backslash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Slash", "Chop" }, arc(0, -75, 80, 1.0), LONGSWORD_CUT), 0.8, 1.3, 30, 25),
-			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0, nil, nil, 15), LONGSWORD_CUT), 1.1, 1.45, 35, 20),
+			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0, nil, nil, 15), LONGSWORD_CHOP), 1.1, 1.45, 35, 20),
 		},
 		openers = { "Slash", "Backslash", "Chop" },
 		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.75, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
@@ -853,6 +863,7 @@ function Weapons.validate(w: Weapon)
 		assert(not m.limbs or (w.hands == 0 and #m.limbs >= 1), `{name}: limbs`)
 		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
 		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
+		assert(not m.firm or m.firm > 0, `{name}: firm`)
 		if m.grab then
 			local into = w.moves[m.grab.into]
 			assert(into and into.throws, `{name}: turns into a move that throws nobody`)

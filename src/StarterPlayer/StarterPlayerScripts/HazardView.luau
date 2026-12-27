@@ -110,6 +110,7 @@ local EVENTS: { [string]: { [string]: Event } } = {
 		Deactivation = { voices = { { name = "clash", volume = 0.5, speed = 0.45 } } },
 	},
 }
+EVENTS.HighPress = EVENTS.Press
 -- What streams out of a danger as long as it is in a state: every so many seconds so many grains from a point of the piece, along
 -- its -Z (or upwards), with a voice each time that many have come.
 type Stream = { every: number, count: number, point: string, up: boolean?, color: Color3, voice: Voice?, each: number }
@@ -242,7 +243,8 @@ local function gather(danger: Danger, model: any)
 	danger.share = -1 -- all of it is put into its place again
 end
 
-local function happen(self: HazardView, danger: Danger, model: any, what: string)
+-- high: it happens so many studs above the ground, and nothing of it there.
+local function happen(self: HazardView, danger: Danger, model: any, what: string, high: number?)
 	local event = EVENTS[danger.kind] and EVENTS[danger.kind][what]
 	if not event then
 		return
@@ -250,7 +252,7 @@ local function happen(self: HazardView, danger: Danger, model: any, what: string
 	-- what falls is loud where it lands, and until then where it stands
 	local sign = model:FindFirstChild("Sign")
 	local lands = sign and sign.PrimaryPart and (what == "Active" or #HazardMotion.areas(danger.kind, danger.size) == 1)
-	local at: CFrame = if lands then sign.PrimaryPart.CFrame else danger.origin
+	local at: CFrame = (if lands then sign.PrimaryPart.CFrame else danger.origin) + Vector3.yAxis * (high or 0)
 	local size: Vector3 = if lands then sign:GetAttribute("Size") or danger.size else danger.size
 	if self.sound then
 		for _, v in event.voices do
@@ -267,7 +269,7 @@ local function happen(self: HazardView, danger: Danger, model: any, what: string
 	if self.effects and event.flash then
 		self.effects:flash(at.Position + Vector3.yAxis * 2, event.flash)
 	end
-	if self.effects and event.ring then
+	if self.effects and event.ring and not high then
 		self.effects:ring(at.Position + Vector3.yAxis * 0.3, event.ring * math.max(size.X, size.Z) / 2, true)
 	end
 end
@@ -358,11 +360,12 @@ local function show(self: HazardView, model: any, now: number, still: boolean)
 	local kind, times = danger.kind, danger.times
 	local seconds = if since then now - since else -1
 	local state, inside = HazardMotion.at(times, seconds)
-	local from = HazardMotion.harms(kind, times)
+	local from, held = HazardMotion.harms(kind, times), model:GetAttribute("Held")
+	from = if held then math.min(from, HazardMotion.comes(kind, times, held)) else from
 	local struck, ticks = seconds >= from and state ~= "Idle", HazardMotion.ticks(kind, times, seconds)
 	-- What lies about for good is cleared away; what comes again and again goes by itself.
 	local sunk = if gone then now - gone elseif state == "Deactivation" and times.Deactivation < HazardMotion.EVER then inside - times.Deactivation + SINK else 0
-	draw(danger, HazardMotion.share(kind, times, seconds), heading, math.clamp(sunk / SINK, 0, 1), {
+	draw(danger, HazardMotion.share(kind, times, seconds, held), heading, math.clamp(sunk / SINK, 0, 1), {
 		state = state, strength = strength, gone = gone ~= nil,
 	})
 	local fill, glow = HazardMotion.sign(kind, times, seconds)
@@ -379,7 +382,7 @@ local function show(self: HazardView, model: any, now: number, still: boolean)
 		happen(self, danger, model, state)
 	end
 	if struck and not last.struck and seconds - from < FRESH then
-		happen(self, danger, model, "Strike")
+		happen(self, danger, model, "Strike", if held then danger.size.Y * (1 - held) else nil)
 	end
 	if strength < last.strength and state == "Idle" then
 		happen(self, danger, model, "Hurt")
