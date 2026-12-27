@@ -235,7 +235,7 @@ and ends that on the ground: they go on, stagger, or lie there if they were thro
 so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
 clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
 down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
-`FallEye` keeps the camera up.
+`FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
@@ -284,13 +284,22 @@ a body only the parts that cover the player do, as if there were a window in it,
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
 studs of the player does at all, and weapons never do. From the lens a part and the window are compared as two rectangles; 27 sight lines
 for each part cost 14 times as much. The camera does not step aside for a body: that would move the view with every step of the opponent.
+What comes within 5 studs of the lens is gone altogether, wherever in the picture it is (`Veil.AT`), and the window of a great body is up to
+3.2 times as wide (`Veil.wide`, by its height). Corpses and what was struck off get the same window (`CombatVeil.lies`), only that nothing
+beside the player fades by half; the camera goes through all of it, a corpse in its way would push it to the ground. Ornaments of a skin are
+no cells of the body, they are told to the window by `Adorn` (`hung`, `follow`).
 
 **HUD, menu, results** (`HudModel`, `MenuModel`). They know the state of the session (`SessionModel.read`) and nothing else, so every page
 can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
 lie over others, `tools/look.sh` makes pictures. What a player presses is asked of the server (`Ask`); the page changes only when the
 session does. While the menu lies over a fight the keys of the fight are off and the feet stand (`Mover.still`).
-Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad has no button left for it: the one
-for a feint says it as long as the own body does nothing. `InputContext.Sink` is not used for that, its reference leaves open whether it
+A `ScreenGui` begins below Roblox's own bar (58 points) and between the notches. The HUD is laid out in that part (`CombatHud.layout`, `area`),
+not in `ViewportSize`; what points at the world, like the marks of the gates, is reckoned with the whole screen and moved by `from`. The
+runner has both (`GetInsetArea`, two of the phones with a notch). On a phone nothing to read or press may lie on the own body
+(`Q_Screens_Test`): what is announced stands right under the line at the top, or in its place while a great opponent has a bar.
+For a finger the menu gives its buttons what height the screen has left, up to 40 points (`MenuModel.measure`).
+Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
+it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
@@ -325,6 +334,11 @@ capsule, measured). While a player strikes, the blade is therefore moved on with
 time, at most 0.15 s, 1.4 studs and 1.2 times the walking speed, less while either is changing, never into a wall or over an
 edge, not in a dash and not within 0.1 s of a roll or a stagger. `Character.led` applies it to the grip only: the body
 stands, is seen and is struck where it has arrived.
+While a blade cuts its body turns by 300 degrees a second at most (`Locomotion.CUT_TURN`, the only place to change it; math.huge: no
+limit), and is back at its full speed 0.15 s later. Windup and recovery are free, and the camera always is: the body comes after it. It
+holds for every body (`Locomotion.turning`), for a player on both sides: the server measures it 0.06 s and the latency later, for that is
+how old what arrives of the capsule is (`Follow`). A quarter turn thrown into a cut set the blade that is seen 4.3 studs apart from the
+one that cuts, now 1.7 (150 ms: 5.6, now 2.3). One at the end of the windup still does by 3 to 4.
 The own body on the screen runs ahead of the server's by the same time, but has to stand in the same pose at the same place, or the
 blade on the screen is not the one that cuts. Its breath and its steps are therefore drawn to the server's (`ClientWorld.CATCH_UP`,
 `InStep`) by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides at most.
