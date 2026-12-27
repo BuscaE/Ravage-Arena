@@ -30,7 +30,7 @@ return function(t)
 	t.test("glow: an entry of a character has colours and names and nothing else, and they fit the skin", function()
 		local flesh = Kit.get("Player").build(1, 0.3, 100).look; flesh = flesh.palette[flesh.flesh].color; local notes = {}
 		for id, entry in Styles.bodies do
-			local item = Catalogue.ITEMS[id]; expect.truthy(item and item.kind == "Body" and item.tier == "Epic", id); expect.truthy(table.isfrozen(entry), id); expect.truthy(far(entry.cold, flesh) >= 30 and bright(entry.cold) < 0.3, `{id}: what is cold is dark`)
+			local item = Catalogue.ITEMS[id]; expect.truthy(item and item.kind == "Body" and item.tier == "Epic", id); expect.truthy(table.isfrozen(entry), id); local c = entry.cold; expect.truthy(far(c, flesh) >= 30 and bright(c) < 0.3 and math.max(c.R, c.G, c.B) - math.min(c.R, c.G, c.B) < 0.1, `{id}: what is cold is dark and grey`)
 			for field, value in entry do
 				if field == "cold" or field == "low" then expect.equal(typeof(value), "Color3", id)
 				else
@@ -41,13 +41,14 @@ return function(t)
 			for _, o in Kit.get("Player", id).dress.ornaments do
 				if o.spec.material ~= "Neon" or not entry.low then continue end
 				-- on the whole way down: no wound, no sign of a trap, and at most a fifth less light
-				local full = Color3.fromRGB(table.unpack(o.spec.color)); local top = screen(full); local near = 1e9
-				for depth = 0, 1, 0.05 do
-					local c = screen(full:Lerp(entry.low, depth)); near = math.min(near, far(c, screen(flesh)))
-					expect.truthy(far(c, SIGN) >= math.min(FAR_SIGN, far(top, SIGN)) - 0.5, `{id}: {o.spec.name} is the yellow of a trap sign`)
+				local full = Color3.fromRGB(table.unpack(o.spec.color)); local top = screen(full); local near, sign, said = 1e9, 1e9, {}
+				for k = 0, 20 do
+					local c = screen(full:Lerp(entry.low, k / 20)); near = math.min(near, far(c, screen(flesh)))
+					sign = math.min(sign, far(c, SIGN)); if k % 10 == 0 then table.insert(said, string.format("%.0f", far(c, SIGN))) end
 					expect.truthy((c.R + c.G + c.B) / (top.R + top.G + top.B) >= 0.8 and c.R <= top.R + 1e-6 and c.G <= top.G + 1e-6 and c.B <= top.B + 1e-6, `{id}: {o.spec.name} sinks too far`)
 				end
-				expect.truthy(near >= FAR_NEON, `{id}: breathing brings {o.spec.name} within {near} of a wound`); notes[id] = string.format("%s: at least %.0f from a wound", id, near)
+				expect.truthy(sign >= FAR_SIGN, `{id}: breathing brings {o.spec.name} within {sign} of a trap sign`)
+				expect.truthy(near >= FAR_NEON, `{id}: breathing brings {o.spec.name} within {near} of a wound`); notes[id] = string.format("%s: at least %.0f from a wound; from a trap sign at its full light, in the middle and at its lowest %s", id, near, table.concat(said, ", "))
 			end
 		end
 		local out = {}; for _, note in notes do table.insert(out, note) end; return table.concat(out, ", ")
@@ -104,7 +105,7 @@ return function(t)
 	end)
 
 	t.test("glow: what is struck off flies away and goes dark, and takes no smoke along", function()
-		local S, c = session(1, 0); local victim = S.fighters[1]; local f = c.world.fighters[victim.id]; local whole = shining(f.view.model); expect.equal(#whole, LIGHTS); expect.equal(#smoking(f.view.model), 1)
+		local S, c = session(1, 0); local victim = S.fighters[1]; local f = c.world.fighters[victim.id]; local whole = shining(f.view.model); expect.equal(#whole, LIGHTS); expect.equal(#smoking(f.view.model), 1); expect.equal(smoking(f.view.model)[1].Enabled, false, "not before somebody has looked whether there is room for it")
 		local cells = {}; for _, o in dress.ornaments do if o.spec.material == "Neon" then table.insert(cells, o.on[1]) end end; strike(S, victim, cells, 20); S.step()
 		expect.equal(#shining(f.view.model), 0, "none is left on the body"); expect.equal(#smoking(c.view), 0, "the vent is open, and nothing rises"); local loose = shining(c.view); expect.truthy(#loose >= 3, `{#loose} fly`); darkens(loose); S.destroy(); return `{#loose} of {#whole}`
 	end)
@@ -139,7 +140,7 @@ return function(t)
 				S.step(); local now = share(1); expect.near(share(2), now, 1e-4, "together"); expect.near(share(3), now, 1e-4); low, high = math.min(low, now), math.max(high, now); steepest = math.max(steepest, math.abs(now - last))
 				if now ~= last then local down = now < last; if falls == false and down then table.insert(turns, i / 60) end; falls = down end; last = now
 			end
-			expect.truthy(low >= 0.8 and low < 0.95, `down to {low}`); expect.near(high, 1, 0.01); expect.truthy(#turns >= 2); for k = 2, #turns do expect.truthy(turns[k] - turns[k - 1] >= 3, `a breath of {turns[k] - turns[k - 1]} s`) end; expect.truthy(steepest <= 0.02, `{steepest} at once`)
+			expect.truthy(low >= 0.8 and low < 0.95, `down to {low}`); expect.near(high, 1, 0.01); expect.truthy(#turns >= 2); for k = 2, #turns do expect.truthy(turns[k] - turns[k - 1] >= 3, `a breath of {turns[k] - turns[k - 1]} s`); expect.near(turns[k] - turns[k - 1], 4, 0.15, "one like the other, also in a fight") end; expect.truthy(#turns >= 3); expect.truthy(steepest <= 0.02, `{steepest} at once`)
 			return string.format("a breath takes %.1f s, down to %.2f, at most %.3f at once", turns[2] - turns[1], low, steepest)
 		end)
 	end)

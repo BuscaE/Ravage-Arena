@@ -322,7 +322,7 @@ spot on each shoulder, one crack on each forearm and shin. Never on skin, only b
 Beyond 60 studs, on graphics level 1 to 3 and below 35 frames a second nothing breathes and nothing smokes; what shines keeps its full light. The stage of the shop shows both, it uses the same code.
 
 - **Why `low` is a colour and not a share.** Neon does not show the number in the file: the strongest channel burns out and stays full while the others sink. Four fifths of the gold (200, 130, 0) are
-  orange on the screen, (255, 153, 0), 18 from a wound. `low` (133, 123, 0) is nine tenths of the gold *on the screen*, and on the whole way there no nearer than 51 to a wound, 16 to a trap sign.
+  orange on the screen, (255, 153, 0), 18 from a wound. `low` (133, 123, 0) is nine tenths of the gold *on the screen*, and on the whole way there no nearer than 51 to a wound, 16 to a trap sign (16 at full light, 22 in the middle and at the lowest).
   If the colour of a glow changes, its `low` has to change too; the test says so (at least 40 and 10, the numbers of `Arena/measure_wounds.py`).
 - **Cost of six such bodies at once**, all near: no part more than without effects, 72 that shine; 612 colours set a second, in ten bursts of at most 72; six emitters with at most 48 particles
   together. Script: 0.11 ms a frame on average in the local runner, where setting a property costs far more than in the engine; a phone's frame has 16.7 ms at 60 frames a second. **Not measured:** a real

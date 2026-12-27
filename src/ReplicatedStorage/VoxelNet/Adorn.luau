@@ -190,7 +190,6 @@ end
 
 -- The body dies: all that shines on it goes dark, also on the drawing that is left until its pieces are here.
 function Adorn.leave(self: Adorn)
-	table.clear(self.glow)
 	for _, part in self.hung do
 		cool(part, self.cold)
 	end

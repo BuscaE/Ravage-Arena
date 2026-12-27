@@ -50,7 +50,8 @@ return function(t)
 			local clear = PHANTOM.lines[i].clear; expect.truthy(1 - clearAt(clear, 0.6) >= 0.85 * (1 - clearAt(clear, 0)), "it stands"); expect.near(clearAt(clear, 0.85), 1, 1e-6, "and is out"); expect.truthy(PHANTOM.lines[i].width <= 0.15, "thin")
 		end
 		expect.truthy(1 - clearAt(PHANTOM.lines[2].clear, 0) <= 0.2)
-		for age = 0, 1, 0.05 do
+		for k = 0, 20 do
+			local age = k / 20
 			local all = 0; for _, line in WORLD.lines do all += line.width * (1 - clearAt(line.clear, age)) end
 			expect.truthy(all <= 0.65 * 0.55 * (1 - age) + 1e-6, `at {age} it covers {all}`)
 		end
