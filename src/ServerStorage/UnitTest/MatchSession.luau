@@ -29,6 +29,7 @@ local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeF
 local Obstacles = require(game:GetService("ServerStorage").VoxelLab.Obstacles)
 local PlayerBinding = require(game:GetService("ServerStorage").VoxelLab.Net.PlayerBinding)
 local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
+local Checks = require(script.Parent.MultiplayerChecks)
 
 local PARTS = { "run", "duel", "left", "bare", "dressed", "edge", "free", "gone" }
 local KICKS, BRINK = 5, 0.7 -- tries to get somebody over an edge, and studs they stand before it: a kick moves them about one
@@ -57,8 +58,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	local errors: { string }, stored = {}, 0
 	LogService.MessageOut:Connect(function(message, kind)
-		if string.find(message, "StudioAccessToApisNotAllowed", 1, true) then
-			stored += 1 -- the engine's own complaint: this place does not let Studio at its data stores
+		if Checks.storeless(message) then
+			stored += 1
 		elseif kind == Enum.MessageType.MessageError then
 			table.insert(errors, message)
 		end

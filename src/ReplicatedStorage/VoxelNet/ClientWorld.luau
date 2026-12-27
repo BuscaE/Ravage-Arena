@@ -24,7 +24,8 @@ ClientWorld.__index = ClientWorld
 
 ClientWorld.DELAY = 0.07 -- the server assumes this when it rewinds targets
 ClientWorld.SAMPLES = 20
-ClientWorld.CATCH_UP = 0.25 -- by how much of its speed the clock of the own body is changed to meet the server's
+ClientWorld.CATCH_UP = 0.25 -- by how much of its speed the clock of the own body is changed to meet the server's, at the least
+local HURRY = 0.75 -- and at the most: the farther off it is the faster, but it never stands still
 ClientWorld.SIGHT = 60 -- studs: nobody puts his weapon down with somebody alive nearer than this
 ClientWorld.PREDICTION_TIMEOUT = 0.6 -- what the server has neither confirmed nor refused is given up after this
 ClientWorld.BUFFER = 0.25 -- seconds a roll that was asked for too early waits for the body to be free, as on the server
@@ -991,8 +992,9 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			-- from the one that blows are judged with, by more after every hitch.
 			local last = f.samples[#f.samples]
 			if last then
-				local most = ClientWorld.CATCH_UP * passed
-				s.time += math.clamp(last.clock + math.max(0, now + (self.offset or 0) - last.time) - s.time, -most, most)
+				local off = last.clock + math.max(0, now + (self.offset or 0) - last.time) - s.time
+				local most = math.clamp(math.abs(off), ClientWorld.CATCH_UP, HURRY) * passed
+				s.time += math.clamp(off, -most, most)
 				if not s.held then
 					local look = s.frame.LookVector
 					s.phase = InStep.step(f.inStep, s.phase, s.walk, s.frame.Position, math.atan2(-look.X, -look.Z), last, now + (self.offset or 0))

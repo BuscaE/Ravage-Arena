@@ -348,7 +348,9 @@ how old what arrives of the capsule is (`Follow`). A quarter turn thrown into a 
 one that cuts, now 1.7 (150 ms: 5.6, now 2.3). One at the end of the windup still does by 3 to 4.
 The own body on the screen runs ahead of the server's by the same time, but has to stand in the same pose at the same place, or the
 blade on the screen is not the one that cuts. Its breath and its steps are therefore drawn to the server's (`ClientWorld.CATCH_UP`,
-`InStep`) by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides at most.
+`InStep`), the steps by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides
+at most. The breath hurries the more the farther it is off, up to three quarters: a server that hangs for 1.4 s is met again after 1.9 s
+(4.3 at a fixed quarter).
 
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
