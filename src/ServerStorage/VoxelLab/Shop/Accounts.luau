@@ -62,6 +62,7 @@ Accounts.STORE, Accounts.TRIAL = "Accounts", "AccountsStudio" -- what is bought 
 Accounts.GATHER = 6 -- seconds that a change may wait for others
 Accounts.PAUSES = { 2, 4, 8, 16, 30 } -- seconds after so many failures in a row, a quarter more or less
 Accounts.PATIENCE = 8 -- seconds after which a purchase is not tried again
+Accounts.LONGEST = 60 -- seconds after which nobody waits any longer for a call that has not come back
 local HURRY = 2 -- the longest pause while the server closes
 -- So many changes in one write. All their ids must still be known when it is repeated.
 local BATCH = Account.DONE // 2
@@ -378,6 +379,10 @@ function Accounts.buy(self: Accounts, id: number, item: Item): string?
 			p.stale = p.stale or entry.tried
 			work(self, id, p)
 			return "silent"
+		elseif self.io.now() >= entry.at + Accounts.LONGEST then
+			p.failures = math.max(p.failures, 1) -- "silent" until the call comes back, if it ever does
+			tell(self, id)
+			return "silent"
 		end
 		self.io.wait(TICK)
 	end
@@ -435,13 +440,14 @@ function Accounts.open(): Accounts
 				return (found:GetAsync(key, fresh))
 			end,
 			update = function(key: string, change: (any) -> any)
-				local id = tonumber(string.match(key, "%d+$")) :: number
+				-- Studio's players in a test with several have numbers below zero, and those are nobody's.
+				local id = tonumber(string.match(key, "%-?%d+$")) :: number
 				found:UpdateAsync(key, function(old: any): (any, { number }?)
 					local new = change(old)
 					if new == nil then
 						return nil
 					end
-					return new, { id }
+					return new, if id > 0 then { id } else nil
 				end)
 			end,
 		}

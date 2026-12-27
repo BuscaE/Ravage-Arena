@@ -16,11 +16,14 @@ local SIZE = 48 -- studs: larger than any body, as long as it has not been looke
 local SPECK = 0.2 -- studs: less than a voxel; the frames that the parts of a piece hang on, and nobody sees
 local STRAIGHT = 0.9999 -- cosine of the angle below which two parts stand in the same frame
 local SPEED = 6 -- per second: how fast a part of a body clears and becomes solid again
+local BESIDE = 0.7 -- studs around something that shines within which the rest of the body has to be solid for it to shine
 
 type Piece = { box: Veil.Box, veil: Veil.Veil, count: number, parts: { BasePart }, glowing: { Instance }, shown: number } -- count: of all that is in the model
--- A part of a body, where it is in its bone, and how see-through it is now; -1: nobody has said yet.
-type Cell = { part: BasePart, bone: number, at: Vector3, size: Vector3, amount: number }
-type Body = { view: any, count: number, worn: number, cells: { Cell }, size: number, wide: number, busy: boolean }
+-- A part of a body, where it is in its bone, and how see-through it is now; -1: nobody has said yet. goal: and is to be.
+-- around: of what shines by itself, the parts beside it.
+type Cell = { part: BasePart, bone: number, at: Vector3, size: Vector3, amount: number, goal: number, around: { Cell }? }
+-- held: what is in its hands.
+type Body = { view: any, count: number, worn: number, cells: { Cell }, size: number, wide: number, busy: boolean, held: { [Instance]: Lying } }
 -- What lies about: a corpse, a limb, a weapon. It is stiff, so its parts stand in as many frames as it has bones, for good.
 type Lying = { root: BasePart, count: number, cells: { Cell }, frames: { CFrame }, size: number, wide: number, busy: boolean }
 type Fields = {
@@ -145,12 +148,40 @@ function CombatVeil.frame(self: CombatVeil, lens: Vector3, body: Vector3?, foe: 
 	end
 end
 
-local function forget(body: Body)
-	for _, cell in body.cells do
+local function solid(cells: { Cell })
+	for _, cell in cells do
 		if cell.amount ~= 0 and cell.part.Parent then
 			cell.part.LocalTransparencyModifier = 0
 		end
 	end
+end
+local function forget(body: Body)
+	solid(body.cells)
+	for _, held in body.held do
+		solid(held.cells)
+	end
+end
+
+-- What shines goes with what is around it: the heart of the Colossus hung in the air when only the chest before it had cleared.
+-- It comes last in the list, for it asks the others.
+local function shining(cells: { Cell }): { Cell }
+	local dull: { Cell }, bright: { Cell } = {}, {}
+	for _, cell in cells do
+		table.insert(if cell.part.Material == Enum.Material.Neon then bright else dull, cell)
+	end
+	for _, one in bright do
+		local around: { Cell } = {}
+		for _, cell in dull do
+			if cell.bone == one.bone then
+				local gap = (cell.at - one.at):Abs() - (cell.size + one.size) / 2
+				if math.max(gap.X, gap.Y, gap.Z) < BESIDE then
+					table.insert(around, cell)
+				end
+			end
+		end
+		one.around = around
+	end
+	return table.move(bright, 1, #bright, #dull + 1, dull)
 end
 
 local function size(list: { [any]: any }?): number
@@ -176,7 +207,7 @@ local function bodyOf(f: any, before: Body?): Body
 			seen[b] = true
 			local whole = Vector3.new(b.sx, b.sy, b.sz) * unit
 			table.insert(cells, {
-				part = b.part, bone = b.bone, at = Vector3.new(b.x, b.y, b.z) * unit + whole / 2, size = whole, amount = known[b.part] or -1,
+				part = b.part, bone = b.bone, at = Vector3.new(b.x, b.y, b.z) * unit + whole / 2, size = whole, amount = known[b.part] or -1, goal = 0,
 			})
 		end
 	end
@@ -184,11 +215,11 @@ local function bodyOf(f: any, before: Body?): Body
 	for i, part in hung or {} do
 		local ornament = f.adorn.dress.ornaments[i]
 		table.insert(cells, {
-			part = part, bone = ornament.bone, at = ornament.offset.Position, size = Vector3.one * math.max(part.Size.X, part.Size.Y, part.Size.Z), amount = known[part] or -1,
+			part = part, bone = ornament.bone, at = ornament.offset.Position, size = Vector3.one * math.max(part.Size.X, part.Size.Y, part.Size.Z), amount = known[part] or -1, goal = 0,
 		})
 	end
 	return {
-		view = f.view, count = f.view.boxCount, worn = size(hung), cells = cells, busy = true,
+		view = f.view, count = f.view.boxCount, worn = size(hung), cells = shining(cells), busy = true, held = if before then before.held else {},
 		size = Vector3.new(grid.sx, grid.sy, grid.sz).Magnitude * unit * 2, -- however it is turned
 		wide = Veil.wide(grid.sy * unit),
 	}
@@ -208,12 +239,19 @@ local function clearing(cells: { Cell }, window: Veil.Window?, wide: number, fra
 				windows[cell.bone] = own
 			end
 			goal = Veil.through(own, cell.at, cell.size, wide)
+			local around = cell.around
+			for _, beside in around or {} do
+				goal = math.max(goal, beside.goal)
+			end
 			if spared and spared[cell.bone] then
 				goal = math.min(goal, Veil.RIM)
 			elseif goal == Veil.RIM and not halves then
 				goal = 0
+			elseif goal > 0 and around then
+				goal = math.max(goal, Veil.BODY) -- half of it is still a lamp
 			end
 		end
+		cell.goal = goal
 		local amount = cell.amount
 		if amount < 0 then
 			amount = goal -- new: where it was cut there was a clear part a moment ago
@@ -229,10 +267,52 @@ local function clearing(cells: { Cell }, window: Veil.Window?, wide: number, fra
 	return busy
 end
 
+local ALL: { [number]: boolean } = setmetatable({}, {
+	__index = function(): boolean
+		return true
+	end,
+}) :: any
+
+-- Something stiff that somebody holds or that lies about, one frame on.
+local function stiff(thing: Lying, window: Veil.Window?, spared: { [number]: boolean }?, dt: number): boolean
+	local stands, frames = thing.root.CFrame, thing.frames
+	return clearing(thing.cells, window, thing.wide, function(bone: number): CFrame
+		return stands * frames[bone]
+	end, spared, false, dt)
+end
+
+local lyingOf: (model: Instance, cells: { Cell }?, worn: { [any]: BasePart }?) -> Lying | false
+
+-- What a fighter holds. What it strikes with is to be seen.
+local function hands(body: Body, f: any, window: Veil.Window?, strikes: boolean, dt: number): boolean
+	local busy = false
+	for model in body.held do
+		if model ~= f.weapon and model ~= f.off then
+			body.held[model] = nil -- it lies about now, see lies; or it is gone
+		end
+	end
+	for _, model in { f.weapon or false, f.off or false } :: { any } do
+		local held: Lying | false = if model then body.held[model] or false else false
+		if model and not held and window then
+			held = lyingOf(model)
+		end
+		if held then
+			body.held[model] = held
+			busy = stiff(held, window, if strikes then ALL else nil, dt) or busy
+		end
+	end
+	return busy
+end
+
 -- Each frame. fighters: as ClientWorld keeps them; seen: the one that the camera is with; striking: the bones that a fighter
 -- strikes with now. What strikes never clears as far as the rest.
 function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters: { [any]: any }, striking: (f: any) -> { [number]: boolean }?, dt: number)
 	for f, body in self.bodies do
+		for model, held in body.held do
+			if model ~= f.weapon and model ~= f.off and model.Parent then
+				self:lies(model, held.cells) -- out of the hand, and as clear as it was there
+			end
+		end
 		if f.view ~= body.view and body.view.model.Parent then
 			self:lies(body.view.model, body.cells) -- it has died, and is still drawn until its pieces are here
 			self.bodies[f] = nil
@@ -257,15 +337,17 @@ function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters
 			self.bodies[f] = body
 		end
 		local corner, poses = f.corner, f.poses
-		body.busy = clearing(body.cells, if close then window else nil, body.wide, function(bone: number): CFrame
+		local strikes = if close then striking(f) else nil
+		local busy = clearing(body.cells, if close then window else nil, body.wide, function(bone: number): CFrame
 			local pose = poses[bone]
 			return if pose then corner * pose else corner
-		end, if close then striking(f) else nil, true, dt)
+		end, strikes, true, dt)
+		body.busy = hands(body, f, if close then window else nil, strikes ~= nil, dt) or busy
 	end
 	self:remains(window, dt)
 end
 
-local function lyingOf(model: Instance, cells: { Cell }?, worn: { [any]: BasePart }?): Lying | false
+function lyingOf(model: Instance, cells: { Cell }?, worn: { [any]: BasePart }?): Lying | false
 	local root = if model:IsA("Model") and model.PrimaryPart then model.PrimaryPart else model:FindFirstChildWhichIsA("BasePart", true)
 	if not root then
 		return false
@@ -296,10 +378,11 @@ local function lyingOf(model: Instance, cells: { Cell }?, worn: { [any]: BasePar
 			table.insert(out.frames, at.Rotation)
 			bone = #out.frames
 		end
-		table.insert(out.cells, { part = part, bone = bone, at = out.frames[bone]:PointToObjectSpace(at.Position), size = part.Size, amount = known[part] or -1 })
+		table.insert(out.cells, { part = part, bone = bone, at = out.frames[bone]:PointToObjectSpace(at.Position), size = part.Size, amount = known[part] or -1, goal = 0 })
 		local half = Vector3.one * part.Size.Magnitude / 2
 		low, high = low:Min(at.Position - half) :: Vector3, high:Max(at.Position + half) :: Vector3
 	end
+	out.cells = shining(out.cells)
 	local whole = high - low
 	out.size = 2 * math.max(low.Magnitude, high.Magnitude)
 	out.wide = Veil.wide(math.max(whole.X, whole.Y, whole.Z))
@@ -333,12 +416,9 @@ function CombatVeil.remains(self: CombatVeil, window: Veil.Window?, dt: number)
 			self.lying[model] = now
 		end
 		if now then
-			local stands, frames = now.root.CFrame, now.frames
-			local close = window ~= nil and Veil.through(window, stands.Position, Vector3.one * now.size, now.wide) > 0
+			local close = window ~= nil and Veil.through(window, now.root.CFrame.Position, Vector3.one * now.size, now.wide) > 0
 			if close or now.busy then
-				now.busy = clearing(now.cells, if close then window else nil, now.wide, function(bone: number): CFrame
-					return stands * frames[bone]
-				end, nil, false, dt)
+				now.busy = stiff(now, if close then window else nil, nil, dt)
 			end
 		end
 	end

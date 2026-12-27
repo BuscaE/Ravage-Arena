@@ -250,6 +250,20 @@ return function(t)
 		end
 		return list
 	end
+	-- What shines and is less see-through than something dull right beside it, and how many shining boxes there are.
+	local function lamps(f)
+		local hang, n, s, all = 0, 0, f.grid.voxelSize, {}
+		for _, b in f.view.owner do all[b] = true end
+		for b in all do
+			if b.part.Material ~= Enum.Material.Neon then continue end
+			n += 1
+			for c in all do
+				local gap = math.max(math.abs(2 * b.x + b.sx - 2 * c.x - c.sx) - b.sx - c.sx, math.abs(2 * b.y + b.sy - 2 * c.y - c.sy) - b.sy - c.sy, math.abs(2 * b.z + b.sz - 2 * c.z - c.sz) - b.sz - c.sz) / 2 * s
+				if c.bone == b.bone and c.part.Material ~= Enum.Material.Neon and gap <= 0 and c.part.LocalTransparencyModifier > 0 and b.part.LocalTransparencyModifier < Veil.BODY - 1e-6 then hang += 1 break end
+			end
+		end
+		return hang, n
+	end
 	-- The mean, and the least, of the light from the player's silhouette; ahead: from the arena that many studs in front of them.
 	local function comesThrough(eye, stands, list, ahead)
 		local sum, least, n = 0, 1, 0
@@ -286,6 +300,9 @@ return function(t)
 			run(12)
 			local mean, least = comesThrough(eye, Vector3.zero, list)
 			local arena = comesThrough(eye, Vector3.zero, list, 12)
+			local hang, shine = lamps(great)
+			expect.equal(hang, 0, `{name} {away}: of {shine} that shine so many hang in the air`)
+			if name == "Colossus" then expect.truthy(shine > 0, "it has a heart") end
 			local solid, all = 0, 0
 			for _, b in list do all += b.cells; solid += if b.part.LocalTransparencyModifier == 0 then b.cells else 0 end
 			table.insert(told, string.format("%s %g/%g: %d%% -> %d%%, least %d%%, the arena ahead %d%% -> %d%%, %d%% solid", name, away, side, before * 100, mean * 100, least * 100, dark * 100, arena * 100, solid / all * 100))
@@ -333,11 +350,57 @@ return function(t)
 			me.state.frame = stood; eye -= Vector3.zAxis * 200
 			model.Parent = nil; run(1); expect.equal(next(veil.lying), nil, "forgotten")
 		end
-		-- whoever is in front of the player hides nothing and stays as they are
-		local ahead, veil = drawn(3, "Gladiator", Vector3.new(0, 0, -5), math.pi), CombatVeil.new(function() return {} end)
-		for _ = 1, 12 do veil:others(eye, me, { [1] = me, [3] = ahead }, function() return nil end, DT) end
-		for _, b in boxes(ahead) do expect.equal(b.part.LocalTransparencyModifier or 0, 0, "ahead") end
+		-- whoever is in front of the player hides nothing and stays as they are, and shines
+		for _, name in { "Gladiator", "Colossus" } do
+			local ahead, veil = drawn(3, name, Vector3.new(0, 0, -5), math.pi), CombatVeil.new(function() return {} end)
+			for _ = 1, 12 do veil:others(eye, me, { [1] = me, [3] = ahead }, function() return nil end, DT) end
+			for _, b in boxes(ahead) do expect.equal(b.part.LocalTransparencyModifier or 0, 0, "ahead") end
+		end
 		return table.concat(told, "; ")
+	end)
+
+	t.test("camera: a weapon in somebody's hand clears before the lens like the hand, but not one that strikes, and not only half when it lies there", function()
+		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
+		local WeaponModel = require(ReplicatedStorage.VoxelCore.WeaponModel)
+		local eye = Vector3.new(-1.75, 10.8, 11.75)
+		local me, other = drawn(1, "Player", Vector3.zero, 0), drawn(2, "Raider", Vector3.new(-1.4, 4, 9.5), 0)
+		local folder, strikes = Instance.new("Folder"), nil
+		local function give(at)
+			local model = WeaponModel.build("Hammer")
+			model.PrimaryPart.CFrame = at
+			for _, d in model:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.LocalTransparencyModifier = 0
+					if d ~= model.PrimaryPart then d.CFrame = at * (d:GetAttribute("At") or CFrame.identity) end
+				end
+			end
+			model.Parent = folder
+			return model
+		end
+		local function most(model)
+			local least, top, n = 1, 0, 0
+			for _, d in model:GetDescendants() do
+				if d:IsA("BasePart") and d.Transparency < 1 and d.Size.Magnitude > 0.2 then n += 1; least, top = math.min(least, d.LocalTransparencyModifier), math.max(top, d.LocalTransparencyModifier) end
+			end
+			expect.truthy(n > 5, n)
+			return least, top
+		end
+		local hammer = give(CFrame.new(-1.6, 9.5, 9.5)); other.weapon = hammer
+		local veil, fighters = CombatVeil.new(function() return {} end), { me, other }
+		local function run(n) for _ = 1, n do veil:others(eye, me, fighters, function() return strikes end, DT) end end
+		run(12); expect.equal((most(hammer)), Veil.GONE, "before the lens")
+		strikes = {}; run(12); expect.near(select(2, most(hammer)), Veil.RIM, 1e-6, "it strikes")
+		strikes = nil; run(12)
+		-- it changes hands for another one, and the old one lies there
+		local second = give(CFrame.new(-1.6, 9.5, 9.5)); other.weapon = second
+		run(1); expect.truthy(veil.lying[hammer], "it lies about now"); run(12)
+		expect.equal((most(hammer)), Veil.GONE); expect.equal((most(second)), Veil.GONE)
+		-- the player goes away
+		me.state.frame = CFrame.new(0, 0, 200); eye += Vector3.zAxis * 200; run(12)
+		expect.equal(select(2, most(hammer)), 0); expect.equal(select(2, most(second)), 0)
+		me.state.frame = CFrame.new(); eye -= Vector3.zAxis * 200; run(12)
+		fighters[2] = nil; run(12)
+		expect.equal(next(veil.bodies), nil); expect.equal(select(2, most(second)), 0, "nobody left it see-through")
 	end)
 
 	t.test("camera: corpses and what was struck off clear like bodies, and the camera does not stop at them", function()

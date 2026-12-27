@@ -56,6 +56,8 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | P.Mover [movement] | the player's capsule: Humanoid on two legs, hops by velocity on one |
 | P.CombatInput, CombatClient, CombatFeel, CombatSound | input, local bodies, hit-stop, trails, camera, sound |
 | N.HudModel, N.MenuModel, N.Spectate [systems] | what HUD, menu and results say, and whom one watches: words and numbers, no instances |
+| N.ShopModel, N.Portrait, N.Earned [systems] | what the shop page says and offers; the small pictures on its cards; what a match has brought |
+| P.CombatShop, ShopStage [systems] | draw the shop page, and the body on the stage behind it |
 | P.CombatHud, CombatMenu, CombatCurtain, CombatResults, Look [systems] | draw that; `Look` has the plates, letters and buttons of all of them |
 | N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
 | N.InStep [systems] | the own feet at the same step as the server's |
@@ -233,11 +235,19 @@ round in a tenth of a second. A client that went by its own picture, one long fr
 **Over an edge** (`VoxelCore/Falling`): whoever has no ground within 2.5 studs under their feet falls, every body by the same rule
 and with the gravity of throws. `Legs` does it for opponents (option `falls`; the labs have no floor), `Follow` for players on the
 server and `Mover` on their own screen. `character.fell` tells the arena, which breaks off what they are doing (stagger "Falling")
-and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge, and
+and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge
+(an opponent on foot goes along it, as along a wall), and
 so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
-clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
-down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
+clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. Ground is only what belongs to the
+arena (`Arena.ground`, set by `Scene` from `ArenaPlace.floor`; the client takes the same parts from the folder `Combat`): a floor a
+place comes with, terrain, a severed limb or another arena under an edge holds nobody up. `Hazards` takes whoever is 54 studs down,
+which in the Nexus is under the dark ground, or has been falling for 2 s, for whoever struck or threw them last (3 s), and clears away
+what else falls there. That takes the whole body apart, but a limb counts for the results only if a blow took it (`what` of the
+listener's `damaged`). It is heard as air that closes behind them, lower each time, and a dull end (`Feedback.AWAY`, `GONE`), and `Host`
+tells every client of every death (`SessionModel.Fell`; `edge`: over an edge).
 `FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
+It does so for whoever the camera is with, the own body or one that is watched (in the picture in 74 of 74 frames, without it in 25);
+whether they fall deep both ask of `Mover.hollow`. When it is done it puts the camera behind whoever it is with then.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
@@ -270,7 +280,11 @@ find the way out of a maze: obstacles must bulge towards whoever comes. Giants g
 `Legs` slides along whatever it touches and keeps the speed that goes along it. Where walls, pits or platforms lie between, the wish
 is turned before that by a map: `Arenas/Grid` (cells of 2 studs, one node for every ground in them, room to the next wall for men and for
 giants) reckons once for each target which node is next from everywhere, `ArenaPlace.way` asks it in the world, `Arenas/Guide` does so every
-0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`).
+0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`)
+and what of it is solid at this moment (`bar`). Of a danger only what always stands is a wall of the map, its posts and frames, from the
+same data that makes them solid (`Footprint`). What is active costs a detour of about 14 studs. What is shut, a bulkhead, a barrier, a grille, a
+press that is down, is a wall for everybody who has any other way, however long; who has none goes up to it and on when it opens. It is
+told when the part itself comes and goes, so never while somebody stands in it.
 
 **Which arena, and how it is laid out** (`VoxelLab/Arenas`). `Schema` is the contract; an arena is data. `Rotation` says which one comes,
 `Configure.pick` draws layout, traps and entrances from a seed and from what was played lately, `Check` refuses what is unfair and says
@@ -284,12 +298,15 @@ along it and looks down more steeply. A new capsule turns the camera to where th
 **What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
 a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
-studs of the player does at all, and weapons never do. From the lens a part and the window are compared as two rectangles; 27 sight lines
+studs of the player does at all. From the lens a part and the window are compared as two rectangles; 27 sight lines
 for each part cost 14 times as much. The camera does not step aside for a body: that would move the view with every step of the opponent.
 What comes within 5 studs of the lens is gone altogether, wherever in the picture it is (`Veil.AT`), and the window of a great body is up to
 3.2 times as wide (`Veil.wide`, by its height). Corpses and what was struck off get the same window (`CombatVeil.lies`), only that nothing
 beside the player fades by half; the camera goes through all of it, a corpse in its way would push it to the ground. Ornaments of a skin are
 no cells of the body, they are told to the window by `Adorn` (`hung`, `follow`).
+What shines by itself is as clear as the parts around it, so no heart hangs in the air. A weapon in a hand clears like the body, and like
+the arm not while it strikes. Only what stands on this side of the player, measured level, clears: from above, the chest of a giant in
+front of them is nearer to the lens than they are.
 
 **HUD, menu, results** (`HudModel`, `MenuModel`). They know the state of the session (`SessionModel.read`) and nothing else, so every page
 can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
@@ -299,10 +316,38 @@ A `ScreenGui` begins below Roblox's own bar (58 points) and between the notches.
 not in `ViewportSize`; what points at the world, like the marks of the gates, is reckoned with the whole screen and moved by `from`. The
 runner has both (`GetInsetArea`, two of the phones with a notch). On a phone nothing to read or press may lie on the own body
 (`Q_Screens_Test`): what is announced stands right under the line at the top, or in its place while a great opponent has a bar.
-For a finger the menu gives its buttons what height the screen has left, up to 40 points (`MenuModel.measure`).
+It takes that place too when both would say the same. The mark of a gate goes under whatever there is to read where it would stand.
+For a finger the menu gives its buttons what height the screen has left, up to 44 points (`MenuModel.measure`); on the shop page the cards give way
+to that.
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
+
+**The shop page** (`ShopModel`, `CombatShop`, `ShopStage`). Shop and inventory are one page. `ShopModel` holds the account as `Counter` has
+sent it and works out cards, state (worn, yours, within reach, beyond it, closed), actions and sentences; whatever can be pressed is what
+`CounterModel.can` grants, and nothing on the page changes before the server has answered. Buying takes two presses, and the second button
+is not where the first one was. A button that gets no answer is let go after 12 s and the account asked for anew. As long as
+`Catalogue.DECIDED` is false the tab for coins says that they cannot be bought, and has no button; a price in Robux only ever comes from
+`GetProductInfoAsync`. The pictures on the cards are worked out from the data of a skin or a weapon (`Portrait`: front or flat side, on a grid
+of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 3000 studs above the
+arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
+so kit, skin, ornaments, weapon and poses are those of the game, and its strikes are predictions that nobody confirms. While the page is
+open the camera is `Scriptable`, every frame of the game still goes on from where the player had it (`level`), and the body does not follow
+it (`Mover.away`). The page can be opened by whoever nobody can strike (`MenuModel.idle`): in the hall, while players gather, or without a body.
+It shuts by itself when a match begins or the body comes back. What a match brings in coins stands in the list of who fell and on the
+results (`Earned`), there with the reason if it was less than it could be, also of a single wave; the gift for somebody new on the button that
+leads to the shop. Of what one cannot afford yet the nearest card says how many coins are missing, if they are of the kind one earns.
+The light of the stage is there to show colours. In Studio two lamps behind the body coloured its face as well, as if nobody asked which way
+a surface looks (a conclusion from the picture; no reference says so). So nothing relies on it: everything that falls on the body is white, whatever side it comes from, and as much as in an arena; the
+orange behind the gate ends before it. `Q_Shop_Test` adds up all lamps for every cell (the first set of lamps gave five times as much, half of
+it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out, and
+given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
+(`GuiService.TouchControlsEnabled`).
+Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
+
+Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
+phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
+or suffered as long as there is another.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
@@ -363,8 +408,12 @@ another line stays up on the way and cannot parry again. An attacker with latenc
   of all others (`Kick`/`Drive`: 18 cells instead of 6, 0.42 s of warning instead of 0.3, and whoever it harms goes down, not twice
   running). `CombatState.choose` decides, for the server and for the client's prediction. Who has only dropped the weapon keeps
   the ordinary kick, and nobody can ask for the other.
-- A blow that the client showed and the server refuses is drawn back like a feint (0.15 s, only on that screen); a stagger that
+- A blow or a guard that the client showed and the server refuses is drawn back like a feint (0.15 s, only on that screen); a stagger that
   arrives meanwhile starts from the pose shown. Nothing the player does next waits for it (`P_Refused_Test`).
+- A blow asked for while another runs waits on both sides (`CombatState.BUFFER`) and begins by one rule, `CombatState.follows`: as soon as it
+  may, but not before the key went down; the server gives back the way of the request, at most `Config.MaxAdvance`. The client begins it by
+  itself on the server's clock (`late`), so nothing of the windup is skipped. Out of a guard a blow begins with the key, a riposte with
+  its short windup. What the client could not foresee starts from the pose shown and catches up within the windup (`catching`).
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need

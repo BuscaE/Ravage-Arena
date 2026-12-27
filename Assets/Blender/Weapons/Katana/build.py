@@ -3,31 +3,18 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[sys.argv.index("--python") + 1]))))
-from weaponkit import AXIS_Z, Weapon, axes, point_along_blade, turn, v
+HERE = os.path.dirname(os.path.abspath(sys.argv[sys.argv.index("--python") + 1]))
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from curve import BODY, OFFSET, TIP, segment  # noqa: E402
+from weaponkit import AXIS_Z, Weapon, point_along_blade, turn  # noqa: E402
 
 SPINE, EDGE, LINE = (78, 88, 110), (232, 237, 242), (250, 250, 250)
 IRON, GOLD = (44, 42, 46), (196, 158, 74)
 ITO, SAME = (26, 24, 34), (226, 218, 196)
 
-START, BODY, TIP = 0.62, 2.7, 0.52  # blade begins at z = -START; BODY studs of segments, then the point
 SEGMENTS = 7
-OFFSET, BEND = 0.07, 0.40  # the centre line starts OFFSET towards the edge and the tip falls back by BEND
 
 w = Weapon("Katana")
-
-
-def centre(s):
-    return v(OFFSET - BEND * (s / (BODY + TIP)) ** 2, 0, -START - s)
-
-
-def segment(s0, s1):
-    """Middle, rotation and length of the chord of the curve from s0 to s1."""
-    a, b = centre(s0), centre(s1)
-    back = (a - b).normalized()
-    right = v(0, 1, 0).cross(back)
-    return (a + b) / 2, axes(right=right, up=(0, 1, 0)), (a - b).length, right
-
 
 for i in range(SEGMENTS):
     mid, rot, length, right = segment(BODY * i / SEGMENTS, BODY * (i + 1) / SEGMENTS)

@@ -27,7 +27,8 @@ export type Options = {
 	within: ((Vector3) -> boolean)?, -- nobody walks out of it of their own will
 	through: ((fighter: any) -> { Instance })?, -- what this one breaks instead of walking round it
 	danger: ((position: Vector3, radius: number, seconds: number) -> Mind.Danger?)?, -- what the ground does there within so many seconds
-	guide: ((fighter: any, wish: Vector3, to: Vector3, now: number) -> Vector3)?, -- the way round walls and up ramps, for a wish to go there
+	-- The way round walls and up ramps, for a wish to go there; second: the next place on it, nil: straight on.
+	guide: ((fighter: any, wish: Vector3, to: Vector3, now: number) -> (Vector3, Vector3?))?,
 	rouse: boolean?, -- whoever has lost all targets hears where the nearest one is
 	onRequest: ((fighter: any, intent: any, ok: boolean, why: string?) -> ())?,
 }
@@ -60,6 +61,7 @@ export type Opponent = {
 	out: { way: Vector3, from: Vector3?, by: number, stopped: number? }?, -- comes out of its gate: which way, where the threshold was, until when at most; since when somebody is in its way
 	hurry: number?, -- on the run to its target; the voxels it had when it set out
 	alone: number, -- since when it has known of nobody
+	next: Vector3?, -- the next place on its way (Options.guide)
 }
 export type Stats = { thinks: number, thinkTime: number, steps: number, stepTime: number, worstStep: number }
 
@@ -253,6 +255,9 @@ local function legsFor(self: Director, fighter: any): Legs.Legs
 	local arena = self.arena
 	return Legs.new(fighter.character, {
 		exclude = arena.walls, group = arena.group, within = self.options.within, falls = self.options.within ~= nil,
+		ground = function(): { Instance }?
+			return arena.ground
+		end,
 		through = if self.options.through then function(): { Instance }
 			return (self.options.through :: any)(fighter)
 		end else nil,
@@ -348,7 +353,9 @@ local function enter(self: Director, o: Opponent)
 		end,
 		danger = self.options.danger,
 		guide = if self.options.guide then function(wish: Vector3, to: Vector3): Vector3
-			return (self.options.guide :: any)(fighter, wish, to, self.clock)
+			local turned, next = (self.options.guide :: any)(fighter, wish, to, self.clock)
+			o.next = next
+			return turned
 		end else nil,
 	}, o.spawn.personality, o.spawn.adapts or archetype.adapts)
 end
@@ -366,7 +373,7 @@ end
 
 -- A lasting place for one opponent; it is there at once and, with `respawn`, comes back after dying.
 function Director.add(self: Director, spawn: Spawn): Opponent
-	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, struck = false, entrance = nil, out = nil, hurry = nil, alone = 0 }
+	local o: Opponent = { spawn = spawn, fighter = nil, brain = nil, legs = nil, nextThink = 0, again = nil, turnAt = 0, struckAt = 0, struck = false, entrance = nil, out = nil, hurry = nil, alone = 0, next = nil }
 	table.insert(self.opponents, o)
 	enter(self, o)
 	return o
@@ -456,6 +463,12 @@ local function paceOf(o: Opponent): number
 	return math.max((o.brain :: any).archetype.temper.walk * RUN, SLOWEST)
 end
 
+-- How far ahead matters what stands there: not beyond the next place on its way, where it turns.
+local function before(o: Opponent, away: number): number
+	local next = o.next
+	return if next then math.min(away, ((next - o.fighter.character.now.frame.Position) * Vector3.new(1, 0, 1)).Magnitude) else away
+end
+
 -- Whether it is still on its way in and does nothing else.
 local function entering(self: Director, o: Opponent): boolean
 	local entrance, fighter = o.entrance, o.fighter
@@ -501,9 +514,10 @@ local function hurrying(self: Director, o: Opponent): boolean
 	local way = (target.character.now.frame.Position - fighter.character.now.frame.Position) * Vector3.new(1, 0, 1)
 	local brain = o.brain :: Brain.Brain
 	local guide = brain.io.guide
+	o.next = nil
 	brain.move = if guide then guide(way.Unit, target.character.now.frame.Position) else way.Unit
 	Ground.heed(brain, self.clock) -- whoever runs looks where they run
-	;(o.legs :: Legs.Legs):steer(brain.move, math.atan2(-way.X, -way.Z), away - ROOM, paceOf(o))
+	;(o.legs :: Legs.Legs):steer(brain.move, math.atan2(-way.X, -way.Z), before(o, away - ROOM), paceOf(o))
 	return true
 end
 
@@ -516,13 +530,17 @@ local function emerging(self: Director, o: Opponent, facing: Vector3): boolean
 	;(o.brain :: Brain.Brain).shown = nil
 	local at = fighter.character.now.frame.Position
 	local large = (fighter.character.kit.radius or 0) >= LARGE
-	if (out.from and (at - out.from):Dot(out.way) >= (if large then FAR_OUT else OUT)) or self.clock > out.by then
+	local far = if out.from then (at - out.from):Dot(out.way) else 0
+	local target, away = nearest(self, fighter)
+	local clear = out.from ~= nil and far >= CLEAR
+	-- Before a gate there may be only a landing: at its brink straight on ends, unless it is somebody who holds it up.
+	local brink = clear and fighter.character.blocked and away >= REACH
+	if (out.from and far >= (if large then FAR_OUT else OUT)) or self.clock > out.by or brink then
 		o.out = nil
 		return false
 	end
 	local action = fighter.machine.action
-	local target, away = nearest(self, fighter)
-	local clear, way = out.from ~= nil and (at - out.from):Dot(out.way) >= CLEAR, out.way
+	local way = out.way
 	local blocked = false
 	if away < REACH then
 		local since = out.stopped or self.clock
@@ -600,10 +618,11 @@ function Director.step(self: Director, dt: number)
 				rouse(self, o)
 			end
 			o.nextThink = math.max(o.nextThink + pause(self, fighter, brain), now)
-			local before = os.clock()
+			local began = os.clock()
+			o.next = nil
 			brain:think(now)
 			self.stats.thinks += 1
-			self.stats.thinkTime += os.clock() - before
+			self.stats.thinkTime += os.clock() - began
 		end
 		brain:react(now)
 		local move, facing = brain:steer(dt)
@@ -612,7 +631,7 @@ function Director.step(self: Director, dt: number)
 		end
 		local target = brain.target
 		local away = if target then (target.character.now.frame.Position - fighter.character.now.frame.Position).Magnitude - ROOM else BLIND
-		legs:steer(move, math.atan2(-facing.X, -facing.Z), if self.options.within then away else nil)
+		legs:steer(move, math.atan2(-facing.X, -facing.Z), if self.options.within then before(o, away) else nil)
 	end
 	local took = os.clock() - started
 	self.stats.steps += 1

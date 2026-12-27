@@ -28,6 +28,7 @@ The first export (18 modules, all matching) is commit `6ca10cc`. How the parts w
 | Protocol | encoding of every message, both directions, and its validation |
 | ClientWorld | the client's picture: bodies, interpolation, own swing predicted |
 | Census, ProbeClient | diagnosis in test sessions; the bot that plays |
+| Still | trails and sparks that stand still for a photograph (Studio only) |
 
 ## ServerStorage.VoxelLab
 | Module | Purpose |

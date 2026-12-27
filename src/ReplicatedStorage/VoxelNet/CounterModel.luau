@@ -68,14 +68,14 @@ CounterModel.REASONS = table.freeze({
 	["no emotes"] = "Up to eight different emotes.",
 	loading = "Your things are still being fetched.",
 	silent = "The shop cannot write right now. Nothing was taken.",
-	closed = "This server is older than your account. Join another one.",
+	closed = "This server cannot open your account. Join another one.",
 	unsaved = "Nothing can be saved here.",
 }) :: { [string]: string }
 -- To show for as long as the account is in this state; nothing for "open".
 CounterModel.NOTICES = table.freeze({
 	loading = "Fetching your things ...",
 	silent = "The shop cannot write right now. Coins you earn are kept.",
-	closed = "This server is older than your account. Join another one to use it.",
+	closed = "This server cannot open your account. Join another one to use it.",
 	unsaved = "Nothing can be saved here. What you get lasts until this server closes.",
 }) :: { [string]: string }
 CounterModel.TILL = table.freeze({
@@ -93,6 +93,7 @@ CounterModel.NOTHING = table.freeze({
 	blood = "Both must have drawn blood.",
 	left = "Whoever leaves gets nothing.",
 	idle = "Nothing done, nothing earned.",
+	lost = "Some of them never came. It pays for those who fell.",
 }) :: { [string]: string }
 
 function CounterModel.owns(view: View, item: Item): boolean

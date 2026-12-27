@@ -236,7 +236,7 @@ return function(t)
 		local before = f.character.structure.grid.count
 		s.untilState(trap, "Activation")
 		s.run(seconds)
-		local r = { lost = before - f.character.structure.grid.count, of = before, alive = f.status.alive, at = f.character.now.frame.Position, says = "", stats = f.status }
+		local r = { lost = before - f.character.structure.grid.count, of = before, alive = f.status.alive, at = f.character.now.frame.Position, says = "", stats = f.status, grid = f.character.structure.grid, action = f.machine.action }
 		expect.equal(s.lost[near], 0, `{kind}: beside it`)
 		r.says = `{kit} {r.lost} of {before}{if r.alive then "" else " " .. tostring(f.status.cause)}`
 		s.done()
@@ -305,6 +305,29 @@ return function(t)
 		expect.truthy(s.lost[f] > 0); expect.equal(f.machine.action and f.machine.action.kind, "Stagger")
 		s.done()
 		return r.says
+	end)
+
+	t.test("floor, fire and crust: monsters are met as well, each by its size", function()
+		local out = {}
+		for _, kit in { "Brute", "Stalker", "Ravager", "Colossus" } do
+			local jolt = under("ElectricFloor", Vector3.new(10, 1, 10), kit, Vector3.new(0.5, 0, 0.4), Vector3.new(9.5, 0, 0), 0.5)
+			local worn = 0
+			for _, idx in jolt.grid:occupied() do worn += if buffer.readu8(jolt.grid.durability, idx) < buffer.readu8(jolt.grid.tough, idx) then 1 else 0 end
+			expect.truthy(jolt.lost + worn > 5 and jolt.alive, `jolt: {jolt.says}, {worn} worn`)
+			local fire = under("FireVent", Vector3.new(6, 7, 6), kit, Vector3.new(0.5, 0, 0.3), Vector3.new(9.5, 0, 0), 2.4)
+			expect.truthy(fire.lost > 5, `fire: {fire.says}`)
+			table.insert(out, `jolt {jolt.says} {worn} worn {jolt.action and jolt.action.kind}, fire {fire.says}`)
+			local s = stage({ { id = "u", kind = "CrumblingGround", at = CFrame.new(0, 1.3, 0), size = Vector3.new(10, 2, 10) } }, { { kit, CFrame.new(14, 0, 0) } })
+			local f, trap = s.bodies[1], s.hazards.traps[1]
+			local x = 14
+			f.character.drive = function() return CFrame.new(x, if x == 0 and #trap.kind.solid(trap) > 0 then 1.3 else 0, 0), 0 end
+			s.run(8, nil, true); expect.equal(trap.round, 0)
+			x = 0; s.run(1.9)
+			expect.equal(trap.round, 1, `it gives way under a {kit}`); expect.truthy(s.lost[f] > (if kit == "Colossus" then 0 else 5), `crust: {kit} {s.lost[f]}`)
+			table.insert(out, `crust {s.lost[f]}`)
+			s.done()
+		end
+		return table.concat(out, ", ")
 	end)
 
 	t.test("barrier: it throws whoever touches it back to their side", function()
@@ -430,11 +453,11 @@ return function(t)
 	t.test("walls: what shuts the way is solid only when nobody stands inside of it, and the ways are told", function()
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local model = Instance.new("Model"); model.Parent = folder
-		local now, marks = 0, {}
+		local now, marks, bars = 0, {}, {}
 		local arena = Arena.new(folder, { looseCubes = false })
 		local h = Hazards.new(arena, { now = function() return now end })
 		h:start({ configuration = { traps = { { id = "gate", kind = "RingGate", at = CFrame.identity, size = Vector3.new(16, 8, 1.6) } } }, center = CFrame.identity, model = model,
-			danger = function(_, id, areas) table.insert(marks, { id, areas ~= nil }) end })
+			danger = function(_, id, areas) table.insert(marks, { id, areas ~= nil }) end, bar = function(_, _, boxes) table.insert(bars, boxes or false) end })
 		local f = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(2, 0, 3) })
 		local at = CFrame.new(2, 0, 3)
 		f.character.drive = function() return at, 0 end
@@ -446,11 +469,12 @@ return function(t)
 		expect.equal(#marks, 1); expect.equal(marks[1][2], true)
 		at = CFrame.new(2, 0, 0.2); arena:step(DT)
 		untilState("Active")
-		expect.equal(solid(), nil, "somebody stands in it")
+		expect.equal(solid(), nil, "somebody stands in it"); expect.equal(#bars, 0, "and it bars no way")
 		at = CFrame.new(2, 0, 3); arena:step(DT); now += DT; h:step()
 		expect.truthy(solid() and solid().CanCollide, "now it is a wall")
+		expect.equal(#bars, 1); expect.near(bars[1][1].size.X, 16, 1e-6); expect.near(bars[1][1].at.Y, 0, 0.6)
 		untilState("Deactivation")
-		expect.equal(solid(), nil); expect.equal(#marks, 2); expect.equal(marks[2][2], false)
+		expect.equal(solid(), nil); expect.equal(#marks, 2); expect.equal(marks[2][2], false); expect.equal(#bars, 2); expect.equal(bars[2], false)
 		h:clear(); arena:clear(); folder:Destroy()
 	end)
 

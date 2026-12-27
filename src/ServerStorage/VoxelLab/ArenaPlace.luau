@@ -55,7 +55,8 @@ type Fields = {
 	fences: Folder,
 	starts: { CFrame }, solids: { Solid },
 	grid: Grid.Grid, -- where bodies can walk, as seen from the middle; `way` asks it from the world
-	loose: Folder, -- splinters: no wall and no ground to anybody
+	loose: Folder, -- splinters: no wall and no ground to anybody, so they are not in `model`
+	floor: { Instance }, -- all that bodies can stand on: the ground, and whatever of `model` is solid now
 	named: { [string]: { model: Model, solid: Solid, number: number } }, -- obstacles with an id; number: in the configuration
 	barricades: { Barricade }, splinters: { Splinters }, last: { [any]: Vector3 }, bodies: { any }, restore: (() -> ())?,
 	took: number, -- seconds the bodies have moved since `last`
@@ -119,6 +120,7 @@ local function ground(self: Place)
 		local p = box("Floor", size, self.center * slab.at * CFrame.new(0, -size.Y / 2, 0), look.color, true, look.material)
 		p.Parent = self.folder
 		table.insert(self.ground, p)
+		table.insert(self.floor, p)
 	end
 end
 
@@ -272,9 +274,9 @@ function ArenaPlace.build(configuration: Schema.Configuration, center: CFrame, p
 		configuration = configuration, center = center, folder = parent, model = model, ground = {}, options = o,
 		radius = Within.depth(configuration.within, Vector3.zero), gates = {}, thresholds = {}, fences = fences, starts = {}, solids = {}, loose = loose,
 		grid = Grid.new(configuration, breathe),
-		named = {}, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil, took = 0,
+		named = {}, barricades = {}, splinters = {}, last = {}, bodies = {}, restore = nil, took = 0, floor = { model },
 	} :: Fields, ArenaPlace)
-	loose.Parent, fences.Parent = model, model
+	loose.Parent, fences.Parent = parent, model
 	if o.budget then
 		model.Parent = parent -- piece by piece over the wire too
 	end
@@ -384,17 +386,26 @@ function ArenaPlace.way(self: Place, from: Vector3, to: Vector3, radius: number,
 	return if at then self.center:PointToWorldSpace(at) else nil, there
 end
 
+-- Boxes of the world as the map has them.
+local function mapped(self: Place, boxes: { { at: CFrame, size: Vector3 } }?): { { at: CFrame, size: Vector3 } }?
+	if not boxes then
+		return nil
+	end
+	local out = {}
+	for i, box in boxes do
+		out[i] = { at = self.center:ToObjectSpace(box.at), size = box.size }
+	end
+	return out
+end
+
 -- A danger warns or strikes at these places of the world: ways lead round it while there is a way round. nil: it is over.
 function ArenaPlace.danger(self: Place, id: string, areas: { { at: CFrame, size: Vector3 } }?)
-	local out: { { at: CFrame, size: Vector3 } }? = nil
-	if areas then
-		local list = {}
-		for i, area in areas do
-			list[i] = { at = self.center:ToObjectSpace(area.at), size = area.size }
-		end
-		out = list
-	end
-	self.grid:mark(id, out)
+	self.grid:mark(id, mapped(self, areas))
+end
+
+-- A gate of the arena's dangers stands in these boxes of the world: no way leads through it as long as there is any other. nil: it is open.
+function ArenaPlace.bar(self: Place, id: string, boxes: { { at: CFrame, size: Vector3 } }?)
+	self.grid:bar(id, mapped(self, boxes))
 end
 
 -- Gates --------------------------------------------------------------------------------------------------------
@@ -584,10 +595,11 @@ function ArenaPlace.clear(self: Place, budget: number?)
 		end
 	end
 	self.model:Destroy()
+	self.loose:Destroy()
 	for _, slab in self.ground do
 		slab:Destroy()
 	end
-	for _, list in { self.ground, self.solids, self.barricades, self.splinters, self.gates, self.thresholds, self.named, self.starts, self.last } :: { { [any]: any } } do
+	for _, list in { self.ground, self.floor, self.solids, self.barricades, self.splinters, self.gates, self.thresholds, self.named, self.starts, self.last } :: { { [any]: any } } do
 		table.clear(list)
 	end
 	self.bodies = {} -- the list itself is the arena's, and whoever is in it fights on in the next place

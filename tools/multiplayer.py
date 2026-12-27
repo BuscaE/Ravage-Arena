@@ -1,13 +1,13 @@
 """Runs the session with several real clients (UnitTest/Multiplayer) in Studio and prints its report.
     tools/multiplayer.py [slow] [rides,fight,join,leave,cheat,traffic,leaps] [clients]
-    tools/multiplayer.py match [slow] [run,duel,left,bare,dressed,free,gone] [clients]    whole matches between players (UnitTest/MatchSession)
+    tools/multiplayer.py match [slow] [run,shop,duel,left,bare,dressed,edge,free,gone] [clients]    whole matches between players (UnitTest/MatchSession)
 slow: over a simulated mobile line. That setting belongs to the user's Studio and outlives it, so it is read before and put
 back afterwards by a call of its own, whatever became of the session."""
 import json, sys
 from studio import Client
 KEYS = ["InboundNetworkMinDelayMs", "OutboundNetworkMinDelayMs", "InboundNetworkJitterMs", "OutboundNetworkJitterMs", "InboundNetworkLossPercent", "OutboundNetworkLossPercent"]
 SLOW = [45, 55, 20, 30, 0.4, 0.5]
-LIMIT = 600  # seconds; the session ends itself after 480
+LIMIT = 810  # seconds; a session ends itself after 480, one of matches after 750
 
 def line(values=None):
     c = Client()  # a new one: the old may have died with the session

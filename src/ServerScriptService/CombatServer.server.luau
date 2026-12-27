@@ -6,7 +6,8 @@
 --   Auto       "Endless", "Endless:Hard" ...: this match begins by itself for whoever is there, without a menu; "Free": no
 --              session at all, everybody has a body and can be hurt; "Menu": nothing begins until somebody asks for it.
 --   PlainFloor true: a bare floor in place of the arena.
---   Layout     the name of a layout of the Colosseum: every match is played in it as it was drawn, the first without a change.
+--   Layout     the name of a layout, of any arena (Arenas/Layouts): every match is played in it as it was drawn, the first
+--              without a change.
 --   Labs       true: the two labs of the first days (VoxelLabServer, ArticulationLabServer) are built as well.
 
 local Players = game:GetService("Players")
@@ -20,11 +21,10 @@ local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Arena = require(Lab.Arena)
 local Archetypes = require(Lab.AI.Archetypes)
-local Colosseum = require(Lab.Arenas.Colosseum)
-local Configure = require(Lab.Arenas.Configure)
 local Host = require(Lab.Modes.Host)
 local Records = require(Lab.Modes.Records)
 local Scene = require(Lab.Modes.Scene)
+local Venue = require(Lab.Modes.Venue)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
@@ -57,7 +57,7 @@ local auto: string = if matches then "Menu" elseif testing then "Free" elseif ar
 
 -- The arena that stands when the server starts. Whoever measures wants the same one every time.
 local layout: any = if matches then args.layout elseif args.combat then "OldRing" else workspace:GetAttribute("Layout")
-local first = Configure.of(Colosseum, layout)
+local first = Venue.drawn(layout)
 
 -- What everybody gets to see ---------------------------------------------------------------------------------------
 local folder = Instance.new("Folder")
@@ -153,21 +153,21 @@ if auto ~= "Free" then
 end
 
 local groundRay = RaycastParams.new()
-groundRay.FilterType = Enum.RaycastFilterType.Exclude
 groundRay.RespectCanCollide = true
 local function groundAt(position: Vector3): number?
-	-- Bodies, fragments, dropped weapons and capsules are not ground.
-	local ignore: { Instance } = { arena.world.folder, arena.world.hidden }
-	local loose = scene:loose()
-	if loose then
-		table.insert(ignore, loose)
-	end
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(ignore, player.Character)
+	if arena.ground then
+		groundRay.FilterType = Enum.RaycastFilterType.Include
+		groundRay.FilterDescendantsInstances = arena.ground
+	else -- bodies, fragments, dropped weapons and capsules are not ground
+		local ignore: { Instance } = table.clone(arena.walls)
+		for _, player in Players:GetPlayers() do
+			if player.Character then
+				table.insert(ignore, player.Character)
+			end
 		end
+		groundRay.FilterType = Enum.RaycastFilterType.Exclude
+		groundRay.FilterDescendantsInstances = ignore
 	end
-	groundRay.FilterDescendantsInstances = ignore
 	local hit = workspace:Raycast(position, Vector3.new(0, -6, 0), groundRay)
 	return if hit then hit.Position.Y else nil
 end
@@ -213,16 +213,16 @@ arena.listener = {
 	removed = function(f: any)
 		replicator:removed(f)
 	end,
-	damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?)
+	damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?, what: string?)
 		replicator:damaged(f, cells, velocity, by)
 		scene:damaged(f, by)
 		if host then
-			host:damaged(f, by)
+			host:damaged(f, by, what)
 		end
 	end,
-	died = function(f: any, _: string, by: any?)
+	died = function(f: any, _: string, by: any?, what: string?)
 		if host then
-			host:died(f, by)
+			host:died(f, by, what)
 		end
 	end,
 	shove = function(f: any, velocity: Vector3)
@@ -326,6 +326,12 @@ if RunService:IsStudio() then
 		if what == "fell" then
 			return Probe.fell(arena, id :: number)
 		end
+		if what == "still" then
+			return Probe.still(id, bone)
+		end
+		if what == "weaken" then
+			return Probe.weaken(arena, id :: number)
+		end
 		if what == "order" then
 			return Probe.order(arena, id, bone)
 		end
@@ -333,7 +339,7 @@ if RunService:IsStudio() then
 	end
 	probe.Parent = ServerStorage
 	if args.combat then
-		task.spawn((require :: any)(if matches then ServerStorage.UnitTest.MatchSession else ServerStorage.UnitTest.Multiplayer), arena, binding, args, scene)
+		task.spawn((require :: any)(if matches then ServerStorage.UnitTest.MatchSession else ServerStorage.UnitTest.Multiplayer), arena, binding, args, scene, shop)
 	end
 end
 

@@ -29,7 +29,7 @@ export type Self = {
 	action: Pose.Action?, actionT: number,
 }
 type Fields = {
-	provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }), born: ((BasePart) -> ())?,
+	provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }), born: ((BasePart) -> ())?, ground: (() -> { Instance }?)?,
 	root: BasePart?, humanoid: Humanoid?,
 	state: Locomotion.State, pushed: Vector3,
 	wish: Vector3, face: number?,
@@ -41,6 +41,7 @@ type Fields = {
 	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
 	hung: boolean, -- in somebody's hand: see hang
 	still: boolean, -- its feet stay where they are, whatever the player asks for; it turns
+	away: boolean, -- the camera looks at something else, and the body goes on looking where it did
 	due: Vector3?, late: number, -- a ride: where it should have the capsule by now, and seconds since it ended
 	opened: { [BasePart]: number }, -- what it has gone through before the server said so, and how many seconds ago
 }
@@ -133,14 +134,27 @@ local function driven(self: Mover): boolean
 	return self.fall ~= nil or mode(self, info) == "Hop" or carried(info) or self.due ~= nil
 end
 
-local function rayParams(self: Mover, root: BasePart): RaycastParams
+local function rayParams(self: Mover, root: BasePart?): RaycastParams
 	local ignore = table.clone(self.ignore)
-	table.insert(ignore, root.Parent :: Instance)
 	local params = RaycastParams.new()
+	if root then
+		table.insert(ignore, root.Parent :: Instance)
+		params.CollisionGroup = root.CollisionGroup
+	end
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
 	params.RespectCanCollide = true
-	params.CollisionGroup = root.CollisionGroup
+	return params
+end
+
+-- For rays that ask for ground: what else lies under an edge holds nobody up, as on the server (Arena.ground).
+local function groundParams(self: Mover, root: BasePart?): RaycastParams
+	local params = rayParams(self, root)
+	local ground = if self.ground then self.ground() else nil
+	if ground then
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = ground
+	end
 	return params
 end
 
@@ -193,7 +207,7 @@ end
 -- The ground under the capsule that its feet at height `feet` could stand on. The middle decides, as it does for the
 -- server; the edges only hold a body that stands half over a drop. reach: how far under the feet.
 local function groundUnder(self: Mover, root: BasePart, feet: number, reach: number): number?
-	local params = rayParams(self, root)
+	local params = groundParams(self, root)
 	local position = root.Position
 	local turn = CFrame.Angles(0, self.state.yaw, 0)
 	local best: number? = nil
@@ -219,7 +233,7 @@ local function beforeEdge(self: Mover, root: BasePart, move: Vector3, feet: numb
 	if distance < 1e-6 or Falling.over(over, move.Unit) then
 		return move
 	end
-	local params = rayParams(self, root)
+	local params = groundParams(self, root)
 	local way, last = move.Unit, 0
 	local function ground(far: number): boolean
 		local from = root.Position + way * far
@@ -243,14 +257,18 @@ local function beforeEdge(self: Mover, root: BasePart, move: Vector3, feet: numb
 	return move
 end
 
+-- Whether somebody who falls there with their feet at that height comes down in no shallow place.
+function Mover.hollow(self: Mover, from: Vector3, feet: number): boolean
+	return workspace:Raycast(from, Vector3.new(0, feet - SHALLOW - from.Y, 0), groundParams(self, self.root)) == nil
+end
+
 -- There is no ground: from here on the capsule falls. feet: how high they are now.
 local function drop(self: Mover, root: BasePart, feet: number, velocity: Vector3): Falling.Fall
 	local flew = self.flew
 	local fall = Falling.new(feet, if flew then flew.velocity else velocity, if flew then flew.sinks else 0)
 	self.state = Locomotion.new(self.state.yaw) -- whatever the legs were at is over
 	self.fall, self.lift, self.due, self.flew, self.pushed = fall, 0, nil, nil, Vector3.zero
-	local from = root.Position + fall.drift * SOON
-	self.deep = workspace:Raycast(from, Vector3.new(0, feet - SHALLOW - from.Y, 0), rayParams(self, root)) == nil
+	self.deep = Mover.hollow(self, root.Position + fall.drift * SOON, feet)
 	return fall
 end
 
@@ -267,7 +285,7 @@ local function input(self: Mover, dt: number)
 	-- the control scripts have just asked for this frame's walk, relative to the camera
 	self.wish = if self.still then Vector3.zero else humanoid.MoveDirection * MovementFrame
 	local camera = workspace.CurrentCamera
-	if camera then
+	if camera and not self.away then
 		self.face = Locomotion.yawOf(camera.CFrame.LookVector, self.state.yaw)
 	end
 	if self.hung or driven(self) then
@@ -319,7 +337,7 @@ end
 -- Physics step of a fall. Nothing steers it.
 local function sink(self: Mover, root: BasePart, fall: Falling.Fall, dt: number)
 	fall.feet = root.Position.Y - ROOT_HEIGHT -- something may have held the capsule up
-	local params = rayParams(self, root)
+	local params = groundParams(self, root)
 	local move = beforeWall(self, root, fall.drift * dt)
 	local at = root.Position + move
 	local function below(feet: number, reach: number): number?
@@ -414,12 +432,12 @@ end
 
 -- provide: what the client knows about its own fighter (nil before it has one). ignore: never ground. others: where the
 -- other living fighters are shown to stand (on the ground), and how near to each this one may come. born: called with a new capsule
--- before anything moves or turns it.
-function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }), born: ((BasePart) -> ())?): Mover
+-- before anything moves or turns it. ground: all that can be stood on; nil, or as long as it returns nil: everything solid.
+function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }), born: ((BasePart) -> ())?, ground: (() -> { Instance }?)?): Mover
 	local self: Mover = setmetatable({
-		provide = unfallen(provide), ignore = ignore, others = others, born = born, root = nil, humanoid = nil,
+		provide = unfallen(provide), ignore = ignore, others = others, born = born, ground = ground, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0, opened = {},
+		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, away = false, due = nil, late = 0, opened = {},
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)
@@ -491,7 +509,7 @@ function Mover.read(self: Mover): (CFrame?, number)
 		return CFrame.new(position.X, self.footing, position.Z) * turn, self.state.air
 	end
 	local standing = position.Y - ROOT_HEIGHT
-	local hit = workspace:Raycast(position, Vector3.new(0, -6, 0), rayParams(self, root))
+	local hit = workspace:Raycast(position, Vector3.new(0, -6, 0), groundParams(self, root))
 	local y = if hit and standing - hit.Position.Y < 1.5 then hit.Position.Y else standing
 	return CFrame.new(position.X, y, position.Z) * turn, if math.abs(standing - y) < 0.5 then 0 else standing - y
 end

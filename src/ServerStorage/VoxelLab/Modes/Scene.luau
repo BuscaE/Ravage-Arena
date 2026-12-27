@@ -56,7 +56,9 @@ local FLAT = Vector3.new(1, 0, 1)
 local SITES = { CFrame.identity, CFrame.new(400, 0, 0) } -- from the first; so far apart that neither is seen from the other
 local BUDGET = 0.004 -- seconds of each frame for building and taking down
 local GATES, CALLED = 8, 4 -- as many as an arena can have, and as are called for one wave
-local ABYSS = 40 -- studs under the middle of the arena at which somebody is out of the game
+-- Studs under the middle of the arena at which somebody is out of the game, dead or not. Below where a fall kills (Hazards), or the wave
+-- would be over before the kill is told.
+local ABYSS = 70
 local INSIDE, STEP_IN = 4, 9 -- studs beyond its threshold at which somebody is through a gate, and to which they walk
 local BARS = 3.5 -- studs behind it at which they wait for the bars to rise
 local GIANT = 2 -- Kit.weight of a body that goes through barricades instead of round them, as ArenaPlace has it
@@ -106,13 +108,16 @@ end
 
 -- The arena ----------------------------------------------------------------------------------------------------------
 local function gatesOf(self: Scene, place: ArenaPlace.Place): Gates.Gates
-	local frames: { CFrame } = {}
+	local frames: { CFrame }, large: { boolean } = {}, {}
 	for i, gate in place.gates do
-		frames[i] = gate.frame
+		frames[i], large[i] = gate.frame, false
+		for _, w in gate.entrance.waiting do
+			large[i] = large[i] or w.large
+		end
 	end
 	local net = self.options.net
 	return Gates.new({
-		frames = frames,
+		frames = frames, large = large,
 		open = function(i: number)
 			place:open(i)
 		end,
@@ -132,7 +137,9 @@ end
 local function settle(self: Scene, built: Built)
 	local place = built.place
 	self.place, self.gates, self.hazards, self.spots = place, gatesOf(self, place), built.hazards, built.spots
-	table.insert(self.options.arena.walls, place.loose) -- splinters stop neither blades nor eyes
+	local arena = self.options.arena
+	table.insert(arena.walls, place.loose) -- splinters stop neither blades nor eyes
+	arena.ground = place.floor -- nothing else that lies under an edge holds anybody up
 	local d = self.director.options
 	d.rouse = true
 	d.within = function(point: Vector3): boolean
@@ -157,7 +164,7 @@ local function settle(self: Scene, built: Built)
 	local guide = Guide.new(function(from: Vector3, to: Vector3, radius: number, heavy: boolean): (Vector3?, boolean)
 		return place:way(from, to, radius, heavy)
 	end)
-	d.guide = function(f: any, wish: Vector3, to: Vector3, now: number): Vector3
+	d.guide = function(f: any, wish: Vector3, to: Vector3, now: number): (Vector3, Vector3?)
 		return guide:turn(f, wish, to, now)
 	end
 	if self.options.light ~= false then
@@ -180,6 +187,7 @@ local function leave(self: Scene): Built?
 	if i then
 		table.remove(walls, i)
 	end
+	self.options.arena.ground = nil
 	local spots = self.spots
 	self.place, self.gates, self.hazards, self.spots = nil, nil, nil, {}
 	return { place = place, hazards = hazards, spots = spots }
@@ -270,11 +278,6 @@ function Scene.swap(self: Scene)
 	end
 end
 
--- Parts that are no ground to anybody, however solid they look.
-function Scene.loose(self: Scene): Instance?
-	return if self.place then self.place.loose else nil
-end
-
 -- Whether a player may be there.
 function Scene.holds(self: Scene, point: Vector3): boolean
 	return self.place == nil or self.place:holds(point)
@@ -360,9 +363,13 @@ local function entranceOf(self: Scene, gate: number, frame: CFrame, large: boole
 	} :: any
 end
 
+local function isLarge(comer: Encounters.Comer): boolean
+	return (Kit.get(Archetypes[comer.kind].kit).radius or 0) > LARGE
+end
+
 function Scene.enter(self: Scene, comer: Encounters.Comer): any
-	local large = (Kit.get(Archetypes[comer.kind].kit).radius or 0) > LARGE
-	local gate = if self.gates then self.gates:next(eyes(self)) else nil
+	local large = isLarge(comer)
+	local gate = if self.gates then self.gates:next(eyes(self), large) else nil
 	local frame = Places.choose(waitingPlaces(self, gate), standing(self, true), standing(self, false), large)
 	local spawn: any = table.clone(comer)
 	spawn.frame = frame
@@ -373,7 +380,11 @@ end
 function Scene.call(self: Scene, fight: Encounters.Fight)
 	self.introduction = self.introduction == nil and fight.wave == 1
 	if self.gates then
-		self.gates:call(math.clamp(fight.entrances, 1, CALLED), eyes(self))
+		local great = false
+		for _, comer in fight.comers do
+			great = great or isLarge(comer)
+		end
+		self.gates:call(math.clamp(fight.entrances, 1, CALLED), eyes(self), great)
 	end
 end
 

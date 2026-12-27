@@ -33,6 +33,7 @@ type Fields = {
 	walls: { Wall }, gone: { [number]: boolean }, -- obstacles that do not stand now
 	room: { number }, wide: { number }, -- studs to the nearest wall, for men and for heavy bodies; ROOM at most
 	cost: { number }, danger: { [string]: { nodes: { number }, cost: number } },
+	shut: { [number]: number }, bars: { [string]: { number } }, -- nodes in what shuts a way now, and by how many; which nodes, by its name
 	flows: { Flow }, clock: number,
 }
 
@@ -92,6 +93,13 @@ local function wallsOf(c: Schema.Configuration, ground: { Schema.Slab }): { Wall
 	end
 	for i, o in c.obstacles do
 		piece(o.piece, o.at, i, o.breaks == true)
+	end
+	for _, trap in c.traps do
+		-- What of a danger always stands, its posts and frames, by the same data that makes them solid. What comes and goes is told
+		-- when it does (Grid.bar), and one that belongs to an obstacle is that obstacle.
+		if not trap.of and Footprint.exists(trap.kind) then
+			piece(trap.kind, trap.at, nil, false)
+		end
 	end
 	for _, list in { c.entrances, c.closed } do
 		for _, e in list do
@@ -238,7 +246,7 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 	local self: Grid = setmetatable({
 		columns = columns, rows = rows, left = (x0 + x1) / 2 - columns * CELL / 2, near = (z0 + z1) / 2 - rows * CELL / 2,
 		count = 0, x = {}, y = {}, z = {}, cell = {}, stack = table.create(columns * rows), edge = {}, to = {}, from = {},
-		walls = wallsOf(c, ground), gone = {}, room = {}, wide = {}, cost = {}, danger = {}, flows = {}, clock = 0,
+		walls = wallsOf(c, ground), gone = {}, room = {}, wide = {}, cost = {}, danger = {}, shut = {}, bars = {}, flows = {}, clock = 0,
 	} :: Fields, Grid)
 
 	local floors = plain(ground)
@@ -318,9 +326,9 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 	return self
 end
 
--- Is there room for this body at a node? Not whether anybody comes there.
+-- Is there room for this body at a node, and nothing shut? Not whether anybody comes there.
 function Grid.free(self: Grid, n: number, body: Body): boolean
-	return not self.edge[n] and (if body.heavy then self.wide else self.room)[n] >= body.radius - TIGHT
+	return not self.edge[n] and not self.shut[n] and (if body.heavy then self.wide else self.room)[n] >= body.radius - TIGHT
 end
 
 local function below(self: Grid, x: number, y: number, z: number): number?
@@ -392,7 +400,7 @@ local function open(self: Grid, x0: number, y: number, z0: number, x1: number, y
 			return false -- over the side of a ramp
 		end
 		last = n
-		if not n or self.y[n] < y - Grid.DOWN or self.cost[n] > 0 or self.edge[n] or (room[n] < least and i > body.radius and i < steps - body.radius) then
+		if not n or self.y[n] < y - Grid.DOWN or self.cost[n] > 0 or self.shut[n] or self.edge[n] or (room[n] < least and i > body.radius and i < steps - body.radius) then
 			return false
 		end
 		y = self.y[n]
@@ -430,9 +438,10 @@ function Grid.reach(self: Grid, starts: { number }, body: Body, back: boolean?):
 	return seen, #queue
 end
 
--- From everywhere to one node, by the least cost: which node is next.
+-- From everywhere to one node, by the least cost: which node is next. What is shut is a wall for whoever has any other way, however long;
+-- whoever has none goes up to it, and on when it opens.
 local function flow(self: Grid, goal: number, body: Body): Flow
-	local count, from, cost = self.count, self.from, self.cost
+	local count, from, cost, shut = self.count, self.from, self.cost, self.shut
 	local room, edge = if body.heavy then self.wide else self.room, self.edge
 	local least, snug = body.radius - TIGHT, body.radius + 1
 	local dist: { number }, next: { number } = table.create(count, math.huge), table.create(count, 0)
@@ -443,7 +452,21 @@ local function flow(self: Grid, goal: number, body: Body): Flow
 	dist[goal] = 0
 	buckets[1][1] = goal
 	local waiting, at = 1, 0
-	while waiting > 0 do
+	local held: { number } = {} -- in what is shut, and after each the node from which one came there; read once everything else is known
+	local through = false
+	while waiting > 0 or #held > 0 do
+		if waiting == 0 then
+			for i = 1, #held, 2 do
+				local m, d = held[i], at + STRAIGHT
+				if dist[m] == math.huge then
+					dist[m], next[m] = d, held[i + 1]
+					table.insert(buckets[d % BUCKETS + 1], m)
+					waiting += 1
+				end
+			end
+			held, through = {}, true
+			continue
+		end
 		local bucket = buckets[at % BUCKETS + 1]
 		local n = table.remove(bucket)
 		if not n then
@@ -458,6 +481,11 @@ local function flow(self: Grid, goal: number, body: Body): Flow
 		for turn = 1, 8 do
 			local m = from[base + turn]
 			if m ~= 0 and room[m] >= least and not edge[m] then
+				if shut[m] and not through then
+					table.insert(held, m)
+					table.insert(held, n)
+					continue
+				end
 				local d = at + (if turn % 2 == 1 then STRAIGHT else SLANT) + cost[m] + (if room[m] < snug then SNUG else 0)
 				if d < dist[m] then
 					dist[m], next[m] = d, n
@@ -617,6 +645,26 @@ function Grid.mark(self: Grid, name: string, areas: { { at: CFrame, size: Vector
 		end
 		self.danger[name] = { nodes = nodes, cost = ACTIVE / 2 }
 	end
+	table.clear(self.flows)
+end
+
+-- Something solid stands in these boxes now, by any name (at: the middle of the lower face). nil: it is open again.
+function Grid.bar(self: Grid, name: string, boxes: { { at: CFrame, size: Vector3 } }?)
+	local old, shut = self.bars[name], self.shut
+	if not old and not boxes then
+		return
+	end
+	for _, n in old or {} do
+		shut[n] = if shut[n] > 1 then shut[n] - 1 else nil :: any
+	end
+	local nodes: { number } = {}
+	for _, box in boxes or {} do
+		for _, n in self:inside(box.at, box.size, 1) do
+			shut[n] = (shut[n] or 0) + 1
+			table.insert(nodes, n)
+		end
+	end
+	self.bars[name] = if boxes then nodes else nil :: any
 	table.clear(self.flows)
 end
 

@@ -345,7 +345,7 @@ return function(t)
 			{ at = CFrame.new(0, 2.5, -5.5) * CFrame.Angles(lean, 0, 0), size = Vector3.new(8, 1, math.sqrt(250)) },
 		}
 		return with(function(place, folder)
-			expect.equal(#place.ground, 3); expect.equal(#folder:GetChildren(), 4)
+			expect.equal(#place.ground, 3); expect.equal(#place.floor, 4); expect.equal(#folder:GetChildren(), 5, "the ground, the model, the splinters")
 			for i, slab in high.ground do
 				local top = place.ground[i].CFrame * CFrame.new(0, slab.size.Y / 2, 0)
 				expect.near((top.Position - (place.center * slab.at).Position).Magnitude, 0, 1e-3, "its upper face")
@@ -585,6 +585,45 @@ return function(t)
 			end
 			t.here.look(Instance.new("Folder"))
 		end, CFrame.new(0, 300, 900) * CFrame.Angles(0, 0.7, 0), Configure.of(Colosseum, "FallenArena"))
+		return table.concat(said, ", ")
+	end)
+
+	t.test("way: whoever comes in on a landing goes on at its brink and does not stand there", function()
+		if not t.here then return "see Studio" end
+		local Arena, Guide, Director = require(Lab.Arena), require(Lab.Arenas.Guide), require(Lab.AI.Director)
+		local said = {}
+		with(function(place, folder)
+			t.here.look(folder)
+			local south
+			for _, gate in place.gates do south = if gate.entrance.id == "South" then gate else south end
+			for _, kind in { "Ravager", "Colossus" } do
+				local bodies = Instance.new("Folder"); bodies.Parent = workspace
+				local arena = Arena.new(bodies, { looseCubes = false })
+				table.insert(arena.walls, place.loose)
+				arena.ground = place.floor
+				local player = arena:spawn({ kit = Kit.get("Player"), frame = place.center * CFrame.new(21, 0, 21), weapon = "Longsword" })
+				local guide = Guide.new(function(...) return place:way(...) end)
+				local director = Director.new(arena, {
+					seed = 1, rouse = true, isTarget = function(f) return f == player end, within = function(at) return place:within(at) end,
+					guide = function(...) return guide:turn(...) end,
+				})
+				local function depth(at) return -south.frame:PointToObjectSpace(at).Z end
+				local foe = director:add({ kind = kind, frame = south.frame * CFrame.new(0, 0, -2), entrance = {
+					to = (south.frame * CFrame.new(0, 0, -9)).Position, bars = function() return nil end, passes = function() return true end,
+					inside = function(at) return depth(at) > 4 end,
+				} }).fighter
+				local now, on = 0, nil
+				while now < 20 and not on do
+					director:step(DT); arena:step(DT); place:step(DT, arena.fighters)
+					now += DT
+					on = if depth(foe.character.now.frame.Position) > 24 then now else nil -- the landing is 10 deep, and then come the bridges
+				end
+				expect.truthy(on and on < 9, `the {kind} is {depth(foe.character.now.frame.Position)} studs from its gate after {now} s`)
+				table.insert(said, string.format("%s on its bridge after %.1f s", kind, now))
+				director:clear(); arena:clear(); bodies:Destroy()
+			end
+			t.here.look(Instance.new("Folder"))
+		end, CFrame.new(0, 300, 900), require(Lab.Modes.Venue).drawn("TwinDecks"))
 		return table.concat(said, ", ")
 	end)
 

@@ -2,10 +2,12 @@
 -- Sparks, chips, dust, shock waves and flashes, from small pools. Particles only: what really comes off a body are the
 -- rigid pieces the server cut loose, and nothing here may look like one of them.
 
-export type Name = "chips" | "sparks" | "dust" | "ring" | "flash"
+local Styles = require(game:GetService("ReplicatedStorage").VoxelNet.Styles)
+
+export type Name = "chips" | "sparks" | "dust" | "ring" | "flash" | "rays"
 type Point = { at: Attachment, emitter: ParticleEmitter }
 type Pool = { points: { Point }, next: number }
-type Fields = { pools: { [string]: Pool }, light: PointLight, lightAt: Attachment }
+type Fields = { pools: { [string]: Pool }, light: PointLight, lightAt: Attachment, pace: number } -- pace: seconds a frame takes, on average
 
 local CombatEffects = {}
 CombatEffects.__index = CombatEffects
@@ -15,6 +17,13 @@ local IRON = Color3.fromRGB(168, 172, 182)
 CombatEffects.IRON = IRON
 local LIGHT_FADE = 14 -- per second
 local PARTICLES = "rbxasset://textures/particles/"
+-- How sparks shine: the usual ones as light that is added to what is behind them, and so much of it that they are white whatever
+-- their colour is. Those of an Epic look have a colour that one shall see, so it is laid on. Neither says how large they are.
+type Shine = { read emission: number, read brightness: number }
+local SHINE: { read usual: Shine, read own: Shine } = table.freeze({ usual = table.freeze({ emission = 1, brightness = 6 }), own = table.freeze({ emission = 0.2, brightness = 1.2 }) })
+CombatEffects.SHINE = SHINE
+-- Rays of an Epic look are something extra, so they go first: only near, and only where there is time for them.
+local RAYS, NEAR, PACE, QUALITY = 8, 60, 1 / 35, 3 -- how many; studs; seconds a frame; graphics level up to which there are none
 
 local function fade(size: number): NumberSequence
 	return NumberSequence.new({ NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(0.6, size * 0.7), NumberSequenceKeypoint.new(1, 0) })
@@ -31,11 +40,11 @@ local POOLS: { [string]: { count: number, make: (ParticleEmitter) -> () } } = {
 	end },
 	sparks = { count = 6, make = function(e)
 		e.Texture = PARTICLES .. "sparkles_main.dds"
-		e.Color = ColorSequence.new(Color3.fromRGB(255, 236, 190), Color3.fromRGB(255, 140, 40))
+		e.Color = Styles.PLAIN.sparks
 		e.Size, e.Lifetime = fade(0.3), NumberRange.new(0.12, 0.35)
 		e.Speed, e.SpreadAngle = NumberRange.new(18, 42), Vector2.new(60, 60)
 		e.Acceleration, e.Drag = Vector3.new(0, -60, 0), 4
-		e.LightEmission, e.Brightness = 1, 6
+		e.LightEmission, e.Brightness = SHINE.usual.emission, SHINE.usual.brightness
 	end },
 	dust = { count = 6, make = function(e)
 		e.Texture = PARTICLES .. "smoke_main.dds"
@@ -49,6 +58,14 @@ local POOLS: { [string]: { count: number, make: (ParticleEmitter) -> () } } = {
 		e.Texture = PARTICLES .. "explosion01_shockwave_main.dds"
 		e.Transparency = NumberSequence.new(0.35, 1)
 		e.Speed, e.SpreadAngle = NumberRange.new(0.05), Vector2.zero
+	end },
+	-- Short lines out of the point where it happened, gone before the next blow, and no farther out than a hand is long.
+	rays = { count = 2, make = function(e)
+		e.Texture = PARTICLES .. "sparkles_main.dds"
+		e.Orientation, e.Squash = Enum.ParticleOrientation.VelocityParallel, NumberSequence.new(-1.5)
+		e.Size, e.Lifetime = fade(0.28), NumberRange.new(0.1, 0.14)
+		e.Speed, e.SpreadAngle = NumberRange.new(6, 8), Vector2.new(180, 180)
+		e.LightEmission, e.Brightness = SHINE.own.emission, SHINE.own.brightness
 	end },
 	flash = { count = 2, make = function(e)
 		e.Texture = PARTICLES .. "explosion01_core_main.dds"
@@ -86,7 +103,7 @@ function CombatEffects.new(parent: Instance): CombatEffects
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness, light.Shadows, light.Enabled = Color3.fromRGB(255, 236, 200), 14, 0, false, false
 	light.Parent, lightAt.Parent = lightAt, anchor
-	return setmetatable({ pools = pools, light = light, lightAt = lightAt } :: Fields, CombatEffects)
+	return setmetatable({ pools = pools, light = light, lightAt = lightAt, pace = 1 / 60 } :: Fields, CombatEffects)
 end
 
 local function take(self: CombatEffects, name: Name, position: Vector3, direction: Vector3): ParticleEmitter
@@ -97,16 +114,39 @@ local function take(self: CombatEffects, name: Name, position: Vector3, directio
 	return point.emitter
 end
 
--- count particles flying along `direction`.
-function CombatEffects.burst(self: CombatEffects, name: "chips" | "sparks" | "dust", position: Vector3, direction: Vector3, count: number, color: Color3?)
+-- count particles flying along `direction`. color: chips have always one; sparks without one have their usual.
+function CombatEffects.burst(self: CombatEffects, name: "chips" | "sparks" | "dust", position: Vector3, direction: Vector3, count: number, color: (Color3 | ColorSequence)?)
 	if count < 1 then
 		return
 	end
 	local e = take(self, name, position, direction)
-	if color then
-		e.Color = ColorSequence.new(color)
+	local painted = color
+	if name == "sparks" then -- the blow before it may have had others
+		local shine = if color then SHINE.own else SHINE.usual
+		painted, e.LightEmission, e.Brightness = color or Styles.PLAIN.sparks, shine.emission, shine.brightness
+	end
+	if painted then
+		e.Color = if typeof(painted) == "Color3" then ColorSequence.new(painted) else painted :: ColorSequence
 	end
 	e:Emit(count)
+end
+
+-- Whether this computer has been told to save, as far as it says so: "Automatic" does not tell what it has come to.
+local function saving(): boolean
+	local ok, level = pcall(function(): number
+		return (UserSettings():GetService("UserGameSettings") :: any).SavedQualityLevel.Value
+	end)
+	return ok and level > 0 and level <= QUALITY
+end
+
+-- The rays of an Epic look, `away` studs from the camera.
+function CombatEffects.rays(self: CombatEffects, position: Vector3, away: number, color: ColorSequence)
+	if away > NEAR or self.pace > PACE or saving() then
+		return
+	end
+	local e = take(self, "rays", position, Vector3.yAxis)
+	e.Color = color
+	e:Emit(RAYS)
 end
 
 -- A shock wave that grows to `radius` studs; flat: over the ground.
@@ -148,6 +188,7 @@ end
 
 -- Once per frame.
 function CombatEffects.frame(self: CombatEffects, dt: number)
+	self.pace += (dt - self.pace) * math.min(1, dt)
 	local light = self.light
 	if light.Enabled then
 		light.Brightness *= math.exp(-LIGHT_FADE * dt)
