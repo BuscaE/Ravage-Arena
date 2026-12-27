@@ -113,7 +113,6 @@ roblox.implementMethod("BasePart", "ReadAssemblyCenterOfMass", function(p)
 	return if m > 0 then sum / m else p.CFrame.Position
 end)
 -- Lune knows these properties but has no default for them.
-local screenSize
 local instanceLib = setmetatable({
 	new = function(class, parent)
 		local i = roblox.Instance.new(class)
@@ -121,8 +120,6 @@ local instanceLib = setmetatable({
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
-		elseif class == "ScreenGui" then
-			i.AbsoluteSize = screenSize()
 		end
 		if parent then i.Parent = parent end
 		return i
@@ -248,8 +245,27 @@ roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for
 roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 1.7e9 + 1 / 7 + clock end)
 
 -- What the client's own modules touch (tests with t.here).
-roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)
-function screenSize() return workspaceInstance.CurrentCamera.ViewportSize end
+-- What of the screen a ScreenGui has: Roblox's own bar takes 58 points at the top, and a phone with a notch takes some at both
+-- sides and below. As in the engine all areas are told from the upper left corner of the smallest one.
+local NOTCHED = { [844] = { side = 47, below = 21 }, [932] = { side = 59, below = 21 } }
+local BAR = 58
+services.GuiService.GetInsetArea = function(_, insets)
+	local size = workspaceInstance.CurrentCamera.ViewportSize
+	local notch = NOTCHED[size.X] or { side = 0, below = 0 }
+	local none, core = insets == roblox.Enum.ScreenInsets.None, insets == roblox.Enum.ScreenInsets.CoreUISafeInsets
+	return {
+		Min = roblox.Vector2.new(if none then -notch.side else 0, if core then 0 else -BAR),
+		Max = roblox.Vector2.new(size.X - notch.side * (if none then 1 else 2), size.Y - BAR - (if none then 0 else notch.below)),
+	}
+end
+-- Lune lets nobody reckon a property that it knows itself: whoever wants to hear of its size gets a gui that has one.
+roblox.implementMethod("Instance", "GetPropertyChangedSignal", function(gui, name)
+	if name == "AbsoluteSize" then
+		local area = services.GuiService:GetInsetArea(gui.ScreenInsets)
+		gui.AbsoluteSize = area.Max - area.Min
+	end
+	return signal()
+end)
 if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.ViewportSize = roblox.Vector2.new(1280, 720) end
 -- What happens to a button, for a test to make happen: t.here.touch(button, "Activated").
 local happenings: { [any]: { [string]: { () -> () } } } = setmetatable({}, { __mode = "k" }) :: any

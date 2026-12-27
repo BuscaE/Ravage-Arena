@@ -250,10 +250,11 @@ return function(t)
 		end
 		return list
 	end
-	local function comesThrough(eye, stands, list) -- the mean, and the least, of the light from the player's silhouette
+	-- The mean, and the least, of the light from the player's silhouette; ahead: from the arena that many studs in front of them.
+	local function comesThrough(eye, stands, list, ahead)
 		local sum, least, n = 0, 1, 0
 		for y = 0.5, 5, 0.5 do for x = -0.8, 0.8, 0.4 do
-			local light, to = 1, stands + Vector3.new(x, y, 0.5)
+			local light, to = 1, stands + (if ahead then Vector3.new(x * 12, y, -ahead) else Vector3.new(x, y, 0.5))
 			for _, b in list do
 				local a, c, half = b.at:PointToObjectSpace(eye), b.at:PointToObjectSpace(to), b.size / 2
 				local enter, leave = 0, 1
@@ -274,22 +275,28 @@ return function(t)
 		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
 		local eye, told = Vector3.new(-1.75, 10.8, 11.75), {}
 		local me = drawn(1, "Player", Vector3.zero, 0)
-		for _, case in { { "Ravager", 4, 0 }, { "Ravager", 6, 0 }, { "Ravager", 8, 0 }, { "Ravager", 6, 2.5 }, { "Colossus", 7, 0 }, { "Brute", 5, 0 } } do
+		for _, case in { { "Ravager", 4, 0 }, { "Ravager", 6, 2.5 }, { "Colossus", 5, 0 }, { "Colossus", 7, 0 }, { "Colossus", 10, 0 }, { "Brute", 5, 0 } } do
 			local name, away, side = case[1], case[2], case[3]
 			local great = drawn(2, name, Vector3.new(side, 0, away), math.atan2(side, away))
 			local fighters, veil, strikes = { me, great }, CombatVeil.new(function() return {} end), nil
 			local function run(n) for _ = 1, n do veil:others(eye, me, fighters, function() return strikes end, DT) end end
 			local list = boxes(great)
 			for _, b in list do b.part.LocalTransparencyModifier = 0 end
-			local before = comesThrough(eye, Vector3.zero, list)
+			local before, dark = comesThrough(eye, Vector3.zero, list), comesThrough(eye, Vector3.zero, list, 12)
 			run(12)
 			local mean, least = comesThrough(eye, Vector3.zero, list)
+			local arena = comesThrough(eye, Vector3.zero, list, 12)
 			local solid, all = 0, 0
 			for _, b in list do all += b.cells; solid += if b.part.LocalTransparencyModifier == 0 then b.cells else 0 end
-			table.insert(told, string.format("%s %g/%g: %d%% -> %d%%, least %d%%, %d%% solid", name, away, side, before * 100, mean * 100, least * 100, solid / all * 100))
+			table.insert(told, string.format("%s %g/%g: %d%% -> %d%%, least %d%%, the arena ahead %d%% -> %d%%, %d%% solid", name, away, side, before * 100, mean * 100, least * 100, dark * 100, arena * 100, solid / all * 100))
 			expect.truthy(mean > 0.7, `{told[#told]}: too little of the player`)
 			expect.truthy(least > 0.35, `{told[#told]}: part of the player is hidden`)
-			expect.truthy(solid / all > 0.35, `{told[#told]}: too little of the monster`)
+			expect.truthy(solid / all > (if name == "Colossus" then 0.1 else 0.35), `{told[#told]}: too little of the monster`)
+			if name == "Colossus" then expect.truthy(arena > 0.6, `{told[#told]}: nothing of the arena`) end
+			for _, b in list do
+				local nearest = b.at:PointToObjectSpace(eye):Abs() - b.size / 2
+				if nearest:Max(Vector3.zero).Magnitude < 4.9 then expect.equal(b.part.LocalTransparencyModifier, Veil.GONE, "right before the lens") end
+			end
 			-- the arm it strikes with fades half at most, wherever it is
 			strikes = {}
 			for _, b in list do if b.part.LocalTransparencyModifier > Veil.RIM then strikes[b.bone] = true end end
@@ -298,7 +305,7 @@ return function(t)
 			strikes = nil; run(12)
 			-- a wound makes new parts: they are clear at once where the old ones were
 			local grid, gone = great.grid, {}
-			for _, b in list do if b.part.LocalTransparencyModifier == Veil.BODY and b.cells >= 8 then
+			for _, b in list do if b.part.LocalTransparencyModifier >= Veil.BODY and b.cells >= 8 then
 				for idx, box in great.view.owner do if box.part == b.part then gone[1] = idx break end end
 				break
 			end end
@@ -308,22 +315,97 @@ return function(t)
 				grid:damage(gone[1], 1e9); great.view:refresh(grid, gone); veil:others(eye, me, fighters, function() return nil end, DT)
 				local most = 0
 				for _, b in boxes(great) do if not whole[b.part] then most = math.max(most, b.part.LocalTransparencyModifier) end end
-				expect.equal(most, Veil.BODY, "the parts beside the wound")
+				expect.truthy(most >= Veil.BODY, "the parts beside the wound")
 			end
-			-- it goes away: solid again; it falls while it is in the way: what lies about is solid at once
+			-- it goes away: solid again; it falls while it is in the way: what is left of it stays clear, until the player goes
 			local there = great.state.frame
-			great.state.frame = CFrame.new(0, 0, -40); great.corner = CFrame.new(0, 0, -40) * great.corner.Rotation; run(20)
+			great.state.frame = CFrame.new(0, 0, -40); great.corner = CFrame.new(0, 0, -40) * great.corner.Rotation; run(12)
 			for _, b in boxes(great) do expect.equal(b.part.LocalTransparencyModifier, 0, "gone away") end
-			great.state.frame = there; great.corner = CFrame.new(there.Position) * great.corner.Rotation; run(20)
-			local remains = boxes(great); great.view = nil; run(1)
+			great.state.frame = there; great.corner = CFrame.new(there.Position) * great.corner.Rotation; run(12)
+			local remains, model = boxes(great), great.view.model
+			great.view = nil; run(1); run(12)
+			mean = comesThrough(eye, Vector3.zero, remains)
+			expect.truthy(mean > 0.7, `{name}: only {mean} of the player behind its corpse`)
+			expect.equal(next(veil.bodies), nil); expect.truthy(veil.lying[model])
+			local stood = me.state.frame
+			me.state.frame = CFrame.new(0, 0, 200); eye += Vector3.zAxis * 200; run(12)
 			for _, b in remains do expect.equal(b.part.LocalTransparencyModifier, 0, "what is left of it") end
-			expect.equal(next(veil.bodies), nil)
+			me.state.frame = stood; eye -= Vector3.zAxis * 200
+			model.Parent = nil; run(1); expect.equal(next(veil.lying), nil, "forgotten")
 		end
 		-- whoever is in front of the player hides nothing and stays as they are
 		local ahead, veil = drawn(3, "Gladiator", Vector3.new(0, 0, -5), math.pi), CombatVeil.new(function() return {} end)
 		for _ = 1, 12 do veil:others(eye, me, { [1] = me, [3] = ahead }, function() return nil end, DT) end
 		for _, b in boxes(ahead) do expect.equal(b.part.LocalTransparencyModifier or 0, 0, "ahead") end
 		return table.concat(told, "; ")
+	end)
+
+	t.test("camera: corpses and what was struck off clear like bodies, and the camera does not stop at them", function()
+		table.clear(here.walls)
+		local Game = require(game:GetService("ServerStorage").UnitTest.Game)
+		local P = Game.new(here, {})
+		local ok, note = pcall(function()
+			P.place(Vector3.zero, 0); P.run(1)
+			local camera = P.client.camera
+			local eye, looks = camera.CFrame.Position, camera.CFrame.LookVector
+			-- as the engine brings them: one stiff piece with all its bones, solid, in the folder of the pieces
+			local folder = workspace.Combat.Structures
+			local corpse = drawn(77, "Colossus", P.own().state.frame.Position + Vector3.new(0, 0, 5), 0)
+			local model = corpse.view.model
+			for _, b in boxes(corpse) do b.part.CanCollide = true end
+			model.Parent = folder
+			here.look(workspace.Combat)
+			local world, back = P.client.world, Vector3.new(0, 0, 14)
+			expect.truthy(workspace:Raycast(eye - back, back, { FilterDescendantsInstances = {} }), "it is in the way of a ray")
+			world.remains:keep(77, 0, "Piece", 99, { model }, world.now + 100)
+			P.run(1)
+			local feet = P.own().state.frame.Position
+			expect.truthy((camera.CFrame.Position - eye).Magnitude < 0.3, `the lens moved {(camera.CFrame.Position - eye).Magnitude} studs`)
+			expect.truthy(camera.CFrame.LookVector:Dot(looks) > 0.999, "and looks where it did")
+			local seen = comesThrough(camera.CFrame.Position, feet, boxes(corpse))
+			expect.truthy(seen > 0.7, `{seen} of the player`)
+			return string.format("%d%% of the player behind the corpse of a Colossus, the lens stays", seen * 100)
+		end)
+		P.stop()
+		if not ok then error(note, 0) end
+		return note
+	end)
+
+	t.test("camera: what a skin hangs on a body clears with it, and with what is left of it", function()
+		local Core = ReplicatedStorage.VoxelCore
+		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
+		local Adorn, Kit = require(ReplicatedStorage.VoxelNet.Adorn), require(Core.Kit)
+		local eye = Vector3.new(-1.75, 10.8, 11.75)
+		local me, other = drawn(1, "Player", Vector3.zero, 0), drawn(2, "Player", Vector3.new(-1.4, 4, 9.5), 0)
+		other.kit = Kit.get("Player", "Sample")
+		other.adorn = Adorn.body(other.kit.dress, other.grid, other.view)
+		local fighters, veil = { me, other }, CombatVeil.new(function() return {} end)
+		local function run(n) for _ = 1, n do veil:others(eye, me, fighters, function() return nil end, DT) end end
+		local function worn(hung, amount, note)
+			local n = 0
+			for _, part in hung do n += 1; expect.near(part.LocalTransparencyModifier, amount, 1e-6, `{note}: {part.Name}`) end
+			expect.truthy(n >= 3, `{note}: {n} ornaments`)
+			return n
+		end
+		for _, part in other.adorn.hung do part.LocalTransparencyModifier = 0 end
+		run(12)
+		local n = worn(other.adorn.hung, Veil.GONE, "right before the lens")
+		other.state = setmetatable({ frame = CFrame.new(0, 0, -20) }, { __index = other.state }); other.corner = CFrame.new(0, 0, -20)
+		run(20)
+		worn(other.adorn.hung, 0, "far away")
+		-- a corpse, whose ornaments are kept beside it
+		fighters[2] = nil
+		local corpse, beside = drawn(3, "Player", Vector3.new(-1.4, 4, 9.5), 0), Instance.new("Folder")
+		local model = corpse.view.model
+		local hung = { }
+		for i, part in other.adorn.hung do
+			local p = part:Clone(); p.LocalTransparencyModifier = 0; p.CFrame = corpse.corner * (corpse.poses[other.kit.dress.ornaments[i].bone] or CFrame.identity) * other.kit.dress.ornaments[i].offset; p.Parent = beside
+			hung[i] = p
+		end
+		local _ = corpse.view.owner
+		veil:lies(model); run(2); veil:wears(model, hung); run(40)
+		worn(hung, Veil.GONE, "on a corpse")
+		return `{n} ornaments`
 	end)
 
 	t.test("camera: an arena that is taken down in front of the lens is forgotten, and one that arrives in parts clears as a whole", function()

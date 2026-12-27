@@ -93,7 +93,7 @@ return function(t)
 		P.stop()
 	end)
 
-	t.test("menu: who is ready brings the next wave sooner, with a key, a click or the button for a feint, which stays one in a swing", function()
+	t.test("menu: who is ready brings the next wave sooner, with a key, a click or the button for a feint, which stays one in a swing, also under a thumb", function()
 		local P = open()
 		P.press("CombatMenu", "Easy"); P.press("CombatMenu", "Alone"); P.press("CombatMenu", "Enter the arena")
 		until_(P, 20, "a body in the arena", fighting(P))
@@ -105,7 +105,7 @@ return function(t)
 			return phase() == "Fight"
 		end)
 		local told = {}
-		for _, how in { "key", "click", "pad" } do
+		for _, how in { "key", "click", "pad", "thumb" } do
 			P.game.binding:mend(); P.run(0.2)
 			until_(P, 30, "the wave is won", function()
 				for _, f in P.arena.fighters do
@@ -113,14 +113,22 @@ return function(t)
 				end
 				return phase() ~= "Fight"
 			end)
-			P.client.device(if how == "pad" then Enum.PreferredInput.Gamepad else Enum.PreferredInput.KeyboardAndMouse)
+			P.client.device(if how == "pad" then Enum.PreferredInput.Gamepad elseif how == "thumb" then Enum.PreferredInput.Touch else Enum.PreferredInput.KeyboardAndMouse)
+			local round = if how == "thumb" then P.gui("CombatTouch").Feint else nil
+			P.run(0.3); expect.equal(phase(), "Won"); expect.equal(flash.Visible, round == nil, "from the end of the wave on")
+			if round then expect.equal(round.Text, "READY", "from the end of the wave on") end
 			until_(P, 10, "a breath", function() return phase() == "Breath" end)
 			P.run(0.5)
 			local before = left()
 			expect.truthy(before > 8, `{before} s are left`)
 			local button = P.find("CombatHud", if how == "pad" then "Ready  L1" else "Ready  N")
-			expect.truthy(button, `offered to a {how}`)
-			if how == "pad" then
+			if round then
+				expect.equal(round.Text, "READY")
+				expect.equal(flash.Visible, false, "no plate over the body on a phone")
+			else
+				expect.truthy(button, `offered to a {how}`)
+			end
+			if how == "pad" or round then
 				P.client.press("Attack1"); P.run(0.15)
 				expect.truthy(P.own().state.action ~= nil, "a swing for practice")
 				P.client.press("Feint"); P.run(0.3)
@@ -136,6 +144,7 @@ return function(t)
 			local after = left()
 			expect.truthy(after <= SessionModel.HURRY and after > 1, `{after} s are left after a {how}, before {before}, {phase()} of wave {P.state().course.wave}, stands {P.fighter() and P.fighter().status.alive}`)
 			expect.equal(flash.Visible, false, "nothing more to press")
+			if round then expect.equal(round.Text, "Feint", "again") end
 			P.client.press("Ready")
 			until_(P, 5, "the fight", function() return phase() == "Fight" end)
 			table.insert(told, string.format("%s %.1f -> %.1f s", how, before, after))
