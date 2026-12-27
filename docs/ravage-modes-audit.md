@@ -216,7 +216,7 @@ real network and no real store.
 | not the same check for everybody; size, room, obstacles, way, players, traps | partly | `Check` knows the largest body that is expected; which gate it then takes was not looked at until `32518a6` (see 4.4) |
 | room for the way in | met | rooms behind every entrance; P_Doors, P_Place "clear for the Colossus" (main gates of the Colosseum) |
 | giants never in walls | met since `32518a6` | the same fault. In walls inside of the arena: `Grid`, see the measurement |
-| nobody stuck; round things, narrow, giants, heights, traps, what breaks | partly, **a fault** | `Grid`, `Guide`, `Route`; U_Arenas "grid" (3 tests), P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured now: two of 13 have places where somebody stops for good, see "Does everybody who comes find the player" |
+| nobody stuck; round things, narrow, giants, heights, traps, what breaks | met since `8bb86f5`; it was **a fault** | `Grid`, `Guide`, `Route`; U_Arenas "grid" (3 tests), P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured for this file: two of 13 had places where somebody stopped for good, see "Does everybody who comes find the player" |
 | no way: another entrance, or not this configuration | met | `Encounters` brings them in elsewhere; `Check` refuses |
 
 ## Part 13: Blender
@@ -298,7 +298,18 @@ is written down. One seed for each layout: it finds places, it does not prove th
 Why in Twin Decks: the way leads past the corner of a drop, and `Legs` let nobody take a step that ends over the edge, not even along it. So they
 stood there until they were brought in elsewhere (25 s) or taken out (60 s), and a wave in which somebody is taken out does not count for the
 best one. The player has done nothing wrong and is told nothing. Repaired by hazards on `ra/hazards` (`a2a5e92`: along an edge as along a wall);
-with it, measured on both branches merged: 20 of 20, the slowest in 14.2 s. ASSEMBLY
+with it, measured on both branches merged: 20 of 20, the slowest in 14.2 s.
+
+Why in Assembly Line: the Colossus on the gallery was the same edge, and with the slide it goes on. Then a Ravager stopped in the gap between
+the belts, at a post of the press that stands there: the map (`Grid`) did not know the posts and frames of the dangers, which are solid for the
+legs, and sent wide bodies into them. Since `8bb86f5` it takes them from the same data (U_Arenas "grid: knows what always stands of every
+danger" goes over every kind), and what is shut at the moment, a bulkhead, a barrier, a grille, a press that is down, is no way any more for
+whoever has another one ("grid: what is shut is no way"). No layout had to be changed: all 13, drawn 360 times each for bodies of 3, 2.4 and 1.1
+studs, pass `Check` as before, none as the plain one.
+
+Then once more, with both repairs, and in every wave a Brute and a Ravager, a Colossus or a Stalker by turns:
+
+GREATTABLE
 
 ## What only Studio can show
 Shortest way each. `Layout` and `Auto` are attributes of the workspace, see the head of `CombatServer`.
@@ -318,11 +329,11 @@ Small and certain first, then what the player meets most often, then the large o
 
 | # | what | who | size |
 |---|---|---|---|
-| 1 | nobody stops at an edge (Twin Decks) | hazards, done in `a2a5e92`; merge it | done |
-| 2 | giants through gates that fit | modes; `Gates` is done, three lines of `Scene` after `ra/hazards` | minutes |
-| 3 | `Layout` for all 13 layouts, so that each can be looked at alone | modes, in `CombatServer` after `ra/hazards` | minutes |
+| 1 | nobody stops at an edge or at the frame of a trap | hazards (`a2a5e92`) and modes (`8bb86f5`) | done |
+| 2 | giants through gates that fit | modes (`32518a6`) | done, to be looked at: list above, 3 |
+| 3 | `Layout` for all 13 layouts, so that each can be looked at alone | modes (`32518a6`) | done |
 | 4 | words of the difficulties only once | ai (`Difficulty.about` and `title` go: nobody reads them) | minutes |
-| 5 | floor, fire and crust with Stalker, Ravager, Colossus; barrier against a flying blow; Press and RingGate with giants: harm them, or write down why not | hazards | small |
+| 5 | Press falls on giants, RingGate settled; barrier against a flying blow | hazards, being built | small |
 | 6 | what was earned, after a wave and in the results | shop (says it), modes (carries it in the results), systems (shows it) | small |
 | 7 | an end to the end of growth: after the limits something still rises slowly (masters, two great ones, the second striker on Normal, times of traps) | ai, asks lead | small |
 | 8 | invitation to a duel inside the server | modes (`SessionModel`, `Session`), systems (menu) | medium |

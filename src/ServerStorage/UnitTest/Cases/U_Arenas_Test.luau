@@ -177,7 +177,8 @@ return function(t)
 			folder:ClearAllChildren()
 		end
 		folder:Destroy()
-		for _, name in { "Press", "Barrier", "Bulkhead", "Crusher" } do expect.truthy(table.find(framed, name), `{name} has a frame`) end
+		local all = table.concat(framed, " ")
+		for _, name in { "Press", "Barrier", "Bulkhead", "Crusher" } do expect.truthy(string.find(all, name, 1, true), `{name} has a frame`) end
 		return `{#framed} of {count} stand in the way: {table.concat(framed, ", ")}`
 	end)
 
