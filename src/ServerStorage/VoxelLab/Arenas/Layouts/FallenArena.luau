@@ -7,7 +7,7 @@ local ColosseumRing = require(script.Parent.Parent.ColosseumRing)
 local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
-local polar = Draw.polar
+local polar, at_ = Draw.polar, Draw.at
 
 local SLOPE = math.atan2(5, 16) -- of the ramps: 5 up on 16
 local WEST = CFrame.new(-27, 0, 7) * CFrame.Angles(0, math.pi / 2, 0) -- its ramp leads north
@@ -32,11 +32,43 @@ local obstacles: { Schema.Obstacle } = {
 	{ piece = "LyingColumn", at = CFrame.new(11.6, 0, -0.8) * CFrame.Angles(0, math.rad(185), 0) },
 	-- What has slid down from the south side, thinning out towards the middle.
 	{ piece = "Rubble", at = CFrame.new(-11, 0, 37) * CFrame.Angles(0, 0.5, 0) }, { piece = "Rubble", at = CFrame.new(5, 0, 33) * CFrame.Angles(0, 2.2, 0) },
-	{ piece = "Rubble", at = CFrame.new(-6, 0, 24) * CFrame.Angles(0, 1.2, 0) }, { piece = "Rubble", at = CFrame.new(23, 0, 37) * CFrame.Angles(0, -0.4, 0) },
-	{ piece = "Stump", at = CFrame.new(-17, 0, 27) * CFrame.Angles(0, 0.3, 0) },
-	{ piece = "Stump", at = CFrame.new(16, 0, -28) * CFrame.Angles(0, 1, 0) },
 	{ piece = "FallingPillar", at = CFrame.new(0, 0, -27) * CFrame.Angles(0, math.rad(45), 0), id = "North" },
 	{ piece = "Brazier", at = CFrame.new(10.5, 0, -45) }, { piece = "Brazier", at = CFrame.new(-45, 0, -10.5) }, { piece = "Brazier", at = CFrame.new(45, 0, 10.5) },
+}
+
+-- The column, the platforms and the buried gate are always there. How far the stones have come, and what still stands, is another matter
+-- every time.
+local plots: { Schema.Plot } = {
+	{ name = "Slide", at = CFrame.new(-6, 0, 24), of = {
+		{ name = "Rubble", of = { { piece = "Rubble", at = at_(0, 0, 69) } } },
+		{ name = "Column", of = { { piece = "LyingColumn", at = at_(4, 1, 20) } } },
+		{ name = "Stumps", of = { { piece = "Stump", at = at_(-1, -2, 10) }, { piece = "Stump", at = at_(7, 1, 50) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "West", at = CFrame.new(-17, 0, 27), of = {
+		{ name = "Stump", of = { { piece = "Stump", at = at_(0, 0, 17) } } },
+		{ name = "Pillar", of = { { piece = "Pillar", at = at_(-1, 0, 10) } } },
+		{ name = "Barricade", of = { { piece = "Barricade", at = at_(-1, 0, 215), breaks = true } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "South", at = CFrame.new(23, 0, 37), of = {
+		{ name = "Rubble", of = { { piece = "Rubble", at = at_(0, 0, -23) } } },
+		{ name = "Column", of = { { piece = "LyingColumn", at = at_(1, -1, 30) } } },
+		{ name = "Barricade", of = { { piece = "Barricade", at = at_(0, 0, 150), breaks = true } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "North", at = CFrame.new(16, 0, -28), of = {
+		{ name = "Stump", of = { { piece = "Stump", at = at_(0, 0, 57) } } },
+		{ name = "Pillar", of = { { piece = "Pillar", at = at_(2, -1, 0) } } },
+		{ name = "Wall", of = { { piece = "LowWall", at = at_(2, -1, 25) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "Corner", at = CFrame.new(-17, 0, -34), of = {
+		{ name = "Free", of = {} },
+		{ name = "Pillar", of = { { piece = "Pillar", at = at_(0, 0, 25) } } },
+		{ name = "Barricade", of = { { piece = "Barricade", at = at_(0, 0, 25), breaks = true } } },
+		{ name = "Rubble", of = { { piece = "Rubble", at = at_(0, 0, 40) }, { piece = "Rubble", at = at_(-6, 3, -20) } } },
+	} },
 }
 
 local STONE, SPIKES, COLUMN = Vector3.new(7, 7, 7), Vector3.new(8, 2.6, 8), Vector3.new(5.4, 16.2, 5.4)
@@ -56,7 +88,7 @@ local feet: { Schema.Trap } = {
 
 local layout: Schema.Layout = {
 	name = "FallenArena", title = "The Fallen Arena",
-	items = items, obstacles = obstacles, ground = ground,
+	items = items, obstacles = obstacles, plots = plots, ground = ground,
 	traps = {
 		{ name = "Plain", of = { stones[1], stones[2] }, least = 2, most = 2, danger = 0.2 },
 		{ name = "Stones", of = stones, least = 4, most = 6, danger = 0.6 },

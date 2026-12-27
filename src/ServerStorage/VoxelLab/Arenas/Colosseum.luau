@@ -35,20 +35,25 @@ end
 
 -- The Old Ring. Everything is given once, as seen from one gate, and stands four times, so no gate is better than another. The axes
 -- stay clear for the Colossus (17 high, 13.5 wide), and it gets round behind every pillar too: nobody is out of its reach for good.
--- The four pillars and the fires at the gates are the ring; what cover stands between them is another every time.
+-- The fires at the gates and at least two of the four pillars are the ring; what has become of the others, and what cover stands between
+-- them, is another matter every time.
 local QUARTER: { Schema.Obstacle } = {
-	-- Off the diagonal, so that the four of them turn like a wheel. High and wide enough to break a line of sight, to run
-	-- round and, for the Stalker, to sit on.
-	{ piece = "Pillar", at = CFrame.new(24, 0, 19) },
 	{ piece = "Brazier", at = CFrame.new(-10.5, 0, INSIDE - 5.2) },
 	{ piece = "Brazier", at = CFrame.new(10.5, 0, INSIDE - 5.2) },
 }
 local PLOTS: { Schema.Plot } = {
+	-- Off the diagonal, so that the four of them turn like a wheel. High and wide enough to break a line of sight, to run round and, for
+	-- the Stalker, to sit on. Only one lies at a time: a ring full of fallen stone is the Broken Colosseum.
+	{ name = "Pillar", at = CFrame.new(24, 0, 19), sides = 4, keeps = 2, of = {
+		{ name = "Whole", of = { { piece = "Pillar", at = CFrame.identity } } },
+		{ name = "Stump", of = { { piece = "Stump", at = Draw.at(0, 0, 15) }, { piece = "Rubble", at = Draw.at(-5.5, 2, 50) } } },
+		{ name = "Fallen", of = { { piece = "LyingColumn", at = Draw.at(0, 0, 52) } }, most = 1 },
+	} },
 	-- Beside the way out of the gate. The barricade has its stakes towards it: whoever stands behind it is safe from a spear, but not
 	-- from a hammer.
 	{ name = "Gate", at = CFrame.new(-15, 0, 36.5), sides = 4, of = {
 		{ name = "Barricade", of = { { piece = "Barricade", at = Draw.at(0, 0, 194), breaks = true } } },
-		{ name = "Column", of = { { piece = "LyingColumn", at = Draw.at(-1, -1, 70) } } },
+		{ name = "Rubble", of = { { piece = "Rubble", at = Draw.at(0, 0, 25) } }, mirror = true },
 		{ name = "Wall", of = { { piece = "LowWall", at = Draw.at(-1, 0, 20) } } },
 		{ name = "Free", of = {} },
 	} },

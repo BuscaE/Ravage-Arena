@@ -37,12 +37,15 @@ export type Entrance = {
 export type TrapSet = { name: string, of: { Trap }, least: number, most: number, danger: number }
 
 -- What may stand on a plot, as seen from it. mirror: as well with left and right changed over. of: may be empty, the plot is free then.
--- closes: whoever is on foot has to go another way until it is broken.
-export type Props = { name: string, of: { Obstacle }, mirror: boolean?, closes: boolean? }
+-- closes: whoever is on foot has to go another way until it is broken. most: on so many sides at once at most.
+-- often: how likely it is beside the others (1); a plot where one of them says so is drawn without looking at the times before.
+-- ground: what one can stand on there besides the layout's own, and items: what lies on it. An empty ground is a hole, and no bare place.
+export type Props = { name: string, of: { Obstacle }, mirror: boolean?, closes: boolean?, most: number?, often: number?, ground: { Slab }?, items: { Item }? }
 
 -- A place in a layout where not the same stands every time. of: two to four sets, each drawn in its turn; the first one belongs to the
--- layout as it was drawn by hand. sides: so many times round the middle, each side with a set of its own, and for two duellists all with the same.
-export type Plot = { name: string, at: CFrame, sides: number?, of: { Props } }
+-- layout as it was drawn by hand. sides: so many times round the middle, each side with a set of its own, and for two duellists the same on
+-- those that lie opposite each other. keeps: on so many sides at least stands the first set.
+export type Plot = { name: string, at: CFrame, sides: number?, of: { Props }, keeps: number? }
 
 -- Made by hand and tried out. obstacles: its bones, by which one knows it again, and which are always there; plots: what stands between them.
 export type Layout = {
@@ -61,7 +64,10 @@ export type Definition = {
 	items: { Item }, ground: { Slab }?, entrances: { Entrance }, layouts: { Layout },
 	within: { Vector3 }, -- corners of the ground the middle of a body may be on, convex, in order
 	edge: Edge?,
+	event: Event?, -- what it does of its own now and then
 }
+-- id: in Modes/Events. from: where it comes from, seen from the middle of the arena.
+export type Event = { id: string, from: Vector3 }
 -- What holds players at the edge of `within`; opponents never cross it of their own will. Wall: walls that stand at most 3.5 studs
 -- outside of it. Drop: nothing, whoever goes too far falls. Fence, and nil: one that is not seen, a man's width outside.
 export type Edge = "Wall" | "Fence" | "Drop"
@@ -73,7 +79,7 @@ export type Configuration = {
 	props: { string }, -- what stands on the plots: the plot with the number of its side, =, the set, and a * if it is mirrored
 	entrances: { Entrance }, -- those that open
 	closed: { Entrance }, -- those that are there and stay shut
-	starts: { CFrame }, duel: { CFrame }?, within: { Vector3 }, edge: Edge,
+	starts: { CFrame }, duel: { CFrame }?, within: { Vector3 }, edge: Edge, event: Event?,
 }
 
 -- What is asked of the choice. danger: at most so much. entrances: so many or more, if the layout has them. largest: radius (Kit.radius)

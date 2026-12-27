@@ -2,7 +2,10 @@
 -- The Slagworks: cold furnaces, burned engines and drums that are still full. The vents between them breathe fire; the shelf in the east is
 -- 4 high and out of their reach, but two ramps lead up to it and nothing covers whoever stands there.
 
+local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
+
+local on = Draw.at
 
 local HIGH, RUN = 4, 14
 -- On the rock in the south-east, 3 studs behind the edge of the ground a body may be on (Wasteland: CORNERS 2 and 3).
@@ -18,15 +21,44 @@ local ground: { Schema.Slab } = {
 
 local obstacles: { Schema.Obstacle } = {
 	{ piece = "Furnace", at = CFrame.new(-6, 0, 6) * CFrame.Angles(0, 0.4, 0) },
-	{ piece = "Furnace", at = CFrame.new(-31, 0, -20) * CFrame.Angles(0, 2.2, 0) },
-	{ piece = "Furnace", at = CFrame.new(10, 0, -24) * CFrame.Angles(0, -2.6, 0) },
-	{ piece = "Wreck", at = CFrame.new(-27, 0, 18) * CFrame.Angles(0, 0.7, 0) },
-	{ piece = "Wreck", at = CFrame.new(14, 0, 28) * CFrame.Angles(0, -0.35, 0) },
-	{ piece = "Boulder", at = CFrame.new(-10, 0, -37) },
-	{ piece = "BrokenWall", at = CFrame.new(-28, 0, -1) * CFrame.Angles(0, 1.2, 0) },
 	{ piece = "Drum", at = CFrame.new(9.5, 0, 12.3), id = "DrumMiddle" },
 	{ piece = "Drum", at = CFrame.new(-15.5, 0, -26.5), id = "DrumNorth" },
 	{ piece = "Drum", at = CFrame.new(-13, 0, 27.4), id = "DrumSouth" },
+}
+-- The furnace in the middle, the shelf and the drums are always there; the rest of the works stands or lies differently every time.
+local plots: { Schema.Plot } = {
+	{ name = "North", at = CFrame.new(10, 0, -24), of = {
+		{ name = "Furnace", of = { { piece = "Furnace", at = on(0, 0, -149) } } },
+		{ name = "Wreck", of = { { piece = "Wreck", at = on(0, 0, 30) } } },
+		{ name = "Wall", of = { { piece = "BrokenWall", at = on(0, -1, -20) } } },
+	} },
+	{ name = "West", at = CFrame.new(-31, 0, -20), of = {
+		{ name = "Furnace", of = { { piece = "Furnace", at = on(0, 0, 126) } } },
+		{ name = "Ruin", of = { { piece = "Ruin", at = on(0, 0, 60) } } },
+		{ name = "Boulders", of = { { piece = "Boulder", at = on(-3, -3, 20) }, { piece = "Boulder", at = on(4, 4, 80) } } },
+	} },
+	{ name = "Engine", at = CFrame.new(-27, 0, 18), of = {
+		{ name = "Wreck", of = { { piece = "Wreck", at = on(0, 0, 40) } } },
+		{ name = "Wall", of = { { piece = "BrokenWall", at = on(0, 0, 25) } } },
+		{ name = "Boulder", of = { { piece = "Boulder", at = on(0, 0, 70) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "South", at = CFrame.new(14, 0, 28), of = {
+		{ name = "Wreck", of = { { piece = "Wreck", at = on(0, 0, -20) } } },
+		{ name = "Wall", of = { { piece = "BrokenWall", at = on(0, 0, 15) } } },
+		{ name = "Boulder", of = { { piece = "Boulder", at = on(0, 0, 30) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "Back", at = CFrame.new(-28, 0, -1), of = {
+		{ name = "Wall", of = { { piece = "BrokenWall", at = on(0, 0, 69) } } },
+		{ name = "Boulder", of = { { piece = "Boulder", at = on(-1, 0, 10) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "Rock", at = CFrame.new(-10, 0, -37), of = {
+		{ name = "Boulder", of = { { piece = "Boulder", at = CFrame.identity } } },
+		{ name = "Wall", of = { { piece = "BrokenWall", at = on(0, 0, 10) } } },
+		{ name = "Free", of = {} },
+	} },
 }
 local FIRE, BLAST = Vector3.new(6, 7, 6), Vector3.new(14, 7, 14)
 local fires: { Schema.Trap } = {}
@@ -46,7 +78,7 @@ for _, drum in drums do table.insert(all, drum) end
 local layout: Schema.Layout = {
 	name = "TheSlagworks", title = "The Slagworks",
 	items = { { piece = "SlagFall", at = SLAG } } :: { Schema.Item },
-	ground = ground, obstacles = obstacles,
+	ground = ground, obstacles = obstacles, plots = plots,
 	traps = {
 		{ name = "Plain", of = { fires[1], fires[3] }, least = 2, most = 2, danger = 0.2 },
 		{ name = "Breathing Fire", of = fires, least = 4, most = 6, danger = 0.55 },

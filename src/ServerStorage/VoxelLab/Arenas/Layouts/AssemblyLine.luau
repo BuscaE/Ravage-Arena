@@ -6,14 +6,44 @@ local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
 local ACROSS = CFrame.Angles(0, math.pi / 2, 0)
+local at = Draw.at
 -- One half; the other is the same turned about.
 local obstacles: { Schema.Obstacle } = Draw.turned({
 	{ piece = "Conveyor", at = CFrame.new(-21.5, 0, -11) },
 	{ piece = "Conveyor", at = CFrame.new(16.2, 0, -11) },
-	{ piece = "BarrierBlock", at = CFrame.new(-37, 0, 3) * ACROSS },
-	{ piece = "BarrierBlock", at = CFrame.new(-9, 0, 28) },
 	{ piece = "ConcretePillar", at = CFrame.new(-34, 0, 22) },
 } :: { Schema.Obstacle }, 2)
+-- The belts, the presses' gaps and the pillars are always there. What has been left standing in the lanes is another matter every time.
+local plots: { Schema.Plot } = {
+	-- where the middle lane begins
+	{ name = "Mouth", at = CFrame.new(-37, 0, 3), sides = 2, of = {
+		{ name = "Block", of = { { piece = "BarrierBlock", at = at(0, 0, 90) } } },
+		{ name = "Container", of = { { piece = "ContainerWorn", at = at(-2, 2, 0) } } },
+		{ name = "Generator", of = { { piece = "Generator", at = at(0, -2, 70) } }, mirror = true },
+		{ name = "Free", of = {} },
+	} },
+	-- in the middle lane, between a gap and a press
+	{ name = "Lane", at = CFrame.new(8, 0, 2.5), sides = 2, of = {
+		{ name = "Free", of = {} },
+		{ name = "Generator", of = { { piece = "Generator", at = at(1, 0.5, 0) } } },
+		{ name = "Block", of = { { piece = "BarrierBlock", at = at(1, -1, 35) } } },
+		{ name = "Blocked", of = {
+			{ piece = "Barricade", at = at(4, -6, 90), breaks = true }, { piece = "Barricade", at = at(6, 1.2, 90), breaks = true },
+		}, closes = true },
+	} },
+	-- in the outer lane, along the wall
+	{ name = "Wall", at = CFrame.new(-9, 0, 28), sides = 2, of = {
+		{ name = "Block", of = { { piece = "BarrierBlock", at = CFrame.identity } } },
+		{ name = "Container", of = { { piece = "Container", at = at(-3, 1, 0) } } },
+		{ name = "Pipes", of = { { piece = "PipeRun", at = at(0, 0, 0) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "Corner", at = CFrame.new(36, 0, 21), sides = 2, of = {
+		{ name = "Free", of = {} },
+		{ name = "Container", of = { { piece = "Container", at = at(2, 0, 80) } } },
+		{ name = "Generator", of = { { piece = "Generator", at = at(0, 0, 20) } }, mirror = true },
+	} },
+}
 
 local PRESS, RAM, STEAM = Vector3.new(9, 18.5, 9), Vector3.new(8, 6, 9), Vector3.new(6, 6, 14)
 local presses: { Schema.Trap } = Draw.turned({
@@ -37,7 +67,7 @@ local layout: Schema.Layout = {
 	items = Draw.turned({
 		{ piece = "Hoist", at = CFrame.new(-26, 0, -11) }, { piece = "Hoist", at = CFrame.new(13, 0, -11) * ACROSS },
 	} :: { Schema.Item }, 2),
-	obstacles = obstacles,
+	obstacles = obstacles, plots = plots,
 	traps = {
 		{ name = "Plain", of = { presses[1], presses[3] }, least = 2, most = 2, danger = 0.25 },
 		{ name = "The Presses", of = presses, least = 3, most = 4, danger = 0.55 },

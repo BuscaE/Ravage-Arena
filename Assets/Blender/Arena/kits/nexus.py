@@ -12,6 +12,7 @@ TOP, SEAM = (142, 144, 144), (112, 114, 116)  # what lies on the decks; the deck
 GLASS, LAMP, CORE = (132, 150, 146), (238, 240, 232), (206, 234, 212)
 HOLO = (128, 176, 146)  # light in the air over the consoles, dim
 GLIMMER = (0, 120, 70)  # a coil under load: full colour and little of it, because pale Neon is white in the game
+LID = (124, 126, 128)  # a hatch: a little darker than the decks, for on them dark is a trap or a hole
 RIM = 0.8  # studs of pale deck that stay free along every drop
 FLAT = dict(shadow=False)
 APOTHEM = 54
@@ -196,6 +197,17 @@ def grid_deck():
     p.finish()
 
 
+def grid_lid():
+    p = Piece("GridLid", "A hatch over one of the four holes in the Grid, a cross 15 by 15 with arms 6 wide, of steel like the decks. Its frame lies on the pale rim: nobody falls here.")
+    for k, (wide, long) in enumerate(((6, 15), (15, 6))):  # the second a hair lower, so that the two do not flicker
+        p.box(f"Frame{k + 1}", (wide + 2 * RIM, 0.2, long + 2 * RIM), (0, -0.17 - 0.01 * k, 0), SEAM, **FLAT)
+        p.box(f"Leaf{k + 1}", (wide - 0.6, 0.2, long - 0.6), (0, -0.13 - 0.01 * k, 0), LID, **FLAT)
+    for k in range(4):
+        p.box(f"Rib{k + 1}", (5.4, 0.2, 1.8), tuple(turn("Y", 90 * k) @ v(0, 0.02, -5)), TOP, rotation=turn("Y", 90 * k), **FLAT)
+    p.box("Lock", (2.6, 0.2, 2.6), (0, 0.02, 0), TOP, rotation=turn("Y", 45), **FLAT)
+    p.finish()
+
+
 def core():
     p = Piece("Core", "What the facility is there for: a column 13 across from the depth to the roof, open at the height of the eyes.")
     p.post("Below", (13, 50), (0, -50, 0), PANEL, "Metal")
@@ -298,5 +310,5 @@ def sweep():
     p.finish()
 
 
-PIECES = (shaft_landing, shaft_side, shaft_glass, shaft_ends, blast_door, shaft_door, core_deck, twin_deck, grid_deck, core, generator, pylon, glass_screen, console,
+PIECES = (shaft_landing, shaft_side, shaft_glass, shaft_ends, blast_door, shaft_door, core_deck, twin_deck, grid_deck, grid_lid, core, generator, pylon, glass_screen, console,
           electric_floor, barrier, sweep)
