@@ -400,10 +400,11 @@ local function takenBack(a: any): boolean
 end
 
 -- What the server says your body does since `start`, and from when it is shown. It cannot know of a blow that it never let begin:
--- if one is on screen, the body comes out of that, and from the beginning, or it would jump. It is over at the same time.
+-- if one is on screen, the body comes out of that, and from the beginning, or it would jump. It is over at the same time. Not a
+-- fall: its time is the way the body flies, and that is the server's.
 local function outOf(f: Fighter, a: any, start: number, now: number): (any, number)
 	local shown = f.state.action
-	if not a or a.from or not shown or not (f.predicted or takenBack(shown)) then
+	if not a or a.kind ~= "Stagger" or a.from or Locomotion.airborne(a) or not shown or not (f.predicted or takenBack(shown)) then
 		return a, start
 	end
 	a = table.clone(a)

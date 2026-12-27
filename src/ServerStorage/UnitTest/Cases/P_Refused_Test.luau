@@ -106,6 +106,33 @@ return function(t)
 		P.S.destroy()
 	end)
 
+	t.test("refused: what the server does to the body meanwhile starts from the pose shown, but a throw and a death keep their time", function()
+		for _, case in {
+			{ kind = "Stagger", duration = 0.4 }, { kind = "Stagger", move = "Knockdown", duration = 1.3 },
+			{ kind = "Stagger", move = "Thrown", duration = 0.9 }, { kind = "Stagger", move = "Dropped", duration = 0.3 }, { kind = "Death", duration = 2 },
+		} :: { any } do
+			local P = player(0.06)
+			expect.truthy(P.strike("Kick")); P.run(0.1)
+			P.world:receive({ type = "refused", seq = P.seq, reason = "staggered" })
+			local what, since = case.move or case.kind, P.S.clock - 0.2
+			local served = table.clone(case)
+			served.id, served.weapon, served.limb, served.pitch, served.startup, served.yaw = 77, "Longsword", "RightArm", 0, 0, 0
+			local f = P.own()
+			f.actions = { { type = "action", id = P.fighter.id, time = since, startTime = since, action = served } }
+			P.S.clock += FRAME; P.world:render(P.S.clock)
+			local a = f.state.action
+			expect.equal(a.id, 77, what)
+			local grounded = case.kind == "Stagger" and case.move ~= "Thrown" and case.move ~= "Dropped"
+			expect.equal(a.from ~= nil, grounded, `{what}: out of the kick`)
+			expect.truthy(a == served or grounded, `{what}: as the server has it`)
+			if grounded then
+				expect.near(f.state.actionT, 0, 1e-6, what)
+				expect.truthy(f.startTime + a.duration <= since + 0.2 + case.duration, `{what}: not longer than the server's`)
+			end
+			P.S.destroy()
+		end
+	end)
+
 	t.test("refused: a blow nobody answers is drawn back too", function()
 		local P = player(0.06)
 		expect.truthy(P.world:predict("Kick", 0, P.S.clock, 90)) -- never sent
