@@ -53,7 +53,7 @@ return function(t)
 				letters.y0, letters.y1, letters.of = letters.y0 + air, letters.y1 - air, g
 				table.insert(texts, letters)
 			end
-			if g:IsA("TextButton") and g.Name ~= "Pick" then
+			if g:IsA("TextButton") and g.Name ~= "Pick" and g.Name ~= "Grip" then -- these two are nothing to see: a word may stand on them
 				if not within(item, whole, 1) then wrong(`{g.Name} is not on the screen`) end
 				if fingers and math.min(item.x1 - item.x0, item.y1 - item.y0) < FINGER then wrong(`{g.Name} is {math.min(item.x1 - item.x0, item.y1 - item.y0)} small for a finger`) end
 				table.insert(buttons, item)

@@ -40,7 +40,7 @@ function Pages.each(here, screens, touched, each, pad)
 	menu("choose-together", S.hall(3), function(m) m.pick.open, m.pick.difficulty = true, "Hard" end)
 	menu("choose-ffa", S.hall(3), function(m) m.pick.mode = "FreeForAll" end)
 	menu("choose-duel", S.hall(1), function(m) m.pick.mode, m.pick.hazards = "Duel", true end)
-	menu("choose-refused", S.hall(1), function(m) m:refused("running") end)
+	menu("choose-refused", S.hall(1), function(m) m:refused("running"); m.gift = 150 end)
 	menu("gather", S.gather("FreeForAll", 8))
 	menu("gather-endless", S.gather("Endless", 3, { me = { role = "In", vote = "Nexus" } }))
 	menu("gather-alone", S.gather("Duel", 1))
@@ -97,7 +97,7 @@ function Pages.each(here, screens, touched, each, pad)
 		on(`shop-{name}`, function(key)
 			local item = Catalogue.item
 			if everything then Catalogue.item = function(id) return if type(id) == "string" then Catalogue.ITEMS[id] else nil end end
-			local s = Shop.new(Instance.new("Folder"), { ask = function() end, pay = function() end, closed = function() end, key = function() return key("Menu") end })
+			local s = Shop.new(Instance.new("Folder"), { ask = function() end, pay = function() end, closed = function() end, turn = function() end, strike = function() end, key = function() return key("Menu") end })
 			s:set(true)
 			local account = { state = "open", coins = { Arena = 12850, Premium = 1300 }, owned = { ArenaVeteran = true, ForgedSteel = true, Spear = true }, body = "ArenaVeteran", looks = { Longsword = "ForgedSteel" },
 				loadout = { "Longsword", "Katana", "Hammer" }, emotes = { "Salute" }, tasks = {
@@ -133,16 +133,17 @@ function Pages.each(here, screens, touched, each, pad)
 		s:receive({ answer = { kind = ask.kind, item = ask.item, why = "price" } })
 	end, nil, true)
 
-	local function result(name, state)
+	local function result(name, state, earned, reason)
 		on(`results-{name}`, function()
 			local r = Results.new(Instance.new("Folder"), { ask = function() end })
-			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), 1 / 60) end
+			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), earned or "", reason or "", 1 / 60) end
 			return r
 		end)
 	end
-	result("alone", S.results("Endless", 1))
-	result("run", S.results("Endless", 4))
-	result("free", S.results("FreeForAll", 8))
+	result("alone", S.results("Endless", 1), "+1,284 Arena Coins", "Wave cleared 940, Great opponent 144, Further than ever 100, Task of the day 100")
+	result("run", S.results("Endless", 4), "+184 Arena Coins", "Wave cleared 184")
+	result("free", S.results("FreeForAll", 8), "", "That is all a day pays for matches against players.")
+	result("nothing", S.results("Endless", 1), "", "Nothing done, nothing earned.")
 	result("free-outside", S.results("FreeForAll", 5, { me = { role = "Hall" }, winner = 2 }))
 	result("duel", S.results("Duel", 2, { winner = 2 }))
 

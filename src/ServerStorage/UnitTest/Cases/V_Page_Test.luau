@@ -157,12 +157,26 @@ return function(t)
 		S:open("Coins"); shown = S:shown(false); expect.equal(shown.skin, "ArenaVeteran"); expect.equal(shown.epic, false)
 	end)
 
+	t.test("page: what a match has brought is added up, for the fight and for the results", function()
+		local Earned = require(VoxelNet.Earned)
+		local E = Earned.new()
+		local function says() local a, b = E:lines(); return `{a}|{b}` end
+		expect.equal(says(), "|"); expect.equal(E:take({ kind = "Gift", coins = 150, lines = { { what = "first", coins = 150 } } }), nil); expect.equal(says(), "|", "a gift is not for the match")
+		expect.equal(E:take({ kind = "Wave", coins = 9, lines = { { what = "wave", coins = 9 } } }), "+9  Wave cleared")
+		expect.equal(E:take({ kind = "Wave", coins = 40, lines = { { what = "wave", coins = 10 }, { what = "great", coins = 30 } } }), "+40  Wave cleared 10, Great opponent 30")
+		expect.equal(says(), "+49 Arena Coins|Wave cleared 19, Great opponent 30")
+		expect.equal(E:take({ kind = "Match", coins = 100, lines = { { what = "mark", coins = 100 } } }), nil, "that is on the results"); expect.equal(says(), "+149 Arena Coins|Wave cleared 19, Great opponent 30, Further than ever 100")
+		E:begin(); expect.equal(says(), "|"); E:take({ kind = "Match", coins = 0, lines = {}, why = "left" }); expect.equal(says(), `|{CounterModel.NOTHING.left}`)
+		E:begin(); E:take({ kind = "Match", coins = 1200, lines = { { what = "match", coins = 1200 } }, why = "again" }); expect.equal(says(), `+1,200 Arena Coins|{CounterModel.NOTHING.again}`)
+	end)
+
 	t.test("page: with the catalogue as it is only what is ready is shown", function()
 		local S = page()
 		local view = S:view(true, 0)
 		for _, c in view.cards do expect.truthy(c.id == "" or Catalogue.ITEMS[c.id].ready, c.id) end
 		S:open("Emote"); view = S:view(true, 0)
 		if #view.cards == 0 then expect.truthy(view.empty ~= "", "and says so when that is nothing"); expect.equal(view.title, "") end
+		S:open("Body"); view = S:view(true, 0); expect.equal(view.empty ~= "", #view.cards == 1)
 		S:open("Weapon"); expect.truthy(#S:view(true, 0).cards >= 3)
 	end)
 end

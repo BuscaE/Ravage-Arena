@@ -37,17 +37,17 @@ export type Options = {
 	price: ((pack: Catalogue.Pack) -> number?)?, -- asks Roblox, which takes a while
 	play: ((sound: string) -> ())?, -- Pick or Press
 	key: (() -> string?)?, -- what leads back on this device
-	turn: ((radians: number) -> ())?, strike: (() -> ())?,
+	turn: (radians: number) -> (), strike: () -> (),
 	closed: () -> (), -- the player has gone back
 }
 type CardView = { button: Look.Button, icon: Frame, title: TextLabel, note: TextLabel, mark: Frame, ring: UIStroke, band: Frame, of: string, faint: boolean }
 type PurseView = { title: TextLabel, amount: TextLabel }
 type TaskView = { frame: Frame, title: TextLabel, note: TextLabel, bar: Frame, fill: Frame }
 type Fields = {
-	options: Options, model: ShopModel.ShopModel, view: ShopModel.View?, open: boolean, held: boolean, dimmed: number, tab: string, pricedAt: number,
+	options: Options, model: ShopModel.ShopModel, view: ShopModel.View?, open: boolean, held: boolean, dimmed: number, tab: string, pricedAt: number, handled: boolean, -- handled: somebody has turned it
 	press: number, tall: number, top: number, scaled: number,
 	gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, tabs: { Look.Button }, purses: { PurseView }, leave: Look.Button,
-	choices: { Look.Button }, cards: { CardView }, icons: { [string]: Frame }, banner: TextLabel, empty: TextLabel,
+	choices: { Look.Button }, cards: { CardView }, icons: { [string]: Frame }, banner: TextLabel, instead: TextLabel, empty: TextLabel,
 	grip: TextButton, strike: Look.Button, near: Look.Button, notice: TextLabel,
 	panel: Frame, title: TextLabel, tier: TextLabel, about: TextLabel, source: TextLabel, said: TextLabel, actions: { Look.Button }, places: { Look.Button },
 	today: TextLabel, tasks: { TaskView },
@@ -137,7 +137,7 @@ local function place(self: CombatShop)
 		local each = (SIDE - 2 * 4) / 3
 		choice.frame.Position, choice.frame.Size = UDim2.fromOffset((i - 1) % 3 * (each + 4), top + (i - 1) // 3 * (press + 4)), UDim2.fromOffset(each, press)
 	end
-	self.banner.Position, self.empty.Position = UDim2.fromOffset(0, top), UDim2.fromOffset(0, top)
+	self.banner.Position, self.instead.Position = UDim2.fromOffset(0, top), UDim2.fromOffset(0, top + 32)
 	self.grip.Position, self.grip.Size = UDim2.fromOffset(STAGE, top), UDim2.fromOffset(PANEL - STAGE - GAP, tall - press - GAP)
 	self.strike.frame.Position, self.strike.frame.Size = UDim2.fromOffset(STAGE + 4, high - press), UDim2.fromOffset(104, press)
 	self.near.frame.Position, self.near.frame.Size = UDim2.fromOffset(STAGE + 116, high - press), UDim2.fromOffset(104, press)
@@ -216,9 +216,8 @@ function CombatShop.new(parent: Instance, options: Options): CombatShop
 	end)
 	UserInputService.InputChanged:Connect(function(input: InputObject)
 		if drag and (input == drag or (drag.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
-			if options.turn then
-				options.turn((input.Position.X - last) * TURN)
-			end
+			options.turn((input.Position.X - last) * TURN)
+			shop.handled = true
 			last = input.Position.X
 		end
 	end)
@@ -269,17 +268,15 @@ function CombatShop.new(parent: Instance, options: Options): CombatShop
 	end
 
 	shop = setmetatable({
-		options = options, model = model, view = nil, open = false, held = false, dimmed = 0, tab = "", pricedAt = -math.huge, press = MenuModel.PRESS, tall = 320, top = TOP, scaled = 1,
+		options = options, model = model, view = nil, open = false, held = false, dimmed = 0, tab = "", pricedAt = -math.huge, handled = false, press = MenuModel.PRESS, tall = 320, top = TOP, scaled = 1,
 		gui = gui, dark = dark, canvas = canvas, scale = Look.scaler(canvas), tabs = tabs, purses = purses,
 		leave = button(canvas, "Back", 18, function()
 			shop:back()
 		end),
 		choices = choices, cards = cards, icons = {}, banner = Look.text(canvas, "Banner", UDim2.new(), UDim2.fromOffset(SIDE, 34), 26, LEFT),
-		empty = Look.text(canvas, "Empty", UDim2.new(), UDim2.fromOffset(SIDE, 40), 19, LEFT),
+		instead = Look.text(canvas, "Instead", UDim2.new(), UDim2.fromOffset(SIDE, 22), 17, LEFT), empty = Look.text(canvas, "Empty", UDim2.new(), UDim2.fromOffset(SIDE, 30), 19, LEFT),
 		grip = grip, strike = button(canvas, "Strike", 19, function()
-			if options.strike then
-				options.strike()
-			end
+			options.strike()
 		end),
 		near = button(canvas, "Near", 19, function()
 			shop.held = not shop.held
@@ -430,6 +427,9 @@ local function showCard(card: CardView, says: ShopModel.Card)
 	local color = if state == "Worn" then EMBER elseif faint then IRON:Lerp(BONE, 0.3) else BONE
 	card.note.TextColor3 = if state == "Worn" then EMBER:Lerp(BONE, 0.25) else BONE
 	card.mark.Visible = state ~= "Closed"
+	if state == "Closed" then
+		card.note.Position = card.title.Position + UDim2.fromOffset(0, 21)
+	end
 	card.mark.BackgroundColor3, card.mark.BackgroundTransparency, card.ring.Color = color, if state == "Worn" or state == "Yours" then 0 else 1, color
 	card.band.Visible = says.epic
 end
@@ -447,14 +447,15 @@ local function showCards(self: CombatShop, view: ShopModel.View)
 	if chooses then
 		top += math.ceil(#view.weapons / 3) * (self.press + 4) + 6
 	end
-	self.banner.Visible, self.banner.Text = view.banner ~= "", string.upper(view.banner)
-	top += if view.banner ~= "" then 42 else 0
+	self.banner.Text, self.instead.Text = string.upper(view.banner), view.instead
+	top += if view.banner ~= "" then 60 else 0
 	self.empty.Text = view.empty
 	local body, plain = tab == "Body", tab == "Emote" or tab == "Coins"
 	local rows = math.max(1, math.ceil(#view.cards / 2))
 	local room = self.top + self.tall - top
 	local high = math.min((room - (rows - 1) * GAP) / rows, if body then 58 elseif plain then 56 else 84)
 	high = if body then math.min(high, (self.tall - 5 * GAP) / 6) else high -- as many as there will be: they do not move for a new one
+	self.empty.Position = UDim2.fromOffset(0, if #view.cards == 0 then top else top + rows * (high + GAP))
 	local wide = (SIDE - GAP) / 2
 	local busy = false
 	for i, card in self.cards do
@@ -564,7 +565,9 @@ function CombatShop.frame(self: CombatShop, resting: boolean, dt: number): ShopM
 	Look.show(self.leave, "Back" .. (if key and key ~= "" then `  {key}` else ""), true, false, false)
 	showCards(self, view)
 	showPanel(self, view)
-	self.notice.Text = view.notice
+	local pad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+	self.notice.Text = if view.notice ~= "" then view.notice elseif self.handled then "" elseif pad then "The right stick turns it" else "Drag to turn it"
+	self.notice.TextTransparency = if view.notice ~= "" then 0 else 0.35
 	local look = self.model.tab == "Look"
 	self.near.frame.Visible, self.strike.frame.Visible = look, not look or self.held
 	Look.show(self.near, if self.held then "CLOSE UP" else "IN HAND", true, false, false)

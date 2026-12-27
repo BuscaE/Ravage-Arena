@@ -22,8 +22,8 @@ export type View = {
 	tabs: { Tab }, weapons: { Tab }, -- weapons: whose looks are shown
 	purses: { Purse }?, -- nil: what the player has is not known
 	notice: string, -- for as long as the account is in a state that is not all well
-	cards: { Card }, empty: string,
-	banner: string, -- over the cards: that none of this can be had yet
+	cards: { Card }, empty: string, -- empty: under the cards, where there are none or hardly any
+	banner: string, instead: string, -- over the cards: that none of this can be had yet, and what there is instead
 	title: string, tier: string, epic: boolean, about: string, source: string, -- of the one that is chosen; source: how one gets it
 	actions: { Action },
 	sure: { title: string, below: string }?, -- a purchase that wants to be confirmed; the actions are its answers then
@@ -263,7 +263,8 @@ local function cardsOf(self: ShopModel): { Card }
 	return cards
 end
 
-local EMPTY: { [string]: string } = { Emote = "No gestures yet. They are being practised.", Weapon = "", Body = "", Look = "", Coins = "" }
+-- For tabs on which there is nothing to buy yet.
+local EMPTY: { [string]: string } = { Emote = "No gestures yet. They are being practised.", Body = "Others are still being dressed.", Look = "Others are still being forged." }
 local EARNED = "Earned by playing: waves, matches, the tasks of the day."
 
 local function sourceOf(item: Item): string
@@ -363,12 +364,15 @@ function ShopModel.view(self: ShopModel, resting: boolean, now: number): View
 	local card = chosenOf(self, cards)
 	local notice = if account then CounterModel.NOTICES[account.state] or "" else CounterModel.NOTICES.loading
 	local view: View = {
-		tabs = tabs, weapons = weapons, purses = purses, notice = notice, cards = cards, empty = if #cards == 0 then EMPTY[self.tab] else "", banner = "",
+		tabs = tabs, weapons = weapons, purses = purses, notice = notice, cards = cards, empty = "", banner = "", instead = "",
 		title = "", tier = "", epic = false, about = "", source = "", actions = {}, sure = nil, said = "", grave = false,
 		waits = self.asking ~= nil, tasks = if self.tab == "Coins" then tasksOf(account) else {},
 	}
 	if now - self.saidAt < SAYS then
 		view.said, view.grave = self.said, self.grave
+	end
+	if #cards == 0 or (#cards == 1 and card and card.id == PLAIN) then
+		view.empty = EMPTY[self.tab] or ""
 	end
 	if not card then
 		return view
@@ -382,10 +386,15 @@ function ShopModel.view(self: ShopModel, resting: boolean, now: number): View
 		for _, one in cards do
 			sold = sold or one.state ~= "Closed"
 		end
-		view.banner = if sold then "" else "Coins cannot be bought yet"
+		if not sold then
+			view.banner, view.instead = "Coins cannot be bought yet", "Arena Coins are earned: waves, matches, the tasks of the day."
+		end
 	elseif item then
 		view.tier, view.about = item.tier, item.about
-		view.source = if account and CounterModel.owns(account, item) then "" else sourceOf(item)
+		if not account or not CounterModel.owns(account, item) then
+			-- Counter.step: against other players everybody has all weapons, so that no coins can win there
+			view.source = if item.kind == "Weapon" then "Lent to everybody in fights against players. For Endless runs it has to be yours." else sourceOf(item)
+		end
 	else
 		view.about = if self.tab == "Body" then "Nobody's champion yet." else "Nothing on it that does not have to be there."
 	end

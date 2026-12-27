@@ -209,6 +209,26 @@ return function(t)
 		end)
 	end)
 
+	t.test("shop page: coins are said where they are earned: the gift in the menu, a wave in the fight, all of it on the results", function()
+		return with({ User_1 = { version = 1, coins = { Arena = 0 } } }, nil, function(P)
+			local CounterModel = require(ReplicatedStorage.VoxelNet.CounterModel)
+			expect.truthy(P.find("CombatMenu", "Shop  +150"), "somebody new is given something"); P.press("CombatMenu", "Shop"); P.press("CombatShop", "Back"); expect.equal(P.find("CombatMenu", "Shop  +"), nil)
+			P.press("CombatMenu", "Enter the arena")
+			local function fights() local s = P.state(); return s.stage == "Match" and s.course and s.course.phase == "Fight" and P.own() ~= nil and P.own().view ~= nil end
+			expect.truthy(P.run(40, fights), "the fight begins")
+			P.client.receive(CounterModel.REMOTE, { reward = { kind = "Wave", coins = 9, lines = { { what = "wave", coins = 9 } } } }); P.run(0.3)
+			local news = P.gui("CombatHud").News.Kill1; expect.equal(news.Visible, true); expect.equal(news:FindFirstChildWhichIsA("TextLabel", true).Text, "+9  Wave cleared")
+			-- whoever is alone and falls has lost the run
+			local Harm = require(game:GetService("ServerStorage").VoxelLab.Harm)
+			local own = P.fighter()
+			P.arena:harm(own, { what = "Test", profile = { id = "Bite", kind = "Cut", damage = 900, minSpeed = 0, mass = 1, impulse = 0, stagger = 0, shove = 0 }, inside = Harm.box(CFrame.new(own.character.now.frame.Position + Vector3.yAxis * 4.4), Vector3.new(4, 0.8, 4)) })
+			expect.truthy(P.run(30, function() return P.state().stage == "Results" end), P.state().stage); P.run(1.5)
+			local results = P.gui("CombatResults").Canvas
+			expect.truthy(P.gui("CombatResults").Enabled); expect.equal(results.Coins.Text, "+9 Arena Coins"); expect.equal(results.For.Text, "Wave cleared")
+			return P.says and results.For.Text
+		end)
+	end)
+
 	t.test("shop page: who may go there, and when what one carries can be changed", function()
 		local function both(state) return `{MenuModel.idle(state, 1)} {MenuModel.resting(state, 1)}` end
 		expect.equal(both(Sessions.hall(2)), "true true"); expect.equal(both(Sessions.gather("Duel", 2)), "true true")

@@ -42,6 +42,7 @@ export type Options = {
 	shop: (() -> ())?, -- opens the shop page
 }
 type Fields = {
+	gift: number, -- coins that somebody new has been given: the way into the shop says so until it is taken
 	press: number, high: number, tall: number, -- see MenuModel.measure; tall: of the part below the title
 	options: Options, gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, title: TextLabel, below: TextLabel, shut: Look.Button, shop: Look.Button,
 	choose: Frame, cards: { CardView }, gather: Frame, rows: { RowView }, rowsTitle: TextLabel, places: { PlaceView }, placesTitle: TextLabel, seats: { SeatView }, clock: TextLabel,
@@ -283,7 +284,7 @@ function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 		choose = choose, cards = cards, gather = gather, rows = rows, rowsTitle = rowsTitle, places = places, placesTitle = placesTitle, seats = seats, clock = clock,
 		side = side, sideTitle = sideTitle, sideBelow = sideBelow, actions = actions, why = why,
 		view = nil, pick = MenuModel.pick(), open = false, shown = 0, page = "", told = "", toldFor = 0,
-		press = PRESS, high = MenuModel.CANVAS.Y, tall = MenuModel.CANVAS.Y - TOP,
+		gift = 0, press = PRESS, high = MenuModel.CANVAS.Y, tall = MenuModel.CANVAS.Y - TOP,
 	} :: Fields, CombatMenu)
 	gui.Parent = parent
 	local function fit()
@@ -433,7 +434,7 @@ function CombatMenu.frame(self: CombatMenu, state: SessionModel.State?, me: numb
 	self.shop.frame.Visible, self.shop.frame.ZIndex = shop, 2
 	self.shop.frame.Position = if page == "Side" then UDim2.new(0.5, 94 - 8 - SHOP, 0.5, 26) else UDim2.fromOffset(WIDE - 136 - 8 - SHOP, 4)
 	self.shop.frame.Size = UDim2.fromOffset(SHOP, self.press)
-	Look.show(self.shop, "Shop", shop, false, false)
+	Look.show(self.shop, if self.gift > 0 then `Shop  +{self.gift}` else "Shop", shop, self.gift > 0, false)
 
 	if page == "Choose" then
 		showChoose(self, view, dt)

@@ -33,6 +33,7 @@ local CombatMenu = require(script.Parent.CombatMenu)
 local CombatResults = require(script.Parent.CombatResults)
 local CombatShop = require(script.Parent.CombatShop)
 local CounterModel = require(ReplicatedStorage.VoxelNet.CounterModel)
+local Earned = require(ReplicatedStorage.VoxelNet.Earned)
 local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local MenuModel = require(ReplicatedStorage.VoxelNet.MenuModel)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
@@ -261,6 +262,7 @@ local menu: CombatMenu.CombatMenu
 local shop: CombatShop.CombatShop
 menu = CombatMenu.new(screens, { ask = ask, play = screenSound, key = menuKey, shop = function()
 	menu:set(false)
+	menu.gift = 0
 	shop:set(true)
 end })
 -- The shop has the camera as long as it is open, and stands on a stage of its own; that is built when it is first wanted.
@@ -295,9 +297,20 @@ shop = CombatShop.new(screens, {
 		return if type(robux) == "number" then robux else nil
 	end,
 })
+local earned = Earned.new()
 shopRemote.OnClientEvent:Connect(function(payload: unknown)
-	if type(payload) == "table" then
-		shop:receive(payload :: any)
+	if type(payload) ~= "table" then
+		return
+	end
+	local message = payload :: CounterModel.Message
+	shop:receive(message)
+	local reward = message.reward
+	if reward then
+		local line = earned:take(reward)
+		if line and hud then
+			hud:paid(line, workspace:GetServerTimeNow())
+		end
+		menu.gift = if reward.kind == "Gift" then reward.coins else menu.gift
 	end
 end)
 shopRemote:FireServer({ kind = "account" })
@@ -348,6 +361,9 @@ local function readSession()
 	end
 	if SessionModel.person(state, player.UserId) then
 		local open = MenuModel.turn(phase, state, player.UserId)
+		if phase ~= state.stage and (state.stage == "Loading" or (state.stage == "Match" and phase ~= "Loading")) then
+			earned:begin()
+		end
 		phase = state.stage
 		if open ~= nil and not (open and shop.open) then
 			menu:set(open)
@@ -510,7 +526,8 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	-- the curtain rises on a body that stands; who has none sees the others
 	curtain:frame(state, not role or role.role ~= "In" or (own ~= nil and own.alive and own.view ~= nil), dt)
 	tellSeen(if humanoid and not curtain.changing then camera else nil)
-	results:frame(MenuModel.results(state, me, now), dt)
+	local paid, reason = earned:lines()
+	results:frame(MenuModel.results(state, me, now), paid, reason, dt)
 	menu:frame(state, me, now, dt)
 	if shop.open and not MenuModel.idle(state, me) then
 		shop:set(false) -- they stand in the arena again

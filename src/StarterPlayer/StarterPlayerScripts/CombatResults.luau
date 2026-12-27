@@ -22,7 +22,7 @@ type FigureView = { frame: Frame, value: TextLabel, title: TextLabel }
 type RowView = { frame: Frame, mark: Frame, name: TextLabel, note: TextLabel, cells: { TextLabel } }
 export type Options = { ask: (ask: SessionModel.Ask) -> (), play: ((sound: string) -> ())? }
 type Fields = {
-	options: Options, gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, title: TextLabel, below: TextLabel, record: TextLabel,
+	options: Options, gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, title: TextLabel, below: TextLabel, record: TextLabel, coins: TextLabel, for_: TextLabel, -- what it has paid, and for what
 	figures: { FigureView }, plate: Frame, heads: { TextLabel }, rows: { RowView }, clock: TextLabel, why: TextLabel, actions: { Look.Button },
 	result: MenuModel.Result?, open: boolean, since: number, shown: number, told: string, toldFor: number,
 }
@@ -79,9 +79,11 @@ function CombatResults.new(parent: Instance, options: Options): CombatResults
 	record.TextColor3, why.TextColor3, below.TextTransparency = EMBER, EMBER, 0.15
 	local clock = Look.text(canvas, "Clock", UDim2.new(0, 2, 1, -34), UDim2.fromOffset(150, 22), 17, LEFT)
 	clock.TextTransparency = 0.3
+	local coins, for_ = Look.text(canvas, "Coins", UDim2.new(), UDim2.new(), 19, LEFT), Look.text(canvas, "For", UDim2.new(), UDim2.new(), 17, LEFT)
+	for_.TextTransparency = 0.25
 	self = setmetatable({
 		options = options, gui = gui, dark = dark, canvas = canvas, scale = Look.scaler(canvas),
-		title = Look.text(canvas, "Title", UDim2.fromOffset(0, 0), UDim2.fromOffset(500, 62), 58, LEFT), below = below, record = record,
+		title = Look.text(canvas, "Title", UDim2.fromOffset(0, 0), UDim2.fromOffset(500, 62), 58, LEFT), below = below, record = record, coins = coins, for_ = for_,
 		figures = figures, plate = plate, heads = heads, rows = rows, clock = clock, why = why, actions = actions,
 		result = nil, open = false, since = 0, shown = 0, told = "", toldFor = 0,
 	} :: Fields, CombatResults)
@@ -109,8 +111,8 @@ local function appear(self: CombatResults, order: number): number
 	return if GuiService.ReducedMotionEnabled then 1 else math.clamp((self.since - 0.25 - order * STEP) / 0.2, 0, 1)
 end
 
--- Each frame. result: nil as long as there is none to show.
-function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, dt: number)
+-- Each frame. result: nil as long as there is none to show. earned, reason: Earned.lines.
+function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, earned: string, reason: string, dt: number)
 	self.result = result
 	if (result ~= nil) ~= self.open then
 		self.open = result ~= nil
@@ -151,6 +153,13 @@ function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, dt:
 		end
 	end
 	self.record.Position = if alone then UDim2.fromOffset(2, 278) else UDim2.fromOffset(240, 62)
+
+	-- Beside a table there is one line for it: how much, or why nothing.
+	self.coins.Text, self.for_.Text = if alone then earned else "", if alone or earned == "" then reason else earned
+	local wide = if earned == "" then 0 else 130
+	self.coins.Position, self.coins.Size = UDim2.fromOffset(2, 302), UDim2.fromOffset(wide, 24)
+	self.for_.Position = if alone then UDim2.fromOffset(2 + wide, 302) else UDim2.fromOffset(WIDE - 14 - 300, 70)
+	self.for_.Size, self.for_.TextXAlignment = UDim2.fromOffset(if alone then WIDE - wide - 16 else 300, 24), if alone then LEFT else RIGHT
 
 	self.plate.Visible = not alone
 	for k, head in self.heads do
