@@ -23,7 +23,7 @@ export type Options = {
 -- strikes, nil for a trap that rests.
 export type Danger = { level: number, way: Vector3, out: number, due: number?, trap: Trap.Trap }
 type Fields = {
-	arena: any, options: Options, place: Place?, traps: { Trap.Trap }, sites: { [Trap.Trap]: Site.Site }, folder: Folder?,
+	arena: any, options: Options, place: Place?, traps: { Trap.Trap }, sites: { [Trap.Trap]: Site.Site }, folder: Folder?, asleep: boolean,
 	marked: { [Trap.Trap]: boolean }, -- those that the ways lead round
 	stats: { steps: number, time: number, worst: number },
 }
@@ -42,7 +42,7 @@ local LATE = 0.15 -- seconds at most that a player's body may be behind its play
 local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
 
 function Hazards.new(arena: any, options: Options?): Hazards
-	return setmetatable({ arena = arena, options = options or {}, place = nil, traps = {}, sites = {}, marked = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
+	return setmetatable({ arena = arena, options = options or {}, place = nil, traps = {}, sites = {}, marked = {}, folder = nil, asleep = false, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
 end
 
 local function clock(self: Hazards): number
@@ -59,7 +59,7 @@ end
 -- Puts up the traps of an arena, instead of those there were. They begin a few seconds later, one after the other.
 function Hazards.start(self: Hazards, place: Place)
 	self:clear()
-	self.place = place
+	self.place, self.asleep = place, false
 	local now, folder = clock(self), nil :: Folder?
 	if place.model then
 		local made = Instance.new("Folder")
@@ -74,6 +74,27 @@ function Hazards.start(self: Hazards, place: Place)
 			self.sites[trap] = Site.build(trap, folder, if stands then stands.model else nil)
 		end
 	end
+end
+
+-- A danger at a place that is known only now, for one round, which begins at once with its whole warning; then nothing is left of it.
+-- spot: as in a layout, seen from the middle of the arena, with an id that no other has. nil: they sleep, or there is no arena.
+function Hazards.cast(self: Hazards, spot: Schema.Trap): Trap.Trap?
+	local place = self.place
+	if not place or self.asleep then
+		return nil
+	end
+	for _, other in self.traps do
+		assert(other.id ~= spot.id, `there is a danger {spot.id} already`)
+	end
+	local now = clock(self)
+	local trap = Trap.new(spot, kindOf(self, spot.kind), place.center, now)
+	trap.cast, trap.next = true, now
+	trap:arm(now)
+	table.insert(self.traps, trap)
+	if self.folder then
+		self.sites[trap] = Site.build(trap, self.folder, nil)
+	end
+	return trap
 end
 
 function Hazards.clear(self: Hazards)
@@ -120,6 +141,7 @@ end
 
 -- No round begins any more; those that run end as they always do. For the time between two waves.
 function Hazards.sleep(self: Hazards)
+	self.asleep = true
 	for _, trap in self.traps do
 		trap:sleep()
 	end
@@ -127,6 +149,7 @@ end
 
 -- They begin again, one after the other.
 function Hazards.wake(self: Hazards)
+	self.asleep = false
 	local now = clock(self)
 	for i, trap in self.traps do
 		trap:wake(now, (i * 0.618) % 1)
@@ -224,6 +247,7 @@ function Hazards.step(self: Hazards)
 	debug.profilebegin("Hazards")
 	local world = io(self, clock(self))
 	abyss(self, world)
+	local over = false
 	for _, trap in self.traps do
 		local kind, resting, held = trap.kind, trap.began == nil, trap.held
 		local go = trap.when == "Round"
@@ -247,6 +271,18 @@ function Hazards.step(self: Hazards)
 		local site = self.sites[trap]
 		if #entered > 0 or resting ~= (trap.began == nil) or held ~= trap.held or (site and site.waits) then
 			write(self, trap)
+		end
+		over = over or (trap.cast and not trap.began)
+	end
+	for i = if over then #self.traps else 0, 1, -1 do
+		local trap = self.traps[i]
+		if trap.cast and not trap.began then
+			local site = self.sites[trap]
+			if site then
+				site.model:Destroy()
+			end
+			self.sites[trap], self.marked[trap] = nil, nil
+			table.remove(self.traps, i)
 		end
 	end
 	debug.profileend()

@@ -111,6 +111,10 @@ local EVENTS: { [string]: { [string]: Event } } = {
 	},
 }
 EVENTS.HighPress = EVENTS.Press
+EVENTS.HurledStone = {
+	Warning = { voices = { { name = "snap", volume = 0.7, speed = 0.4 }, { name = "swing", volume = 0.6, speed = 0.35 } } }, -- a rope runs out, far away
+	Activation = EVENTS.FallingStone.Activation, Strike = EVENTS.FallingStone.Strike,
+}
 -- What streams out of a danger as long as it is in a state: every so many seconds so many grains from a point of the piece, along
 -- its -Z (or upwards), with a voice each time that many have come.
 type Stream = { every: number, count: number, point: string, up: boolean?, color: Color3, voice: Voice?, each: number }
@@ -153,6 +157,7 @@ local SHOWN: { [string]: { [string]: (Look) -> boolean } } = {
 	Drum = { Drum = before, Scorch = after },
 	Ruin = { Stones = falls, Shards = lies },
 	FallingStone = { Stone = falls, Shards = lies },
+	HurledStone = { Stone = falls, Shards = lies },
 	FallingPillar = {
 		Falls = before,
 		Cracks = function(o) return not o.gone and (o.state == "Warning" or (o.state == "Idle" and o.strength < 0.7)) end,
@@ -162,11 +167,12 @@ local SHOWN: { [string]: { [string]: (Look) -> boolean } } = {
 local CLEAR: { [string]: number } = { Field = 0.45, Beam = 0.1, Flames = 0.25 } -- transparency of what is light and no thing
 
 type Group = { name: string, parts: { BasePart }, home: { CFrame }, move: HazardMotion.Move?, shown: ((Look) -> boolean)?, seen: boolean? }
+type Seen = { state: HazardMotion.State, struck: boolean, ticks: number, strength: number }
 type Danger = {
 	kind: string, size: Vector3, times: HazardMotion.Times, origin: CFrame,
 	groups: { Group }, count: number,
 	share: number, heading: number, sunk: number, -- as drawn
-	last: { state: HazardMotion.State, struck: boolean, ticks: number, strength: number }?,
+	last: Seen?,
 	glow: number, fill: number,
 	next: number, puffs: number, -- of what streams out of it: when, and how many so far
 }
@@ -179,11 +185,17 @@ export type HazardView = typeof(setmetatable({} :: Fields, HazardView))
 
 -- effects: CombatEffects, sound: CombatSound; without them it is still and clean.
 function HazardView.new(effects: any?, sound: any?, find: Find?): HazardView
-	return setmetatable({
+	local self: HazardView = setmetatable({
 		effects = effects, sound = sound, find = find or function(tag: string): { any }
 			return CollectionService:GetTagged(tag)
 		end, looked = -math.huge, models = {}, known = setmetatable({}, { __mode = "k" }) :: any,
 	} :: Fields, HazardView)
+	if not find then
+		CollectionService:GetInstanceAddedSignal(HazardMotion.TAG):Connect(function()
+			self.looked = -math.huge -- what is cast in the middle of a fight warns already
+		end)
+	end
+	return self
 end
 
 -- What does not change about it. nil: not all of it has arrived.
@@ -373,8 +385,11 @@ local function show(self: HazardView, model: any, now: number, still: boolean)
 
 	stream(self, danger, model, state, now)
 
-	local last = danger.last
+	local last: Seen? = danger.last
 	danger.last = { state = state, struck = struck, ticks = ticks, strength = strength }
+	if not last and model:GetAttribute("Cast") and state == "Warning" then
+		last = { state = "Idle", struck = false, ticks = 0, strength = strength } -- it was not there before
+	end
 	if not last then
 		return -- what was there before anybody looked has not just happened
 	end
@@ -413,7 +428,7 @@ function HazardView.frame(self: HazardView, now: number)
 		end
 		show(self, model, now, still)
 		local danger = self.known[model]
-		if danger and danger.count < 0 then
+		if danger and (danger.count < 0 or model:GetAttribute("Cast")) then -- of what is cast a part may arrive later
 			gather(danger, model)
 		end
 	end
