@@ -1,0 +1,17 @@
+{
+ "look": "ForgedSteel",
+ "weapon": "Longsword",
+ "parts": 29,
+ "glowing": 0,
+ "outline_moves": 0.029,
+ "outline_where": "at z -1.11, x",
+ "handle_beyond": 0.235,
+ "wound": {
+  "172,178,186 Metal": 26.9,
+  "103,109,118 Metal": 30.8,
+  "93,99,108 Metal": 31.9,
+  "84,90,100 Metal": 33.9,
+  "52,42,38 Leather": 41.8,
+  "34,36,42 Metal": 49.3
+ }
+}
