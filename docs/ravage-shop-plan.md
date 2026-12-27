@@ -284,6 +284,29 @@ session, actions, the own meter.
 | HollowReaper (Void Reaper) | Nexus | a bone mask broken into shards that float before a dark head, strips of cloth down the back, violet light from inside | the shards close up while guarding; the strips leave short violet wisps in a roll |
 | BloodSovereign | Colosseum | a fan of sword blades behind the neck like a peacock's tail, dark garnet and gunmetal, seven empty settings across the back | with every kill of the match a stone lights up in pale rose: everybody sees who is dangerous |
 | Stormforged | Underground | white ceramic insulators rising from the shoulders, dark coils, green copper on the edges | every few seconds a cyan arc jumps between them; at a parry at once |
+### The pattern of an Epic character: BrimstoneTyrant (plan, not built in the game yet)
+**Shape.** A crater that walks. The head is the vent: seven basalt stones round it, open towards the front. Behind the neck stands the rim, four stones with a notch where the head
+is, on over the shoulders and closed low at the collar. Each stone is cracked across, so a blow takes half of one. Out of the tops stands pale ash, because the owner sees it from
+above and because dark stone is lost in a dark arena. Ash-grey skin, burnt to stone at forearms and shins; torn cloth with sulphur at the hem.
+
+**What glows**, twelve parts, `glow` rgb(180,160,0), 38 from a wound: the vent (what its owner has before the eyes all match), two eyes, three seams between the stones of the back, one
+spot on each shoulder, one crack on each forearm and shin. Never on skin, only between or on stone, and yellow without red: a wound is orange-red and lies in flesh.
+
+**What the code must learn**, once for all five Epics: a named ornament can change its colour while it is worn.
+
+| | what | who |
+|---|---|---|
+| 1 | **Going dark.** Whatever glows on a skin and leaves the body cools in 0.6 s to `cold` and is Slate then, not Neon. Three ways out of `Adorn`: `fly` (struck off), `struck` with `limbs` (the drawing of a severed limb), `piece` (the engine's piece, also a corpse). The piece replaces the drawing in the middle of it: it must not light up again, so a new piece is dark at once | shop |
+| 2 | **Breathing.** All glow of one body between full and 60 % brightness and back in 2.6 s, colour only. It says nothing about health or stamina and is the same for all; each body starts elsewhere in it. Not beyond 60 studs, on graphics level 1 to 3 or below 35 frames a second: then it is simply full | shop |
+| 3 | **Smoke.** One emitter on the ornament `Pool`, 8 particles a second, pale sulphur, at least 0.75 transparent, no higher than 1.5 studs: it stands between its owner's camera and the opponent. It ends with `Pool`, is not on pieces, and is off where the breathing is | shop |
+| 4 | **Data.** `Styles.bodies.BrimstoneTyrant = { cold, breath, smoke = { on = "Pool", colour } }`: colours and names only, all sizes and times are the same for every skin. A test as for weapon looks: an Epic body without an entry cannot become `ready`, every colour far enough from a wound, `on` is an ornament of the skin | shop |
+| 5 | `CombatVeil` sorts parts into those that shine and those that do not by their material when it first sees them. One that has gone dark has to be sorted again | systems |
+| 6 | Shades of the glow side by side in Studio, vent and seams, in the brightest and the darkest arena | lead |
+
+Destruction, combat and animation have nothing to do: cells, bones and hit boxes are those of every player. The other four need the same door: moons and shards that move (`place` of a
+named ornament besides its colour), a stone that lights up with a kill, an arc between two of them. So `Adorn` had better get `tint(name, colour)` now and `place(name, offset)` with the
+next one, instead of something for each skin.
+
 ### Weapon skins, first the player's three
 | weapon | Basic | Basic | Epic and its effect |
 |---|---|---|---|
