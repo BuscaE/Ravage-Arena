@@ -233,10 +233,16 @@ round in a tenth of a second. A client that went by its own picture, one long fr
 **Over an edge** (`VoxelCore/Falling`): whoever has no ground within 2.5 studs under their feet falls, every body by the same rule
 and with the gravity of throws. `Legs` does it for opponents (option `falls`; the labs have no floor), `Follow` for players on the
 server and `Mover` on their own screen. `character.fell` tells the arena, which breaks off what they are doing (stagger "Falling")
-and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge, and
+and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge
+(an opponent on foot goes along it, as along a wall), and
 so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
-clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
-down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
+clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. Ground is only what belongs to the
+arena (`Arena.ground`, set by `Scene` from `ArenaPlace.floor`; the client takes the same parts from the folder `Combat`): a floor a
+place comes with, terrain, a severed limb or another arena under an edge holds nobody up. `Hazards` takes whoever is 54 studs down,
+which in the Nexus is under the dark ground, or has been falling for 2 s, for whoever struck or threw them last (3 s), and clears away
+what else falls there. That takes the whole body apart, but a limb counts for the results only if a blow took it (`what` of the
+listener's `damaged`). It is heard as air that closes behind them, lower each time, and a dull end (`Feedback.AWAY`, `GONE`), and `Host`
+tells every client of every death (`SessionModel.Fell`; `edge`: over an edge).
 `FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
