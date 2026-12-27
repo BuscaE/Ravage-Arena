@@ -143,6 +143,11 @@ as `weapon` and no `by`. A shape is a function from a point in the world to a ra
 takes only what lies open. Damage below the toughness of a voxel adds up, so fire of 25 needs four touches for flesh and eight for iron.
 **A voxel that has lost half no longer holds anything together**: fire all around a neck or an ankle severs it after two of the four.
 
+A `HighPress` hangs high enough for a Colossus with his arms up (18.5 studs) and comes to rest on him: `Trap.held` is the share of its
+way at which what stands under it has used up its force (durability, volume, `dense`), looked at from 0.15 s before it falls until it
+rests. Server, blow and view all go through `HazardMotion.share(..., held)`; the view reads the attribute `Held`. `DamageProfile.jars`
+staggers whom it harms whatever they weigh, and `Trap.Kind.giants` tells opponents that a giant has to mind it as a man does.
+
 ### Being held and thrown
 Two moves of a weapon (`VoxelLab/Grabs.luau`): one with `Move.grab` takes hold of the first body its hand meets, on a contact with
 the volume of the body and not its voxels, and turns by itself into the one with `Move.throws`, which carries the body through its windup
