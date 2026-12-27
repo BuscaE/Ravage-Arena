@@ -109,8 +109,8 @@ local function told(c: Schema.Configuration, wish: Schema.Wish): string
 	for i, e in c.entrances do
 		entrances[i] = e.id
 	end
-	return string.format("%s, %s, seed %d; wish: danger %.6f, entrances %d, largest %.1f%s; traps: %s (%s); entrances: %s", c.arena, c.layout, c.seed,
-		wish.danger, wish.entrances, wish.largest, if wish.duel then ", duel" else "", c.trapSet, table.concat(traps, " "), table.concat(entrances, " "))
+	return string.format("%s, %s, seed %d; wish: danger %.6f, entrances %d, largest %.1f%s; traps: %s (%s); entrances: %s; props: %s", c.arena, c.layout, c.seed,
+		wish.danger, wish.entrances, wish.largest, if wish.duel then ", duel" else "", c.trapSet, table.concat(traps, " "), table.concat(entrances, " "), if #c.props > 0 then table.concat(c.props, " ") else "none")
 end
 
 -- breathe: may yield; the choice takes up to a third of a second.

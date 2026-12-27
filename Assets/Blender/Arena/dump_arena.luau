@@ -1,10 +1,11 @@
 -- For view_arena.py: writes every visible part of a layout as ArenaPlace builds it, with its traps and their signs, in the format of the
 -- set pieces. view.sh puts a line before this file: local WHAT = { arena = "Colosseum", layout = "OldRing", set = 1, share = 0 }.
 -- without: a piece to leave out, such as a ceiling. set: which of the trap sets, all of whose traps are drawn; share: how far these have moved, lit once it is above 0.
--- doors: how far all doors stand open, 0 to 1.
+-- doors: how far all doors stand open, 0 to 1. seed: above 0: what the game draws from it, at that danger, instead of the set.
 local Lab = game:GetService("ServerStorage").VoxelLab
 local VoxelNet = game:GetService("ReplicatedStorage").VoxelNet
 local ArenaPiece, ArenaPlace = require(Lab.ArenaPiece), require(Lab.ArenaPlace)
+local Configure = require(Lab.Arenas.Configure)
 local ArenaSign, GateMotion, HazardMotion = require(VoxelNet.ArenaSign), require(VoxelNet.GateMotion), require(VoxelNet.HazardMotion)
 
 local definition = require(Lab.Arenas[WHAT.arena])
@@ -12,11 +13,16 @@ local layout
 for _, l in definition.layouts do
 	layout = if l.name == WHAT.layout then l else layout
 end
+local drawn = if WHAT.seed > 0 then Configure.pick(definition, WHAT.seed, {}, { danger = WHAT.danger, entrances = 2, largest = 3, layout = layout.name }) else nil
 local open, entrances, closed = layout.entrances[1], {}, {}
+if drawn then
+	open = {}
+	for i, e in drawn.entrances do open[i] = e.id end
+end
 for _, e in definition.entrances do
 	table.insert(if table.find(open, e.id) then entrances else closed, e)
 end
-local traps, ground, items = layout.traps[WHAT.set].of, table.clone(layout.ground or definition.ground), table.clone(definition.items)
+local traps, ground, items = if drawn then drawn.traps else layout.traps[WHAT.set].of, table.clone(layout.ground or definition.ground), table.clone(definition.items)
 for _, item in layout.items or {} do table.insert(items, item) end
 for i = #items, 1, -1 do
 	if items[i].piece == WHAT.without then table.remove(items, i) end
@@ -29,7 +35,7 @@ end
 local folder = Instance.new("Folder"); folder.Parent = workspace
 local place = ArenaPlace.build({
 	arena = definition.name, layout = layout.name, title = layout.title, seed = 0, danger = 1, light = definition.light, items = items,
-	obstacles = layout.obstacles, ground = ground, traps = traps, trapSet = "", entrances = entrances, closed = closed, starts = layout.starts,
+	obstacles = (drawn or Configure.of(definition, layout.name)).obstacles, ground = ground, traps = traps, trapSet = "", entrances = entrances, closed = closed, starts = layout.starts,
 	within = definition.within, edge = definition.edge or "Fence",
 }, CFrame.new(), folder, { light = false })
 
@@ -100,4 +106,4 @@ for _, e in definition.entrances do -- rooms in the dark: their middle, half the
 end
 print(`-- ARENA {definition.name}`)
 print(table.concat(out, "\n"))
-print(`-- COUNT {layout.name}: {count} parts, {solid} solid, {lamps} lights, {#place.solids} obstacles, {#traps} traps of {layout.traps[WHAT.set].name} ({hazards} instances)`)
+print(`-- COUNT {layout.name}: {count} parts, {solid} solid, {lamps} lights, {#place.solids} obstacles, {#traps} traps of {if drawn then `{drawn.trapSet}; {table.concat(drawn.props, " ")}` else layout.traps[WHAT.set].name} ({hazards} instances)`)
