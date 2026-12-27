@@ -45,6 +45,7 @@ return {
 	natural = { "StalkerClaws" },
 	eyes = "Head",
 	radius = 2.6, weight = 1.5, clings = 1,
-	-- So slender a trunk one Chop from the side would go right through. The neck is as it is: that is the way to end it.
-	firm = { Chest = 4.5, Spine = 4.5, Pelvis = 4.5 },
+	-- So slender a trunk one Chop from the side would go right through. The neck is the way to end it, but not with one blow
+	-- into its first leap.
+	firm = { Chest = 4.5, Spine = 4.5, Pelvis = 4.5, Neck = 3, Head = 3 },
 } :: BodyPlan.Anatomy

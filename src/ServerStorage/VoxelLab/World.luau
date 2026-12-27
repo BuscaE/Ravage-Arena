@@ -46,6 +46,7 @@ export type Structure = {
 	-- With sample: whether nothing can hit it at that instant or, with rewind, that long before (it rolls out of the way). A weapon that would have touched it
 	-- then has missed it for good.
 	evades: ((alpha: number, rewind: number?) -> boolean)?,
+	holds: boolean?, -- what it cannot live without holds the first light cut (Kit.holds)
 	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
 	firm: { [number]: number }?, -- by bone, how many times as firmly (BodyPlan.Anatomy); nil: 1
 	dense: { [number]: number }?, -- by bone, how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
@@ -1454,27 +1455,32 @@ local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
 	return if holder then at else nil, holder
 end
 
--- When the bone of a head that was still whole held a blade (Integrity.sticks): just before the edge would have cut it in two.
-local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number): number?
+-- When a body held a blade that would have killed it: the bone of a head that was still whole (Integrity.sticks), just before the edge
+-- would have cut it in two; and, on a body of that kind, whatever a light cut would have parted that it cannot live without
+-- (Integrity.holds).
+local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number, light: boolean): number?
 	local grid, head = s.grid, false
-	if not s.body or not s.standing or not s.status or not s.status.alive then
+	if not s.body or not s.standing or not s.status or not s.status.alive or #hits.order == 0 then
 		return nil
 	end
 	local met: { number } = {}
 	for _, idx in hits.order do
 		if grid:isOccupied(idx) and not grid:endures(idx, damage) then
 			table.insert(met, idx)
-			head = head or Integrity.guards(s.body, buffer.readu8(grid.region, idx))
+			head = head or s.body.guarded[buffer.readu8(grid.region, idx)] == true
 		end
 	end
-	if not head then
+	light = light and s.holds == true
+	if not head and not light then
 		return nil
 	end
 	table.sort(met, function(a: number, b: number): boolean
 		local ta, tb = hits.at[a] or 0, hits.at[b] or 0
 		return ta < tb or (ta == tb and a < b)
 	end)
-	local last = Integrity.sticks(s.body, grid, met)
+	local last = if head then Integrity.sticks(s.body, grid, met, light) else nil
+	local held = if light then Integrity.holds(s.body, grid, met) else nil
+	last = if held then math.min(last or math.huge, held) else last
 	return if last then (hits.at[met[last]] or 0) - 1e-6 else nil
 end
 
@@ -1484,7 +1490,7 @@ local function stuck(self: World, attack: Attack.Attack): number?
 	local depth, damage = attack.profile.depth, attack.profile.damage
 	local at = nil :: number?
 	for s, hits in if attack.profile.kind == "Cut" then self.contacts[attack] else {} do
-		local held = lodged(s, hits, damage)
+		local held = lodged(s, hits, damage, attack.light == true)
 		if held then
 			at = math.min(at or math.huge, held)
 		end

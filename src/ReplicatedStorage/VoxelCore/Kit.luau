@@ -25,6 +25,10 @@ type Run = { count: number, bone: number, paint: number }
 
 local FLESH = VoxelGrid.FLESH
 
+-- Bodies of players. More than half of the rounds between two players ended with the first blow that landed, mostly a level cut that nobody
+-- can answer in time (docs/combat-test-results.md): so what they cannot live without holds the first light cut (Integrity.holds).
+local HOLDS: { [string]: boolean } = { Player = true }
+
 local Kit = {}
 
 local function vec(list: { any }, first: number): Vector3
@@ -229,7 +233,7 @@ function Kit.load(data: Data): Pose.Kit
 		beats = animator.beats, crash = animator.crash,
 		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
 		radius = anatomy.radius, weight = anatomy.weight, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
-		clings = anatomy.clings, firm = byBone(anatomy.firm), dense = byBone(anatomy.dense),
+		holds = HOLDS[data.name], clings = anatomy.clings, firm = byBone(anatomy.firm), dense = byBone(anatomy.dense),
 	}
 end
 

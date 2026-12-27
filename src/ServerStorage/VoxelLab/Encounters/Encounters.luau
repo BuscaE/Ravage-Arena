@@ -54,7 +54,7 @@ type Fields = {
 	coming: { Comer }, opponents: { Entered }, nextEntry: number, left: number,
 	called: boolean, -- those who come are there already
 	through: boolean, -- in Move: everybody is in the next arena
-	given: boolean, unearned: number, -- somebody of this wave was taken out; how many of the waves before were won like that
+	lost: number, unearned: number, -- how many of this wave were taken out; how many of the waves before were won like that
 	why: string?, -- once it is over: Fallen (all of them), or Left (nobody stayed)
 }
 
@@ -77,7 +77,7 @@ Encounters.RETURN = 1.5 -- seconds a fallen player lies there at least, when a b
 function Encounters.new(io: Io, breath: number?): Encounters
 	return setmetatable({
 		io = io, rest = breath or Encounters.BREATH, wave = 1, fight = nil :: any, phase = "Empty", clock = 0, since = 0, ends = nil,
-		coming = {}, opponents = {}, nextEntry = 0, left = 0, called = false, through = false, given = false, unearned = 0, why = nil,
+		coming = {}, opponents = {}, nextEntry = 0, left = 0, called = false, through = false, lost = 0, unearned = 0, why = nil,
 	} :: Fields, Encounters)
 end
 
@@ -152,7 +152,7 @@ local function minded(self: Encounters, o: Entered, dt: number): boolean
 		if io.report then
 			io.report(o.it, "has not come near anybody and is taken out")
 		end
-		self.given = true
+		self.lost += 1
 		io.leave(o.it)
 		return false
 	elseif o.idle >= Encounters.ASTRAY * (o.brought + 1) and io.bring then
@@ -209,8 +209,8 @@ local function onward(self: Encounters, players: number)
 	local changes = self.fight.last and io.move and self.phase == "Won"
 	if self.phase == "Won" then
 		self.wave += 1
-		self.unearned += if self.given then 1 else 0
-		self.given = false
+		self.unearned += if self.lost > 0 then 1 else 0
+		self.lost = 0
 	end
 	if changes then
 		sendAway(self)

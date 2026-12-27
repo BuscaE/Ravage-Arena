@@ -125,6 +125,12 @@ function Feedback.harmed(kind: string, power: number, by: string): Recipe
 	return r
 end
 
+-- Somebody falls into an abyss: no cry, the air that closes behind them, the same each time and each time lower, from so many studs under
+-- the edge. So it is told from a fall into a pit. When they are gone a dull end comes up out of the dark, ECHO studs under the edge or it
+-- could not be heard. Neither blood nor iron.
+Feedback.AWAY = table.freeze({ { under = 8, voice = voice("swing", 0.9, 0.62) }, { under = 20, voice = voice("swing", 0.9, 0.47) }, { under = 36, voice = voice("swing", 1, 0.35) } })
+Feedback.GONE, Feedback.ECHO = table.freeze({ voice("quake", 0.45, 0.6), voice("crush", 0.35, 0.4) }), 16
+
 -- How heavy a body sounds when it sets a foot down: 0 a man, 1 a giant. volume: cubic studs.
 Feedback.MAN = 11 -- cubic studs of the player's body
 function Feedback.weight(volume: number): number

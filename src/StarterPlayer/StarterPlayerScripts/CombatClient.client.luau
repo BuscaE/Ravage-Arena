@@ -17,6 +17,7 @@ local Config = require(Core.Config)
 local Pose = require(Core.Pose)
 local Vitals = require(Core.Vitals)
 local Locomotion = require(Core.Locomotion)
+local Falling = require(Core.Falling)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local ArenaView = require(script.Parent.ArenaView)
@@ -159,6 +160,21 @@ local function ownHumanoid(): Humanoid?
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
+-- What the arena has to stand on, as on the server (ArenaPlace.floor): its model and its ground lie in the folder of the game, everything
+-- else in folders inside of that. nil: there is no arena.
+local built: Instance? = nil
+local function ground(): { Instance }?
+	built = built or workspace:FindFirstChild(Protocol.PIECES[1])
+	local list: { Instance }, arena = {}, false
+	for _, one in if built then built:GetChildren() else {} do
+		if one:IsA("Model") or one:IsA("BasePart") then
+			table.insert(list, one)
+			arena = arena or one:IsA("Model")
+		end
+	end
+	return if arena then list else nil
+end
+
 mover = Mover.new(function(): Mover.Self?
 	local own = world.fighters[world.yourId]
 	if not own then
@@ -185,7 +201,7 @@ end, function(root: BasePart)
 	if camera then
 		camera.CFrame = Shoulder.behind(root.CFrame)
 	end
-end)
+end, ground)
 
 worldRemote.OnClientEvent:Connect(function(payload: unknown)
 	local message = Protocol.decode(payload)
@@ -249,6 +265,10 @@ sessionRemote.OnClientEvent:Connect(function(payload: unknown)
 		menu:refused(why)
 		results:refused(why)
 	end
+	local gone = if type(payload) == "table" then (payload :: any).fell else nil
+	if hud and type(gone) == "table" then
+		hud:fell(gone, workspace:GetServerTimeNow())
+	end
 end)
 
 local gates: { Vector3 } = {}
@@ -309,6 +329,7 @@ eye.Parent = particles
 local fallEye = FallEye.new()
 local watched: number?, eyeOn: number? = nil, nil -- now; and the last one, who may only have been out of sight
 local watchable = 0
+local plunging: number? = nil -- the watched one, as long as they fall, and deep
 local fell: number? = nil
 local function watch(turn: number, now: number): BasePart?
 	local own = world.fighters[world.yourId]
@@ -320,12 +341,17 @@ local function watch(turn: number, now: number): BasePart?
 		end
 	end
 	eyeOn = watched or eyeOn
-	if not watched then
+	local shown = if watched then world.fighters[watched].state else nil
+	local falls = shown ~= nil and shown.action ~= nil and shown.action.move == "Falling"
+	plunging = if falls and plunging == watched then watched else nil
+	if not shown then
 		return nil
 	end
-	local shown = world.fighters[watched].state
 	local at = shown.frame.Position + Vector3.new(0, 4.5, 0)
-	if shown.action and shown.action.move == "Falling" then -- over an edge nobody goes after them
+	if falls and mover:hollow(at, Falling.feet(shown).Y) then
+		plunging = watched
+	end
+	if plunging then -- over an edge nobody goes after them
 		at = Vector3.new(at.X, math.max(at.Y, eye.CFrame.Position.Y), at.Z)
 	end
 	eye.CFrame = CFrame.new(at)
@@ -416,9 +442,13 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		mover:hang(world:hung())
 	end
 	if camera then
-		local own = world.fighters[world.yourId]
-		fallEye:frame(camera, lens, room, player.Character, if own then (own.state.frame * CFrame.new(0, own.state.air + 2.5, 0)).Position else nil,
-			mover:plunges(), fell ~= nil and not watched, dt)
+		local with, capsule = world.fighters[watched or world.yourId], player.Character
+		local stands = if capsule and capsule.PrimaryPart then capsule.PrimaryPart.CFrame else nil
+		if watched and with then
+			stands = with.state.frame + Vector3.yAxis * 3
+		end
+		fallEye:frame(camera, lens, room, watched or capsule, stands, if with then (with.state.frame * CFrame.new(0, with.state.air + 2.5, 0)).Position else nil,
+			if watched then plunging ~= nil else mover:plunges(), fell ~= nil and not watched, dt)
 	end
 	feel:frame(dt)
 	waves:frame(now)

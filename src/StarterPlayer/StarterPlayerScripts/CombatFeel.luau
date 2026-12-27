@@ -9,6 +9,8 @@ local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
 local Contact = require(ReplicatedStorage.VoxelNet.Contact)
 local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Styles = require(ReplicatedStorage.VoxelNet.Styles)
+local Falling = require(ReplicatedStorage.VoxelCore.Falling)
 local Pose = require(ReplicatedStorage.VoxelCore.Pose)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local CombatEffects = require(script.Parent.CombatEffects)
@@ -27,6 +29,7 @@ local HEAVY = 0.5 -- heft from which on a blade does not just cut but falls in
 type Track = { -- what has already been shown of a fighter's current action
 	start: number, swung: boolean, touched: { [number]: boolean }, tip: Vector3?, heavy: number,
 	model: Model?, trail: Trail?, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
+	edge: number?, away: number, gone: boolean, -- it falls: from what height, how many sounds of that have been heard, and whether it was the end
 }
 type Fields = {
 	world: ClientWorld.ClientWorld, effects: CombatEffects.CombatEffects, sound: CombatSound.CombatSound,
@@ -45,7 +48,8 @@ function CombatFeel.new(world: ClientWorld.ClientWorld, effects: CombatEffects.C
 	} :: Fields, CombatFeel)
 end
 
-local function trailFor(model: Model, weapon: Weapons.Weapon): Trail
+-- color: that of an Epic look. All the rest is the same for every look: the trail shows where the weapon cuts.
+local function trailFor(model: Model, weapon: Weapons.Weapon, color: ColorSequence?): Trail
 	local near, far = Weapons.reach(weapon, 0)
 	local heft = weapon.heft or 0.5
 	-- a blade draws its whole outer half, a hammer its head
@@ -63,7 +67,7 @@ local function trailFor(model: Model, weapon: Weapons.Weapon): Trail
 	trail.Lifetime = 0.09 + 0.08 * heft
 	trail.MinLength = 0.05
 	trail.LightEmission, trail.LightInfluence = 0.5, 0.2
-	trail.Color = ColorSequence.new(Color3.fromRGB(235, 243, 255), Color3.fromRGB(150, 170, 200))
+	trail.Color = color or Styles.PLAIN.trail
 	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
 	trail.Enabled = false
 	trail.Parent = handle
@@ -89,6 +93,13 @@ end
 local BODIES = { Flesh = true, Heavy = true, Crush = true, Armor = true, ArmorBreak = true, Shield = true, Sever = true, Stuck = true }
 local LOOSE = 0.5 -- of the volume
 
+-- The style of the weapon that struck; where two weapons met and that has none, of the other one.
+local function styleOf(world: ClientWorld.ClientWorld, kind: string, blow: { by: number?, on: number?, weapon: string? }): Styles.Style?
+	local by, on = blow.by and world.fighters[blow.by], blow.on and world.fighters[blow.on]
+	local style = if by then Styles.of(by.look, by.state.weapon, blow.weapon) else nil
+	return style or (if on and kind == "Clash" then Styles.of(on.look, on.state.weapon, on.state.weapon) else nil)
+end
+
 -- One blow, by its recipe. after: what of it your screen has shown already, see Feedback.scaled. waits: it is a guess, and
 -- the weapon will most likely come no further.
 local function show(self: CombatFeel, kind: string, blow: { point: Vector3, direction: Vector3, power: number, by: number?, on: number?, weapon: string? }, after: string?, waits: boolean?)
@@ -105,7 +116,11 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 	for _, voice in r.sounds do
 		self.sound:play(voice.name, point, voice.volume * (if loose then LOOSE else 1), voice.speed)
 	end
-	effects:burst("sparks", point, if r.back then -direction else direction, r.sparks)
+	local style = styleOf(world, kind, blow)
+	effects:burst("sparks", point, if r.back then -direction else direction, r.sparks, style and style.sparks)
+	if style and style.rays and Styles.RAYS[kind] and not loose and not (after and Styles.RAYS[after]) then
+		effects:rays(point, away, style.rays)
+	end
 	effects:burst("chips", point, direction, r.chips, if kind == "ArmorBreak" then CombatEffects.IRON else fleshOf(blow.on and world.fighters[blow.on]) or CombatEffects.IRON)
 	effects:burst("dust", point, Vector3.yAxis, r.dust)
 	effects:ring(point, r.ring, r.flat)
@@ -137,9 +152,28 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 	self.shaking = math.min(1, self.shaking + r.shake * math.max(0, 1 - away / SHAKE_REACH))
 end
 
+-- An abyss has somebody. It takes them apart as any danger does, only that nobody shall see or hear that.
+local function gone(self: CombatFeel, id: number, point: Vector3)
+	local t = self.tracks[id]
+	if not t or t.gone then
+		return
+	end
+	t.gone = true
+	local there = Vector3.new(point.X, math.max(point.Y, (t.edge or point.Y) - Feedback.ECHO), point.Z)
+	for _, voice in Feedback.GONE do
+		self.sound:play(voice.name, there, voice.volume, voice.speed)
+	end
+end
+
 -- The server's word on what a blow did, at the moment it is due on this screen.
 local STOPS = { Armor = true, Shield = true, Blocked = true, Clash = true, Crush = true }
 function CombatFeel.blow(self: CombatFeel, e: Protocol.Impact)
+	if e.weapon == "Abyss" then
+		if e.on then
+			gone(self, e.on, e.point)
+		end
+		return
+	end
 	local news, shown = "New", nil :: string?
 	if e.by == self.world.yourId then
 		news, shown = self.seen:fact(e.swing, e.on, e.kind)
@@ -182,7 +216,19 @@ local function steps(self: CombatFeel, f: any, t: Track)
 	local heavy = t.heavy
 	local ground = s.frame.Position
 	local airborne = s.air > 0.05
-	if t.airborne and not airborne then
+	if s.action and s.action.move == "Falling" then
+		local feet = Falling.feet(s)
+		local edge = t.edge or feet.Y
+		t.edge = edge
+		local next = Feedback.AWAY[t.away + 1]
+		if next and edge - feet.Y >= next.under then
+			t.away += 1
+			self.sound:play(next.voice.name, feet, next.voice.volume, next.voice.speed)
+		end
+	elseif not t.gone then
+		t.edge, t.away = nil, 0
+	end
+	if t.airborne and not airborne and not t.gone then
 		self.sound:play("step", ground, 0.5 + 0.4 * heavy, 0.95 - 0.3 * heavy)
 		self.effects:burst("dust", ground, Vector3.yAxis, 8)
 	end
@@ -224,6 +270,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 	if not t then
 		t = {
 			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon,
+			edge = nil, away = 0, gone = false,
 			heavy = Feedback.weight(f.grid.count * f.grid.voxelSize ^ 3),
 		} :: Track
 		self.tracks[id] = t
@@ -231,7 +278,8 @@ local function follow(self: CombatFeel, id: number, f: any)
 	if f.weapon ~= t.model then
 		local weapon = f.weapon and Weapons.all[s.weapon]
 		t.model = f.weapon
-		t.trail = if weapon then trailFor(f.weapon, weapon) else nil
+		local style = Styles.of(f.look, s.weapon, s.weapon)
+		t.trail = if weapon then trailFor(f.weapon, weapon, style and style.trail) else nil
 	end
 	local place = s.frame.Position + Vector3.yAxis * 3
 	if s.weapon ~= t.weapon then

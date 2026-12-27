@@ -31,9 +31,12 @@ local function move(id: string, startup: number, active: number, recovery: numbe
 end
 
 -- impact.most is the volume one blow can crush, in cubic studs; a man is 12, his arm 0.9, his leg 1.5.
+-- With a limit it throws whoever is whole, and may take an arm, but does not kill them (measured with tools/ai/strikes): Maul, Bite,
+-- Sweep and Strike. A Stomp leaves of him what a second one ends. What comes down with both arms after a long warning kills: Slam
+-- and Crush.
 local MAUL = {
 	id = "Maul", kind = "Blunt", damage = 100, minSpeed = 9, mass = 14, impulse = 1, stagger = 0.6, shove = 24, stops = true,
-	impact = { window = 0.03, core = 0.6, reach = 1.4, cost = 9500, most = 1.2 },
+	impact = { window = 0.03, core = 0.6, reach = 1.4, cost = 9500, most = 1.2, limit = 0.9 },
 }
 local SLAM = {
 	id = "Slam", kind = "Blunt", damage = 100, minSpeed = 9, mass = 22, impulse = 1, stagger = 0.8, shove = 10, stops = true, unblockable = true,
@@ -60,11 +63,11 @@ local DROP = {
 local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
 	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
-	impact = { window = 0.025, core = 0.45, reach = 0.8, cost = 4000, most = 0.9 }, -- what is between the teeth first
+	impact = { window = 0.025, core = 0.45, reach = 0.8, cost = 4000, most = 0.9, limit = 0.5 }, -- what is between the teeth first: a leg, seldom more
 }
 local SWEEP = {
 	id = "GiantSweep", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 34, stops = true, unblockable = true,
-	impact = { window = 0.04, core = 0.7, reach = 1.7, cost = 9500, most = 1.8 },
+	impact = { window = 0.04, core = 0.7, reach = 1.7, cost = 9500, most = 1.8, limit = 0.6 },
 }
 local CRUSH = {
 	id = "Crush", kind = "Blunt", damage = 100, minSpeed = 8, mass = 40, impulse = 1, stagger = 1, shove = 8, stops = true, unblockable = true,
@@ -72,11 +75,11 @@ local CRUSH = {
 }
 local STOMP = {
 	id = "Stomp", kind = "Blunt", damage = 100, minSpeed = 6, mass = 60, impulse = 1, stagger = 0.8, shove = 6, stops = true, unblockable = true,
-	impact = { window = 0.05, core = 0.9, reach = 1.8, cost = 1800, most = 2.8 }, -- a slow foot, but all of its weight is behind it
+	impact = { window = 0.05, core = 0.9, reach = 1.8, cost = 1800, most = 2.8, limit = 2.4 }, -- a slow foot, but all of its weight is behind it
 }
 local STRIKE = {
 	id = "Strike", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 20, stops = true, unblockable = true,
-	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2 },
+	impact = { window = 0.04, core = 0.8, reach = 1.7, cost = 9500, most = 2.2, limit = 0.9 },
 }
 
 local FIST = box(2, 2, 2, Vector3.new(-0.36, 0, -0.2)) -- hand and fingers of the Ravager

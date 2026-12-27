@@ -1,6 +1,7 @@
 --!strict
 -- Draws what HudModel says: stamina and weapons at the lower edge, the own body as a silhouette, a great opponent with its
--- parts at the top, how the match stands above and in the middle, who plays at the left, and for those who watch, whom.
+-- parts at the top, how the match stands above and in the middle, who plays at the left, who fell at the right, and for those
+-- who watch, whom.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -20,6 +21,7 @@ local MAX_PARTS = 16
 local MARKS, LINTEL = 4, 21 -- marks for gates, and studs above the ground at which a gate's hangs
 local PIPS = 3 -- rounds a duel can take to win
 local ROW, MINI = Vector2.new(200, 30), 0.29 -- one of those who play, and the size of the silhouette in it
+local KILL = Vector2.new(300, 20) -- one line of who felled whom
 local WIDTH, WIDER = 290, 500 -- of the plate at the top, and in a duel
 local SMALL = 500 -- points of the shorter side below which a screen has no room for what one can do without
 
@@ -42,6 +44,7 @@ type SlotView = { frame: Frame, name: TextLabel, key: TextLabel, edge: UIStroke,
 type PartView = { frame: Frame, bar: Frame, edge: UIStroke, label: TextLabel }
 type SideView = { name: TextLabel, pips: { Frame } }
 type RowView = { frame: Frame, figure: Frame, limbs: Limbs, name: TextLabel, note: TextLabel, mark: Frame }
+type KillView = { frame: Frame, line: TextLabel, mark: Frame, plate: UIGradient }
 type Fields = {
 	model: HudModel.HudModel, controls: Controls, gui: ScreenGui, scales: { UIScale },
 	lower: Frame, stamina: Frame, spent: Frame, slots: { SlotView },
@@ -50,7 +53,7 @@ type Fields = {
 	word: Frame, loud: TextLabel, below: TextLabel, top: number, -- scale of what is at the top
 	ready: Look.Button, readyNote: TextLabel, readyScale: UIScale,
 	header: Frame, back: Frame, line: TextLabel, place: TextLabel, sides: { SideView },
-	list: Frame, rows: { RowView },
+	list: Frame, rows: { RowView }, news: Frame, kills: { KillView },
 	watch: Frame, who: TextLabel, wait: TextLabel, before: Look.Button, next: Look.Button,
 	menu: Look.Button, strip: Look.Button, menuScales: { UIScale },
 	marks: { { frame: Frame, bars: { Frame } } }, viewport: Vector2, area: Vector2, from: Vector2, -- marks: one for each gate that opens; the rest: see layout
@@ -175,6 +178,23 @@ local function rowsOf(gui: Instance): (Frame, { RowView })
 	return list, rows
 end
 
+-- At the right, under what can be pressed there: lines that end at the edge, on plates that fade to the left, for no two are as long.
+local function killsOf(gui: Instance): (Frame, { KillView })
+	local news = box(gui, "News", UDim2.new(1, -12, 0, 54), UDim2.fromOffset(KILL.X, HudModel.KILLS * (KILL.Y + 2)))
+	news.AnchorPoint = Vector2.new(1, 0)
+	local kills: { KillView } = {}
+	for i = 1, HudModel.KILLS do
+		local frame = box(news, `Kill{i}`, UDim2.fromOffset(0, (i - 1) * (KILL.Y + 2)), UDim2.fromOffset(KILL.X, KILL.Y), NIGHT, 0)
+		local plate = Instance.new("UIGradient")
+		plate.Parent = frame
+		kills[i] = {
+			frame = frame, plate = plate, mark = box(frame, "Mark", UDim2.new(1, -3, 0, 0), UDim2.new(0, 3, 1, 0), EMBER),
+			line = text(frame, "Line", UDim2.new(), UDim2.new(1, -9, 1, 0), 17, RIGHT),
+		}
+	end
+	return news, kills
+end
+
 function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local gui = Instance.new("ScreenGui")
 	gui.Name, gui.ResetOnSpawn, gui.DisplayOrder, gui.Enabled = "CombatHud", false, 1, false
@@ -185,6 +205,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local foe, title, parts = foeLine(gui)
 	local header, back, line, place, sides = headerOf(gui)
 	local list, rows = rowsOf(gui)
+	local news, kills = killsOf(gui)
 
 	local word = box(gui, "Word", UDim2.new(0.5, 0, 0.2, 0), UDim2.fromOffset(560, 78))
 	word.AnchorPoint, word.Visible = Vector2.new(0.5, 0), false
@@ -207,7 +228,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 		end)
 	end
 
-	local marks, scaled = {}, { lower, figure, foe, word, header, list, watch, readyNote }
+	local marks, scaled = {}, { lower, figure, foe, word, header, list, news, watch, readyNote }
 	for i = 1, MARKS do
 		local frame = box(gui, `Gate{i}`, UDim2.new(), UDim2.fromOffset(34, 34))
 		frame.AnchorPoint, frame.Visible = Vector2.one / 2, false
@@ -241,7 +262,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 		model = HudModel.new(), controls = controls, gui = gui, scales = scales, lower = lower, stamina = stamina, spent = spent, slots = slots,
 		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts, word = word, loud = loud, below = below,
 		ready = ready, readyNote = readyNote, readyScale = Look.scaler(ready.frame),
-		header = header, back = back, line = line, place = place, sides = sides, list = list, rows = rows,
+		header = header, back = back, line = line, place = place, sides = sides, list = list, rows = rows, news = news, kills = kills,
 		watch = watch, who = who, wait = wait, before = turn("Before", 8, -1), next = turn("Next", 352, 1),
 		menu = menu, strip = strip, menuScales = menuScales, marks = marks,
 		viewport = Vector2.new(1280, 720), area = Vector2.new(1280, 662), from = Vector2.new(0, 58), top = 1, shown = 1, ghost = 1, shaking = {}, small = false, touch = false, middle = 640,
@@ -281,6 +302,11 @@ function CombatHud.over(self: CombatHud): boolean
 		end
 	end
 	return false
+end
+
+-- Somebody has fallen, as the server says it.
+function CombatHud.fell(self: CombatHud, fell: SessionModel.Fell, now: number)
+	self.model:told(fell, now)
 end
 
 -- Something was asked for and there was not enough for it.
@@ -375,6 +401,29 @@ local function showRows(self: CombatHud, input: Input)
 	end
 end
 
+-- strip: what the menu offers stands there too.
+local function showKills(self: CombatHud, input: Input, alive: boolean, strip: boolean)
+	local press = self.menuScales[1].Scale
+	local top = 8 + 46 * press + (if strip and self.small then 42 * press else 0)
+	local most = HudModel.KILLS
+	if self.touch and alive then -- down to the round buttons
+		most = math.clamp(math.floor((self.area.Y - HudModel.thumbs(self.viewport).Y - top) / ((KILL.Y + 2) * self.top)), 1, most)
+	end
+	self.news.Position = UDim2.new(1, -12, 0, top)
+	local kills = self.model:kills(input.state, input.me, input.now, most)
+	for i, view in self.kills do
+		local kill = kills[i]
+		view.frame.Visible = kill ~= nil
+		if kill then
+			view.line.Text, view.mark.Visible = kill.line, kill.mine
+			view.line.TextColor3 = if kill.own then BONE else BONE:Lerp(IRON, 0.2)
+			view.line.TextTransparency, view.line.TextStrokeTransparency = 1 - kill.strength, 1 - 0.45 * kill.strength
+			view.mark.BackgroundTransparency = 1 - kill.strength
+			view.plate.Transparency = NumberSequence.new(1, 1 - (if kill.own then 0.9 else 0.7) * kill.strength)
+		end
+	end
+end
+
 local function showWatch(self: CombatHud, watch: HudModel.Watch?)
 	self.watch.Visible = watch ~= nil and (watch.title ~= "" or watch.below ~= "")
 	if watch then
@@ -389,9 +438,11 @@ local function showWatch(self: CombatHud, watch: HudModel.Watch?)
 	end
 end
 
--- Points to the gates they come through.
-local function point(self: CombatHud, input: Input)
+-- Points to the gates they come through. A mark lies on nothing that is to be read: it goes under it. under: where the line or
+-- the bar at the top ends; from, to: where what is announced begins and ends, with the button below it.
+local function point(self: CombatHud, input: Input, under: number, from: number, to: number)
 	local beat = if GuiService.ReducedMotionEnabled then 0 else math.abs(math.sin(input.now * 4 % (2 * math.pi)))
+	local room = 30 * self.top -- from its middle to what it must not touch, wherever its beat takes it
 	for i, mark in self.marks do
 		local gate = input.gates[i]
 		mark.frame.Visible = gate ~= nil
@@ -399,7 +450,10 @@ local function point(self: CombatHud, input: Input)
 			local margin = 56 * self.top
 			local at, angle, over = HudModel.pointer(input.eye, input.fov, self.viewport, gate + Vector3.yAxis * LINTEL, margin)
 			at -= self.from
-			at = Vector2.new(math.clamp(at.X, margin, self.area.X - margin), math.clamp(at.Y, margin, self.area.Y - margin))
+			at = Vector2.new(math.clamp(at.X, margin, self.area.X - margin), math.clamp(at.Y, math.max(margin, under + room), self.area.Y - margin))
+			if at.Y > from - room and at.Y < to + room and math.abs(at.X - self.area.X / 2) < 280 * self.top + room then
+				at = Vector2.new(at.X, to + room)
+			end
 			local push = (if over then -10 else 8) * beat * self.top
 			mark.frame.Position = UDim2.fromOffset(at.X + (if over then 0 elseif angle == 0 then push else -push), at.Y + (if over then push else 0))
 			mark.frame.Rotation = angle
@@ -475,7 +529,6 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	if not self.gui.Enabled then
 		return
 	end
-	point(self, input)
 	tell(self, word)
 	local alive = own ~= nil and own.alive
 	local watched = if input.watched then input.fighters[input.watched] else nil
@@ -493,12 +546,15 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	showFoe(self, foe)
 	-- The own body stands a little below the middle. On a phone there is only just room above it, so what is announced begins
 	-- right under what the top already says, or in its place while a great opponent has a bar there.
-	local crowded = self.small and foe ~= nil and word ~= nil
-	local words = if self.small then (if foe then 72 else 58) * self.top else math.max(self.viewport.Y * 0.2, 118 * self.top)
+	-- What it says already is not said twice there.
+	local header = HudModel.header(state, input.now)
+	local twice = self.small and word ~= nil and header ~= nil and header.line == word.title
+	local crowded = twice or (self.small and foe ~= nil and word ~= nil)
+	local words = if not self.small then math.max(self.viewport.Y * 0.2, 118 * self.top) elseif foe then 72 * self.top elseif twice then 8 else 58 * self.top
 	local below = UDim2.new(0.5, 0, 0, words + 88 * self.top)
 	self.word.Position = UDim2.new(0.5, 0, 0, words)
 	self.ready.frame.Position = if self.touch then UDim2.new(1, -12, 1, -22) else below
-	showHeader(self, if crowded then nil else HudModel.header(state, input.now), foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
+	showHeader(self, if crowded then nil else header, foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
 	showRows(self, input)
 	showWatch(self, if alive or (own ~= nil and not watched) then nil else HudModel.watch(state, input.me, input.watched, if watched then HudModel.names({ watched.kit.name }) else nil, input.several, input.fell))
 	local ready = HudModel.ready(state, input.me, input.now)
@@ -511,6 +567,13 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 		self.readyNote.Text = ready.note
 		self.readyNote.Position = below + UDim2.fromOffset(0, if plate and not self.touch then 44 * self.readyScale.Scale else 0)
 	end
+	local foot = words + 78 * self.top
+	if self.readyNote.Visible then
+		foot = self.readyNote.Position.Y.Offset + 24 * self.top
+	elseif plate and not self.touch then
+		foot = below.Y.Offset + 38 * self.readyScale.Scale
+	end
+	point(self, input, if self.header.Visible then self.header.Position.Y.Offset + self.back.Size.Y.Offset * self.top elseif foe then 68 * self.top else 0, if word then words else 0, if word then foot else 0)
 	self.menu.frame.Visible = known
 	if known then
 		Look.show(self.menu, "", true, false, false)
@@ -520,6 +583,7 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 		local key = self.controls.key("Menu")
 		Look.show(self.strip, if key and key ~= "" and not self.touch then `{input.strip}  {key}` else input.strip, true, true, false)
 	end
+	showKills(self, input, alive, self.strip.frame.Visible)
 	for _, b in { self.menu, self.strip, self.ready } do
 		b.frame.Selectable = false -- a gamepad has a button for it
 	end

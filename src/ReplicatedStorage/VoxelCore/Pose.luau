@@ -82,6 +82,7 @@ export type Kit = {
 	-- Of a kit made from an anatomy: its name, the studs around its middle that belong to it, the height of its eyes at rest
 	-- (studs), how hard it is to push (1 = a human), and the weapons that are part of the body.
 	anatomy: string?, radius: number?, weight: number?, eye: number?, natural: { string }?,
+	holds: boolean?, -- what it cannot live without holds the first light cut (Kit)
 	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
 	firm: { [number]: number }?, -- by bone, how many times as firmly (BodyPlan.Anatomy); nil: 1
 	dense: { [number]: number }?, -- by bone, how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1

@@ -28,7 +28,7 @@ return function(t)
 			P.ids = (P.ids or 0) + 1
 			local player = { Name = name, DisplayName = name, UserId = P.ids, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
 			local view = Instance.new("Folder")
-			local c = { player = player, queue = {}, view = view, seq = 0, seen = nil }
+			local c = { player = player, queue = {}, view = view, seq = 0, seen = nil, news = {} }
 			c.world = ClientWorld.new({ parent = view, pose = Pose, weapons = Weapons, kit = Kit.get, baseVoxelSize = Config.BaseVoxelSize, durability = Config.VoxelDurability, impact = function() end })
 			P.clients[player] = c
 			G.join(player)
@@ -45,7 +45,7 @@ return function(t)
 					if m.remote == "Motion" then
 						c.world:motion(assert(Protocol.decodeMotion(m.payload), "motion decodes"), G.now())
 					elseif m.remote == "Session" then
-						c.refused = m.payload
+						if m.payload.fell then table.insert(c.news, m.payload.fell) else c.refused = m.payload end
 					else
 						local message = assert(Protocol.decode(m.payload), "message decodes")
 						if message.type ~= "vitals" and message.type ~= "refused" and message.type ~= "shove" then c.world:receive(message) end
@@ -285,7 +285,7 @@ return function(t)
 				for _ = 1, 3 do
 					if other.status.alive then arena:request(me, { kind = "Attack", move = move, pitch = 0.3 }, 0.001); P.run(1.6) end
 				end
-				for _, works in other.status.limbs do taken += if works then 0 else 1 end
+				for name in other.character.kit.limbs do taken += if other.status.limbs[name] then 0 else 1 end -- arms and legs
 				dead += if other.status.alive then 0 else 1
 				arena:remove(other); P.run(0.2)
 			end

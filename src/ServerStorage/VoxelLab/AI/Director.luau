@@ -253,6 +253,9 @@ local function legsFor(self: Director, fighter: any): Legs.Legs
 	local arena = self.arena
 	return Legs.new(fighter.character, {
 		exclude = arena.walls, group = arena.group, within = self.options.within, falls = self.options.within ~= nil,
+		ground = function(): { Instance }?
+			return arena.ground
+		end,
 		through = if self.options.through then function(): { Instance }
 			return (self.options.through :: any)(fighter)
 		end else nil,
@@ -307,6 +310,10 @@ local function enter(self: Director, o: Opponent)
 		end,
 		ready = function(weapon: string, move: string): boolean
 			return (fighter.machine.readyAt[`{weapon}/{move}`] or 0) <= arena.clock
+		end,
+		climb = function(move: string): Vector3?
+			local yaw = arena:climbable(fighter, move)
+			return if yaw then CFrame.Angles(0, yaw, 0).LookVector else nil
 		end,
 		claim = function(target: any): boolean
 			return claim(self, fighter, target)
@@ -509,6 +516,7 @@ local function emerging(self: Director, o: Opponent, facing: Vector3): boolean
 	if not out then
 		return false
 	end
+	;(o.brain :: Brain.Brain).shown = nil
 	local at = fighter.character.now.frame.Position
 	local large = (fighter.character.kit.radius or 0) >= LARGE
 	if (out.from and (at - out.from):Dot(out.way) >= (if large then FAR_OUT else OUT)) or self.clock > out.by then

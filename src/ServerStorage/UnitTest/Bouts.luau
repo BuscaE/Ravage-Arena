@@ -7,6 +7,7 @@ local Kit = require(game:GetService("ReplicatedStorage").VoxelCore.Kit)
 local Arena = require(Lab.Arena)
 local Archetypes = require(Lab.AI.Archetypes)
 local Director = require(Lab.AI.Director)
+local Harm = require(Lab.Harm)
 local StandIns = require(script.Parent.StandIns)
 
 export type Options = {
@@ -15,6 +16,8 @@ export type Options = {
 	seed: number, seconds: number?, distance: number?, ring: number?,
 	spawn: { [string]: any }?, -- more fields of Director.Spawn
 	sparring: boolean?, -- bodies that no weapon can cut: the bout lasts until time is up
+	walls: boolean?, -- there are some (t.here.walls), and nobody sees through them
+	maim: { string }?, -- limbs the opponent has lost before it begins
 	each: ((clock: number, opponent: any, player: any) -> ...any)?, -- every step; true: that is enough
 }
 -- One blow: whose, when it began and what became of it.
@@ -33,6 +36,24 @@ export type Result = {
 }
 
 local Bouts = {}
+
+local SAW: any = { id = "Saw", kind = "Cut", damage = 255, minSpeed = 0, mass = 1, impulse = 0, stagger = 0, shove = 0 }
+
+-- Takes one limb off, through the middle of its upper half.
+function Bouts.maim(arena: any, f: any, limb: string)
+	local c = f.character
+	local bone = c.kit.limbs[limb].upper
+	local corner, poses = c:solve(c.now)
+	local grid = c.structure.grid
+	local sum, n = Vector3.zero, 0
+	for _, idx in grid:occupied() do
+		if buffer.readu8(grid.bone, idx) == bone then
+			sum += corner * (poses[bone] * grid:center(idx))
+			n += 1
+		end
+	end
+	arena:harm(f, { what = "Test", profile = SAW, inside = Harm.box(CFrame.new(sum / n) * c.now.frame.Rotation, Vector3.new(1, 0.5, 2)) })
+end
 
 local DT = 1 / 60
 local FLAT = Vector3.new(1, 0, 1)
@@ -71,7 +92,7 @@ function Bouts.fight(o: Options): Result
 		distance = 0, retreat = 0, hits = 0, taken = 0, swings = 0, blocked = 0, limbs = 0, own = 0, thinkMs = 0,
 	}
 	local director: any = Director.new(arena, {
-		seed = o.seed, visible = function() return true end,
+		seed = o.seed, visible = if o.walls then nil else function() return true end,
 		onRequest = function(_, intent, ok)
 			r.requests += 1
 			if not ok then
@@ -124,6 +145,12 @@ function Bouts.fight(o: Options): Result
 				r.blocked += 1
 			end
 		end
+	end
+	if o.maim then
+		arena:step(DT) -- they stand
+	end
+	for _, limb in o.maim or {} do
+		Bouts.maim(arena, enemy, limb)
 	end
 	local steps = 0
 	local met, engaged = false, 0 -- the walk up to each other says nothing about the distance somebody keeps

@@ -10,6 +10,7 @@ local LogService = game:GetService("LogService")
 local Stats = game:GetService("Stats")
 local Protocol = require(script.Parent.Protocol)
 local Census = require(script.Parent.Census)
+local CounterModel = require(script.Parent.CounterModel)
 local SessionModel = require(script.Parent.SessionModel)
 
 local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, seconds: number)
@@ -375,7 +376,7 @@ return function(probe: RemoteEvent, client: Client)
 			fighters[tostring(id)] = {
 				alive = f.alive, occupancy = occupancy, missing = table.concat(missing, ","),
 				weapon = f.state.weapon, hand = f.state.hand, corner = if f.view then f.corner else nil, poses = poses,
-				clock = f.state.time, own = id == world.yourId, hung = hung,
+				clock = f.state.time, own = id == world.yourId, hung = hung, skin = f.kit.skin or "",
 			}
 		end
 		local models, blades = {}, 0
@@ -407,6 +408,8 @@ return function(probe: RemoteEvent, client: Client)
 			end
 		end)
 	end
+
+	local shopRemote, shopHeard = (probe.Parent :: Instance):FindFirstChild(CounterModel.REMOTE) :: RemoteEvent?, false
 
 	probe.OnClientEvent:Connect(function(command: any)
 		if type(command) == "number" then
@@ -464,12 +467,59 @@ return function(probe: RemoteEvent, client: Client)
 			rawset(world, "render", nil)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
+		elseif command.cmd == "shop" then
+			-- An ask of the shop; from the first one on whatever it tells this client is passed on.
+			local shop = shopRemote :: RemoteEvent
+			if not shopHeard then
+				shopHeard = true
+				shop.OnClientEvent:Connect(function(message: any)
+					probe:FireServer({ kind = "shop", told = message })
+				end)
+			end
+			shop:FireServer(command.ask)
 		elseif command.cmd == "fight" then
 			mode, friends = "fight", command.friends == true
 		elseif command.cmd == "stop" then
 			mode = "idle"
 			lowerGuard = math.huge
 			client.actions.guard(false)
+		elseif command.cmd == "act" then
+			client.actions[command.what](command.move)
+		elseif command.cmd == "fall" then
+			-- How it looks here when fighter `id` goes over an edge, and what is said about it.
+			mode = "idle"
+			local frames, deep, up, step, low, high, falls = 0, 0, 0, 0, math.huge, -math.huge, false
+			local from: number?, last: number? = nil, nil
+			local told: { any } = {}
+			local news = if sessionRemote then sessionRemote.OnClientEvent:Connect(function(message: any)
+				if type(message) == "table" and message.fell then
+					table.insert(told, message.fell)
+				end
+			end) else nil
+			local till = os.clock() + command.seconds
+			while os.clock() < till do
+				RunService.PreRender:Wait()
+				task.wait() -- after everything of this frame has been drawn
+				local f, camera = world.fighters[command.id], workspace.CurrentCamera
+				if not f or not f.alive or not camera then
+					continue
+				end
+				local y = f.state.frame.Position.Y + math.max(0, f.state.air)
+				local ground = from or y
+				from = ground
+				if last then
+					up, step = math.max(up, y - last), math.max(step, last - y)
+				end
+				last = y
+				deep = math.min(deep, y - ground)
+				falls = falls or (f.state.action ~= nil and f.state.action.move == "Falling")
+				frames += if y < ground - 0.5 then 1 else 0
+				low, high = math.min(low, camera.CFrame.Position.Y - ground), math.max(high, camera.CFrame.Position.Y - ground)
+			end
+			if news then
+				news:Disconnect()
+			end
+			probe:FireServer({ kind = "fall", frames = frames, deep = deep, up = up, step = step, low = low, high = high, falls = falls, told = told })
 		elseif command.cmd == "draw" then
 			client.actions.draw(command.place)
 		elseif command.cmd == "ride" then
