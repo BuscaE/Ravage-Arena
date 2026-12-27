@@ -151,9 +151,8 @@ For a pack the client itself calls `PromptProductPurchase`; the till believes on
 comes with step 6: nobody can hurt anybody then; stands, has both arms, does nothing else; every 2 s.
 
 ## 5. Arena Coins, and weapons that are for sale
-**What a run yields today** (`tools/ai/runs.luau` at `71ef976`, average stand-in, waves 1 to 9, only 4 seeds each, so rough): 21 to 27 s of fighting a wave. That hand clears about 5 waves on
-Easy, 3 on Normal, 2 on Hard, and a run with rests, menu and loading (these estimated) takes 5, 3 and 2.5 minutes. **Aim: about 10 coins a minute for an average hand,** whatever is played,
-and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 to somebody who clears 15 waves.
+**Aim: about 10 coins a minute for an average hand,** whatever is played, and more for whoever gets far. The numbers were set with an early measurement; what they give now stands below.
+
 | source | coins |
 |---|---|
 | Endless, each wave cleared, for everybody in the run | 8 + wave (9, 10, 11 ... at most 28), 10 more for a great opponent; Easy x 0.8, Hard x 1.5 |
@@ -200,7 +199,7 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 | 30 s | 2690 | 3410 | 5120 |
 | 25 s | 3250 | 4120 | 6190 |
 
-At least 6 s lie between two fights, and the fights of an average hand take 21 to 27 s, so 30 s a wave is a guess for a good hand, not a limit: a strong group could be faster, and nothing
+At least 6 s lie between two fights, and the fights of an average hand take 5 to 66 s, mostly 20 to 35, so 30 s a wave is a guess for a good hand, not a limit: a strong group could be faster, and nothing
 but the 6 s stops it. From wave 20 on a wave on Hard pays 45 on average. No run of 120 waves has ever been seen; the first 15 waves on Hard give 409. Matches against players: at most 600 a
 day, not faster than 15 a minute. On top 200 a day (tasks), and once for ever 150 and 650 for each difficulty. All 11 Basic skins cost 6200, so somebody who
 never falls would have them in about two hours on Normal. There is no cap on Endless for now. **If one is wanted later,** it goes where that of matches is (`daily` in `Rewards.take`).
