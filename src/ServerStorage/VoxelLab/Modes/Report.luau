@@ -23,9 +23,9 @@ export type Report = {
 	won: boolean, -- the wave is won, or the match was decided
 	seconds: number, -- of the fight
 	shares: { Share }, -- of everybody who took part, in the order in which they came
-	-- Waves only. lost: how many of it were taken out because they never came near anybody; earned: none. counted: the wave that
-	-- counts for the best one, as in Records.
-	wave: number?, boss: boolean?, lost: number?, earned: boolean?, counted: number?,
+	-- Waves only. total: how many belonged to it; lost: how many of them were taken out because they never came near anybody;
+	-- earned: none. counted: the wave that counts for the best one, as in Records.
+	wave: number?, boss: boolean?, total: number?, lost: number?, earned: boolean?, counted: number?,
 	-- Matches only, as in SessionModel.Results; "Closed": the server went down.
 	why: string?, winner: number?,
 }
