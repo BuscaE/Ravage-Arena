@@ -49,6 +49,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
 | S.Grabs [destruction] | taking hold of a body, carrying it, letting go of it: every way in which it ends |
 | S.Harm [main] | shapes and attacks without a hand: what hazards hand to the arena |
+| R.Work [destruction] | counts what one step had to look at: the same on every computer, so tests can hold it to a limit (T_Work) |
 | S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
 | S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
 | N.Protocol [netcode] | byte layouts, encode/decode, ids |
@@ -62,6 +63,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
 | N.InStep [systems] | the own feet at the same step as the server's |
 | UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
+| UnitTest.StepClock [destruction] | where the time of one long server frame went, by function; used by the scenario `leaps` |
 
 ## Contracts
 
@@ -109,9 +111,9 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 (blunt hits break at most that many, first contacted first) and `shove: number` (studs/s). An `Attack` carries
 `id, boxes, profile, owner, gripAt, rewind, visible?` and still yields 240 Hz segments from `advance(dt)`.
 `Attack.SWINGS` stays for the scripted lab and tests.
-A `Move` says two more things about itself, and its attack carries them: `light`, a quick cut (Slash, Backslash, Kesa, Rise,
-Crosscut, Cut, Cleave of the Gladius, RightCut, LeftCut, Cross; no stab, no heavy blow, nothing of a monster, not while the
-weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
+A `Move` says two more things about itself, and its attack carries them: `light`, whatever cuts or stabs within 0.3 s of the key
+(Slash, Backslash, Kesa, Rise, Crosscut, the Gladius' Cut, Cleave and Stab, RightCut, LeftCut, Cross, Dart; not the Chop and the
+Spear's Thrust, which are seen coming, no blunt blow, nothing of a monster, not while the weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
 behind it needs. No weapon has `firm` yet.
 `DamageProfile.dent` is what a heavy blade does to the iron that holds it (only the Longsword's Chop has it): it goes on cracking
 for 0.03 s instead of `Config.BladeBite`, and the plates 0.2 studs around the edge crack too. A helmet is two voxels thick and a
@@ -197,8 +199,25 @@ A plan lists parts. Each has a region, the fraction of it that must remain, a wo
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
 its fraction of the intact strength breaks at that weakest place, wherever the damage put it, and connectivity then sees a
 real separation. A search that finds a link strong enough also finds separate voxel paths that prove it. Each structure
-remembers those cells per link; while all of them exist the proof holds and the search is skipped. This is exact, not an
-approximation, and tested against the full search. `Integrity.evaluate` returns one `Status` per mutation batch:
+remembers those paths per link; while all of them exist the proof holds and the search is skipped. When some are cut, only for
+those another way is looked for, and a link that is severed is never searched again. This is exact, not an approximation, and
+tested against the full search.
+
+**A head cut in two is a dead head.** A part can name flesh that must also hang together by itself (`whole`): what counts is its
+largest piece, which has to be `keep` of all of it. Two halves that only the neck or a helmet joins are two halves; the cause is
+then `HeadSplit`, and the halves are pushed apart. A skull that is still whole holds the first cutting blow that would part it side
+by side (`Integrity.sticks`): the blade stops in it and leaves a cleft, the second one kills. So it is for everybody on two legs,
+the player too, for the Ravager and for the Stalker; the Colossus lives in its chest.
+
+**A player's body holds the first light cut** (`Plan.holds`, given in `Kit`; a skin does not change it). Light is a property of the
+cut (`Weapons.Move.light`), whoever strikes it. Its edge stops when half of a way that the body cannot live without is left: head to
+hips, chest to hips, and the last leg that carries (`Integrity.holds`). A cut that takes one leg leaves the other unhurt: whoever
+has just lost a leg cannot answer for a moment. A way counts as unhurt while three quarters of it stand (of a leg 0.6) and
+nothing has gone into the skull, so what was cut halfway protects nobody a second time, and neck and skull are one wound. There is
+no counter: all of it is read from the voxels. Heavy blows go through at once, arms and the first leg come off as ever, opponents
+hold nothing. Whatever holds a blade, neck, skull or the flesh of something large, is told to everybody as `Stuck`.
+
+`Integrity.evaluate` returns one `Status` per mutation batch:
 ```lua
 export type Status = {
 	revision: number, alive: boolean, cause: string?,
@@ -307,7 +326,9 @@ which rule and where. What was refused is drawn again, up to 20 times, then it i
 turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks. With a wall at the back the lens goes up
 along it and looks down more steeply. A new capsule turns the camera to where the body looks, not the body to the camera.
 
-**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
+**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. What
+shines on them (Neon, flames) is gone altogether within 10 studs of the lens and as it is from 13 on, whether it hides anything or not
+(`Veil.glares`): at a start in The Grid the picture over a console was a pale blot in a corner although it was 95 % clear. Dangers keep their light. Of
 a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
 studs of the player does at all. From the lens a part and the window are compared as two rectangles; 27 sight lines
@@ -341,8 +362,8 @@ sent it and works out cards, state (worn, yours, within reach, beyond it, closed
 is not where the first one was. A button that gets no answer is let go after 12 s and the account asked for anew. As long as
 `Catalogue.DECIDED` is false the tab for coins says that they cannot be bought, and has no button; a price in Robux only ever comes from
 `GetProductInfoAsync`. The pictures on the cards are worked out from the data of a skin or a weapon (`Portrait`: front or flat side, on a grid
-of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 3000 studs above the
-arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
+of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 76 studs under the
+middle of the arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
 so kit, skin, ornaments, weapon and poses are those of the game, and its strikes are predictions that nobody confirms. While the page is
 open the camera is `Scriptable`, every frame of the game still goes on from where the player had it (`level`), and the body does not follow
 it (`Mover.away`). The page can be opened by whoever nobody can strike (`MenuModel.idle`): in the hall, while players gather, or without a body.
@@ -352,14 +373,22 @@ leads to the shop. Of what one cannot afford yet the nearest card says how many 
 The light of the stage is there to show colours. In Studio two lamps behind the body coloured its face as well, as if nobody asked which way
 a surface looks (a conclusion from the picture; no reference says so). So nothing relies on it: everything that falls on the body is white, whatever side it comes from, and as much as in an arena; the
 orange behind the gate ends before it. `Q_Shop_Test` adds up all lamps for every cell (the first set of lamps gave five times as much, half of
-it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out, and
-given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
+it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out
+somewhere. It is given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
 (`GuiService.TouchControlsEnabled`).
+Where the stage stands, and when, is a matter of its lamps. Seen in Studio with the stage 3000 studs up: its lamps shone five seconds and more
+after the first picture. Roblox says of `Camera.Focus` that light is worked out first around it and that lamps "may not render at distances far
+from the focus". So the stage is near the focus that the player has in the hall, and in the world, lamps lit, from the moment a page is open
+that leads to the shop (`ShopStage.wait`); in a fight nothing of it is there. Under the ground, because its walls have to be real while it
+waits (without them the place would count as open sky) and above the arena they would throw a shadow into it. No floor, pit or lamp of any arena
+reaches it; `Q_Shop_Test` looks at all layouts. When it opens only the fire behind the gate changes: it flares up, and flickers.
 Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
 
 Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
 phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
-or suffered as long as there is another.
+or suffered as long as there is another. The coins of a wave come in the same moment as its last kill. The kill is the event, so
+the coins have a row of their own below (`HudModel.gain`), never one of the kills'; where there is only one row they wait until the kill has had
+its time, at most 8 s, and then have theirs. They do not move up when a kill goes.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
@@ -375,6 +404,12 @@ perceives after a delay, forgets, misjudges distance, and may not attack while t
 One connected component = one assembly: parts are greedy boxes of equal colour welded to one root
 (`docs/presentation-results.md` has the comparison). `Config.MaxFragments` pieces at most, for `FragmentLifetime`
 seconds; pieces of up to `CrumbVoxels` cells go first and after `CrumbLifetime`.
+
+What is cut is cut in the step of the blow. Only the parts of a piece or a corpse may come later: with `Arena.new(…, spread = true)`,
+as the game's server has it, one step builds `Config.BuildParts` of them, `BuildMore` more in every further step that has work left, at
+most `BuildMost`. A corpse of 227 parts is there after about nine steps. Until then clients show the piece that they cut out of their own
+copy of the body. Velocity, impulse and network owner are given when it enters the world. Without `spread`, as in tests, all is built
+at once.
 
 ### Replication
 Live bodies exist as parts on the server only (container: a server-created `Camera`; verified not to replicate in this
@@ -429,6 +464,10 @@ left until December 2026 and could never parry.
   may, but not before the key went down; the server gives back the way of the request, at most `Config.MaxAdvance`. The client begins it by
   itself on the server's clock (`late`), so nothing of the windup is skipped. Out of a guard a blow begins with the key, a riposte with
   its short windup. What the client could not foresee starts from the pose shown and catches up within the windup (`catching`).
+- **Heavy stays heavy.** A quick key asks for whatever can follow the running blow, so that the same key makes a series; the heavy key
+  always asks for the heavy blow (`CombatState.meant`). Where that cannot follow (a Chop after a Chop, a Crosscut out of a Kesa) it
+  waits for the whole rest of the running blow instead of `BUFFER` seconds, and begins with its full windup (`CombatState.kept`). A guard,
+  a roll or a quick blow asked for meanwhile takes its place.
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need
@@ -439,7 +478,9 @@ the shield one sees and 0.1 studs more on every side, so that a blade is stopped
 - It leaves open the side of the weapon hand, also from straight ahead (`Weapons.open`), and the back. That is geometry, not a rule: the
   lines are fitted so that such blades meet the body first (`tools/guardfit/shield.luau`).
 - It does not hold heavy blows (`CombatState.holds`). They go into its voxels, which crack and break as any iron, and push it aside: for
-  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready.
+  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready. Unless the shield is raised into the
+  blow in time: that is a parry, as with a blade. Raised `High` 0.12 to 0.2 s before Smash and Swing are live (Chop: 0.16 to 0.2) it
+  costs him nothing; a frame later the blow is in the iron already. A kick and an ultimate go through even then.
 
 Four blows of a longsword at a Sentinel, voxels lost without his guard and with it: Slash 59 and 0, Backslash 72 and 35, Chops with a
 Slash among them 47 and 160 (the shield is gone).

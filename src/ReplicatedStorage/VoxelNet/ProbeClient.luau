@@ -16,6 +16,10 @@ local Still = require(script.Parent.Still)
 local Weapons = require(script.Parent.Parent.VoxelCore.Weapons)
 local SessionModel = require(script.Parent.SessionModel)
 
+-- Where an effect is shown for a photograph, seen from the player: beside the head and above the shoulder, or their own body would
+-- cover it from the camera behind them; what lies on the ground, beside their feet.
+local BESIDE, GROUND = Vector3.new(1.5, 5.5, -3.5), Vector3.new(4.5, 0, -6)
+
 local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, seconds: number)
 	local reliable, reliableBytes, packets, motionBytes = 0, 0, 0, 0
 	local age, oldest, oldestAt, longestGap = 0, 0, 0, 0
@@ -107,6 +111,7 @@ end
 export type Client = {
 	world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, intentRemote: RemoteEvent,
 	helloRemote: RemoteEvent, actions: any, sequence: () -> number,
+	pretend: (page: any) -> (), -- shows results or a list of who fell with made-up numbers
 	feel: any, waves: any, roots: { Instance }, -- what a photograph has to stop, and where all that shines is
 }
 
@@ -505,7 +510,7 @@ return function(probe: RemoteEvent, client: Client)
 						local seen = client.feel.seen
 						client.feel.seen = Feedback.seen() -- or the second picture would be of a blow that it has shown already
 						shows = command.at or 0.05
-						shines:blow({ type = "impact", kind = command.blow, stamp = 0, point = at * Vector3.new(0, 3, -3.5), direction = at.RightVector, power = 1,
+						shines:blow({ type = "impact", kind = command.blow, stamp = 0, point = at * (if Feedback.KINDS[command.blow].flat then GROUND else BESIDE), direction = at.RightVector, power = 1,
 							by = world.yourId, on = world.yourId, swing = -1, weapon = own and own.state.weapon }, shows)
 						client.feel.seen = seen
 					end
@@ -513,6 +518,8 @@ return function(probe: RemoteEvent, client: Client)
 			end)
 		elseif command.cmd == "thaw" then
 			thaw()
+		elseif command.cmd == "page" then
+			client.pretend(command)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "shop" then

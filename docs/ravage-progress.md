@@ -2,10 +2,31 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Heavy blows, open gates, two Epic weapons (2026-12-27, accepted: `8e733db`; merged since: `a369ceb`, `1b8ed36`, `b6b8677`, `f837690`, `6c28492`)
+| what | where | result |
+|---|---|---|
+| whole suite 19 on `8e733db` | local | 1236 of 1238; red: guard pose (animation), Q_Fall "the kill goes to whoever pushed" (repaired by systems, merged in `6c28492`). **Accepted, `ravage-arena` stands here** |
+| the light-cut rule, 216 duels at average skill (destruction's `045a791`, not merged) | local, by combat | over with the first blow 5 % (before 52); Longsword against Katana 51 %; Hammer 28 % against Katana, 24 % against Longsword; median round 4.8 s. **The Hammer is still too weak** |
+| 120 chains of light cuts at neck, belly, legs against somebody who stands, guards or rolls | the same | nobody dead before he could answer |
+| the Longsword's Chop on a Gladiator's helmet (`a369ceb`) | Studio, solo, 8 series, written down by the probe (`blows`) | first 5 to 29 voxels and 78 to 102 cracked; second 301 from 2.6 studs, 67 to 93 from 2.9 to 3.4 |
+| the heavy key pressed during a heavy blow | Studio, seen in that record | **gave a quick cut.** Repaired by combat (`ff12864`), not merged yet |
+| a Raider before the open bulkhead (`1b8ed36`) | Studio, solo, the same place as before | through it, first blow after 5 s instead of more than 17; a Gladiator in the doorway was crushed when it shut |
+| everybody finds the player | local, by modes | 270 of 270 in 13 layouts; 24 silences over 6 s, the longest 17.5 s, 16 of them Gladiators (ai) |
+| thrusts against a player who has just begun a Slash, 36 each | local, by combat | dead at once: Assassin's Dart 20, Gladiator's Stab 2, Sentinel's Thrust 1. Dart and Stab become light cuts |
+| Stalker, first meeting, average hand, 30 bouts a cell | local, by ai | survived 70, 57, 67 % (aims 80, 65, 50; +-17): skill hardly matters to it yet |
+| PhantomEdge, Worldbreaker (`f837690`) | Studio, solo: Colosseum, Underground, Wasteland | shapes accepted. Pale Neon burns out to white in Roblox: green 0,170,80 and violet 100,30,200 now. Not on sale before their effects |
+| tasks and marks over midnight (`b6b8677`) | local, by shop | two faults closed (up to 200 coins lost, yesterday's tasks shown); never run against a real store |
+| the shop's stage at the first opening (`6c28492`) | Studio, solo | lit 0.7 s after the click |
+| results pages with made-up numbers | Studio, solo | readable; an open menu lies over them (systems) |
+| what a player sees while the server hangs | local, by systems, line of 60 ms | up to 0.4 s: a blow lands up to 0.22 s after it was seen; 0.9 s: thrown back on the own way, blow 0.72 s late. To be repaired in four steps |
+| obstacles that vary inside a layout (`ra/modes-sets`, not merged) | local; seen as plans | 60 draws each: Pump Hall 59 different, Old Ring 58, Twin Decks 57, none with a fault |
+
+Decided: a light cut that takes a leg ends there. Heavy stays heavy: the heavy key never becomes a quick blow. A Hammer's blow may go to its end when an arm is lost, if a roll in time still saves (at least 80 %) and the Hammer stays under 55 % against either sword. In every draw of a layout one big thing differs that is seen from the starting place. Four events, one for each theme, in this order: the old engine fires, overload, the stands open, the lamps fail.
+
 ## Fair duels in sight, the shop stands, all Basic skins (2026-12-27, accepted: `65860da`; merged since: `8e733db`, whole suite 19 running)
 | what | where | result |
 |---|---|---|
-| whole suite 18 on `65860da` | local | 1184 of 1186; red: guard pose (animation), S_Minds (repaired by ai's `c37077d`, merged). **Accepted, `ravage-arena` stands here** |
+| whole suite 18 on `65860da` | local | 1184 of 1186; red: guard pose (animation), S_Minds (repaired by ai's `c37077d`, merged). **Accepted** |
 | run, shop, duel, edge on `28edf2b`, slow line | Studio, two clients | 90 of 90. **A won Endless wave was paid for the first time with real clients: 8 coins** |
 | the same on `fca9708` | the same | did not begin: no body in the hall after 90 s on a busy computer; 240 s are given now |
 | first light cut stops halfway in neck, belly, last leg of a player (WIP of destruction and combat, not merged) | local | rounds over with the first blow 52 % (1473 rounds) to 4 % (51), median 2.6 to 5.6 s; Hammer 3 of 12 against either sword. Too few to call the pairs balanced |

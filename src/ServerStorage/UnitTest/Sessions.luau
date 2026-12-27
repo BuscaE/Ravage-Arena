@@ -96,6 +96,38 @@ function Sessions.results(mode, n, change)
 	})
 end
 
+-- What the till says after a wave or a match (CounterModel.Reward). parts: { what, coins }...
+local function reward(kind, why, ...)
+	local r = { kind = kind, coins = 0, lines = {}, why = why }
+	for _, part in { ... } do
+		r.coins += part[2]
+		table.insert(r.lines, { what = part[1], coins = part[2] })
+	end
+	return r
+end
+-- Pages of results with all that belongs to them, by name: for the pictures (Pages) and for a look in Studio (Net.Probe, "page").
+Sessions.PAGES = {
+	alone = { mode = "Endless", n = 1, rewards = { reward("Wave", nil, { "wave", 940 }, { "great", 144 }), reward("Match", nil, { "mark", 100 }, { "tasks", 100 }) } },
+	run = { mode = "Endless", n = 4, rewards = { reward("Wave", nil, { "wave", 184 }) } },
+	free = { mode = "FreeForAll", n = 8, rewards = { reward("Match", "day") } },
+	nothing = { mode = "Endless", n = 1, rewards = { reward("Match", "idle") } },
+	-- the longest line, for one alone and beside a table
+	lost = { mode = "Endless", n = 1, rewards = { reward("Wave", "lost", { "wave", 1284 }) } },
+	["run-lost"] = { mode = "Endless", n = 4, rewards = { reward("Wave", "lost", { "wave", 1284 }) } },
+	["free-outside"] = { mode = "FreeForAll", n = 5, change = { me = { role = "Hall" }, winner = 2 }, rewards = {} },
+	duel = { mode = "Duel", n = 2, change = { winner = 2 }, rewards = {} },
+	["duel-again"] = { mode = "Duel", n = 2, rewards = { reward("Match", "again", { "match", 9 }, { "won", 6 }) } },
+}
+-- A great opponent, a mark never reached before and a task, all with one wave: more than that cannot come together.
+Sessions.GREAT = reward("Wave", nil, { "wave", 56 }, { "great", 20 }, { "mark", 100 }, { "tasks", 100 })
+-- And what stands in the fight's list. me: the player who looks.
+function Sessions.news(me, name)
+	return {
+		rewards = { Sessions.GREAT },
+		fell = { { name = "Marcus the Unbroken", id = -2, by = "Elite Raider" }, { name = "Gladiator", by = name, byId = me, edge = true } },
+	}
+end
+
 -- A fighter as ClientWorld keeps it. lost: limbs that are gone; hurt: share of the voxels that are, everywhere.
 local bodies = {}
 function Sessions.fighter(id, kitName, change)

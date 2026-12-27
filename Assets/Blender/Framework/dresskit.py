@@ -33,6 +33,7 @@ GLOWS = {"Basic": 0, "Epic": 12}  # of them Neon
 MOST = 16  # cells under one ornament: more, and one blow would strip a whole chest
 TOUCH, RIM = 0.35, 0.3  # cells: so near an ornament lies on a cell; its rim does not count, or it would hang on cells it hardly covers
 FAR, FAR_NEON = 20, 30  # CIEDE2000 from an open wound
+PALE, BRIGHT = 60, 210  # Neon whose weakest channel is above the first, or its strongest above the second, stands there white in Roblox
 CHIN, CROWN, KNEE = 25, 28, 8  # heights of the Player in cells: nothing on a shoulder above the first, a crest from the second on
 FLICKER = 0.02  # cells: faces that lie closer than this and look the same way fight for the pixel
 TRUNK = ("Pelvis", "Torso", "Neck")
@@ -309,6 +310,8 @@ class Skin:
         report = self._check()
         for line in report["broken"]:
             print("SKIN_BROKEN", line)
+        for line in filter(None, map(burns_out, self.paints.values())):
+            print("SKIN_NOTE", line)
         if self.draft:
             if [b for b in report["broken"] if "no paint" in b or "has to come first" in b]:
                 raise SkinError("not even a draft")
@@ -408,6 +411,13 @@ def within(p, points, normal):
     return True
 
 
+def burns_out(paint):
+    """What to say of a Neon colour that Roblox shows white (README, "Colours that glow"); None: it keeps its hue."""
+    if paint[3] == "Neon" and (min(paint[:3]) > PALE or max(paint[:3]) > BRIGHT):
+        return f"Neon {tuple(paint[:3])} burns out to white in Roblox; weakest channel near 0, strongest 170 to 200 keeps the hue"
+    return None
+
+
 _light = {}
 
 
@@ -435,4 +445,5 @@ def nearest(paint):
 if __name__ == "__main__":  # dresskit.py -- 58,40,34 92,60,46:Neon ...   what a colour is worth before a skin is built with it
     for text in sys.argv[sys.argv.index("--") + 1:]:
         rgb, _, material = text.partition(":")
-        print("%-16s %s" % (text, "%.1f  %s" % nearest((*(int(v) for v in rgb.split(",")), material or "Metal"))))
+        one = (*(int(v) for v in rgb.split(",")), material or "Metal")
+        print("%-16s %s  %s" % (text, "%.1f  %s" % nearest(one), burns_out(one) or ""))

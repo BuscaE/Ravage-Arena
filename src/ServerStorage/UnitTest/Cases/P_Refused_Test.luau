@@ -114,7 +114,9 @@ return function(t)
 		local blow = P.own().state.action
 		repeat P.step() until P.S.clock - P.own().startTime > blow.startup and CombatState.rollable(P.own().state.action, P.S.clock - P.own().startTime)
 		local ends = P.own().startTime + P.own().state.action.duration
-		expect.truthy(P.world:raise(0, P.S.clock, 90), "a guard may come out of it"); P.run(0.05)
+		expect.truthy(not P.world:raise(0, P.S.clock, 89), "the server would refuse it")
+		P.world.trip = 1 -- it takes its line for far slower than it is, so that the blow would be over by then
+		expect.truthy(P.world:raise(0, P.S.clock, 90)); P.run(0.05)
 		local last = P.tip("RightArm")
 		P.world:receive({ type = "refused", seq = 90, reason = "busy" })
 		expect.equal(P.own().state.action.move, "Feint")

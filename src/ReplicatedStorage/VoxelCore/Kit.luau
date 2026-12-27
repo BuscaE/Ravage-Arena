@@ -25,6 +25,10 @@ type Run = { count: number, bone: number, paint: number }
 
 local FLESH = VoxelGrid.FLESH
 
+-- Bodies of players. More than half of the rounds between two players ended with the first blow that landed, mostly a level cut that nobody
+-- can answer in time (docs/combat-test-results.md): so what they cannot live without holds the first light cut (Integrity.holds).
+local HOLDS: { [string]: boolean } = { Player = true }
+
 local Kit = {}
 
 local function vec(list: { any }, first: number): Vector3
@@ -158,7 +162,7 @@ function Kit.load(data: Data): Pose.Kit
 		live = math.min(live, legs)
 		walk = if gait == "Normal" then math.min(walk, legs) else walk
 	end
-	local plan: Integrity.Plan = { parts = parts, legsToWalk = walk, legsToLive = live, gaits = anatomy.gaits }
+	local plan: Integrity.Plan = { parts = parts, legsToWalk = walk, legsToLive = live, gaits = anatomy.gaits, holds = HOLDS[data.name] }
 
 	local bones: { Rig.Bone } = {}
 	for i, b in data.bones do
