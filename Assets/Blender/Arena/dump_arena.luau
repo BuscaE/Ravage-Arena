@@ -22,8 +22,8 @@ end
 for _, e in definition.entrances do
 	table.insert(if table.find(open, e.id) then entrances else closed, e)
 end
-local traps, ground, items = if drawn then drawn.traps else layout.traps[WHAT.set].of, table.clone(layout.ground or definition.ground), table.clone(definition.items)
-for _, item in layout.items or {} do table.insert(items, item) end
+local shown = drawn or Configure.of(definition, layout.name)
+local traps, ground, items = if drawn then drawn.traps else layout.traps[WHAT.set].of, table.clone(if drawn then drawn.ground else layout.ground or definition.ground), table.clone(shown.items)
 for i = #items, 1, -1 do
 	if items[i].piece == WHAT.without then table.remove(items, i) end
 end
@@ -35,7 +35,7 @@ end
 local folder = Instance.new("Folder"); folder.Parent = workspace
 local place = ArenaPlace.build({
 	arena = definition.name, layout = layout.name, title = layout.title, seed = 0, danger = 1, light = definition.light, items = items,
-	obstacles = (drawn or Configure.of(definition, layout.name)).obstacles, ground = ground, traps = traps, trapSet = "", entrances = entrances, closed = closed, starts = layout.starts,
+	obstacles = shown.obstacles, ground = ground, traps = traps, trapSet = "", entrances = entrances, closed = closed, starts = layout.starts,
 	within = definition.within, edge = definition.edge or "Fence",
 }, CFrame.new(), folder, { light = false })
 
