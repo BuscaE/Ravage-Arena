@@ -1,7 +1,8 @@
 --!strict
 -- Easy, Normal, Hard: every number that makes a run easier or harder, and nothing else decides about that. All three get
--- harder with every wave until each of their limits is reached. What grows is who comes, how many, how good they are and
--- how dangerous the ground is; never what a body withstands or what a blow does.
+-- harder with every wave until each of their limits is reached, and from then on (`full`) a little more with every wave, without
+-- end and equally fast (BEYOND). What grows is who comes, how many, how good they are and how dangerous the ground is; never
+-- what a body withstands or what a blow does.
 -- The numbers are set by simulated runs (tools/ai/runs.luau).
 
 export type Rising = (wave: number) -> number
@@ -19,6 +20,10 @@ export type Profile = {
 	danger: Rising, -- of the arena, 0..1; below 0.1 it comes without traps (the first arena of an easy run), from 0.25 on always with some
 	unlock: { [string]: number }, -- the first wave in which a kind may come
 	tempers: { [string]: { number } }, -- personality -> how often in the first wave, and once skill has reached its most
+	-- worked out below:
+	full: number, -- the wave in which the last of its limits is reached
+	more: Rising, -- how many more than a theme says come one after the other
+	greats: Rising, -- chance of a great opponent in the middle of an arena, besides the one that closes it
 }
 
 local function rises(first: number, growth: number, most: number): Rising
@@ -62,6 +67,27 @@ Difficulty.all = {
 		unlock = { Gladiator = 1, Raider = 1, Assassin = 3, Brute = 4, Sentinel = 6, Executioner = 7, Champion = 9, Ravager = 5, Stalker = 5, Colossus = 10 },
 		tempers = { Balanced = { 3, 0.5 }, Cowardly = { 0, 0 }, Defensive = { 1, 0.7 }, Aggressive = { 2, 2 }, Tactical = { 1, 3 }, Berserker = { 0.5, 2 } },
 	},
-} :: { [string]: Profile }
+} :: { [string]: any }
 
-return Difficulty
+-- What every wave after `full` adds, on every difficulty, and where even that ends. So little that nobody notices it from one
+-- wave to the next: ten waves are worth two opponents' price, one more who comes, and a third great one in every other arena.
+Difficulty.BEYOND = { purse = 0.2, more = 0.08, greats = 0.02, skill = 0.003, great = 0.003, elite = 0.004, together = 0.05, attackers = 0.02 } :: { [string]: number }
+local MOST: { [string]: number } = { greats = 0.6, skill = 1, great = 1, elite = 0.9, together = 6, attackers = 3 }
+
+local EVER = 1000 -- a wave in which everything has long reached its limit
+for _, profile in Difficulty.all do
+	profile.more, profile.greats, profile.full = rises(0, 0, 0), rises(0, 0, 0), 1
+	for key in Difficulty.BEYOND do
+		while profile[key](profile.full) < profile[key](EVER) do
+			profile.full += 1
+		end
+	end
+	for key, growth in Difficulty.BEYOND do
+		local before: Rising = profile[key]
+		profile[key] = function(wave: number): number
+			return math.min(before(wave) + growth * math.max(wave - profile.full, 0), math.max(before(wave), MOST[key] or math.huge))
+		end
+	end
+end
+
+return Difficulty :: { ORDER: { string }, all: { [string]: Profile }, BEYOND: { [string]: number } }
