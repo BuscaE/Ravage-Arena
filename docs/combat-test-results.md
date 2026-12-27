@@ -70,6 +70,24 @@ is raised without naming a line; the server aims it.
 - Feint report (nothing asserted): a Slash feinted into a Chop against a held guard is saved 100 %, with no clash
   counted, at all three distances.
 
+## What one blow may cost (counts, 2026-12-27)
+
+Sessions with two clients in Studio showed server frames of 150 to 680 ms when a giant struck, and most of that was `Arena:step`. Three
+things did it, and none of them was the sweep of the blade:
+
+| in one step | before | now |
+|---|---|---|
+| judging a blow (30 recorded commits, pure modules, interpreter, all together) | 2027 ms | 279 ms |
+| rays for walls between a giant and whom it strikes (Pounce / Ram / Drop) | 193 / 265 / 201 | 44 / 52 / 42 |
+| new instances, a corpse of 227 parts | up to 454 | at most 48 parts, about 100 |
+
+Judging: every link was searched again from the beginning after every blow, and the flood of a blunt blow went through Vector3s. The
+verdicts are the same; where several cells are equally far from a blunt blow, another of them may break.
+
+Times are from a busy computer and the interpreter, so only their ratio means something. `T_Work` therefore holds counts against limits:
+cells looked at, rays, instances. They are the same everywhere. Not known from here: what the engine itself needs when a finished corpse
+enters the world. The scenario `leaps` tells it for every longest frame (`StepClock`).
+
 ## Performance, Studio, e7905b1 (latest)
 
 Run by main: server, Play, resolution 1, melee, 9 s per row, hidden bodies as in the real server, no local runs at the
