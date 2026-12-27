@@ -23,6 +23,7 @@ export type Result = {
 	layout: string?, traps: number, theirs: number, -- times that a trap has hurt the stand-in, and one of those who came
 	cause: string?, blows: number, last: string?, -- what it died of, how many blows had reached it by then, and whose was the last: Raider/Chop
 	fallen: number, -- opponents that went over an edge
+	silence: number, quiet: string?, -- the longest time, in seconds, in which somebody stood there and nobody struck; who and where they were
 	astray: number, gone: number, -- opponents that Encounters would have let in anew, and taken out, because they came near nobody
 }
 export type Options = {
@@ -125,7 +126,7 @@ function Runs.wave(o: Options): Result
 	end
 	local rng = Random.new(o.seed * 31 + o.wave)
 	local turn = rng:NextNumber(0, 2 * math.pi)
-	local r: Result = { wave = o.wave, theme = fight.theme, count = #fight.comers, won = false, fell = false, time = 0, limbs = 0, most = 0, layout = if stage then stage.name else nil, traps = 0, theirs = 0, astray = 0, gone = 0, blows = 0, fallen = 0 }
+	local r: Result = { wave = o.wave, theme = fight.theme, count = #fight.comers, won = false, fell = false, time = 0, limbs = 0, most = 0, layout = if stage then stage.name else nil, traps = 0, theirs = 0, astray = 0, gone = 0, blows = 0, fallen = 0, silence = 0 }
 	local lastBlow = -1
 	arena.listener.damaged = function(f: any, cells: { number }, _, by: number?)
 		if f == fighter and #cells > 0 and r.time - lastBlow > 0.25 then
@@ -154,6 +155,7 @@ function Runs.wave(o: Options): Result
 	end
 	local came, nextAt, here = 0, 0, {} :: { any }
 	local idle: { [any]: number } = {}
+	local struckAt = 0
 	while r.time < (o.seconds or 120) do
 		local standing, enemy, nearest = 0, nil :: any, math.huge
 		for i = #here, 1, -1 do
@@ -177,6 +179,15 @@ function Runs.wave(o: Options): Result
 			end
 		end
 		r.most = math.max(r.most, standing)
+		local strikes = standing == 0
+		for _, f in arena.fighters do
+			strikes = strikes or (f.machine.action ~= nil and f.machine.action.kind == "Attack")
+		end
+		struckAt = if strikes then r.time else struckAt
+		if enemy and r.time - struckAt > r.silence then
+			local a, b = fighter.character.now.frame.Position, enemy.character.now.frame.Position
+			r.silence, r.quiet = r.time - struckAt, string.format("%s at %.0f %.0f %.0f, player at %.0f %.0f %.0f, until %.0f s", enemy.kitName, b.X, b.Y, b.Z, a.X, a.Y, a.Z, r.time)
+		end
 		if came < #fight.comers and standing < fight.together and r.time >= nextAt then
 			came += 1
 			nextAt = r.time + ENTRY
