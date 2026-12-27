@@ -20,33 +20,87 @@ return function(t)
 	local function first(s) return s.Keypoints[1].Value end
 	local function last(s) return s.Keypoints[#s.Keypoints].Value end
 
-	t.test("styles: an entry has colours and nothing else, belongs to an Epic look, and is as bright as what is usual", function()
+	local function at(sequence, time) -- the colour of an age
+		local keys = sequence.Keypoints
+		for i = 2, #keys do
+			if time <= keys[i].Time then return keys[i - 1].Value:Lerp(keys[i].Value, (time - keys[i - 1].Time) / (keys[i].Time - keys[i - 1].Time)) end
+		end
+		return keys[#keys].Value
+	end
+	-- As it comes to be seen: made brighter, each part of the colour up to white, and laid on or added to what is behind it.
+	local function lit(c, brightness) return Color3.new(math.min(1, c.R * brightness), math.min(1, c.G * brightness), math.min(1, c.B * brightness)) end
+	local function over(c, cover, emission, ground)
+		local rest = 1 - cover * (1 - emission)
+		return lit(Color3.new(c.R * cover + ground.R * rest, c.G * cover + ground.G * rest, c.B * cover + ground.B * rest), 1)
+	end
+	local GROUNDS = { sand = Color3.fromRGB(214, 186, 146), ["the floor of the Nexus"] = Color3.fromRGB(44, 46, 50), sky = Color3.fromRGB(150, 178, 214), stone = Color3.fromRGB(132, 120, 108) }
+	local COVER, EMISSION = 0.55, 0.5 -- of a trail that is new (CombatFeel; the trail's own test holds them to it)
+	local SHINE = if here then require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatEffects).SHINE else { usual = { emission = 1, brightness = 6 }, own = { emission = 0.2, brightness = 1.2 } }
+
+	-- What is wrong with the colours of a style, one line each, and what they come to.
+	local function judge(style)
+		local flesh = Kit.get("Player").build(1, 0.3, 100).look; flesh = flesh.palette[flesh.flesh].color
+		local wrong, least, bare = {}, math.huge, math.huge
+		local function must(ok, text, ...) if not ok then table.insert(wrong, string.format(text, ...)) end end
+		for _, age in { 0, 0.1, 0.2, 0.35, 0.5, 0.75, 1 } do -- the trail, side by side with the usual one
+			local usual, sum = at(PLAIN.trail, age), 0
+			for i, stripe in style.trail do
+				local c = at(stripe, age); local share = bright(c) / bright(usual); sum += share / #style.trail
+				must(share > 0.7 and share < 1.35, "stripe %d at %.2f is %.2f as bright as usual", i, age, share); must(far(c, flesh) >= 30, "stripe %d at %.2f is %.0f from a wound", i, age, far(c, flesh))
+			end
+			must(sum > 0.85 and sum < 1.2, "the trail at %.2f is %.2f as bright as usual", age, sum)
+			if age <= 0.5 then
+				for name, ground in GROUNDS do
+					local plain, most = over(usual, COVER * (1 - age), EMISSION, ground), 0
+					for i, stripe in style.trail do
+						local mine = over(at(stripe, age), COVER * (1 - age), EMISSION, ground); most = math.max(most, far(mine, plain))
+						bare = math.min(bare, far(mine, ground) / far(plain, ground)); must(far(mine, ground) >= 0.8 * far(plain, ground), "stripe %d at %.2f is harder to see on %s: %.0f, usually %.0f", i, age, name, far(mine, ground), far(plain, ground))
+					end
+					least = math.min(least, most); must(most >= if age <= 0.35 then 25 else 15, "on %s, at %.2f, it could be a usual one: %.0f", name, age, most)
+				end
+			end
+		end
+		for _, field in { "sparks", "rays" } do
+			for _, age in { 0, 0.5, 1 } do
+				local c, usual = lit(at(style[field], age), SHINE.own.brightness), lit(at(PLAIN.sparks, age), SHINE.usual.brightness)
+				must(bright(c) > 0.65 and bright(c) <= 1, "%s at %.1f are %.2f bright", field, age, bright(c)); must(far(c, flesh) >= 30, "%s at %.1f are %.0f from a wound", field, age, far(c, flesh))
+				for name, ground in GROUNDS do local mine, plain = over(c, 0.9, SHINE.own.emission, ground), over(usual, 0.9, SHINE.usual.emission, ground); must(far(mine, plain) >= 40, "%s at %.1f could be usual ones on %s: %.0f", field, age, name, far(mine, plain)) end
+			end
+		end
+		return wrong, string.format("its trail is at least %.0f from the usual one on every ground, and seen %.2f as well as that", least, bare)
+	end
+
+	t.test("styles: an entry has colours and nothing else, belongs to an Epic look, and is told from the usual at a glance and not harder to see", function()
 		local flesh = Kit.get("Player").build(1, 0.3, 100).look; flesh = flesh.palette[flesh.flesh].color
 		local notes = {}
 		for id, style in Styles.all do
 			local item = Catalogue.ITEMS[id]
-			expect.truthy(item and item.kind == "Look" and item.tier == "Epic", id)
-			expect.truthy(table.isfrozen(style), id)
-			local pairs_ = {}
+			expect.truthy(item and item.kind == "Look" and item.tier == "Epic", id); expect.truthy(table.isfrozen(style) and table.isfrozen(style.trail), id)
 			for field, value in style do
 				if field == "wave" then
-					for k, c in value do expect.equal(typeof(c), "Color3", `{id}.wave.{k}`); expect.truthy(PLAIN.wave[k], k); table.insert(pairs_, { `wave.{k}`, c, PLAIN.wave[k] }) end
+					for k, c in value do
+						expect.equal(typeof(c), "Color3", `{id}.wave.{k}`); expect.truthy(PLAIN.wave[k], k); local share = bright(c) / bright(PLAIN.wave[k])
+						expect.truthy(share > 0.85 and share < 1.35, `{id}.wave.{k} is {share} as bright`); expect.truthy(far(c, flesh) >= 30 and far(c, PLAIN.wave[k]) >= 25, `{id}.wave.{k}`)
+					end
 					local weapon = Weapons.all[item.weapon]; expect.equal(weapon.moves[weapon.ultimate].ultimate.kind, "Wave", `{id} has a wave`)
+				elseif field == "trail" then
+					expect.truthy(#value >= 1 and #value <= 3, `{id} has {#value} stripes: each is a trail to draw`); for _, stripe in value do expect.equal(typeof(stripe), "ColorSequence", id) end
 				else
-					expect.truthy(field == "trail" or field == "sparks" or field == "rays", `{id} has a field "{field}"`); expect.equal(typeof(value), "ColorSequence", `{id}.{field}`)
-					local usual = PLAIN[field] or PLAIN.sparks
-					table.insert(pairs_, { `{field} 1`, first(value), first(usual) }); table.insert(pairs_, { `{field} 2`, last(value), last(usual) })
+					expect.truthy(field == "sparks" or field == "rays", `{id} has a field "{field}"`); expect.equal(typeof(value), "ColorSequence", `{id}.{field}`)
 				end
 			end
-			for _, p in pairs_ do
-				local share = bright(p[2]) / bright(p[3])
-				expect.truthy(share > 0.85 and share < 1.35, string.format("%s %s: %.2f as bright as usual", id, p[1], share))
-				expect.truthy(far(p[2], flesh) >= 30, string.format("%s %s: %.0f from a wound", id, p[1], far(p[2], flesh)))
-				table.insert(notes, string.format("%s %.2f/%.0f", p[1], share, far(p[2], flesh)))
-			end
-			expect.truthy(far(last(style.trail), last(PLAIN.trail)) >= 30 and far(last(style.sparks), last(PLAIN.sparks)) >= 30, `{id} can be told from a usual one`)
+			local wrong, sum = judge(style); expect.equal(#wrong, 0, `{id}: {table.concat(wrong, "; ")}`); table.insert(notes, `{id}: {sum}`)
 		end
-		return `brightness/distance from a wound: {table.concat(notes, ", ")}`
+		return table.concat(notes, "; ")
+	end)
+
+	t.test("styles: colours that nobody would notice, or that hide something, are found out", function()
+		local rgb, two = Color3.fromRGB, ColorSequence.new
+		local good = Styles.all.Daybreak; expect.equal(#(judge(good)), 0)
+		local function with(field, value, text) local style = table.clone(good); style[field] = value; local all = table.concat((judge(style)), "; "); expect.truthy(string.find(all, text, 1, true), `{field}: {text} is not among: {all}`) end
+		with("trail", { two(rgb(255, 250, 236), rgb(222, 188, 112)) }, "it could be a usual one") -- the first Daybreak: pale gold beside bluish white
+		with("trail", { PLAIN.trail }, "it could be a usual one"); with("trail", { two(rgb(255, 120, 40)) }, "from a wound"); with("trail", { two(rgb(60, 40, 10)) }, "as bright as usual"); with("trail", { two(rgb(170, 146, 114)) }, "harder to see on")
+		with("sparks", two(rgb(255, 250, 232)), "could be usual ones"); with("rays", two(rgb(255, 250, 232)), "could be usual ones"); with("sparks", two(rgb(90, 50, 0)), "bright"); with("sparks", two(rgb(230, 80, 30)), "from a wound")
 	end)
 
 	t.test("styles: a style goes with the weapon that struck, not with the hand", function()
@@ -92,22 +146,27 @@ return function(t)
 		return S
 	end
 	local function same(a, b) return first(a) == first(b) and last(a) == last(b) end
+	local function shine(e) for name, s in SHINE do if math.abs(e.LightEmission - s.emission) < 1e-5 and math.abs(e.Brightness - s.brightness) < 1e-5 then return name end end; return nil end
 	-- What was thrown since the last look, by name.
 	local function thrown(S, dt) table.clear(here.emitted); S.step(dt); return table.clone(here.emitted) end
 
 	t.test("styles: the trail is where, as wide and as long as that of every other Longsword, and only its colours are its own", function()
 		local S = scene()
-		local a, b = S.feel.tracks[1].trail, S.feel.tracks[2].trail
-		for _, field in { "Lifetime", "MinLength", "LightEmission", "LightInfluence", "Enabled" } do expect.equal(a[field], b[field], field) end
-		for _, field in { "Attachment0", "Attachment1" } do expect.equal(a[field].Position, b[field].Position, field) end
-		for i, k in b.Transparency.Keypoints do expect.equal(a.Transparency.Keypoints[i].Value, k.Value) end
-		expect.truthy(same(a.Color, Styles.all.Daybreak.trail)); expect.truthy(same(b.Color, PLAIN.trail))
-		local _, reach = Weapons.reach(Weapons.all.Longsword, 0); expect.truthy(math.abs(a.Attachment1.Position.Z + reach) < 1e-5, "it ends where the blade cuts")
+		local mine, usual, stripes = S.feel.tracks[1].trail, S.feel.tracks[2].trail, Styles.all.Daybreak.trail
+		expect.equal(#usual, 1); expect.equal(#mine, #stripes); local b = usual[1]; expect.truthy(same(b.Color, PLAIN.trail))
+		expect.equal(b.LightEmission, EMISSION); expect.near(b.Transparency.Keypoints[1].Value, 1 - COVER, 1e-6)
+		local from, to = b.Attachment0.Position, b.Attachment1.Position; expect.equal(mine[1].Attachment0.Position, from, "it begins where the other does"); expect.equal(mine[#mine].Attachment1.Position, to, "and ends there")
+		for i, a in mine do
+			for _, field in { "Lifetime", "MinLength", "LightEmission", "LightInfluence", "Enabled" } do expect.equal(a[field], b[field], field) end
+			for k, key in b.Transparency.Keypoints do expect.equal(a.Transparency.Keypoints[k].Value, key.Value) end
+			expect.equal(a.Color, stripes[i]); expect.truthy(((a.Attachment1.Position - a.Attachment0.Position) - (to - from) / #mine).Magnitude < 1e-4, `as wide as the others: {a.Attachment0.Position} to {a.Attachment1.Position} of {from} to {to}`); expect.truthy(i == 1 or a.Attachment0 == mine[i - 1].Attachment1, "no gap, and none over another")
+		end
+		local _, reach = Weapons.reach(Weapons.all.Longsword, 0); expect.truthy(math.abs(to.Z + reach) < 1e-5, "it ends where the blade cuts")
 	end)
 
 	t.test("styles: sparks have the colours of the weapon that struck, also with a usual blow in the same frame and after it, and are as many", function()
 		local S = scene()
-		local function colours() local gold, usual = 0, 0; for _, e in S.all("ParticleEmitter", "sparks") do if same(e.Color, Styles.all.Daybreak.sparks) then gold += 1 elseif same(e.Color, PLAIN.sparks) then usual += 1 end end; return gold, usual end
+		local function colours() local gold, usual = 0, 0; for _, e in S.all("ParticleEmitter", "sparks") do if same(e.Color, Styles.all.Daybreak.sparks) and shine(e) == "own" then gold += 1 elseif same(e.Color, PLAIN.sparks) and shine(e) == "usual" then usual += 1 end end; return gold, usual end
 		local gold, usual = colours(); expect.equal(gold, 0); expect.equal(usual, 6)
 		S.blow("Flesh", 1, 2); S.blow("Flesh", 2, 1); S.step(); gold, usual = colours(); expect.equal(gold, 1); expect.equal(usual, 5)
 		for _ = 1, 6 do S.blow("Blocked", 2, 1) end; S.step(); gold = colours(); expect.equal(gold, 0, "the usual ones are back")
@@ -161,6 +220,74 @@ return function(t)
 		end)
 		camera.CFrame = before
 		if not ok then error(why, 0) end
+	end)
+
+	-- For a photograph (CombatProbe "still").
+	local Still, Probe = require(ReplicatedStorage.VoxelNet.Still), require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
+	local function value(sequence, time) -- as the engine reads one of numbers
+		local keys = sequence.Keypoints
+		for i = 2, #keys do
+			local a, b = keys[i - 1], keys[i]; if time <= b.Time then return if b.Time <= a.Time then b.Value else a.Value + (b.Value - a.Value) * (time - a.Time) / (b.Time - a.Time) end
+		end
+		return keys[#keys].Value
+	end
+
+	t.test("still: a trail that is held keeps the colours of its age for as long as it lives, and shows neither what is newer nor what had gone", function()
+		local color, fading, life = Styles.all.Daybreak.trail[3], NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) }), 0.13
+		for _, held in { 0, 0.004, 0.02, 1, 7, 15 } do
+			local c, f = Still.color(color, life, held), Still.fading(fading, life, held)
+			for _, keys in { c.Keypoints, f.Keypoints } do expect.equal(keys[1].Time, 0); expect.equal(keys[#keys].Time, 1); expect.truthy(#keys <= 20); for i = 2, #keys do expect.truthy(keys[i].Time >= keys[i - 1].Time) end end
+			for _, age in { 0.03, 0.2, 0.35, 0.6, 0.97 } do
+				local there = (held + age * life) / Still.LONG
+				expect.truthy(far(at(c, there), at(color, age)) < 2, `held {held}, age {age}`); expect.near(value(f, there), value(fading, age), 0.02, `held {held}, age {age}`)
+			end
+			expect.near(value(f, (held + life * 1.5) / Still.LONG), 1, 1e-6, "had gone"); if held > 0.01 then expect.near(value(f, held * 0.5 / Still.LONG), 1, 1e-6, "is newer") end
+		end
+	end)
+
+	t.test("still: a blow or the effect of one stands for a photograph, with every trail and every spark, and then all goes on as before", function()
+		local Players, Run = game:GetService("Players"), game:GetService("RunService"); local camera = workspace.CurrentCamera; local before, stood = camera.CFrame, table.clone(here.steps)
+		local S = scene(1); local said, frame, order, sent = {}, nil, nil, 0
+		local signal = { Connect = function() return { Disconnect = function() end } end }
+		Players.LocalPlayer = {}; Run.RenderStepped = { Connect = function(_, fn) frame = fn; return { Disconnect = function() frame = nil end } end }
+		local net = Instance.new("Folder")
+		local ok, why = pcall(function()
+			camera.CFrame = CFrame.new(6, 6, 12)
+			local silent = { OnClientEvent = signal, FireServer = function() sent += 1 end }
+			require(ReplicatedStorage.VoxelNet.ProbeClient)({ Parent = net, OnClientEvent = { Connect = function(_, fn) order = fn end }, FireServer = function(_, m) table.insert(said, m) end }, {
+				world = S.world, worldRemote = silent, motionRemote = silent, intentRemote = silent, helloRemote = silent, sequence = function() return 1 end,
+				actions = { attack = function(move) S.world:predict(move, 0, S.now, 1) end }, feel = S.feel, waves = S.waves, roots = { S.folder },
+			})
+			local function play(seconds, till) -- in the time that it takes: the probe goes by the clock of this computer
+				local began, last = os.clock(), os.clock()
+				while os.clock() - began < seconds and not (till and till()) do
+					local now = os.clock(); if now - last >= 1 / 120 then if frame then frame() end; S.step(math.min(now - last, 1 / 60)); last = now end
+				end
+			end
+			local function taken(at_, what) table.clear(said); frame = nil; order(Probe.photograph(at_, what)); play(9, function() return #said > 0 end); expect.equal(said[1] and said[1].kind, "frozen", what); expect.truthy(said[1].at, said[1].why); return said[1].at end
+			local function emitters() local n, all = 0, S.all("ParticleEmitter"); for _, e in all do if e.TimeScale == 0 then n += 1 end end; return n, #all end
+			play(0.1); local trails, plain = S.feel.tracks[1].trail, S.feel.tracks[2].trail[1]; local life = trails[1].Lifetime; local n, all = emitters(); expect.equal(n, 0)
+
+			local at_ = taken(nil, "Slash"); local move = Weapons.all.Longsword.moves.Slash; expect.truthy(at_ > move.active and at_ < 1.2, `{at_}`)
+			local held = os.clock(); local handle = S.world.fighters[1].weapon.PrimaryPart; local there = handle.CFrame; expect.equal(trails[1].Enabled, true, "in the middle of it")
+			n = emitters(); expect.equal(n, all, "every emitter")
+			table.clear(here.emitted); S.blow("Sever", 2, 3); play(0.7); expect.equal(next(here.emitted), nil, "nothing new comes into the picture"); expect.equal(handle.CFrame, there)
+			for i, trail in trails do
+				expect.near(trail.Lifetime, Still.LONG, 1e-4); local since = trail.Color.Keypoints[2].Time * Still.LONG; expect.near(since, os.clock() - held, 0.4, "it wanders with the time") -- one frame here takes long
+				expect.truthy(far(at(trail.Color, (since + 0.2 * life) / Still.LONG), at(Styles.all.Daybreak.trail[i], 0.2)) < 2, `stripe {i}`); expect.near(value(trail.Transparency, (since + 0.5 * life) / Still.LONG), 0.725, 0.02)
+			end
+			order(Probe.photograph()); play(0.1)
+			for i, trail in trails do expect.equal(trail.Lifetime, life); expect.equal(trail.Color, Styles.all.Daybreak.trail[i]); expect.equal(#trail.Transparency.Keypoints, 2) end
+			expect.truthy(same(plain.Color, PLAIN.trail)); n = emitters(); expect.equal(n, 0); play(0.3); expect.truthy(handle.CFrame ~= there, "it goes on")
+
+			play(1); for _, kind in { "Clash", "Sever", "ArmorBreak", "Blocked", "Clash" } do
+				local rays = if kind == "Blocked" then 0 else 8; table.clear(here.emitted); at_ = taken(nil, kind); expect.truthy(at_ >= 0.05 and at_ < 0.5, `{at_}`); expect.equal(here.emitted.rays or 0, rays, kind); n = emitters(); expect.equal(n, all); order(Probe.photograph())
+			end
+			expect.truthy(taken(0.3, "Clash") >= 0.3); order(Probe.photograph()); n = emitters(); expect.equal(n, 0); expect.equal(sent, 0, "the server hears nothing of it")
+		end)
+		camera.CFrame = before; Players.LocalPlayer, Run.RenderStepped = nil, nil; for name in here.steps do if not stood[name] then here.steps[name] = nil end end
+		if not ok then error(why, 0) end
+		local studio = Run.IsStudio; Run.IsStudio = function() return false end; local went = pcall(Probe.still, nil, "Slash"); Run.IsStudio = studio; expect.equal(went, false, "only in Studio")
 	end)
 
 	t.test("styles: its wave has the size, the way and the time of every other, and keeps its colours when its sender has gone", function()

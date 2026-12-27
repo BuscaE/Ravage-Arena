@@ -679,6 +679,7 @@ if RunService:IsStudio() then
 			(require :: any)(ReplicatedStorage.VoxelNet.ProbeClient)(child, {
 				world = world, worldRemote = worldRemote, motionRemote = motionRemote, intentRemote = intentRemote,
 				helloRemote = helloRemote, actions = actions, sequence = nextSequence,
+				feel = feel, waves = waves, roots = { bodies, particles },
 			})
 		end
 	end

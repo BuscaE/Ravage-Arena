@@ -20,6 +20,11 @@
 -- puts all players into this skin, each in a new body, and gives their weapon this look; without names out of both.
 --     return game.ServerStorage.CombatProbe:Invoke("model", 6, "Sample")
 -- puts a player's body in this skin so many studs in front of the first player. Nobody moves it, and it can be cut.
+--     return game.ServerStorage.CombatProbe:Invoke("still", nil, "Slash")
+-- every player makes this blow, and their picture stands still at the end of it, trail and all; with a number that many seconds
+-- after it has begun. With a kind of blow (Protocol.IMPACTS: "Clash", "Sever" ...) instead of a move only its effect is shown,
+-- in front of the player, 0.05 seconds old or as old as the number says. Take the picture within fifteen seconds: then the
+-- trail goes. Without anything it goes on.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -94,19 +99,58 @@ function Probe.charge(arena: any, id: number?): string
 	return `charged: {table.concat(names, ", ")}`
 end
 
+-- The way to every client's half of this.
+local function clients(): RemoteEvent
+	local net = ReplicatedStorage:FindFirstChild(Protocol.FOLDER) :: Instance
+	local remote = net:FindFirstChild("Probe") :: RemoteEvent?
+	if remote then
+		return remote
+	end
+	local made = Instance.new("RemoteEvent")
+	made.Name = "Probe"
+	made.Parent = net
+	task.wait(1) -- clients connect when it arrives
+	return made
+end
+
+-- What the clients are told for a photograph.
+function Probe.photograph(at: number?, what: string?): any
+	if not what then
+		return { cmd = "thaw" }
+	elseif table.find(Protocol.IMPACTS, what) then
+		return { cmd = "freeze", at = at, blow = what }
+	end
+	return { cmd = "freeze", at = at, move = what, own = true }
+end
+
+function Probe.still(at: number?, what: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local probe = clients()
+	local players = Players:GetPlayers()
+	if not what then
+		probe:FireAllClients(Probe.photograph(at, what))
+		return "it goes on"
+	end
+	local lines: { string }, answered = {}, {}
+	local listening = probe.OnServerEvent:Connect(function(player: Player, message: any)
+		if type(message) == "table" and message.kind == "frozen" and not answered[player] then
+			answered[player] = true
+			table.insert(lines, `{player.Name}: ` .. (if message.at then string.format("stands still %.3f s into %s", message.at, what) else tostring(message.why)))
+		end
+	end)
+	probe:FireAllClients(Probe.photograph(at, what))
+	local limit = os.clock() + 14
+	while #lines < #players and os.clock() < limit do
+		task.wait(0.1)
+	end
+	listening:Disconnect()
+	return if #lines > 0 then table.concat(lines, "\n") else "no client has answered"
+end
+
 function Probe.run(arena: any, seconds: number?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
 	local duration = seconds or 10
-	local net = ReplicatedStorage:FindFirstChild(Protocol.FOLDER) :: Instance
-	local remote = net:FindFirstChild("Probe") :: RemoteEvent?
-	if not remote then
-		local made = Instance.new("RemoteEvent")
-		made.Name = "Probe"
-		made.Parent = net
-		remote = made
-		task.wait(1) -- clients connect when it arrives
-	end
-	local probe = remote :: RemoteEvent
+	local probe = clients()
 
 	local replies: { [Player]: any } = {}
 	-- Bodies change while the reply is in flight, so a client may match any state the server had recently.
@@ -300,6 +344,7 @@ function Probe.fell(arena: any, id: number): string
 	return Probe.cut(arena)
 end
 
+type Cell = { idx: number, depth: number }
 -- All armour, and the cells in front of what each vital part needs, but for this share of it.
 local function surplus(c: any, left: number): { number }
 	local grid, lying = c.structure.grid, lies(c.rig, "Neck")
@@ -311,14 +356,14 @@ local function surplus(c: any, left: number): { number }
 	end
 	for _, b in c.structure.body.bound do
 		if b.part.kind == "Vital" then
-			local own: { { idx: number, depth: number } } = {}
+			local own: { Cell } = {}
 			for _, idx in grid:occupied() do
 				if buffer.readu8(grid.region, idx) == b.part.region then
 					local _, y, z = grid:coords(idx)
 					table.insert(own, { idx = idx, depth = if lying then -y else z }) -- a beast is opened from above
 				end
 			end
-			table.sort(own, function(x, y) return if x.depth ~= y.depth then x.depth < y.depth else x.idx < y.idx end)
+			table.sort(own, function(x: Cell, y: Cell): boolean return if x.depth ~= y.depth then x.depth < y.depth else x.idx < y.idx end)
 			for i = 1, #own - math.ceil((b.part.keep + left) * b.total) do
 				table.insert(cells, own[i].idx)
 			end
