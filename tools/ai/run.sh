@@ -5,7 +5,7 @@
 # In a script, __K__ of __N__ is the shard and __name__ the value of name=value.
 cd "$(dirname "$0")/../.." || exit 2
 script="tools/ai/$1.luau"; out="$2"; n="$3"; shift 3
-tmp="$(mktemp -d)"; values=()
+tmp="$out.d"; mkdir -p "$tmp"; rm -f "$tmp"/*; values=() # what is there so far: cat out.txt.d/*.txt
 for pair in "$@"; do values+=(-e "s#__${pair%%=*}__#${pair#*=}#g"); done
 for k in $(seq "$n"); do
   sed -e "s/__K__/$k/g" -e "s/__N__/$n/g" "${values[@]}" "$script" > "$tmp/$k.luau"

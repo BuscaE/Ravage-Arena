@@ -59,7 +59,7 @@ local ANSWERS: { [string]: { guard: number, roll: number } } = {
 -- Where it strikes, and where next once iron has stopped a blow: the middle, the legs, the head.
 local AIMS = { -0.15, -0.6, 0.02 }
 local LEG, CORE = -0.55, 0.95 -- the same for the Colossus: a leg first, and once it is on its knees the core in its chest
-local APART, CLOSE = 2, 2.8 -- studs from its middle to a leg, and from there at which somebody stands who strikes at it
+local APART, BEFORE, CLOSE = 2, 2.3, 2.8 -- studs from its middle to a leg, and to its chest when it kneels; and from there at which somebody stands who strikes at it
 
 local QUICK = 0.4 -- seconds of windup up to which a swing slips by as often as `slip` says; hardly anybody misses a slow one
 
@@ -179,8 +179,11 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	end
 	local here = fighter.character.now.frame.Position
 	local ahead = seen.position + seen.velocity * FLAT * self.reaction * 0.8 -- people do lead a moving target
-	local leg = enemy.character.kit.name == "Colossus" and enemy.status.legs == 2 and self.style ~= "Still"
-	if leg then
+	local colossus = enemy.character.kit.name == "Colossus" and self.style ~= "Still"
+	local leg = colossus and enemy.status.legs == 2
+	if colossus and not leg then
+		ahead += seen.look * BEFORE
+	elseif leg then
 		-- the leg of a giant that is nearer; it stands beside it and not before the giant
 		local right = Vector3.new(-seen.look.Z, 0, seen.look.X)
 		ahead += right * (if (here - ahead):Dot(right) >= 0 then APART else -APART)
@@ -233,7 +236,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	end
 
 	-- where the outer third of the blade arrives, a step included; at a giant's leg it goes in with half of it
-	local mine = if leg then CLOSE + self.depth * 0.5 else reachOf(held, 1.9) + 0.1 + self.depth
+	local mine = if colossus then CLOSE + self.depth * 0.5 else reachOf(held, 1.9) + 0.1 + self.depth
 	local theirs = reachOf(seen.weapon, 2.5)
 	local struck = if seen.action == "Attack" and seen.move then Weapons.get(seen.actionWeapon :: string).moves[seen.move] else nil
 	local rush = struck and struck.rush -- comes from far off, and all the way
@@ -322,7 +325,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	if math.abs(off) < 1.5 and self.style ~= "Masher" and self.style ~= "Spammer" and self.style ~= "Repeater" then
 		wish += across * 0.35
 	end
-	if not going and (enemy.character.kit.radius or 0) >= GIANT then
+	if not going and (enemy.character.kit.radius or 0) >= GIANT and (leg or not colossus) then
 		wish += across * 0.8 -- nobody stays before something that size
 	end
 	self.legs:steer(wish, face)

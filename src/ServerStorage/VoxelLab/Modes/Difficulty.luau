@@ -48,7 +48,7 @@ Difficulty.all = {
 	Normal = {
 		title = "Normal", about = "The arena as it is meant to be.",
 		breath = 10, rotate = 5,
-		purse = rises(2, 0.6, 12), skill = rises(-0.05, 0.045, 0.95), great = rises(0, 0.035, 0.9), elite = rises(-0.22, 0.02, 0.5),
+		purse = rises(2, 0.6, 12), skill = rises(-0.05, 0.045, 0.95), great = rises(0.06, 0.035, 0.9), elite = rises(-0.22, 0.02, 0.5),
 		together = rises(1.5, 0.2, 5), attackers = turns(1, 1, 1), danger = rises(0.25, 0.035, 0.8),
 		unlock = { Gladiator = 1, Raider = 2, Assassin = 3, Brute = 4, Sentinel = 6, Executioner = 8, Champion = 11, Ravager = 5, Stalker = 5, Colossus = 10 },
 		tempers = { Balanced = { 5, 1 }, Cowardly = { 1, 0.3 }, Defensive = { 1.5, 1 }, Aggressive = { 0.5, 1.5 }, Tactical = { 0.5, 2 }, Berserker = { 0, 1.5 } },
@@ -56,7 +56,7 @@ Difficulty.all = {
 	Hard = {
 		title = "Hard", about = "Better opponents sooner, more of them at once, hardly a breath.",
 		breath = 7, rotate = 5,
-		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.08, 0.05, 1), elite = rises(-0.04, 0.03, 0.7),
+		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.28, 0.045, 1), elite = rises(-0.04, 0.03, 0.7),
 		together = rises(2, 0.3, 6), attackers = turns(1, 15, 2), danger = rises(0.3, 0.055, 1),
 		unlock = { Gladiator = 1, Raider = 1, Assassin = 3, Brute = 4, Sentinel = 6, Executioner = 7, Champion = 9, Ravager = 5, Stalker = 5, Colossus = 10 },
 		tempers = { Balanced = { 3, 0.5 }, Cowardly = { 0, 0 }, Defensive = { 1, 0.7 }, Aggressive = { 2, 2 }, Tactical = { 1, 3 }, Berserker = { 0.5, 2 } },

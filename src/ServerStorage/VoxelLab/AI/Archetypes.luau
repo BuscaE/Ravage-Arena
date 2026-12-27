@@ -143,10 +143,10 @@ local Archetypes: { [string]: Archetype } = {
 	Ravager = {
 		kit = "Ravager", tempo = 1, tells = { light = 0.7, heavy = 0.9, chain = 0.5 }, steady = 4, weapon = "RavagerFists", loadout = {}, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 110, fov = 1.5, hearing = 12, memory = 9, turnRate = 1.5,
-		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.2, 1.8 }, recover = { 0.9, 1.4 }, stiff = 0.15, blows = 1, relentless = true, anger = 0.9,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 0.8, 1.3 }, recover = { 0.6, 1 }, stiff = 0.15, blows = 1, relentless = true, anger = 0.9,
 		insight = 0, rage = 0.2,
 		temper = {
-			bold = 1, aggression = 0.6, cooldown = { 1.7, 2.7 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
+			bold = 1, aggression = 0.6, cooldown = { 1, 1.7 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
 			feint = 0, heavy = 0, mistake = 0, kick = 0.5, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 0.8, circle = 0, probe = 0,
 		},
@@ -161,7 +161,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 0.5, 0.8 }, recover = { 0.25, 0.5 }, blows = 2, flank = 0.8, runs = 2, anger = 0.4,
 		insight = 0, rage = 0.3,
 		temper = {
-			bold = 1, aggression = 0.7, cooldown = { 3.2, 5.2 }, patience = 1.2, greet = { 0.8, 1.4 }, charge = 0.6, meet = 0.2, punish = 0.25, chain = 0.45,
+			bold = 1, aggression = 0.7, cooldown = { 3.2, 5.2 }, patience = 1.2, greet = { 0.8, 1.4 }, charge = 0.6, meet = 0.2, punish = 0.25, chain = 0.25,
 			feint = 0, heavy = 0.1, mistake = 0, kick = 0, guard = 0, ward = 0, brace = 0, backstep = 0.5, roll = 0, wary = 0.95, leave = 0.9,
 			flinch = 0.6, shaken = { 0.5, 1 }, preferred = 5.5, yield = 1, walk = 1, circle = 0.9, probe = 0.3,
 		},
@@ -176,7 +176,7 @@ local Archetypes: { [string]: Archetype } = {
 		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 1.2, 1.8 }, recover = { 1.2, 1.8 }, stiff = 0.2, blows = 1, relentless = true, anger = 0.5,
 		insight = 0, rage = 0.1,
 		temper = {
-			bold = 1, aggression = 0.7, cooldown = { 1.8, 3 }, patience = 1.5, greet = { 0.8, 1.4 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
+			bold = 1, aggression = 0.7, cooldown = { 2.6, 4.2 }, patience = 1.5, greet = { 0.8, 1.4 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,
 			feint = 0, heavy = 0, mistake = 0, kick = 0, guard = 0, ward = 0, brace = 0, backstep = 0, roll = 0, wary = 0, leave = 0,
 			flinch = 0, shaken = { 0, 0 }, preferred = -2, yield = 0, walk = 1, circle = 0, probe = 0,
 		},
