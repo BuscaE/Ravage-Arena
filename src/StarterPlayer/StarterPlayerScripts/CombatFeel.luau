@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
 local Contact = require(ReplicatedStorage.VoxelNet.Contact)
 local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
+local Giant = require(ReplicatedStorage.VoxelNet.Giant)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Styles = require(ReplicatedStorage.VoxelNet.Styles)
 local Falling = require(ReplicatedStorage.VoxelCore.Falling)
@@ -25,7 +26,7 @@ local BACK, ABOVE, WIDEN = 13, 6, 5 -- studs the camera goes back and up while t
 local GUESSED = 0.6 -- power of a contact the server has not measured yet
 local WAIT = 0.12 -- seconds a weapon hangs at what will most likely stop it, unless the server's word is here before
 local TOUCH, SETTLE = 0.5, 0.15 -- studs over the ground at which a weapon is on it; seconds after its active window in which it may still come there
-local CRACKED = 1.5 -- studs that the ground cracks there
+local CRACKED, WIDER = 1.2, 3.5 -- studs that the ground cracks there; and up to how many times that under the head of a giant weapon
 local SPLIT = 0.5 -- how far they go where a giant's comes down, as a share of the ring
 local HEAVY = 0.5 -- heft from which on a blade does not just cut but falls in
 
@@ -286,14 +287,16 @@ local function falls(move: Weapons.Move): boolean
 	return not move.ultimate and math.sin(arc.roll) * (arc.from - arc.to) > 1.5
 end
 
--- Of a look that the ground answers to: once a blow, where the weapon comes down on it. A giant's is the server's to tell.
-local function land(self: CombatFeel, f: any, t: Track, head: CFrame, size: Vector3)
+-- Of a look that the ground answers to: once a blow, where the weapon comes down on it.
+local function land(self: CombatFeel, f: any, t: Track, weapon: Weapons.Weapon)
+	local box = Giant.boxes(weapon.boxes, f.scale, f.shaft)[1]
+	local head, size = f.weapon.PrimaryPart.CFrame * box.offset, box.size
 	local camera, ground = workspace.CurrentCamera, f.state.frame.Position.Y
 	local low = head.Y - (math.abs(head.RightVector.Y) * size.X + math.abs(head.UpVector.Y) * size.Y + math.abs(head.LookVector.Y) * size.Z) / 2
 	if low - ground < TOUCH and f.state.air <= 0.05 and t.ground then
 		t.landed = true
 		local there = Vector3.new(head.X, ground, head.Z)
-		self.effects:crack(there, if camera then (camera.CFrame.Position - there).Magnitude else 0, CRACKED, t.ground, self.world.options.parent)
+		self.effects:crack(there, if camera then (camera.CFrame.Position - there).Magnitude else 0, CRACKED * math.min(f.scale, WIDER), t.ground, self.world.options.parent)
 	end
 end
 
@@ -343,7 +346,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 		end
 		local handle = f.weapon and f.weapon.PrimaryPart
 		if t.ground and handle and not t.landed and a.weapon == s.weapon and since > 0 and since < move.active + SETTLE and not a.stopAt and falls(move) then
-			land(self, f, t, handle.CFrame * weapon.boxes[1].offset, weapon.boxes[1].size)
+			land(self, f, t, weapon)
 		end
 		if own and handle then
 			self.seen:swing(f.startTime, a.id)

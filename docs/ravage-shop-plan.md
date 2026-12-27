@@ -84,7 +84,7 @@ Since PhantomEdge and Worldbreaker an entry may also share out differently what 
 | `lines` | one for each stripe of `trail`: its share of the width, and how clear it is by age | together as wide as the usual trail, never covering more, gone when that is gone; the tip, which shows how far the weapon cuts, as easy to see |
 | `flash` | colour of the flash where two weapons clash and where an ultimate begins | as large and as short as ever. A parry keeps the usual one: both must know it at once |
 | `ghost` | colours of the images of FlashDash. They wear a pointed hood and go out from the feet upwards | no part is ever less clear than in a usual image, and all are gone after the same 0.32 s |
-| `ground` | light in the cracks of the ground, where the weapon comes down | 0.38 s, as long as the flat ring of Titan; at most 5.2 studs wide of the quake's 8, and 1.5 at an ordinary blow; under 10 % of that circle; none in the air, beyond 60 studs, on low graphics or a slow computer |
+| `ground` | light in the cracks of the ground, where the weapon comes down | 0.38 s, as long as the flat ring of Titan; 3.8 studs of the 8 that the quake reaches, 1.2 at an ordinary blow, 4.2 at one of the giant hammer; under 10 % of that circle; none in the air, beyond 60 studs, on low graphics or a slow computer |
 | `giant` | which parts of the head move outwards while the weapon is a giant's | 0.06 studs in its own size, sideways only; worked out when the size changes, not per frame; the boxes that hit know nothing of it |
 
 - **PhantomEdge** is quiet: a violet line at either edge of the trail, next to nothing between them. The lines stay as they are for 60 % of their life and then go out. No warm light where it meets iron.

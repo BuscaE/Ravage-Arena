@@ -10,6 +10,7 @@ return function(t)
 	local Styles, Weapons = require(ReplicatedStorage.VoxelNet.Styles), require(ReplicatedStorage.VoxelCore.Weapons)
 	local Stage = require(game:GetService("ServerStorage").UnitTest.Stage)(expect, here)
 	local scene, thrown, studio = Stage.scene, Stage.thrown, Stage.studio
+	local Giant = require(ReplicatedStorage.VoxelNet.Giant)
 	local Effects = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatEffects)
 	local PHANTOM, WORLD = Styles.all.PhantomEdge, Styles.all.Worldbreaker
 
@@ -165,7 +166,7 @@ return function(t)
 		for i = 1, 100 do
 			S.world:motion({ seq = math.floor(S.now * 60 + 0.5), time = S.now, records = { { id = id, pos = Vector3.new(6 * id, 0, 0), yaw = 0, phase = 0, walk = 0, time = S.now, vel = Vector3.zero, turn = 0, air = air or 0 } } }, S.now); S.step()
 			local cracks = lit(S, "Crack"); most = math.max(most, #cracks)
-			if #cracks > 0 and not had then times += 1; first = i / 60; head = (S.world.fighters[id].weapon.PrimaryPart.CFrame * Weapons.all.Hammer.boxes[1].offset).Position; for _, p in cracks do local away = (p.CFrame.Position - head) * Vector3.new(1, 0, 1); expect.truthy(away.Magnitude < 1.6, `{away.Magnitude} studs from the head`) end end
+			if #cracks > 0 and not had then times += 1; first = i / 60; local f = S.world.fighters[id]; head = (f.weapon.PrimaryPart.CFrame * Giant.boxes(Weapons.all.Hammer.boxes, f.scale, f.shaft)[1].offset).Position; expect.truthy(head.Y < 1.5 * f.scale, `its head is still {head.Y} studs up`); for _, p in cracks do local away = (p.CFrame.Position - head) * Vector3.new(1, 0, 1); expect.truthy(away.Magnitude + p.Size.Z / 2 < if f.scale > 1 then 5 else 1.5, `{away.Magnitude} studs from a head {f.scale} times its size`) end end
 			had = #cracks > 0
 		end
 		return most, first, times
@@ -180,7 +181,9 @@ return function(t)
 			end
 			for _, pitch in { 0, -20, -45 } do expect.equal((strike(S, 1, "Swing", 0, pitch)), 0, `a swing does not come down, it goes over the ground: {pitch}`) end
 			expect.equal((strike(S, 2, "Smash")), 0, "a usual hammer"); expect.equal((strike(S, 1, "Smash", 1)), 0, "in the air")
-			local _, _, again = strike(S, 1, "Smash"); expect.equal(again, 1); return table.concat(notes, ", ")
+			local _, _, again = strike(S, 1, "Smash"); expect.equal(again, 1)
+			S.world:receive({ type = "grown", stamp = 0, id = 1, growth = { startTime = S.now - 0.4, weapon = "Hammer", move = "Titan" } }); S.step(); expect.truthy(S.world.fighters[1].scale > 5, `{S.world.fighters[1].scale} times its size`)
+			local most, _, times = strike(S, 1, "Smash"); expect.equal(most, 12, "a giant's"); expect.equal(times, 1); return table.concat(notes, ", ")
 		end)
 	end)
 
@@ -230,6 +233,8 @@ return function(t)
 						P.take(nil, "Smash"); expect.equal(#lit(S, "Crack"), 12, "also at the end of a blow"); expect.truthy(#P.held() > 5); P.go()
 					else
 						P.take(nil, "Kesa"); expect.truthy(#P.held() > 5); P.go()
+						P.play(1); local dash_ = Weapons.all.Katana.moves.FlashDash; P.take(dash_.startup + dash_.active, "FlashDash"); local images = lit(S, "Image"); expect.truthy(#images >= 8, `{#images} parts of images`); local wedges, was = 0, {}
+						for _, p in images do wedges += if p.Shape == Enum.PartType.Wedge then 1 else 0; was[p] = p.Transparency end; expect.truthy(wedges >= 2, "with a hood"); P.play(1); for p, clear in was do expect.equal(p.Transparency, clear, "it stands") end; P.go()
 					end
 				end, look)
 			end
