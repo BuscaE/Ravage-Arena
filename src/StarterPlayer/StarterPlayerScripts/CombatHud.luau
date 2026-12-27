@@ -81,6 +81,8 @@ function CombatHud.layout(self: CombatHud, viewport: Vector2, area: Vector2, fro
 		s.Scale = press
 	end
 	self.readyScale.Scale = press
+	self.ready.frame.Size = if touch then UDim2.fromOffset(126, 38) else UDim2.fromOffset(150, 38)
+	self.ready.frame.AnchorPoint = if touch then Vector2.one else Vector2.new(0.5, 0)
 	self.strip.frame.Position = if self.small then UDim2.new(1, -12, 0, 8 + 46 * press) else UDim2.new(1, -12 - 46 * press, 0, 8)
 	self.strip.frame.Size = if self.small then UDim2.fromOffset(190, 37) else UDim2.fromOffset(230, 40)
 end
@@ -493,18 +495,21 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	-- right under what the top already says, or in its place while a great opponent has a bar there.
 	local crowded = self.small and foe ~= nil and word ~= nil
 	local words = if self.small then (if foe then 72 else 58) * self.top else math.max(self.viewport.Y * 0.2, 118 * self.top)
-	self.word.Position, self.ready.frame.Position = UDim2.new(0.5, 0, 0, words), UDim2.new(0.5, 0, 0, words + 88 * self.top)
+	local below = UDim2.new(0.5, 0, 0, words + 88 * self.top)
+	self.word.Position = UDim2.new(0.5, 0, 0, words)
+	self.ready.frame.Position = if self.touch then UDim2.new(1, -12, 1, -22) else below
 	showHeader(self, if crowded then nil else HudModel.header(state, input.now), foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
 	showRows(self, input)
 	showWatch(self, if alive or (own ~= nil and not watched) then nil else HudModel.watch(state, input.me, input.watched, if watched then HudModel.names({ watched.kit.name }) else nil, input.several, input.fell))
 	local ready = HudModel.ready(state, input.me, input.now)
-	local plate = ready ~= nil and ready.offer and not self.touch -- a finger has a round one for it, see CombatInput
+	-- a finger has a round one for it, see CombatInput; whoever has fallen has none, and room where they are
+	local plate = ready ~= nil and ready.offer and not (self.touch and alive)
 	self.ready.frame.Visible, self.readyNote.Visible = plate, ready ~= nil and ready.note ~= ""
 	if ready then
 		local key = self.controls.key("Ready")
-		Look.show(self.ready, if key and key ~= "" then `READY  {key}` else "READY", true, false, false)
+		Look.show(self.ready, if key and key ~= "" and not self.touch then `READY  {key}` else "READY", true, false, false)
 		self.readyNote.Text = ready.note
-		self.readyNote.Position = self.ready.frame.Position + UDim2.fromOffset(0, if plate then 44 * self.readyScale.Scale else 0)
+		self.readyNote.Position = below + UDim2.fromOffset(0, if plate and not self.touch then 44 * self.readyScale.Scale else 0)
 	end
 	self.menu.frame.Visible = known
 	if known then
