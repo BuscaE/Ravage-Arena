@@ -25,11 +25,14 @@ export type Daily = { source: string, most: number, date: number }
 -- did: something done on that date. add: so much more; most: as far as this. Pays the tasks that are fulfilled by it, and `all`
 -- with the last one. receipt: its id is Roblox's. wear: a Body, or a Look on its weapon. bare: that is taken off; what: "Body" or the weapon.
 -- carry: the three weapons; whether each may be used is asked when a fight begins. wheel: the emotes.
+-- grant, set: a developer's command (Developer): so many coins more, or exactly so many, of any currency.
 export type Change =
 	{ kind: "earn", id: string, currency: string, coins: number, once: string?, daily: Daily? }
 	| { kind: "did", id: string, currency: string, date: number, add: { [string]: number }, most: { [string]: number }, tasks: { Task }, all: number }
 	| { kind: "buy", id: string, item: Item }
 	| { kind: "receipt", id: string, pack: string, currency: string, coins: number }
+	| { kind: "grant", id: string, currency: string, coins: number }
+	| { kind: "set", id: string, currency: string, coins: number }
 	| { kind: "wear", id: string, item: Item }
 	| { kind: "bare", id: string, what: string }
 	| { kind: "carry", id: string, items: { Item } }
@@ -213,6 +216,20 @@ function apply.receipt(out, c, time)
 	return nil, c.coins
 end
 
+function apply.grant(out, c)
+	assert(Catalogue.CURRENCIES[c.currency], "no such coins")
+	assert(c.coins >= 0 and c.coins % 1 == 0, "coins are whole")
+	pay(out, c.currency, c.coins)
+	return nil, c.coins
+end
+
+function apply.set(out, c)
+	assert(Catalogue.CURRENCIES[c.currency], "no such coins")
+	assert(c.coins >= 0 and c.coins <= Account.MOST and c.coins % 1 == 0, "coins are whole")
+	out.coins = with(out.coins, c.currency, c.coins)
+	return nil, 0
+end
+
 function apply.wear(out, c)
 	local item: Item = c.item
 	if not Account.has(out, item) then
@@ -289,7 +306,7 @@ function Account.apply(account: Account, change: Change, time: number): (Account
 		return account, why, 0
 	end
 	-- Clothes need no id: put on twice they are on. And a client changes them as often as it likes, which would push out the ids of coins.
-	if c.kind == "earn" or c.kind == "did" or c.kind == "buy" then
+	if c.kind == "earn" or c.kind == "did" or c.kind == "buy" or c.kind == "grant" or c.kind == "set" then
 		local done = table.clone(out.done)
 		table.insert(done, c.id)
 		if #done > Account.DONE then

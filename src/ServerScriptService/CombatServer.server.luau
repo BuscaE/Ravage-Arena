@@ -28,6 +28,7 @@ local Venue = require(Lab.Modes.Venue)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
+local Developer = require(Lab.Shop.Developer)
 local Shop = require(Lab.Shop.Shop)
 
 -- Before anything else: a purchase that nobody answers counts as granted, and is lost (V_Shop_Test).
@@ -95,6 +96,7 @@ local worldRemote: RemoteEvent = remote("RemoteEvent", "World")
 local motionRemote: UnreliableRemoteEvent = remote("UnreliableRemoteEvent", "Motion")
 local sessionRemote: RemoteEvent = remote("RemoteEvent", SessionModel.REMOTE)
 local shopRemote: RemoteEvent = remote("RemoteEvent", CounterModel.REMOTE)
+local developerRemote: RemoteEvent = remote("RemoteEvent", Developer.REMOTE)
 net.Parent = ReplicatedStorage
 
 -- Studio traffic control: args.combat = false runs no game at all, only the measurement of what Studio itself sends.
@@ -202,6 +204,7 @@ end)
 shop:serve(shopRemote, binding, function(player: Player): string?
 	return if host then host:plays(player) else "Free"
 end)
+Developer.serve(shop.accounts, developerRemote)
 
 arena.listener = {
 	dropped = function(f: any, model: Model)

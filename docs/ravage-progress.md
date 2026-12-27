@@ -2,6 +2,15 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## The owner's commands for coins (2026-12-27, `ra/integration`)
+`/givecoins`, `/givepremium`, `/setcoins`, `/setpremium` with an amount, and `/checkcurrency`, in the chat (`Shop/Developer`). Only UserIds in `Developer.ALLOWED`, in Studio too; the test clients of a local server have other ids and may not.
+| what | where | result |
+|---|---|---|
+| all V modules, types | local | green, 0 findings; also buying in both currencies, a store that fails, somebody else's commands |
+| the commands, sent and typed; IronVanguard and Daybreak bought with the coins | Studio, solo | done, answered in the chat, logged; the open shop shows it at once |
+| the same account with another id in `ALLOWED`, and made-up asks to both remotes | Studio, solo | no answer, no coin. Two real clients: not tried |
+| saving | local stand-in for the store only | Studio has no access to data stores here |
+
 ## Paused at the user's wish (2026-12-27, `ra/integration`; accepted is still `8e733db`, where `ravage-arena` stands)
 | what | where | result |
 |---|---|---|

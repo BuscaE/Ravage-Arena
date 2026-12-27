@@ -474,12 +474,18 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		property(class, "OnServerEvent", heard)
 	end
 	local G: any = { players = players }
+	property("TextChatCommand", "Triggered", heard) -- fire(name of the command, { UserId = who writes }, text)
+	services.TextChatService = roblox.Instance.new("Folder")
 	property("BindableFunction", "OnInvoke", function() return G.probe end, function(_, fn) G.probe = fn end)
 	method("Humanoid", "SetStateEnabled", function() end)
 	local before = { GetPlayers = services.Players.GetPlayers, Heartbeat = run.Heartbeat }
 	local added, removing, beat = wire(), wire(), wire()
 	services.Players.PlayerAdded, services.Players.PlayerRemoving = added, removing
 	services.Players.GetPlayers = function() return players end
+	services.Players.GetPlayerByUserId = function(_, id)
+		for _, player in players do if player.UserId == id then return player end end
+		return nil
+	end
 	services.CollectionService.GetTagged = function(_, tag)
 		local out = {}
 		local folder = workspaceInstance:FindFirstChild("Combat")

@@ -197,10 +197,10 @@ return function(t)
 
 	test("counter: a skin that is not ready is worn by nobody, also if an account says so", function()
 		local C = shop({ [7] = RICH, [8] = RICH }); local a, b = C.W.data.User_7, C.W.data.User_8
-		a.owned.EclipseRegent = true; a.worn.body = "EclipseRegent"; a.worn.looks.Katana = "PhantomEdge"; a.owned.PhantomEdge = true; b.owned.IronVanguard = true; b.worn.body = "IronVanguard"
+		a.owned.EclipseRegent = true; a.worn.body = "EclipseRegent"; a.worn.looks.Gladius = "Laurels"; a.owned.Laurels = true; b.owned.IronVanguard = true; b.worn.body = "IronVanguard"
 		C.join(7); C.join(8); C.W.run(3); local seen = 0
-		for _, d in C.dressed do if d.id == 7 then expect.equal(d.outfit.skin, nil); expect.equal(d.outfit.looks.Katana, nil) else seen += 1; expect.equal(d.outfit.skin, "IronVanguard") end end
-		expect.equal(seen, 1, "one that is ready is put on"); expect.equal(C.wear(7, "Body", "EclipseRegent"), "not ready"); expect.equal(C.wear(7, "Katana", "PhantomEdge"), "not ready"); expect.equal(C.view(7).coins.Arena, 5000)
+		for _, d in C.dressed do if d.id == 7 then expect.equal(d.outfit.skin, nil); expect.equal(d.outfit.looks.Gladius, nil) else seen += 1; expect.equal(d.outfit.skin, "IronVanguard") end end
+		expect.equal(seen, 1, "one that is ready is put on"); expect.equal(C.wear(7, "Body", "EclipseRegent"), "not ready"); expect.equal(C.wear(7, "Gladius", "Laurels"), "unknown"); expect.equal(C.view(7).coins.Arena, 5000)
 	end)
 
 	test("counter: a weapon that was not bought is carried where all are open, and a free one stands in for it in Endless", function()

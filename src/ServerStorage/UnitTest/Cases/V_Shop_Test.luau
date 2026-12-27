@@ -90,6 +90,25 @@ return function(t)
 		if not ok then error(why, 0) end
 	end)
 
+	t.test("shop: the owner's commands in the chat fill both purses, the page is told at once, and nobody else's do anything", function()
+		local ME = 1839731820
+		local data = { [`User_{ME}`] = { version = 1, coins = { Arena = 0 }, marks = { First = true } }, User_8 = { version = 1, coins = { Arena = 3 }, marks = { First = true } } }
+		return with(play("Menu", shelf(data)), function(P)
+			local me, other = P.join(ME), P.join(8)
+			local function say(player, text) P.game.fire("Developer_" .. string.match(text, "^/(%a+)"), { UserId = player.UserId }, text) end
+			P.run(1); P.ask(me, { kind = "account" }); P.ask(other, { kind = "account" }); P.run(0.2)
+			P.ask(me, { kind = "buy", item = "IronVanguard", seen = 900 }); P.run(1); expect.equal(P.last(ME, "answer").why, "coins")
+			for _, text in { "/givecoins 5000", "/givepremium 5000", "/setcoins 5000", "/setpremium 5000", "/checkcurrency" } do say(other, text) end
+			say(me, "/givecoins 1000"); say(me, "/setpremium 400"); P.game.step(1 / 60)
+			expect.equal(P.last(ME, "account").coins.Arena, 1000, "with the next step"); expect.equal(P.last(ME, "account").coins.Premium, 400)
+			P.ask(me, { kind = "buy", item = "IronVanguard", seen = 900 }); P.run(1); expect.equal(P.last(ME, "answer").why, nil)
+			P.ask(me, { kind = "buy", item = "Daybreak", seen = 300 }); P.run(1); expect.equal(P.last(ME, "answer").why, nil)
+			P.run(8); local mine = data[`User_{ME}`]; expect.equal(mine.coins.Arena, 100); expect.equal(mine.coins.Premium, 100); expect.truthy(mine.owned.IronVanguard and mine.owned.Daybreak)
+			expect.equal(data.User_8.coins.Arena, 3); expect.equal(data.User_8.coins.Premium, nil); expect.equal(P.last(8, "account").coins.Arena, 3)
+			say({ UserId = 77 }, "/givecoins 5"); expect.equal(data.User_77, nil, "somebody who is not here")
+		end)
+	end)
+
 	t.test("shop: a wave that is won pays who fought in it, not who stood there, and it is saved", function()
 		local data = { User_7 = { version = 1, coins = { Arena = 0 }, marks = { First = true } }, User_8 = { version = 1, coins = { Arena = 0 }, marks = { First = true } } }
 		return with(play("Endless", shelf(data)), function(P)
