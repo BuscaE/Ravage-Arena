@@ -267,6 +267,9 @@ local function clearing(cells: { Cell }, window: Veil.Window?, wide: number, fra
 			end
 			goal = Veil.through(own, cell.at, cell.size, wide)
 			local around = cell.around
+			if around and cell.part.Material ~= Enum.Material.Neon then -- it has gone out meanwhile (Adorn), and never burns again
+				around, cell.around = nil, nil
+			end
 			for _, beside in around or {} do
 				goal = math.max(goal, beside.goal)
 			end

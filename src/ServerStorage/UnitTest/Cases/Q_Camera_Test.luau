@@ -353,7 +353,7 @@ return function(t)
 
 	t.test("camera: a great body behind the player does not hide them, and what it is about to do can still be seen", function()
 		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
-		local eye, told = Vector3.new(-1.75, 10.8, 11.75), {}
+		local eye, told, went = Vector3.new(-1.75, 10.8, 11.75), {}, 0
 		local me = drawn(1, "Player", Vector3.zero, 0)
 		for _, case in { { "Ravager", 4, 0 }, { "Ravager", 6, 2.5 }, { "Colossus", 5, 0 }, { "Colossus", 7, 0 }, { "Colossus", 10, 0 }, { "Brute", 5, 0 } } do
 			local name, away, side = case[1], case[2], case[3]
@@ -410,12 +410,25 @@ return function(t)
 			mean = comesThrough(eye, Vector3.zero, remains)
 			expect.truthy(mean > 0.7, `{name}: only {mean} of the player behind its corpse`)
 			expect.equal(next(veil.bodies), nil); expect.truthy(veil.lying[model])
+			-- what shone on it goes out while it is looked after: from then on it clears like the rest, as if it had never shone
+			local lit, was = {}, {}
+			for _, b in remains do if b.part.Material == Enum.Material.Neon then table.insert(lit, b.part); was[b.part] = b.part.LocalTransparencyModifier end end
+			for _, part in lit do part.Material = Enum.Material.Slate end
+			run(12)
+			local now, changed = {}, 0
+			for _, b in remains do now[b.part] = b.part.LocalTransparencyModifier end
+			for _, part in lit do changed += if now[part] < was[part] - 0.01 then 1 else 0 end
+			local fresh = CombatVeil.new(function() return {} end); fresh:lies(model)
+			for _ = 1, 12 do fresh:others(eye, me, { me }, function() return nil end, DT) end
+			for _, b in remains do expect.near(b.part.LocalTransparencyModifier, now[b.part], 1e-6, "gone out") end
+			went = math.max(went, changed)
 			local stood = me.state.frame
 			me.state.frame = CFrame.new(0, 0, 200); eye += Vector3.zAxis * 200; run(12)
 			for _, b in remains do expect.equal(b.part.LocalTransparencyModifier, 0, "what is left of it") end
 			me.state.frame = stood; eye -= Vector3.zAxis * 200
 			model.Parent = nil; run(1); expect.equal(next(veil.lying), nil, "forgotten")
 		end
+		expect.truthy(went > 0, "one that has gone out is seen again beside what is clear")
 		-- whoever is in front of the player hides nothing and stays as they are, and shines
 		for _, name in { "Gladiator", "Colossus" } do
 			local ahead, veil = drawn(3, name, Vector3.new(0, 0, -5), math.pi), CombatVeil.new(function() return {} end)
