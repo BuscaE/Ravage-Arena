@@ -10,7 +10,7 @@ return function(t)
 	local Checks, Game, Leaps = require(UnitTest.MultiplayerChecks), require(UnitTest.Game), require(UnitTest.Leaps)
 	local LINES = { fair = { up = 0.03, down = 0.03, jitter = 0.01, loss = 0.01 }, bad = { up = 0.075, down = 0.075, jitter = 0.03, loss = 0.03 } }
 
-	local function played(line, rounds, only)
+	local function played(line, rounds, only, hang) -- hang: seconds that one frame in the middle of each film takes
 		local link = table.clone(LINES[line]); link.arena = true
 		local P = Game.new(here, link)
 		local place, told, failed = P.game.scene.place, {}, {}
@@ -32,9 +32,12 @@ return function(t)
 				P.yaw = math.atan2(-toward.X, -toward.Z)
 				for _, id in ids do film.server[id], screen.bodies[id] = {}, {} end
 				begin()
+				local hung = hang == nil
 				while P.now() - began < seconds do
 					if not pressed and P.now() - began > 0.4 then pressed = true; P.client.press("Ultimate") end
-					P.step()
+					local now = not hung and P.now() - began > 1.6
+					hung = hung or now
+					P.step(if now then hang else nil)
 					for _, id in ids do
 						for _, f in P.arena.fighters do if f.id == id then table.insert(film.server[id], row(f.character.now)) end end
 						local f = P.client.world.fighters[id]
@@ -62,6 +65,13 @@ return function(t)
 		end)
 	end
 
+	t.test("leaps: a server that hangs for a second in the middle of a Drop is told, and whoever was struck still comes to rest at one place", function()
+		local told, failed = played("bad", 1, { "Drop" }, 1.25)
+		expect.equal(#failed, 0, table.concat(failed, "\n") .. "\n\n" .. table.concat(told, "\n"))
+		expect.truthy(table.concat(told, "\n"):find("it hung: 1.1", 1, true), "it does not say so")
+		return "\n  " .. table.concat(told, "\n  ")
+	end)
+
 	t.test("leaps: what is judged can fail: another path, another end, a barricade nobody has gone through", function()
 		local server, screen, off = {}, {}, {}
 		for i = 0, 60 do
@@ -75,5 +85,14 @@ return function(t)
 		expect.truthy(Checks.apart(server, off) > 2); expect.truthy(Checks.rest(server, off) > 5)
 		expect.equal((Checks.apart(server, {})), math.huge); expect.equal(Checks.rest(server, {}), math.huge)
 		expect.near(Checks.did(server, { "Knockdown", "Thrown" }), 100 + 31 / 60, 1e-3); expect.equal(Checks.did(screen, { "Thrown" }), nil)
+		-- the body's own time at a moment, what a hang has dropped of it, and whether it has come to rest
+		expect.near(Checks.timeAt(server, 100.51), 0.51, 1e-3); expect.equal(Checks.timeAt(server, 99), nil); expect.near(Checks.timeAt(server, 200), 1, 1e-3)
+		local lost, longest = Checks.lost(server)
+		expect.near(lost, 0, 1e-3); expect.near(longest, 1 / 60, 1e-3)
+		local hung = { server[1], server[2], { clock = 101.2, t = server[2].t + 0.1, p = server[3].p } }
+		lost, longest = Checks.lost(hung)
+		expect.near(lost, 101.2 - 100 - 1 / 60 - 0.1, 1e-3); expect.near(longest, 1.2 - 1 / 60, 1e-3); expect.equal((Checks.lost(hung, 102)), 0)
+		expect.near(Checks.moving(server, 0.301), 4.5, 1e-3); expect.equal(Checks.moving(off, 0.3), 0)
+		expect.truthy(Checks.storeless("DataStoreService: StudioAccessToApisNotAllowed: Studio access to APIs is not allowed.")); expect.equal(Checks.storeless("attempt to index nil"), false)
 	end)
 end

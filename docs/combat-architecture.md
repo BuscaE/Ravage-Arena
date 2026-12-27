@@ -167,8 +167,8 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - **A barricade does not**: `ArenaPlace.step`, before the bodies move, breaks what a dash or a throw is about to run into, from its first step on.
   The rule is `VoxelNet/Breach`, because the client needs it too: a player's own dash opens the barricade on their screen at once (`Mover`),
   where it stands until word of it arrives. What the server has not broken after a second is solid again there.
-- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. A wall or an edge
-  then ends the dash up to one such step (2 to 3 studs) early, never late.
+- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. `Legs.travel` goes a
+  long way in pieces of half a stud, so walls and edges end a dash where they would have ended it without the hitch.
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
@@ -343,7 +343,9 @@ how old what arrives of the capsule is (`Follow`). A quarter turn thrown into a 
 one that cuts, now 1.7 (150 ms: 5.6, now 2.3). One at the end of the windup still does by 3 to 4.
 The own body on the screen runs ahead of the server's by the same time, but has to stand in the same pose at the same place, or the
 blade on the screen is not the one that cuts. Its breath and its steps are therefore drawn to the server's (`ClientWorld.CATCH_UP`,
-`InStep`) by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides at most.
+`InStep`), the steps by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides
+at most. The breath hurries the more the farther it is off, up to three quarters: a server that hangs for 1.4 s is met again after 1.9 s
+(4.3 at a fixed quarter).
 
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
