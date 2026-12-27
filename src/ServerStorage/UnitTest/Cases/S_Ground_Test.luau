@@ -34,7 +34,7 @@ return function(t)
 		folder.Parent = workspace
 		local arena: any = Arena.new(folder, {})
 		local requests = {}
-		local director: any = Director.new(arena, { seed = o.seed, visible = function() return true end, danger = o.danger, rouse = not o.alone, onRequest = function(_, intent, ok)
+		local director: any = Director.new(arena, { seed = o.seed, visible = function() return true end, danger = o.danger, guide = o.guide, rouse = not o.alone, onRequest = function(_, intent, ok)
 			if ok then requests[intent.move or intent.kind] = (requests[intent.move or intent.kind] or 0) + 1 end
 		end })
 		local foe = director:add({ kind = o.kind, skill = o.skill, personality = o.personality, frame = CFrame.lookAt(o.from, o.to) })
@@ -77,17 +77,22 @@ return function(t)
 	end)
 
 	-- In its way lies a trap that rests, as large as a press; behind it the other. walls: boxes on the ground, for whoever knows them.
-	local function past(kind: string, seed: number, giants: boolean, wall: any?): (number?, number)
+	-- What the map says where the trap fills the only opening: through it.
+	local function opening(fighter: any, wish: Vector3): Vector3
+		local at = fighter.character.now.frame.Position
+		return if at.Z < 20 or math.abs(at.X) < 1 then wish else (Vector3.new(0, 0, 28) - at * FLAT).Unit * wish.Magnitude
+	end
+	local function past(kind: string, seed: number, giants: boolean, walls: { any }?): (number?, number)
 		local danger, gap = square(Vector3.new(0, 0, 24), 4.5, function() return nil end, giants)
 		local inside, took = 0, nil :: number?
-		if wall then table.insert(t.here.walls, wall) end
-		scene({ kind = kind, seed = seed, from = Vector3.new(0.4, 0, 42), to = Vector3.zero, seconds = 18, danger = danger }, function(clock, foe)
+		for _, wall in walls or {} do table.insert(t.here.walls, wall) end
+		scene({ kind = kind, seed = seed, from = Vector3.new(0.4, 0, 42), to = Vector3.zero, seconds = 18, danger = danger, guide = if walls and #walls > 1 then opening else nil }, function(clock, foe)
 			local at = foe.fighter.character.now.frame.Position
 			inside += if gap(at) < 0 then DT else 0
 			took = if at.Z < 15 then clock else nil
 			return took ~= nil
 		end)
-		if wall then table.clear(t.here.walls) end
+		if walls then table.clear(t.here.walls) end
 		return took, inside
 	end
 
@@ -107,13 +112,21 @@ return function(t)
 		return table.concat(rows, ", ")
 	end)
 
-	t.test("ground: goes round a trap on the other side if a wall is in the way on this one", function()
+	t.test("ground: a wall beside a trap: round it on the other side; walls on both: over it, as long as it rests", function()
 		local rows = {}
+		local function wall(side: number): any -- from the trap outwards
+			return { CFrame = CFrame.new(side * 14, 5, 24), Size = Vector3.new(19, 10, 9) }
+		end
 		for _, kind in { "Colossus", "Gladiator" } do
-			for _, side in { -1, 1 } do -- from the trap outwards
-				local took, inside = past(kind, 1, true, { CFrame = CFrame.new(side * 14, 5, 24), Size = Vector3.new(19, 10, 9) })
+			for _, side in { -1, 1 } do
+				local took, inside = past(kind, 1, true, { wall(side) })
 				expect.truthy(took and inside < 0.05, `{kind}, wall at {side}: past it after {took} s, {inside} s in it`)
 				table.insert(rows, string.format("%s %.1f s", kind, took :: number))
+			end
+			for seed = 1, 3 do
+				local took, inside = past(kind, seed, true, { wall(-1), wall(1) })
+				expect.truthy(took and took < 16 and inside > 0.2, `{kind}, walls on both sides: past it after {took} s, {inside} s in it`)
+				table.insert(rows, string.format("%s over it %.1f s", kind, took :: number))
 			end
 		end
 		return table.concat(rows, ", ")

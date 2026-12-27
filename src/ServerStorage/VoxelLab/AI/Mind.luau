@@ -68,7 +68,9 @@ export type Mind = {
 	held: string?, counterUntil: number, -- the last swing it felt on its own guard, and how long it may strike back out of it
 	-- ground
 	warned: { [any]: number }, plansAt: number, cornered: boolean, shoves: boolean, -- trap -> when it has understood that it is about to strike; when it next thinks of using one; the other has one at their back; and it goes in to shove them there
-	round: number, roundAt: number, roundSince: number, roundFrom: Vector3, -- on which side it goes round a trap (0: not chosen yet), until when that counts, and when and where it last looked whether it gets anywhere
+	-- on which side it went round a trap last, until when it stays on that, when and where it last looked whether it gets anywhere,
+	-- how many sides led nowhere, since when and when last a trap was in its way, and until when it walks over what rests because there is no other way
+	round: number, roundAt: number, roundSince: number, roundFrom: Vector3, tried: number, metSince: number, metAt: number, crossesUntil: number,
 	side: number, sideAt: number, retreatUntil: number, probeAt: number, probeUntil: number,
 	-- nobody about
 	post: Vector3, idle: boolean, waitUntil: number, looks: number, spot: Vector3?, lastAt: Vector3?,
@@ -110,7 +112,7 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		changeAt = 0, nodded = {},
 		braceAt = 0, rollAt = nil, rollFrom = nil, rollAside = false, held = nil, counterUntil = 0, bounced = 0, bouncedOff = nil, bouncedAt = 0,
 		warned = {}, plansAt = 0, cornered = false, shoves = false,
-		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0, round = 0, roundAt = 0, roundSince = 0, roundFrom = Vector3.zero, retreatUntil = 0, probeAt = 0, probeUntil = 0,
+		side = if rng:NextNumber() < 0.5 then -1 else 1, sideAt = 0, round = 1, roundAt = 0, roundSince = 0, roundFrom = Vector3.zero, tried = 0, metSince = 0, metAt = -math.huge, crossesUntil = 0, retreatUntil = 0, probeAt = 0, probeUntil = 0,
 		post = fighter.character.now.frame.Position, idle = false, waitUntil = 0, looks = 0, spot = nil, lastAt = nil, goal = nil,
 	}
 end

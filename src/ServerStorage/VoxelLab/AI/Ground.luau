@@ -14,7 +14,9 @@ local LOOK = { 1.5, 3.5 } -- studs ahead at which it looks where it is going
 local TURNS = { 40, 75, 110, 150 } -- degrees by which it goes another way, the least first
 local WORTH = 0.08 -- level below which it does not mind: what costs a man a leg is nothing to a giant
 local ROUND = 1.5 -- seconds for which it stays on the side on which it goes round a trap, after the last time it had to turn
-local TRIES, NOWHERE = 2, 2 -- seconds in which it has to have come so many studs, or it tries the other side
+local TRIES, NOWHERE = 1, 1.5 -- seconds in which it has to have come so many studs, or it tries the other side
+local PATIENCE, FREE = 5, 4 -- seconds for which it tries one side of the same trap, and after which one that is no longer in its way is a new one
+local CROSSES = 4 -- seconds for which it does not mind what rests, once there is no way on either side
 local GIANT, SHARE = 2, 0.3 -- weight from which on a body is a giant, and how much of a level is left for it
 local TWICE = 2.2 -- times its reaction until a warning on the ground is understood: nobody stares at their feet
 local OVERLOOKS, LATER = 0.6, { 0.5, 1.1 } -- how much of its blunders it makes here, and the seconds that costs
@@ -68,7 +70,8 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 	end
 	local at, size = self.fighter.character.now.frame.Position, radius(self)
 	local here = sense(at, size, SOON)
-	if fear(self, here) < WORTH or not sees(self, here, now) then
+	local crosses = now < self.crossesUntil
+	if fear(self, here) < WORTH or not sees(self, here, now) or (crosses and not (here and here.due)) then
 		here = nil
 	end
 	if here and here.due then
@@ -95,7 +98,7 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 		local worst = 0
 		for _, far in LOOK do
 			local there = sense(at + way * far, size, SOON)
-			worst = math.max(worst, if sees(self, there, now) then fear(self, there) else 0)
+			worst = math.max(worst, if sees(self, there, now) and not (crosses and not (there and there.due)) then fear(self, there) else 0)
 		end
 		return worst
 	end
@@ -105,13 +108,26 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 		return false
 	end
 	-- Round it on the side it has begun with: the side of its circling changes, and it would turn back before every corner.
-	if now >= self.roundAt then
-		self.round, self.roundSince, self.roundFrom = 0, now, at
-	elseif now - self.roundSince > TRIES then
-		self.round = if (at - self.roundFrom).Magnitude < NOWHERE then -self.round else self.round -- something is in the way there
+	if now > self.metAt + FREE then
+		self.metSince, self.tried = now, 0
+	end
+	self.metAt = now
+	local nowhere, late = false, now > self.metSince + PATIENCE
+	if now >= self.roundAt or self.fighter.machine.action then
+		self.roundSince, self.roundFrom = now, at -- it only begins, or does not walk
+	elseif now > self.roundSince + TRIES then
+		nowhere = (at - self.roundFrom).Magnitude < NOWHERE -- something is in the way there
 		self.roundSince, self.roundFrom = now, at
 	end
-	self.roundAt = now + ROUND
+	local keeps = now < self.roundAt or late
+	self.roundAt = math.max(self.roundAt, now + ROUND)
+	if nowhere or late then
+		self.round, self.tried = -self.round, self.tried + 1
+		self.metSince, self.roundAt = now, now + PATIENCE
+		if self.tried == 2 then
+			self.tried, self.crossesUntil = 0, now + CROSSES
+		end
+	end
 	local best, least = nil :: Vector3?, straight
 	local function turns(sides: { number })
 		for _, degrees in TURNS do
@@ -127,7 +143,7 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 			end
 		end
 	end
-	if self.round ~= 0 then
+	if keeps then
 		turns({ self.round })
 	end
 	if not best then
