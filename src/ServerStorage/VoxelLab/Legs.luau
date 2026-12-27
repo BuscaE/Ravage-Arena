@@ -15,6 +15,7 @@ local Route = require(script.Parent.Route)
 export type Options = {
 	others: (() -> { Character.Character })?, -- bodies to keep apart from (this one may be among them)
 	exclude: { Instance }?, -- never walls or floor: fighters, fragments, dropped weapons
+	ground: (() -> { Instance }?)?, -- all that holds it up, whatever else lies under it; nil: everything solid that is not excluded
 	group: string?, -- collision group of bodies and weapons
 	params: Locomotion.Params?,
 	within: ((Vector3) -> boolean)?, -- places it may walk to of its own will
@@ -57,8 +58,9 @@ local SHOULDERS = { 0, math.rad(50), math.rad(-50) } -- beside the way it goes: 
 local function floorAt(self: Legs, position: Vector3, reach: number?): number?
 	local params = RaycastParams.new()
 	params.RespectCanCollide = true
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = self.options.exclude or {}
+	local ground = if self.options.ground then self.options.ground() else nil
+	params.FilterType = if ground then Enum.RaycastFilterType.Include else Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ground or self.options.exclude or {}
 	if self.options.group then
 		params.CollisionGroup = self.options.group
 	end

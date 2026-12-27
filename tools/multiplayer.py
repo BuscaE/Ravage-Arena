@@ -1,6 +1,6 @@
 """Runs the session with several real clients (UnitTest/Multiplayer) in Studio and prints its report.
     tools/multiplayer.py [slow] [phases, separated by commas] [clients]
-    tools/multiplayer.py match [slow] [run,duel,left,bare,dressed,free,gone] [clients]    whole matches between players (UnitTest/MatchSession)
+    tools/multiplayer.py match [slow] [run,duel,left,bare,dressed,edge,free,gone] [clients]    whole matches between players (UnitTest/MatchSession)
 slow: over a simulated mobile line. That setting belongs to the user's Studio and outlives it, so it is read before and put
 back afterwards by a call of its own, whatever became of the session."""
 import json, sys

@@ -156,6 +156,133 @@ return function(t)
 		return table.concat(told, "; ")
 	end)
 
+	t.test("fall: a floor that does not belong to the arena, 20 studs down, holds nobody up on either side", function()
+		return nexus(LINES[1], function(P, f)
+			table.insert(here.walls, { CFrame = CFrame.new(Game.CENTRE - Vector3.yAxis * 28), Size = Vector3.new(2048, 16, 2048) })
+			P.wish = WAY
+			expect.truthy(P.run(4, function() return feet(P.own().state) < -0.5 end), "over it")
+			local began = P.now()
+			expect.truthy(P.run(3, function() return P.died[f] ~= nil end), `it stands at {feet(f.character.now)}`)
+			expect.truthy(P.died[f].at - began < 1.8, P.died[f].at - began); expect.truthy(feet(P.own().state) < -45, `on the screen it is at {feet(P.own().state)}`)
+			expect.equal(P.puts, 0, P.bound().guard.why)
+			return string.format("%.2f s", P.died[f].at - began)
+		end)
+	end)
+
+	local Feedback = require(game:GetService("ReplicatedStorage").VoxelNet.Feedback)
+	-- What has been heard since the list was last emptied.
+	local function heard()
+		local list = {}
+		for _, p in here.played do
+			for name, sound in Feedback.SOUNDS do
+				if p.Asset == sound.id then table.insert(list, { name = name, speed = p.PlaybackSpeed }) end
+			end
+		end
+		return list
+	end
+	t.test("fall: a fall into the abyss is heard as one, lower each time, and ends dull, and nothing cuts down there", function()
+		expect.truthy(Feedback.AWAY[1].under > 7, "no pit sounds like it") -- as deep as those of the Execution Grounds
+		return nexus(LINES[1], function(P, f)
+			P.place(Vector3.new(EDGE - 0.9, 0, 20), YAW)
+			P.run(0.5); P.wish = WAY
+			expect.truthy(P.run(3, function() return feet(P.own().state) < -0.5 end), "over it")
+			table.clear(here.played)
+			expect.truthy(P.run(3, function() return P.died[f] ~= nil end)); P.run(0.5); P.wish = Vector3.zero
+			local list, told, speeds = heard(), {}, {}
+			for _, h in list do
+				table.insert(told, string.format("%s %.2f", h.name, h.speed))
+				if h.name == "swing" then table.insert(speeds, h.speed) end
+				expect.truthy(h.name ~= "cut" and h.name ~= "clash" and h.name ~= "snap" and h.name ~= "step", table.concat(told, ", "))
+			end
+			expect.equal(#speeds, 3, table.concat(told, ", ")); expect.truthy(speeds[1] > speeds[2] and speeds[2] > speeds[3], "lower each time")
+			expect.equal(#list, 5, table.concat(told, ", ")); expect.equal(list[4].name, "quake", "at last")
+			return table.concat(told, ", ")
+		end)
+	end)
+
+	t.test("fall: whoever watches somebody go over an edge stays up there", function()
+		return nexus(LINES[1], function(P, f)
+			P.game.binding.options.returns = function() return false end -- they stay dead, and watch
+			local at = Game.CENTRE + Vector3.new(EDGE - 1, 0, 20)
+			local other = P.arena:spawn({ kitName = "Player", weapon = "Longsword", frame = CFrame.lookAt(at, at + WAY) })
+			local Legs = require(Lab.Legs)
+			Legs.new(other.character, { falls = true, exclude = P.arena.walls, group = P.arena.group, ground = function() return P.arena.ground end })
+			P.arena:harm(f, { what = "Spikes", profile = { id = "Spikes", kind = "Cut", damage = 255, minSpeed = 0, mass = 0, impulse = 0, stagger = 0, shove = 0 }, inside = function() return 0 end })
+			local eye = workspace.CombatView.Effects.Eye
+			local camera = P.client.camera
+			expect.truthy(P.run(5, function() return camera.CameraSubject ~= nil and camera.CameraSubject.Name == "Eye" end), (function()
+				local list = {}
+				for id, x in P.client.world.fighters do table.insert(list, `{id} {x.kit.name} {x.alive} {x.view ~= nil}`) end
+				return `they watch: own {P.client.world.yourId}: {table.concat(list, ", ")}; {camera.CameraSubject}`
+			end)())
+			P.run(0.2)
+			local function away() return ((eye.CFrame.Position - other.character.now.frame.Position) * FLAT).Magnitude end
+			expect.truthy(away() < 0.1, "the other one"); local high = eye.CFrame.Position.Y
+			other.character.push = WAY * 14
+			local low, deep, fastest, last = high, 0, 0, eye.CFrame.Position
+			expect.truthy(P.run(4, function()
+				if P.died[other] then return true end
+				local shown = P.client.world.fighters[other.id]
+				if shown then deep = math.min(deep, feet(shown.state)) end
+				if camera.CameraSubject.Name == "Eye" then
+					low = math.min(low, eye.CFrame.Position.Y); fastest = math.max(fastest, (eye.CFrame.Position - last).Magnitude * 60); last = eye.CFrame.Position
+				end
+				return false
+			end), "it falls and dies")
+			expect.truthy(deep < -40, `seen to fall: {deep}`); expect.truthy(low > high - 0.3, `the eye goes down {high - low}`); expect.truthy(fastest < 40, `{fastest} studs/s`)
+			expect.equal(P.died[other].what, "Abyss")
+			P.run(1); expect.equal(camera.CameraType, Enum.CameraType.Custom)
+			return string.format("seen down to %.0f, the eye %.1f lower at most and at %.0f studs/s", deep, high - low, fastest)
+		end)
+	end)
+
+	t.test("fall: in a match the kill goes to whoever pushed, no limb is counted, the wave ends with it, and every screen is told so", function()
+		local P = Game.new(here, { up = 0.02, down = 0.02, waves = true, arena = true })
+		local ok, why = xpcall(function()
+			local configuration = table.clone(Configure.of(Nexus, "TheGrid")); configuration.traps = {}
+			P.game.scene:build(configuration); P.place(FROM, YAW)
+			local host, scene, session = P.game.host, P.game.scene, P.game.host.session
+			local news, reports = {}, {}
+			local remote, report = host.options.remote, session.io.report
+			host.options.remote = { FireClient = function(_, player, payload) if payload.fell then table.insert(news, payload.fell) end; remote:FireClient(player, payload) end }
+			session.io.report = function(r) table.insert(reports, r); if report then report(r) end end
+			expect.truthy(P.run(40, function()
+				local o = scene.director.opponents[1]
+				return session.course and session.course.state.phase == "Fight" and o and o.fighter and not o.entrance
+			end), "the first wave is in")
+			-- Whoever has come in has no ground under them any more; the first of them because of the player.
+			local foes, known = {}, {}
+			expect.truthy(P.run(40, function()
+				for _, o in scene.director.opponents do
+					if o.fighter and not o.entrance and not known[o] then
+						known[o] = true; table.insert(foes, o)
+						if #foes == 1 then o.fighter.wronged = { by = P.fighter(), at = P.arena.clock } end
+						o.legs.options.ground = function() return {} end
+					elseif known[o] and o.fighter.status.alive then
+						expect.equal(scene:stands(o), true, "it is in the game as long as it lives")
+					end
+				end
+				return reports[1] ~= nil
+			end), "the wave is over")
+			P.run(0.2)
+			local entry = session.tally.entries[1]
+			expect.equal(entry.limbs, 0, "limbs"); expect.equal(entry.kills, 1)
+			expect.equal(news[1].edge, true); expect.equal(news[1].by, "me"); expect.equal(news[1].byId, 1); expect.equal(news[1].id, nil); expect.equal(#news, #foes)
+			local mine = nil
+			for _, share in reports[1].shares do mine = if share.id == 1 then share else mine end
+			expect.truthy(mine, "in the report"); expect.equal(mine.felled, 1); expect.equal(mine.limbs, 0)
+			-- a limb counts when a blow took it, and only arms and legs do
+			local body = { id = 991, status = { limbs = { RightArm = false, LeftArm = true, RightLeg = true, LeftLeg = true, Head = false, Torso = false } }, character = foes[1].fighter.character }
+			host:damaged(body, P.fighter().id, "Spikes"); expect.equal(entry.limbs, 0, "a spike took it")
+			body.status.limbs.LeftArm = false; host:damaged(body, P.fighter().id); expect.equal(entry.limbs, 1, "a blow")
+			host:damaged(body, P.fighter().id); expect.equal(entry.limbs, 1, "once")
+			return `{news[1].by} over the edge {news[1].name}`
+		end, function(e) return if tostring(e):find(": expected ", 1, true) then e else `{e} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}` end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
+	end)
+
 	t.test("fall: a capsule that stays up in the air holds nobody up", function()
 		return nexus(LINES[1], function(P, f)
 			P.wish = WAY

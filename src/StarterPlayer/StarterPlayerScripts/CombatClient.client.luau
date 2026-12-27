@@ -159,6 +159,22 @@ local function ownHumanoid(): Humanoid?
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
+-- What the server has built to stand on: the arena and its ground lie in its folder, everything else in folders inside of that.
+local built: Instance? = nil
+local function ground(): { Instance }?
+	built = built or workspace:FindFirstChild(Protocol.PIECES[1])
+	if not built then
+		return nil
+	end
+	local list: { Instance } = {}
+	for _, one in built:GetChildren() do
+		if one:IsA("Model") or one:IsA("BasePart") then
+			table.insert(list, one)
+		end
+	end
+	return if #list > 0 then list else nil
+end
+
 mover = Mover.new(function(): Mover.Self?
 	local own = world.fighters[world.yourId]
 	if not own then
@@ -185,7 +201,7 @@ end, function(root: BasePart)
 	if camera then
 		camera.CFrame = Shoulder.behind(root.CFrame)
 	end
-end)
+end, ground)
 
 worldRemote.OnClientEvent:Connect(function(payload: unknown)
 	local message = Protocol.decode(payload)

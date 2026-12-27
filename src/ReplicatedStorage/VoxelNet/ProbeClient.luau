@@ -470,6 +470,43 @@ return function(probe: RemoteEvent, client: Client)
 			mode = "idle"
 			lowerGuard = math.huge
 			client.actions.guard(false)
+		elseif command.cmd == "act" then
+			client.actions[command.what](command.move)
+		elseif command.cmd == "fall" then
+			-- How it looks here when fighter `id` goes over an edge, and what is said about it.
+			mode = "idle"
+			local frames, deep, up, step, low, high, falls = 0, 0, 0, 0, math.huge, -math.huge, false
+			local from: number?, last: number? = nil, nil
+			local told: { any } = {}
+			local news = if sessionRemote then sessionRemote.OnClientEvent:Connect(function(message: any)
+				if type(message) == "table" and message.fell then
+					table.insert(told, message.fell)
+				end
+			end) else nil
+			local till = os.clock() + command.seconds
+			while os.clock() < till do
+				RunService.PreRender:Wait()
+				task.wait() -- after everything of this frame has been drawn
+				local f, camera = world.fighters[command.id], workspace.CurrentCamera
+				if not f or not f.alive or not camera then
+					continue
+				end
+				local y = f.state.frame.Position.Y + math.max(0, f.state.air)
+				local ground = from or y
+				from = ground
+				if last then
+					up, step = math.max(up, y - last), math.max(step, last - y)
+				end
+				last = y
+				deep = math.min(deep, y - ground)
+				falls = falls or (f.state.action ~= nil and f.state.action.move == "Falling")
+				frames += if y < ground - 0.5 then 1 else 0
+				low, high = math.min(low, camera.CFrame.Position.Y - ground), math.max(high, camera.CFrame.Position.Y - ground)
+			end
+			if news then
+				news:Disconnect()
+			end
+			probe:FireServer({ kind = "fall", frames = frames, deep = deep, up = up, step = step, low = low, high = high, falls = falls, told = told })
 		elseif command.cmd == "draw" then
 			client.actions.draw(command.place)
 		elseif command.cmd == "ride" then

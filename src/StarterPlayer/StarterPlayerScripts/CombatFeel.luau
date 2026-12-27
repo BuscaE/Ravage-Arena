@@ -9,6 +9,7 @@ local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
 local Contact = require(ReplicatedStorage.VoxelNet.Contact)
 local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Falling = require(ReplicatedStorage.VoxelCore.Falling)
 local Pose = require(ReplicatedStorage.VoxelCore.Pose)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local CombatEffects = require(script.Parent.CombatEffects)
@@ -27,6 +28,7 @@ local HEAVY = 0.5 -- heft from which on a blade does not just cut but falls in
 type Track = { -- what has already been shown of a fighter's current action
 	start: number, swung: boolean, touched: { [number]: boolean }, tip: Vector3?, heavy: number,
 	model: Model?, trail: Trail?, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
+	edge: number?, away: number, gone: boolean, -- it falls: from what height, how many sounds of that have been heard, and whether it was the end
 }
 type Fields = {
 	world: ClientWorld.ClientWorld, effects: CombatEffects.CombatEffects, sound: CombatSound.CombatSound,
@@ -137,9 +139,28 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 	self.shaking = math.min(1, self.shaking + r.shake * math.max(0, 1 - away / SHAKE_REACH))
 end
 
+-- An abyss has somebody. It takes them apart as any danger does, only that nobody shall see or hear that.
+local function gone(self: CombatFeel, id: number, point: Vector3)
+	local t = self.tracks[id]
+	if not t or t.gone then
+		return
+	end
+	t.gone = true
+	local there = Vector3.new(point.X, math.max(point.Y, (t.edge or point.Y) - Feedback.ECHO), point.Z)
+	for _, voice in Feedback.GONE do
+		self.sound:play(voice.name, there, voice.volume, voice.speed)
+	end
+end
+
 -- The server's word on what a blow did, at the moment it is due on this screen.
 local STOPS = { Armor = true, Shield = true, Blocked = true, Clash = true, Crush = true }
 function CombatFeel.blow(self: CombatFeel, e: Protocol.Impact)
+	if e.weapon == "Abyss" then
+		if e.on then
+			gone(self, e.on, e.point)
+		end
+		return
+	end
 	local news, shown = "New", nil :: string?
 	if e.by == self.world.yourId then
 		news, shown = self.seen:fact(e.swing, e.on, e.kind)
@@ -182,7 +203,19 @@ local function steps(self: CombatFeel, f: any, t: Track)
 	local heavy = t.heavy
 	local ground = s.frame.Position
 	local airborne = s.air > 0.05
-	if t.airborne and not airborne then
+	if s.action and s.action.move == "Falling" then
+		local feet = Falling.feet(s)
+		local edge = t.edge or feet.Y
+		t.edge = edge
+		local next = Feedback.AWAY[t.away + 1]
+		if next and edge - feet.Y >= next.under then
+			t.away += 1
+			self.sound:play(next.voice.name, feet, next.voice.volume, next.voice.speed)
+		end
+	elseif not t.gone then
+		t.edge, t.away = nil, 0
+	end
+	if t.airborne and not airborne and not t.gone then
 		self.sound:play("step", ground, 0.5 + 0.4 * heavy, 0.95 - 0.3 * heavy)
 		self.effects:burst("dust", ground, Vector3.yAxis, 8)
 	end
@@ -224,6 +257,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 	if not t then
 		t = {
 			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon,
+			edge = nil, away = 0, gone = false,
 			heavy = Feedback.weight(f.grid.count * f.grid.voxelSize ^ 3),
 		} :: Track
 		self.tracks[id] = t

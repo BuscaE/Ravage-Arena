@@ -347,6 +347,23 @@ return function(t)
 		S.destroy()
 	end)
 
+	t.test("probe: whoever is to fall falls, whatever it is, and only that one", function()
+		local Arena, Archetypes, Probe = require(Lab.Arena), require(Lab.AI.Archetypes), require(Lab.Net.Probe)
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local arena, list = Arena.new(folder, { looseCubes = false }), {}
+		local ok, why = pcall(function()
+			for _, archetype in Archetypes do list[#list + 1] = arena:spawn({ kitName = archetype.kit, frame = CFrame.new(#list * 40, 0, 0) }) end
+			expect.truthy(#list > 9, `{#list} kinds`)
+			for i, f in list do
+				Probe.fell(arena, f.id); arena:step(1 / 60); arena:step(1 / 60)
+				for k, other in list do expect.equal(other.status.alive, k > i, `{other.kitName} after {f.kitName}`) end
+			end
+		end)
+		folder:Destroy()
+		if not ok then error(why, 0) end
+		return `{#list} kinds`
+	end)
+
 	t.test("encounters: a real wave in a real arena, from the first step to a clean floor", function()
 		local Arena = require(Lab.Arena)
 		local Director = require(Lab.AI.Director)
