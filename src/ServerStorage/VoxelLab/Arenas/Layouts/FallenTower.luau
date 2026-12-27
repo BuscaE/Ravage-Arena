@@ -24,7 +24,7 @@ local MIDDLE: Schema.Obstacle = { piece = "TowerLying", at = CFrame.new(47.5, 0,
 local LAST: Schema.Obstacle = { piece = "TowerLying", at = CFrame.new(75.5, 0, 0) * CFrame.Angles(0, math.rad(-5), 0) }
 local plots: { Schema.Plot } = {
 	{ name = "Tower", at = LINE, of = {
-		{ name = "Whole", of = { MIDDLE, LAST } },
+		{ name = "Whole", of = { MIDDLE, LAST }, often = 2 },
 		{ name = "Broken", of = { LAST, { piece = "BrokenWall", at = at(44.5, 1.5, 100) }, { piece = "Boulder", at = at(52, -2, 40) } } },
 		{ name = "Short", of = { MIDDLE, { piece = "BrokenWall", at = at(72, -1, 70) }, { piece = "Boulder", at = at(80, 2, 15) } } },
 	} },

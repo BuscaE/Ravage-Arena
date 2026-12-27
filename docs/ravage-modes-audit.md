@@ -87,7 +87,7 @@ real network and no real store.
 | 4.1 identity apart from configuration | met | `Schema.Definition` and `Schema.Configuration`; `ArenaPlace.build` takes any |
 | configuration: traps, kinds, places, entrances, layout | met | `Configure.pick` |
 | ... rhythm of the traps | partly | a site can have its own times; they do not differ between two draws of the same set |
-| ... places of obstacles | met | differ between layouts, and inside each of the thirteen since `ra/modes-sets`: 57 plots (`Schema.Plot`) with three or four sets each. From one time to the next at least one thing differs that hides somebody or closes a way (`Configure.differs`). Not yet seen in Studio |
+| ... places of obstacles | met | differ between layouts, and inside each of the thirteen since `ra/modes-sets`: 58 plots (`Schema.Plot`), most with three or four sets. From one time to the next at least one thing differs that hides somebody or closes a way (`Configure.differs`). Not yet seen in Studio |
 | ... things that can be moved | missing | nothing in the game can be pushed. Decided: not for now (plan, 8.6) |
 | ... things that break | met | barricades, pillars, drums, ruins, crust |
 | ... events of the arena | partly | one per arena is planned (plan, section 6). The first, the old engine of the Wasteland, is on `ra/modes-events` and tested outside Studio only; three to go |

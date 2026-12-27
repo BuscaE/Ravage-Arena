@@ -67,6 +67,11 @@ Bounds of a draw, all of them held by U_Arenas ("plots: ..."):
 - At most half of the sides of a plot are free, and at most half of all together, unless traps lie on more of them. No room comes out bare.
 - What closes a way (`Props.closes`) can be broken, closes on one side of the arena only, and never in a duel.
 - `Props.most` and `Plot.keeps`: so many at most, so many at least. In the Old Ring two of the four pillars always stand and only one lies.
+- **Holes** (`Props.ground`): in the Grid none, one or two of the four holes in the middle are shut by a hatch, never the same ones as the
+  time before; for two duellists those that lie opposite each other. The hatch is ground like any deck: ways, edges, feet and camera take it
+  from the drawn configuration. The other layouts have no hole inside, the Core neither: its deck is whole and only its rim is a drop.
+- `Props.often`: a share that holds every time, whatever stood there before. The Fallen Tower stands whole in half of the draws; in the
+  others one of its three parts is missing, and a low wall and a boulder lie where it was.
 - Where one can fall, nothing that comes and goes stands within 5 studs of an edge.
 - No two things that could stand at the same time stand in each other.
 

@@ -10,6 +10,7 @@ return {
 	Sand = { color = Color3.fromRGB(172, 148, 114), material = Enum.Material.Sand },
 	Concrete = { color = Color3.fromRGB(132, 134, 136), material = Enum.Material.Concrete },
 	Deck = { color = Color3.fromRGB(214, 212, 202), material = Enum.Material.SmoothPlastic }, -- pale: what is seen of it is the rim along every drop
+	Hatch = { color = Color3.fromRGB(70, 72, 78), material = Enum.Material.Metal }, -- a hole in the decks that is shut: a piece lies on it
 	Scorched = { color = Color3.fromRGB(112, 95, 89), material = Enum.Material.Slate },
 	Ash = { color = Color3.fromRGB(160, 146, 130), material = Enum.Material.Sand },
 } :: { [string]: Look }
