@@ -70,7 +70,7 @@ local services: { [string]: any } = {
 	},
 	Players = { GetPlayers = function() return {} end },
 	StudioTestService = { GetTestArgs = function() return nil end },
-	HttpService = {}, AssetService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = {},
+	HttpService = {}, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = {},
 }
 for _, name in SERVICES do
 	services[name] = node(name, nil)
