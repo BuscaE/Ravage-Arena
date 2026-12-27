@@ -13,6 +13,7 @@ local Checks = require(script.Parent.MultiplayerChecks)
 export type Film = {
 	server: { [number]: { Checks.Frame } }, -- by fighter
 	gone: number?, -- when the barricade was gone there
+	step: number?, -- seconds of the longest Arena.step in it
 	screens: { { name: string, own: number?, bodies: { [number]: { Checks.Frame } }, gone: number?, lacked: boolean, drawn: number } },
 }
 export type Stage = {
@@ -35,6 +36,7 @@ local Leaps = {}
 local BARRICADE = CFrame.new(-13, 0, 12.5) * CFrame.Angles(0, math.rad(180 + 42), 0) -- of the Old Ring (Arenas/Colosseum)
 local WAY = 0.7 -- studs that a way may be longer or shorter than the move says, and on a screen than on the server
 local APART = 1.5 -- studs between a beast on the server and on a screen, at the same moment of its own time
+local STILL, FOR = 0.03, 0.3 -- studs that whoever has come to rest may still go in so many seconds
 local REST = 0.5 -- studs between the places where somebody comes to rest here and there
 local HEARD = 0.6 -- seconds after which a screen has heard of a barricade
 local FELLED = { "Knockdown", "Thrown" }
@@ -50,7 +52,7 @@ local function cases(): { Case }
 	local ram, rammed = front(9, -13)
 	local dash, dashed = front(4.5, -4.5)
 	return {
-		{ name = "Drop", kit = "Stalker", weapon = "StalkerClaws", move = "Drop", from = CFrame.lookAt(pillar, player), to = player, victim = player, seconds = 3.6 },
+		{ name = "Drop", kit = "Stalker", weapon = "StalkerClaws", move = "Drop", from = CFrame.lookAt(pillar, player), to = player, victim = player, seconds = 5.4 }, -- it lands where the player lies, and the two take 2 s to get apart
 		{ name = "Pounce", kit = "Stalker", weapon = "StalkerClaws", move = "Pounce", from = leap, to = leapt, victim = (BARRICADE * CFrame.new(0, 0, -5)).Position, seconds = 3 },
 		{ name = "Ram", kit = "Ravager", weapon = "RavagerFists", move = "Ram", from = ram, to = rammed, victim = (BARRICADE * CFrame.new(0, 0, -7)).Position, seconds = 3.4 },
 		{ name = "dash", weapon = "Katana", move = "FlashDash", from = dash, to = dashed, seconds = 2.2 },
@@ -117,7 +119,9 @@ local function one(S: Stage, case: Case, judge: Judge)
 	local distance = if move.rush then move.rush.distance else (move.ultimate :: any).distance
 	local there = film.server[actor.id] or {}
 	local far = Checks.ride(there)
-	judge(`goes {distance} studs on the server`, math.abs(far - distance) < WAY, string.format("%.1f", far))
+	local lost, longest = Checks.lost(there)
+	judge(`goes {distance} studs on the server`, math.abs(far - distance) < WAY, string.format("%.1f%s", far, if lost < 0.05 then ""
+		else string.format(" (it hung: %.2f s dropped, longest frame %.0f ms, of it Arena.step %s)", lost, longest * 1000, if film.step then string.format("%.0f ms", film.step * 1000) else "not measured")))
 	judge("the barricade is gone on the server", film.gone ~= nil)
 	for _, screen in film.screens do
 		local whose = if screen.own == actor.id then "own screen" elseif screen.own == hero.id then "screen of the struck" else "screen of a third"
@@ -151,7 +155,12 @@ local function one(S: Stage, case: Case, judge: Judge)
 				local here = screen.bodies[hero.id] or {}
 				local whose = if screen.own == hero.id then "their own screen" else "the screen of a third"
 				local rest, fell = Checks.rest(lies, here), Checks.did(here, FELLED)
-				judge(`the struck on {whose}: the same place, studs apart`, rest < REST, string.format("%.2f", rest))
+				local going = math.max(Checks.moving(lies, FOR), Checks.moving(here, FOR))
+				if going > STILL then -- the own screen is ahead of the server as long as it moves
+					S.untested(`{label}, the struck on {whose}: the same place`, string.format("still moving at the end of the film, %.1f studs/s", going / FOR))
+				else
+					judge(`the struck on {whose}: the same place, studs apart`, rest < REST, string.format("%.2f", rest))
+				end
 				judge(`the struck on {whose}: down, ms after the server`, fell ~= nil, if fell then string.format("%.0f", (fell - felled) * 1000) else "never")
 			end
 		end

@@ -225,6 +225,34 @@ return function(t)
 		return string.format("%.3f studs, clocks %.2f s apart", far, clock)
 	end)
 
+	t.test("late: one long hang of the server, and the own clock is back within two seconds without ever standing still", function()
+		local P = Game.new(t.here, FAIR)
+		P.place(); P.run(1)
+		local function off() return P.own().state.time - P.fighter().character.now.time end
+		local usual = off()
+		-- only the server hangs: nothing from it for 1.4 s, then one long step, while the screen goes on
+		local step = P.game.step
+		P.game.step = function() end
+		P.run(1.4)
+		P.game.step = function() step(1.4) end
+		P.step()
+		P.game.step = step
+		local after, slowest, back = 0, math.huge, 0
+		for i = 1, 300 do
+			local before = P.own().state.time
+			P.step()
+			slowest = math.min(slowest, (P.own().state.time - before) * 60)
+			local now = math.abs(off() - usual) -- what the server has dropped the client only hears from the next packet
+			after, back = math.max(after, now), if now > 0.25 then i / 60 else back
+		end
+		P.stop()
+		expect.truthy(after > 0.6, `it is only {after} s off, so this shows nothing`)
+		expect.truthy(back > 0 and back < 2, `back after {back} s`)
+		expect.truthy(slowest > 0.2, `at {slowest} of its pace`)
+		expect.truthy(math.abs(off() - usual) < 0.05, `{off() - usual} s off in the end`)
+		return string.format("%.2f s off, within 0.25 s after %.2f s, at %.2f of its pace at the slowest", after, back, slowest)
+	end)
+
 	t.test("late: at the same place the own feet are at the same step as the server's, even after the machine has hung", function()
 		local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
 		local told = {}
