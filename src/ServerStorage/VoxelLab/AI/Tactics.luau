@@ -2,6 +2,7 @@
 -- Pure judgements an opponent makes: how far it can reach, where to aim, what the other is doing, which moves to use.
 
 local Core = game:GetService("ReplicatedStorage").VoxelCore
+local CombatState = require(Core.CombatState)
 local Config = require(Core.Config)
 local Weapons = require(Core.Weapons)
 local Archetypes = require(script.Parent.Archetypes)
@@ -122,6 +123,25 @@ function Tactics.threat(seen: Perception.Seen, mine: Vector3, now: number): numb
 		return nil
 	end
 	return seen.startup - t + late
+end
+
+local SLOW = 0.3 -- seconds of windup from which on a blow can be seen coming
+
+-- Can this blow be seen coming, and does iron turn it away?
+function Tactics.slow(seen: Perception.Seen): boolean
+	local weapon = Weapons.all[seen.actionWeapon or ""]
+	local move = weapon and weapon.moves[seen.move or ""]
+	return move ~= nil and seen.startup >= SLOW and not move.profile.unblockable and move.ultimate == nil
+end
+
+-- Does this weapon have such a blow to begin with, and one that this guard stops?
+function Tactics.telegraphs(guard: Weapons.Weapon, weapon: Weapons.Weapon): boolean
+	for _, id in weapon.openers do
+		if weapon.moves[id].startup >= SLOW and CombatState.holds(guard, weapon, weapon.moves[id], true) then
+			return true
+		end
+	end
+	return false
 end
 
 -- Is it helpless enough that the blow through the middle is the thing to do? Somebody short of one limb still

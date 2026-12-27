@@ -37,6 +37,8 @@ local BESIDE, ROUND = math.cos(AIMED), math.cos(1.3) -- how far to its side some
 local TOO_NEAR = 4 -- studs within which nothing is feinted
 local FIRST = 0.03 -- seconds by which a blow has to be earlier than another
 local COMING = 3 -- studs/s towards it from which somebody is on their way in
+local PLUCK = 0.15 -- how much likelier it dares to go in after every time it did not (Offence.dares)
+local HESITATES = 0.8 -- seconds for which it looks for its moment even when it has waited too long already
 local STRIDE = 0.6 -- share of its walk that is left while it draws a weapon back, all in all
 local ARRIVES = 0.4 -- share of its active window after which a swing has reached the middle of its arc
 
@@ -46,7 +48,7 @@ function Offence.finish(self: Mind.Mind, now: number)
 	if not swing then
 		return
 	end
-	self.swing, self.daring = nil, false
+	self.swing, self.daring, self.balks = nil, false, 0
 	self.careful, self.charging = self.rng:NextNumber() < (self.archetype.care or 0), self.rng:NextNumber() < self.temper.charge
 	if self.memory then
 		Adaptation.learn(self.memory, swing.target, "Answer", swing.met, now)
@@ -57,7 +59,8 @@ function Offence.finish(self: Mind.Mind, now: number)
 	local landed = flinch ~= nil and flinch.at > swing.flinch
 	local calm = 1 - self.hurt * (a.anger or 0) -- what is left of its pauses
 	self.nextAttack = now + Mind.draw(self.rng, temper.cooldown) * calm
-	self.breathUntil = now + temper.cooldown[1] * 0.5 -- no opening cuts this short
+	self.idleSince = now
+	self.breathUntil = now + math.min(temper.cooldown[1] * 0.5, a.longest or math.huge) -- no opening cuts this short
 	local owed = self.fighter.machine.owed
 	if owed and now < owed and self.rng:NextNumber() < temper.punish then
 		-- its blow has been broken, and the next one cannot be: it strikes straight back
@@ -289,15 +292,17 @@ function Offence.chances(self: Mind.Mind, view: Mind.View, now: number)
 	end
 end
 
--- Rested and with nothing to punish: does it go in of its own accord? It asks itself about once a second.
-function Offence.dares(self: Mind.Mind, now: number): boolean
-	local bold = self.temper.bold
+-- Rested and with nothing to punish: does it go in of its own accord? It asks itself about once a second. As long as others fight
+-- whoever it looks at, it may hang back; when it is up to nobody else, every time it does not dare makes the next more likely.
+function Offence.dares(self: Mind.Mind, target: any, now: number): boolean
+	local bold = self.temper.bold + PLUCK * self.balks
 	if bold >= 1 or self.daring or now < self.punishUntil then
 		return true
 	elseif self.rng:NextNumber() < bold then
 		self.daring = true
 		return true
 	end
+	self.balks += if self.io.crowded(target) then 0 else 1
 	self.nextAttack = now + self.rng:NextNumber(0.7, 1.3)
 	return false
 end
@@ -534,7 +539,7 @@ function Offence.strike(self: Mind.Mind, view: Mind.View, punishing: boolean, no
 	end
 	local impatient = self.heldBack ~= nil and now - self.heldBack > temper.patience
 	local ready = not seen.action and seen.weapon ~= nil
-	local urgent = punishing or impatient
+	local urgent = punishing or impatient or Mind.overdue(self, view.target, now, HESITATES)
 	local aimed = self.heading:Dot(line) >= (if intent and intent.beside then ROUND else math.cos(if intent and not urgent then EXACT else AIMED))
 	if not aimed or not clear or inTheWay(self, view.direction, range) then
 		return false

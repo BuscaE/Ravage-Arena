@@ -48,6 +48,7 @@ export type Mind = {
 	drawAt: number, pickupAt: number,
 	-- attack
 	swing: Swing?, nextAttack: number, heldBack: number?, stillUntil: number, punishUntil: number, respiteUntil: number, breathUntil: number,
+	idleSince: number, -- its last blow, or when it first took the measure of somebody
 	sloppy: number, -- studs by which it takes the other to be nearer than they are, for the next attack
 	spares: boolean, -- does not go for the end with the next attack, though it could
 	wild: boolean, -- the next attack goes beside them: a blunder of somebody whose weapon has such a blow (Strikes)
@@ -56,12 +57,14 @@ export type Mind = {
 	shown: number?, -- when it first stood where others see it and nothing holds it
 	wall: Vector3?, wallBy: number, climbAt: number, perched: boolean, dropAt: number, -- the way to a wall it wants to leap from, and until when; when it next asks for one there, whether it stands there, when it next thinks of it
 	 throwTo: Vector3?, daring: boolean, -- has made up its mind to go in
+	balks: number, -- how often it has not dared to, since its last blow
 	charging: boolean, -- goes in at a run, not at a walk
 	careful: boolean, -- does not begin a slow blow where a quick one would be there first
 	pressed: number, pressedAt: number, lastBlow: string?, -- how many blows have come lately (fading), and the last of them
 	-- defence
 	gaps: number, gapsAt: number, -- blows of late that its shield did not hold, and when the last one came
 	guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number,
+	setAt: number, setUntil: number, -- from when it may wait for a slow blow with its shield high again, and until when it does
 	changeAt: number, nodded: { [any]: boolean }, -- when it thinks about another weapon; who has been shown that they are read
 	braceAt: number, rollAt: number?, rollFrom: any?, rollAside: boolean, -- when the next approach is judged; a roll that is due, and out of whose blow
 	bounced: number, bouncedOff: string?, bouncedAt: number, -- how often the same blow has bounced off its guard in a row
@@ -101,11 +104,11 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		noticed = {}, judged = {}, opened = {}, limbs = {}, met = {},
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0,
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero, drawAt = 0, pickupAt = 0,
-		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0,
-		sloppy = 0, wild = false, spares = false, intent = nil, intentUntil = 0, meetAt = 0, shoveAt = 0, grabAt = 0, rushAt = math.huge, gathers = nil, proven = false, behind = 0, shown = nil, wall = nil, wallBy = 0, climbAt = 0, perched = false, dropAt = math.huge, throwTo = nil, daring = false,
+		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0, idleSince = math.huge,
+		sloppy = 0, wild = false, spares = false, intent = nil, intentUntil = 0, meetAt = 0, shoveAt = 0, grabAt = 0, rushAt = math.huge, gathers = nil, proven = false, behind = 0, shown = nil, wall = nil, wallBy = 0, climbAt = 0, perched = false, dropAt = math.huge, throwTo = nil, daring = false, balks = 0,
 		charging = temper.charge >= 1, careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
 		gaps = 0, gapsAt = 0,
-		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,
+		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, setAt = 0, setUntil = 0,
 		changeAt = 0, nodded = {},
 		braceAt = 0, rollAt = nil, rollFrom = nil, rollAside = false, held = nil, counterUntil = 0, bounced = 0, bouncedOff = nil, bouncedAt = 0,
 		warned = {}, plansAt = 0, cornered = false, shoves = false,
@@ -132,6 +135,20 @@ function Mind.sized(self: Mind, target: any, now: number): boolean
 		return false -- everybody gets a look at it first
 	end
 	return now >= (self.met[target] or math.huge)
+end
+
+local LONGEST = 3.6 -- seconds for which it does nothing of its own accord, for an average hand (Skill)
+
+-- Whoever has nobody else to look at is not left waiting for ever, whatever keeps this one back: its nature shows in how it
+-- comes. A great opponent takes its time. more: seconds on top of that.
+function Mind.overdue(self: Mind, target: any, now: number, more: number): boolean
+	return now >= self.idleSince + (self.archetype.longest or LONGEST) + more and not self.archetype.shows and not self.io.crowded(target)
+end
+
+-- Does it hold its shield high, waiting for a slow blow (Defence)?
+function Mind.set(self: Mind, now: number): boolean
+	local action = self.fighter.machine.action
+	return now < self.setUntil and action ~= nil and action.kind == "Guard"
 end
 
 function Mind.turned(v: Vector3, degrees: number): Vector3

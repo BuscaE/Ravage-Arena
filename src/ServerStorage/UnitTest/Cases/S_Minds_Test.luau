@@ -80,6 +80,41 @@ return function(t)
 		return report
 	end)
 
+	t.test("alone nobody is kept waiting, not even by a cowardly beginner; while others fight, that one may hang back", function()
+		local function watch(kind: string, crowded: boolean): (number, number)
+			local longest, blows = 0, 0
+			for seed = 1, 2 do
+				local since, striking = nil :: number?, false
+				Bouts.fight({ kind = kind, personality = "Cowardly", spawn = { skill = 0 }, style = "Still", seed = seed, seconds = 30, distance = 18, sparring = true,
+					each = function(clock, opponent, person)
+						local gap = (opponent.fighter.character.now.frame.Position - person.fighter.character.now.frame.Position).Magnitude
+						if not since and gap > 12 then
+							return
+						end
+						if crowded and opponent.brain then
+							opponent.brain.io.crowded = function() return true end
+						end
+						local action = opponent.fighter.machine.action
+						local now = action ~= nil and action.kind == "Attack"
+						blows += if now and not striking then 1 else 0
+						since = if now then clock else since or clock
+						longest = math.max(longest, clock - since :: number)
+						striking = now
+					end })
+			end
+			return longest, blows
+		end
+		local out = {}
+		for _, kind in { "Gladiator", "Raider" } do
+			local alone, often = watch(kind, false)
+			local among, seldom = watch(kind, true)
+			table.insert(out, string.format("%s: alone %d blows, at most %.1f s without one; among others %d, %.1f s", kind, often, alone, seldom, among))
+			expect.truthy(alone < 7, out[#out])
+			expect.truthy(often > 1.5 * seldom, out[#out])
+		end
+		return table.concat(out, "; ")
+	end)
+
 	t.test("adaptation: a habit is learned, variety is not, one blow says next to nothing, and all of it fades", function()
 		local of = {}
 		local memory = Adaptation.new({})

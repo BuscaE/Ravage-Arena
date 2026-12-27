@@ -7,7 +7,6 @@
 
 export type Rising = (wave: number) -> number
 export type Profile = {
-	title: string, about: string, -- for the menu
 	breath: number, -- seconds of rest before a wave
 	rotate: number, -- waves in one arena
 	purse: Rising, -- what a wave for one player may cost (Waves.KINDS has the prices)
@@ -44,7 +43,6 @@ Difficulty.ORDER = { "Easy", "Normal", "Hard" }
 
 Difficulty.all = {
 	Easy = {
-		title = "Easy", about = "Few at a time, long breaths, and a monster every fifth wave. It still gets hard.",
 		breath = 14, rotate = 5,
 		purse = rises(2, 0.5, 10), skill = rises(-0.12, 0.024, 0.8), great = rises(-0.12, 0.03, 0.8), alone = 10, elite = rises(-0.36, 0.02, 0.3),
 		together = rises(1, 0.12, 4), attackers = turns(1, 1, 1), danger = rises(0.05, 0.04, 0.5),
@@ -52,7 +50,6 @@ Difficulty.all = {
 		tempers = { Balanced = { 5, 2 }, Cowardly = { 2, 0.5 }, Defensive = { 2, 1 }, Aggressive = { 0, 1 }, Tactical = { 0, 1 }, Berserker = { 0, 1 } },
 	},
 	Normal = {
-		title = "Normal", about = "The arena as it is meant to be.",
 		breath = 10, rotate = 5,
 		purse = rises(2, 0.6, 12), skill = rises(-0.05, 0.045, 0.95), great = rises(0.06, 0.035, 0.9), alone = 5, elite = rises(-0.22, 0.02, 0.5),
 		together = rises(1.5, 0.2, 5), attackers = turns(1, 1, 1), danger = rises(0.25, 0.035, 0.8),
@@ -60,7 +57,6 @@ Difficulty.all = {
 		tempers = { Balanced = { 5, 1 }, Cowardly = { 1, 0.3 }, Defensive = { 1.5, 1 }, Aggressive = { 0.5, 1.5 }, Tactical = { 0.5, 2 }, Berserker = { 0, 1.5 } },
 	},
 	Hard = {
-		title = "Hard", about = "Better opponents sooner, more of them at once, hardly a breath.",
 		breath = 7, rotate = 5,
 		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.2, 0.045, 1), alone = 5, elite = rises(-0.04, 0.03, 0.7),
 		together = rises(2, 0.3, 6), attackers = turns(1, 15, 2), danger = rises(0.3, 0.055, 1),

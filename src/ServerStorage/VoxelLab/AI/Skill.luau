@@ -23,6 +23,8 @@ local TEMPER: { [string]: { number } } = {
 	aggression = { 0.4, 1.3 }, mistake = { 1, 0.4 }, heavy = { 0.2, 1.4 },
 }
 local BLUNDERS = 0.96 -- share of its blows that somebody without any skill misjudges, whatever it is
+local LONGEST = { 4.2, 3 } -- seconds for which it does nothing of its own accord while nobody else is there: a beginner takes longer
+local WATCHES = 5 -- seconds for which even a beginner looks on at most after somebody has lost a limb
 local LASTS = 1.5 -- the more, the longer that stays so while skill grows
 local FINISHES = 0.15 -- share of the chances to finish somebody that is used without any skill
 -- Chances to do the right thing: without skill this share of them is left, with all of it they are raised to this power.
@@ -67,7 +69,10 @@ function Skill.at(archetype: Archetypes.Archetype, skill: number, elite: boolean
 	a.insight = if s < Skill.AVERAGE then a.insight * s / Skill.AVERAGE else likelier(a.insight, s)
 	a.care = if a.care then (if s < Skill.AVERAGE then a.care * s / Skill.AVERAGE else likelier(a.care, s)) else nil
 	a.rage = likelier(a.rage, s)
+	a.longest = LONGEST[1] + (LONGEST[2] - LONGEST[1]) * s
+	a.respite = { math.min(a.respite[1], WATCHES), math.min(a.respite[2], WATCHES) }
 	a.kills = math.min(FINISHES + (1 - FINISHES) * s / Skill.AVERAGE, 1)
+	a.sets = if a.sets then likelier(a.sets, s) else nil
 	for move, least in a.from or {} do
 		if s < least then
 			a[move] = nil

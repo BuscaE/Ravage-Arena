@@ -4,9 +4,11 @@
 local Adaptation = require(script.Parent.Adaptation)
 local Mind = require(script.Parent.Mind)
 local Perception = require(script.Parent.Perception)
+local Tactics = require(script.Parent.Tactics)
 
 local Senses = {}
 
+local SET = 0.6 -- how surely it expects a slow blow while it holds its shield high for one
 local EARLY = 0.6 -- share of the reflex time that a certain expectation would save
 
 function Senses.observe(self: Mind.Mind, now: number)
@@ -69,6 +71,9 @@ function Senses.notice(self: Mind.Mind, now: number, understood: (by: any, seen:
 				local seen = Perception.look(other, now)
 				-- a blow it was waiting for is read sooner
 				local expected = if self.memory then Adaptation.expects(self.memory, other, "Blow", Adaptation.blow(seen) or "", now) else 0
+				if Mind.set(self, now) and Tactics.slow(seen) then
+					expected = math.max(expected, SET)
+				end
 				table.insert(self.noticed, { by = other, seen = seen, due = now + Mind.draw(self.rng, self.archetype.reflex) * (1 - EARLY * expected) })
 			end
 		end

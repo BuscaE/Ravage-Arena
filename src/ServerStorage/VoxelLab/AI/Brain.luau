@@ -51,11 +51,12 @@ local UNPROVOKED = 6 -- seconds before it runs somebody down who only keeps away
 -- Somebody new has come near: it takes its guard and looks at them, so that they can look at it.
 local function greet(self: Mind.Mind, view: Mind.View, now: number)
 	local rush = self.archetype.rush -- whoever can run somebody down takes their measure from that far
-	if self.met[view.target] or view.distance > math.max(MEASURE, view.reach + 2.5, if rush then rush.far else 0) then
+	local comes = view.reach + math.max(self.temper.preferred + 1.5, 2.5) -- a cautious one comes no nearer than that by itself
+	if self.met[view.target] or view.distance > math.max(MEASURE, comes, if rush then rush.far else 0) then
 		return
 	end
 	local taken = Mind.draw(self.rng, self.temper.greet)
-	self.met[view.target] = now + taken
+	self.met[view.target], self.idleSince = now + taken, now
 	if not self.proven then
 		self.rushAt = now + taken + UNPROVOKED
 	end
@@ -74,8 +75,10 @@ end
 
 -- Is it ready to attack?
 local function rested(self: Mind.Mind, target: any, now: number): boolean
-	return now >= self.respiteUntil and now >= self.nextAttack and now >= self.stillUntil and now >= self.breathUntil
-		and Mind.sized(self, target, now) and Offence.dares(self, now)
+	if now < self.respiteUntil or now < self.stillUntil or now < self.breathUntil then
+		return false
+	end
+	return Mind.overdue(self, target, now, 0) or (now >= self.nextAttack and Mind.sized(self, target, now) and Offence.dares(self, target, now))
 end
 
 local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: number)
@@ -138,7 +141,7 @@ local function fight(self: Mind.Mind, target: any, seen: Perception.Seen, now: n
 	if gathers then
 		wanted = (self.archetype.rush :: any).near + 2
 	end
-	if not (punishing and turn) and Defence.ward(self, view, now) then
+	if not (turn and (punishing or Mind.overdue(self, target, now, 0))) and Defence.ward(self, view, now) then
 		self.state = "Guard"
 		return
 	end

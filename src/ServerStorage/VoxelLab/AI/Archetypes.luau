@@ -54,6 +54,8 @@ export type Archetype = {
 	relentless: boolean?, -- never gives ground
 	anger: number?, -- share of its pauses that it loses with its wounds
 	master: boolean?, -- chooses among its weapons, uses ultimates, shows that it has read somebody (Mastery)
+	longest: number?, -- seconds for which it does nothing of its own accord while nobody else is there (set by Skill)
+	sets: number?, -- share of its guards for which it raises its shield high and waits for a slow blow, to turn it away
 	parry: number?, -- chance to time a guard so that it turns the blow away, if there is time
 }
 
@@ -117,7 +119,7 @@ local Archetypes: { [string]: Archetype } = {
 	Sentinel = {
 		kit = "Sentinel", tempo = 1.45, tells = TELLS, weapon = "Spear", loadout = { "Spear" }, personality = "Balanced",
 		reaction = { 0.22, 0.34 }, reflex = { 0.2, 0.28 }, sight = 60, fov = 1.6, hearing = 10, memory = 6, turnRate = 3.4,
-		guardError = 0.15, guardDelay = { 0, 0.03 }, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2, care = 0.5,
+		guardError = 0.15, guardDelay = { 0, 0.03 }, sets = 0.3, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2, care = 0.5,
 		insight = 0.8, rage = 0.2,
 		temper = {
 			bold = 1, aggression = 0.35, cooldown = { 1.2, 2.4 }, patience = 3, greet = { 1, 1.8 }, charge = 0, meet = 0.8, punish = 0.6, chain = 0.45,
