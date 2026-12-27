@@ -164,7 +164,7 @@ local function settle(self: Scene, built: Built)
 	local guide = Guide.new(function(from: Vector3, to: Vector3, radius: number, heavy: boolean): (Vector3?, boolean)
 		return place:way(from, to, radius, heavy)
 	end)
-	d.guide = function(f: any, wish: Vector3, to: Vector3, now: number): Vector3
+	d.guide = function(f: any, wish: Vector3, to: Vector3, now: number): (Vector3, Vector3?)
 		return guide:turn(f, wish, to, now)
 	end
 	if self.options.light ~= false then

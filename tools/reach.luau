@@ -4,6 +4,7 @@
 -- SEED 1 to 13: one layout each, in the order of Venue.ARENAS; 14 to 26: the same with other places, traps and opponents. 101 to 113, 114 ...:
 -- in every wave a great opponent, the Ravager, the Colossus and the Stalker by turns, and a Brute.
 local WAVES, NEAR, LONG = 10, 9, 22 -- studs beyond the radius of the body; seconds from the first sight of it, behind its gate
+local LAST = 3
 local GREAT = { "Stalker", "Ravager", "Colossus" }
 local DT, FLAT = 1 / 30, Vector3.new(1, 0, 1)
 
@@ -69,7 +70,7 @@ return function(here)
 		local root = player.Character.HumanoidRootPart
 		root.CFrame = CFrame.new(spot + Vector3.new(0, 3, 0)); root.Position = root.CFrame.Position
 		guard:reset(root.CFrame.Position, G.now())
-		local since, t, fallen = {}, 0, false
+		local since, was, t, fallen = {}, {}, 0, false -- was: where it stood LAST seconds before it is written down
 		run(120, function()
 			t += DT
 			G.binding:mend()
@@ -81,12 +82,13 @@ return function(here)
 				if not f or not f.status.alive then continue end
 				since[f] = since[f] or t
 				local took, near = t - since[f], ((place(f) - place(me)) * FLAT).Magnitude < NEAR + (f.character.kit.radius or 1)
+				if took > LONG - LAST and not was[f] then was[f] = place(f) end
 				if near then
 					came, slowest = came + 1, math.max(slowest, took)
 					kinds[f.kitName] = math.max(kinds[f.kitName] or 0, took)
 				elseif took > LONG then
 					local p, q, wants = place(f) - middle, place(me) - middle, o.brain and o.brain.move or Vector3.zero
-					table.insert(never, string.format("\n  %s stands at %.1f %.1f %.1f, the player at %.1f %.1f %.1f; it wants to go %.2f %.2f (%s)", f.kitName, p.X, p.Y, p.Z, q.X, q.Y, q.Z, wants.X, wants.Z, o.brain and o.brain.state or "at its gate"))
+					table.insert(never, string.format("\n  %s stands at %.1f %.1f %.1f, the player at %.1f %.1f %.1f; it wants to go %.2f %.2f (%s) and went %.1f studs in the last %d s", f.kitName, p.X, p.Y, p.Z, q.X, q.Y, q.Z, wants.X, wants.Z, o.brain and o.brain.state or "at its gate", ((place(f) - was[f]) * FLAT).Magnitude, LAST))
 				end
 				if near or took > LONG then G.probe("fell", f.id) end
 			end

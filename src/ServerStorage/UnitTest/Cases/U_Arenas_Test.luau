@@ -226,6 +226,8 @@ return function(t)
 		local man, goal = who(Vector3.zero), Vector3.new(0, 0, -20)
 		local out = guide:turn(man, Vector3.new(0, 0, -0.6), goal, 0)
 		expect.near(out.X, 0.6, 1e-5); expect.near(out.Z, 0, 1e-5)
+		expect.equal(select(2, guide:turn(man, Vector3.new(0, 0, -0.6), goal, 0)), corner, "and says how far that way goes")
+		expect.equal(select(2, guide:turn(man, Vector3.new(0, 0, 1), goal, 0)), nil, "whoever goes back has no next place")
 		out = guide:turn(man, Vector3.new(-0.5, 0, -0.5), goal, 0) -- a step to the left on the way stays one
 		expect.near(out.Magnitude, math.sqrt(0.5), 1e-5); expect.near(out.X, 0.5, 1e-5); expect.near(out.Z, -0.5, 1e-5)
 		for _, wish in { Vector3.new(0, 0, 1), Vector3.new(1, 0, 0), Vector3.new(-1, 0, -0.2), Vector3.zero } do expect.equal(guide:turn(man, wish, goal, 0), wish) end
@@ -235,6 +237,30 @@ return function(t)
 		corner = nil
 		out = guide:turn(who(Vector3.zero), Vector3.new(0, 0, -1), goal, 0)
 		expect.near(out.Z, -1, 1e-6, "straight on is free")
+	end)
+
+	t.test("route: a giant sees what fits between its middle and its elbows; nobody looks beyond where they turn anyway", function()
+		local Route = require(Lab.Route)
+		local rays, x0, x1, z = 0, 0, 0, 0
+		local function free(from, to) -- one wall along X, seen from +Z
+			rays += 1
+			if (from.Z - z) * (to.Z - z) > 0 then return true end
+			local x = from.X + (to.X - from.X) * (from.Z - z) / (from.Z - to.Z)
+			return x < x0 or x > x1
+		end
+		local ahead = Vector3.new(0, 0, -1)
+		for _, radius in { 1.1, 1.4, 2.4, 3 } do
+			for at = -0.9 * radius, 0.9 * radius, 0.1 do
+				x0, x1, z = at - 0.6, at + 0.6, -5 -- a post, 1.2 wide
+				local out = Route.new({ free = free, radius = radius }):turn(Vector3.zero, ahead, 20, 0.05)
+				expect.truthy(math.abs(out.X) > 0.05, `radius {radius}: the post at {at} is walked into`)
+			end
+		end
+		rays = 0; x0, x1 = 50, 50
+		Route.new({ free = free, radius = 1.1 }):turn(Vector3.zero, ahead, 20, 0.05); expect.equal(rays, 3, "a man feels with three rays")
+		x0, x1, z = -9, 9, -6
+		expect.truthy(math.abs(Route.new({ free = free, radius = 2.4 }):turn(Vector3.zero, ahead, 20, 0.05).X) > 0.05, "a wall ahead")
+		expect.equal(Route.new({ free = free, radius = 2.4 }):turn(Vector3.zero, ahead, 4, 0.05), ahead, "the way turns before it")
 	end)
 
 	-- Check -----------------------------------------------------------------------------------------------------------
