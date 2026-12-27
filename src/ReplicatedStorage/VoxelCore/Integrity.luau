@@ -464,12 +464,31 @@ local function middle(grid: VoxelGrid.VoxelGrid, cells: { number }): Vector3
 	return sum / #cells
 end
 
+local HALF = 0.5 -- of a link that is left standing when it holds a light cut
+local WHOLE = 0.75 -- of a link that must stand for it to count as unhurt
+
+-- Does at least that share of a link, and of the foot at its end, stand in this grid? More than the link needs in any case.
+local function stands(grid: VoxelGrid.VoxelGrid, b: Bound, share: number): boolean
+	if remaining(grid, b.tip) < #b.tip * math.max(b.part.tipKeep or 0, share) then
+		return false
+	end
+	local most = math.max(b.need, math.ceil(share * b.intact - 1e-6))
+	return (Integrity.strength(grid, b.from, b.to, most, b.all)) >= most
+end
+
+-- Nothing yet has gone deep into it: neither into what holds it nor into the flesh that has to hang together. Neck and skull are one
+-- wound: who has been cut in the one is not spared once more in the other.
+local function unhurt(grid: VoxelGrid.VoxelGrid, b: Bound): boolean
+	return remaining(grid, b.whole) >= SOUND * #b.whole and stands(grid, b, WHOLE)
+end
+
 -- Bone that is still whole holds a blade once. met: the cells it cuts, in the order of its way. The number of the one at which it would
 -- have made two pieces of something vital that lie side by side: it goes no further, and leaves a cleft. nil: it goes on, also when it
--- takes the top off, one piece above the other. level: then too.
-function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }, level: boolean?): number?
+-- takes the top off, one piece above the other. light: a cut that a body of that kind holds (Integrity.holds): then too, unless its neck
+-- has held one already.
+function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }, light: boolean?): number?
 	for _, b in body.bound do
-		if b.part.kind ~= "Vital" or #b.whole == 0 or remaining(grid, b.whole) < SOUND * #b.whole then
+		if b.part.kind ~= "Vital" or #b.whole == 0 or remaining(grid, b.whole) < SOUND * #b.whole or (light and not unhurt(grid, b)) then
 			continue
 		end
 		local function parted(count: number): boolean
@@ -481,7 +500,7 @@ function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }
 			if not pieces or #pieces < 2 or #pieces[1] >= b.part.keep * #b.whole then
 				return false
 			end
-			if level then
+			if light then
 				return true
 			end
 			local between = middle(grid, pieces[2]) - middle(grid, pieces[1])
@@ -515,18 +534,6 @@ function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }
 		end
 	end
 	return nil
-end
-
-local HALF = 0.5 -- of a link that is left standing when it holds a light cut
-local WHOLE = 0.75 -- of a link that must stand for it to count as unhurt
-
--- Does at least that share of a link, and of the foot at its end, stand in this grid? More than the link needs in any case.
-local function stands(grid: VoxelGrid.VoxelGrid, b: Bound, share: number): boolean
-	if remaining(grid, b.tip) < #b.tip * math.max(b.part.tipKeep or 0, share) then
-		return false
-	end
-	local most = math.max(b.need, math.ceil(share * b.intact - 1e-6))
-	return (Integrity.strength(grid, b.from, b.to, most, b.all)) >= most
 end
 
 -- A body whose links hold a light cut: neck, belly and the last leg, everything it cannot live without. met: the cells that the edge cuts,
@@ -597,7 +604,7 @@ function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number })
 				if at then
 					table.insert(legs, { b = b, at = at })
 				end
-			elseif stands(grid, b, WHOLE) then
+			elseif unhurt(grid, b) then
 				local at = until_(b, HALF)
 				first = if at then math.min(first or math.huge, at) else first
 			end
@@ -608,7 +615,7 @@ function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number })
 		return x.at < y.at
 	end)
 	local last = legs[spare + 1]
-	if last and stands(grid, last.b, WHOLE) then
+	if last and unhurt(grid, last.b) then
 		local at = until_(last.b, HALF)
 		first = if at then math.min(first or math.huge, at) else first
 	end
