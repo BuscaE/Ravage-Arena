@@ -13,6 +13,7 @@ return function(t)
 	local Support = require(script.Parent.Parent.Support)
 	local expect = t.expect
 	local DT = 1 / 60
+	local PITCH = -0.1 -- the camera looks slightly down
 	local FIELD, PILLAR = Vector3.new(8, 2.6, 8), Vector3.new(5.4, 16.2, 5.4)
 
 	local function spikes(at, more)
@@ -639,6 +640,55 @@ return function(t)
 		untilState("Deactivation")
 		expect.equal(solid(), nil); expect.equal(#marks, 2); expect.equal(marks[2][2], false); expect.equal(#bars, 2); expect.equal(bars[2], false)
 		h:clear(); arena:clear(); folder:Destroy()
+	end)
+
+	-- Each blow twice: with nothing between the two, where it has to hit, and through what stands between them.
+	t.test("walls: a barrier that is shut stops a blow, from both sides, light and heavy, and a giant's", function()
+		local walls = if t.here then t.here.walls else {} -- outside Studio a ray meets only what stands in this list
+		local function blow(kit, weapon, move, side, gap, shut)
+			local folder = Instance.new("Folder"); folder.Parent = workspace
+			local model = Instance.new("Model"); model.Parent = folder
+			local now, lost = 0, 0
+			local arena = Arena.new(folder, { looseCubes = false })
+			local h = Hazards.new(arena, { now = function() return now end })
+			h:start({ configuration = { traps = if shut then { { id = "b", kind = "Barrier", at = CFrame.identity, size = Vector3.new(16, 8, 1) } } else {} }, center = CFrame.identity, model = model })
+			while shut and h.traps[1].state ~= "Active" do now += DT; h:step() end
+			local radius = Kit.get(kit).radius or 1
+			local a = arena:spawn({ kit = Kit.get(kit), weapon = weapon, frame = CFrame.lookAt(Vector3.new(0, 0, side * gap[1]), Vector3.zero) })
+			local v = arena:spawn({ kit = Kit.get("Raider"), weapon = "Longsword", frame = CFrame.lookAt(Vector3.new(0, 0, -side * gap[2]), Vector3.zero) })
+			for _, f in { a, v } do local stand = f.character.now.frame; f.character.drive = function() return stand, 0 end end
+			arena.listener = { damaged = function(f, cells, _, by) if f == v and by == a.id then lost += #cells end end }
+			table.clear(walls)
+			for _, trap in h.traps do
+				expect.equal(#h.sites[trap].solids, 1, "it stands")
+				for _, p in h.sites[trap].solids do table.insert(walls, if t.here then { CFrame = p.CFrame, Size = p.Size } else p) end
+			end
+			for _ = 1, 10 do arena:step(DT) end
+			expect.truthy(arena:request(a, { kind = "Attack", move = move, pitch = PITCH }), move)
+			local struck = 0
+			for _ = 1, 110 do -- it stands 6 s; its own burning is not asked here
+				arena:step(DT)
+				struck += if a.machine.action then 1 else 0
+			end
+			table.clear(walls)
+			arena:clear(); folder:Destroy()
+			expect.truthy(struck > 10 and radius < gap[1], `{move} is not struck`)
+			return lost
+		end
+		local out = {}
+		for _, c in {
+			{ "Player", "Longsword", "Slash", { 2, 1.8 } }, { "Player", "Longsword", "Chop", { 2, 1.8 } }, { "Player", "Hammer", "Smash", { 2, 1.8 } }, { "Player", "Hammer", "Swing", { 2, 1.8 } },
+			{ "Player", "Spear", "Thrust", { 2.4, 2 } }, { "Ravager", nil, "Maul", { 4.5, 2 } }, { "Colossus", nil, "Crush", { 3.6, 2 } }, { "Colossus", nil, "Stomp", { 3.6, 2 } },
+		} do
+			for _, side in { 1, -1 } do
+				local open = blow(c[1], c[2], c[3], side, c[4], false)
+				local shut = blow(c[1], c[2], c[3], side, c[4], true)
+				local says = `{c[1]} {c[3]} {if side > 0 then "+" else "-"}: {open} open, {shut} shut`
+				expect.truthy(open >= 40, says); expect.equal(shut, 0, says)
+				table.insert(out, says)
+			end
+		end
+		return table.concat(out, ", ")
 	end)
 
 	-- Falls as a body will: with the ground gone from under its middle.
