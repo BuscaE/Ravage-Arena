@@ -122,6 +122,7 @@ local instanceLib = setmetatable({
 		if i:IsA("BasePart") then
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
 			i.Position = roblox.Vector3.zero -- here it does not follow CFrame: whoever reads it sees to that
+			i.LocalTransparencyModifier = 0
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
 		elseif class == "Attachment" then

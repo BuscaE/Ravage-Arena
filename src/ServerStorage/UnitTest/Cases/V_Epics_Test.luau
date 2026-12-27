@@ -63,11 +63,11 @@ return function(t)
 			local function flash(kind, by, on)
 				local before = {}; for _, e in S.all("ParticleEmitter", "flash") do before[e] = true end
 				S.blow(kind, by, on); local pool = S.effects.pools.flash; local e = pool.points[pool.next].emitter; local out = thrown(S); expect.equal(out.flash, 1, kind)
-				return { color = e.Color.Keypoints[1].Value, size = e.Size.Keypoints[1].Value, life = e.Lifetime.Max, clear = e.Transparency.Keypoints[1].Value, emission = e.LightEmission, lamp = lamp.Color, power = lamp.Brightness }
+				return { color = e.Color.Keypoints[1].Value, size = e.Size.Keypoints[1].Value, life = e.Lifetime.Max, clear = e.Transparency.Keypoints[1].Value, emission = e.LightEmission, lamp = lamp.Color, power = lamp.Brightness, reach = lamp.Range }
 			end
 			local usual = flash("Clash", 2, 3)
 			for _, pair in { { 1, 2 }, { 2, 1 } } do
-				local mine = flash("Clash", pair[1], pair[2]); expect.equal(mine.color, PHANTOM.flash); expect.equal(mine.lamp, PHANTOM.flash); expect.truthy(mine.emission < 0.5 and mine.clear > 0.2, "it is laid on")
+				local mine = flash("Clash", pair[1], pair[2]); expect.equal(mine.color, PHANTOM.flash); expect.equal(mine.lamp, PHANTOM.flash); expect.truthy(mine.emission < 0.5 and mine.clear > 0.2, "it is laid on"); expect.near(mine.reach, usual.reach / 2, 1e-6, "or the whole ground is violet")
 				for _, field in { "size", "life", "power" } do expect.near(mine[field], usual[field], 1e-6, field) end
 			end
 			for _, kind in { "Clash", "Parried", "Ultimate" } do
@@ -216,6 +216,47 @@ return function(t)
 			local other = WeaponModel.build("Hammer", nil, if look == "none" then nil else look); local list = welds(other); local was = {}; for i, w in list do was[i] = w.C0.Position end
 			local g = Giant.new(other, "Hammer"); g:set(12, 3); for i, w in list do if -was[i].Z >= g.neck then expect.truthy((w.C0.Position / 12 - was[i]).Magnitude < 1e-4, look) end end
 		end
+	end)
+
+	t.test("epics: while a hammer grows it draws no trail; the trail of a giant's blow ends where its head does, in every frame, on both screens", function()
+		return near(function()
+			local titan, notes = Weapons.all.Hammer.moves.Titan, {}
+			for _, own in { false, true } do
+				local S = scene(if own then 1 else 3, "Worldbreaker"); local world = S.world
+				local function act(id, name)
+					local move, start = Weapons.all.Hammer.moves[name], S.now; local action = { kind = "Attack", move = name, weapon = "Hammer", limb = "RightArm", startup = move.startup, pitch = 0, id = 78 }
+					if own then expect.truthy(world:predict(name, 0, S.now, id)); local f = world.fighters[id]; start, action = f.startTime, table.clone(f.state.action) end
+					world:receive({ type = "action", id = id, time = start, startTime = start, action = action })
+					if name == "Titan" then world:receive({ type = "grown", stamp = 0, id = id, growth = { startTime = start + move.startup, weapon = "Hammer", move = name } }) end
+				end
+				-- how often a trail was drawn, and how far its end was from that of the head at most
+				local function draws(id, name)
+					act(id, name); local f = world.fighters[id]; local lit_, off, large = 0, 0, 0
+					for _ = 1, 66 do
+						S.step(); local handle, last, on = f.weapon.PrimaryPart, 0, false; for _, trail in S.feel.tracks[id].trail do on = on or trail.Enabled; last = math.min(last, trail.Attachment1.Position.Z) end
+						if on then local head = Giant.boxes(Weapons.all.Hammer.boxes, f.scale, f.shaft)[1]; lit_ += 1; off = math.max(off, math.abs(last - (head.offset.Position.Z - head.size.Z / 2))); large = math.max(large, f.scale); expect.equal(handle, S.feel.tracks[id].trail[1].Parent) end
+					end
+					return lit_, off, large
+				end
+				for _, id in if own then { 1 } else { 1, 2 } do
+					expect.equal((draws(id, "Titan")), 0, `the hammer of {id} is only held up`); expect.truthy(world.fighters[id].scale > 9, `{world.fighters[id].scale}`)
+					local seen, off, large = draws(id, "Smash"); expect.truthy(seen >= 12, `{seen} frames`); expect.truthy(off < 1e-3, `{off} studs beside its head`); expect.truthy(large > 9); table.insert(notes, `{seen} frames`)
+				end
+			end
+			return `{titan.id}: none; Smash with the giant hammer: {table.concat(notes, ", ")}`
+		end)
+	end)
+
+	t.test("still: a giant hammer in the middle of Smash stands before the camera with its plates open", function()
+		return near(function()
+			local note
+			studio(1 / 8, function(P)
+				local world = P.S.world; local f = world.fighters[1]; world:receive({ type = "grown", stamp = 0, id = 1, growth = { startTime = P.S.now - 0.4, weapon = "Hammer", move = "Titan" } })
+				P.take(0.72, "Smash"); local head = f.state.frame:PointToObjectSpace((f.weapon.PrimaryPart.CFrame * Giant.boxes(Weapons.all.Hammer.boxes, f.scale, f.shaft)[1].offset).Position)
+				expect.near(f.scale, 10, 0.01); expect.truthy(head.Y > 15 and head.Z < -15 and math.abs(head.X) < 3, `{head}`); expect.truthy(#P.held() > 5); note = string.format("%.0f studs ahead, %.0f up", -head.Z, head.Y); P.go()
+			end, "Worldbreaker")
+			return note
+		end)
 	end)
 
 	t.test("still: an effect stands beside the head and above the shoulder, a quake on the ground beside the feet, with its cracks", function()

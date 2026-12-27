@@ -9,8 +9,8 @@ return function(expect, here)
 	local Client = game:GetService("StarterPlayer").StarterPlayerScripts
 
 	-- Fighter 1 has that look (Daybreak without one), 2 and 3 the same weapon as it always is; 1 is not the one who looks, or their
-	-- blows would be guessed.
-	local function scene(you, look)
+	-- blows would be guessed. skin: what all three wear.
+	local function scene(you, look, skin)
 		look = look or "Daybreak"
 		local weapon = Catalogue.ITEMS[look].weapon
 		local folder, feel, waves = Instance.new("Folder"), nil, nil
@@ -22,7 +22,7 @@ return function(expect, here)
 		world:receive({ type = "welcome", version = Protocol.VERSION, yourId = you or 3 })
 		for id = 1, 3 do
 			local grid = Kit.get("Player").build(1, 0.3, 100)
-			world:receive({ type = "spawn", id = id, rev = 0, kit = "Player", look = if id == 1 then look else nil, resolution = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid),
+			world:receive({ type = "spawn", id = id, rev = 0, kit = "Player", skin = skin, look = if id == 1 then look else nil, resolution = 1, occupancy = Protocol.packOccupancy(grid), cracks = Protocol.packCracks(grid),
 				supports = {}, missing = {}, alive = true, weapon = weapon, hand = "RightArm", time = 10, startTime = 10,
 				motion = { id = id, pos = Vector3.new(6 * id, 0, 0), yaw = 0, phase = 0, walk = 0, time = 10, vel = Vector3.zero, turn = 0, air = 0 } })
 		end

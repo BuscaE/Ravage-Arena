@@ -1,16 +1,23 @@
 --!strict
 -- Draws the ornaments of a skin (VoxelCore/Dress) on bodies and on the pieces cut from them. Only on this screen: no blade
 -- meets them and no ray stops at them. One goes in the moment one of the cells it lies on is gone, cut open or cracked;
--- with a limb that comes off go those that lie wholly on it.
+-- with a limb that comes off go those that lie wholly on it. What shines on a living body goes dark with whatever leaves it: an
+-- arm on the ground that went on glowing would look alive, and somebody would strike at it.
 
 local Core = script.Parent.Parent.VoxelCore
 local Dress = require(Core.Dress)
+local Styles = require(script.Parent.Styles)
 local VoxelGrid = require(Core.VoxelGrid)
 local VoxelView = require(Core.VoxelView)
 local WeaponModel = require(Core.WeaponModel)
 
 type Sound = (idx: number) -> boolean -- whether a cell of the body is there, and sound
-type Fields = { dress: Dress.Dress, hung: { [number]: BasePart } }
+type Fields = {
+	dress: Dress.Dress, hung: { [number]: BasePart },
+	cold: Color3, -- of what has gone dark
+	low: Color3?, glow: { [number]: Color3 }, depth: number, -- of the ornaments that breathe, at their brightest; and how far down they are now
+	smoke: ParticleEmitter?,
+}
 
 local Adorn = {}
 Adorn.__index = Adorn
@@ -21,6 +28,10 @@ Adorn.SECONDS = 8 -- each lies there, the last half second fading away
 local FADE = 0.5
 local STILL, LOOK = 0.5, 0.2 -- studs/s, and seconds: as slow as that twice in a row, and it is at rest
 local PACE, LIFT = 14, 9 -- studs/s it flies off with, along the blow at the most, and up
+local COOLING = 0.5 -- seconds; with one long frame more it is 0.6
+-- Smoke: a second of life, so as many at a time as there come in one, none higher than RISE and half its size, and thin: it
+-- stands between its owner's lens and the opponent.
+local SMOKE, RISE, WIDE, THIN = 8, 0.8, 0.6, 0.78
 local GROUP = "Voxel" -- as the pieces (PlayerBinding.VOXEL_GROUP): it falls on the ground and runs into nobody
 
 local function make(spec: Dress.Spec): BasePart
@@ -37,6 +48,58 @@ local function weld(part: BasePart, to: BasePart, offset: CFrame)
 	part.CFrame = to.CFrame * offset
 	held.Part0, held.Part1, held.C0 = to, part, offset
 	held.Parent = part
+end
+
+-- What the skin has besides its shape, and the colour that its glow goes dark in.
+local function entryOf(dress: Dress.Dress): (Styles.Body?, Color3)
+	local look = dress.whole.look
+	local entry = if look and look.skin then Styles.bodies[look.skin] else nil
+	return entry, if entry then entry.cold else Styles.COLD
+end
+
+local function shines(part: BasePart): boolean
+	return part.Material == Enum.Material.Neon
+end
+
+local function dark(part: BasePart, cold: Color3)
+	part.Color, part.Material = cold, Enum.Material.Slate
+end
+
+-- It is not on a living body any more. From now on, and for good, also if it is struck off while it goes dark.
+local cooling: { [BasePart]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local function cool(part: BasePart, cold: Color3)
+	local smoke = part:FindFirstChildOfClass("ParticleEmitter")
+	if smoke then
+		smoke:Destroy()
+	end
+	if not shines(part) or cooling[part] then
+		return
+	end
+	cooling[part] = true
+	local from, began = part.Color, os.clock()
+	task.spawn(function()
+		while part.Parent do
+			local share = (os.clock() - began) / COOLING
+			if share >= 1 then
+				dark(part, cold)
+				return
+			end
+			part.Color = from:Lerp(cold, share)
+			task.wait()
+		end
+	end)
+end
+
+local function smokeOn(part: BasePart, color: Color3): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	e.Enabled, e.Rate, e.Lifetime = false, SMOKE, NumberRange.new(1)
+	e.EmissionDirection, e.Speed, e.SpreadAngle = Enum.NormalId.Top, NumberRange.new(RISE * 0.7, RISE), Vector2.new(5, 5)
+	e.Size = NumberSequence.new(WIDE * 0.4, WIDE)
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.25, THIN), NumberSequenceKeypoint.new(1, 1) })
+	e.Color, e.LightEmission, e.LightInfluence = ColorSequence.new(color), 0, 1
+	e.Parent = part
+	return e
 end
 
 -- The life of one that was struck off. Once it is at rest it is held there, so that the engine has nothing to do with it.
@@ -83,7 +146,10 @@ function Adorn.body(dress: Dress.Dress?, grid: VoxelGrid.VoxelGrid, view: VoxelV
 	if not dress then
 		return nil
 	end
-	local self: Adorn = setmetatable({ dress = dress, hung = {} } :: Fields, Adorn)
+	local entry, cold = entryOf(dress)
+	local self: Adorn = setmetatable({
+		dress = dress, hung = {}, cold = cold, low = entry and entry.low, glow = {}, depth = 0, smoke = nil,
+	} :: Fields, Adorn)
 	for i, ornament in dress.ornaments do
 		if Dress.holds(ornament, function(idx: number): boolean
 			return grid:isOccupied(idx) and buffer.readu8(grid.mark, idx) == 0
@@ -92,9 +158,42 @@ function Adorn.body(dress: Dress.Dress?, grid: VoxelGrid.VoxelGrid, view: VoxelV
 			weld(part, view:carrier(ornament.bone), ornament.offset)
 			part.Parent = view.model
 			self.hung[i] = part
+			if entry and entry.low and shines(part) then
+				self.glow[i] = part.Color
+			end
+			if entry and entry.smoke and entry.smoke.on == ornament.spec.name then
+				self.smoke = smokeOn(part, entry.smoke.color)
+			end
 		end
 	end
 	return self
+end
+
+-- How far down its breath is, 0 its full light, 1 its lowest, and whether there is smoke.
+function Adorn.shine(self: Adorn, depth: number, smokes: boolean)
+	local low = self.low
+	if low and depth ~= self.depth then
+		self.depth = depth
+		for i, c in self.glow do
+			local part = self.hung[i]
+			if part then
+				part.Color = c:Lerp(low, depth)
+			end
+		end
+	end
+	local smoke = self.smoke
+	local from = smoke and smoke.Parent :: BasePart?
+	if smoke and from then
+		smoke.Enabled = smokes and from.LocalTransparencyModifier < 0.5 -- not out of a head that is not there for this lens
+	end
+end
+
+-- The body dies: all that shines on it goes dark, also on the drawing that is left until its pieces are here.
+function Adorn.leave(self: Adorn)
+	table.clear(self.glow)
+	for _, part in self.hung do
+		cool(part, self.cold)
+	end
 end
 
 -- These cells of the body have gone or are not sound any more. limbs: a drawing of what came off whole, and its cells: what
@@ -136,6 +235,7 @@ function Adorn.struck(self: Adorn, grid: VoxelGrid.VoxelGrid, changed: { number 
 		else
 			fly(part, velocity, parent)
 		end
+		cool(part, self.cold)
 	end
 end
 
@@ -179,6 +279,7 @@ export type Piece = { look: () -> (), clear: () -> (), hung: { [number]: BasePar
 function Adorn.piece(piece: Instance, dress: Dress.Dress, parent: Instance): Piece
 	local hung: { [number]: BasePart } = {}
 	local whole = dress.whole
+	local _, cold = entryOf(dress)
 	local function look()
 		local shown, root = cellsOf(piece, dress), piece:FindFirstChild("GridRoot") :: BasePart?
 		for i, ornament in dress.ornaments do
@@ -191,6 +292,9 @@ function Adorn.piece(piece: Instance, dress: Dress.Dress, parent: Instance): Pie
 				local host = shown[ornament.on[1]]
 				local rest = CFrame.new((firstOf(host) :: Vector3) * whole.voxelSize + host.Size / 2)
 				local part = make(ornament.spec)
+				if shines(part) then -- the drawing before it was cooling already, and it must not light up again
+					dark(part, cold)
+				end
 				weld(part, root :: BasePart, (root :: BasePart).CFrame:ToObjectSpace(host.CFrame) * rest:Inverse() * ornament.offset)
 				part.Parent = parent
 				hung[i] = part
