@@ -21,6 +21,7 @@ local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local ArenaView = require(script.Parent.ArenaView)
 local HazardView = require(script.Parent.HazardView)
+local FallEye = require(script.Parent.FallEye)
 local CombatInput = require(script.Parent.CombatInput)
 local CombatEffects = require(script.Parent.CombatEffects)
 local CombatFeel = require(script.Parent.CombatFeel)
@@ -305,6 +306,7 @@ local eye = Instance.new("Part")
 eye.Name, eye.Size, eye.Transparency = "Eye", Vector3.one, 1
 eye.Anchored, eye.CanCollide, eye.CanQuery, eye.CanTouch = true, false, false, false
 eye.Parent = particles
+local fallEye = FallEye.new()
 local watched: number?, eyeOn: number? = nil, nil -- now; and the last one, who may only have been out of sight
 local watchable = 0
 local fell: number? = nil
@@ -321,7 +323,12 @@ local function watch(turn: number, now: number): BasePart?
 	if not watched then
 		return nil
 	end
-	eye.CFrame = CFrame.new(world.fighters[watched].state.frame.Position + Vector3.new(0, 4.5, 0))
+	local shown = world.fighters[watched].state
+	local at = shown.frame.Position + Vector3.new(0, 4.5, 0)
+	if shown.action and shown.action.move == "Falling" then -- over an edge nobody goes after them
+		at = Vector3.new(at.X, math.max(at.Y, eye.CFrame.Position.Y), at.Z)
+	end
+	eye.CFrame = CFrame.new(at)
 	return eye
 end
 
@@ -407,6 +414,11 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		mover:loose(loose.frame, loose.air)
 	else
 		mover:hang(world:hung())
+	end
+	if camera then
+		local own = world.fighters[world.yourId]
+		fallEye:frame(camera, player.Character, if own then (own.state.frame * CFrame.new(0, own.state.air + 2.5, 0)).Position else nil,
+			mover:plunges(), fell ~= nil and not watched, dt)
 	end
 	feel:frame(dt)
 	waves:frame(now)

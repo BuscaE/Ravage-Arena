@@ -2,6 +2,7 @@
 -- Two leaves in the ground that drop, and stakes at the bottom. What stands on them falls (Legs, or the player's capsule): this trap
 -- only takes the ground away. Whoever lands is impaled, and whoever is still alive down there does not come up again on their legs.
 
+local Falling = require(game:GetService("ReplicatedStorage").VoxelCore.Falling)
 local HazardMotion = require(game:GetService("ReplicatedStorage").VoxelNet.HazardMotion)
 local Blows = require(script.Parent.Parent.Blows)
 local Trap = require(script.Parent.Parent.Trap)
@@ -21,7 +22,7 @@ local SpikePit: Trap.Kind = {
 		local bottom = trap.at * CFrame.new(0, -size.Y, 0)
 		local bounds = { at = bottom * CFrame.new(0, stake.height / 2, 0), size = Vector3.new(size.X, stake.height, size.Z) }
 		for _, body in trap:within(io, math.huge, STAYS) do
-			if bottom:PointToObjectSpace(body.character.now.frame.Position).Y > DOWN then
+			if bottom:PointToObjectSpace(Falling.feet(body.character.now)).Y > DOWN then
 				continue -- still falling, or beside it; the tips alone would be a scratch
 			end
 			local again = trap.met[body] ~= nil
