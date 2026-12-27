@@ -10,7 +10,7 @@ local Weapons = require(Core.Weapons)
 local Arena = require(Lab.Arena)
 local StandIns = require(script.Parent.StandIns)
 
-export type Side = { weapon: string, style: string }
+export type Side = { weapon: string, style: string, steady: number? } -- steady: cubic studs of wound that break its blow
 export type Options = {
 	a: Side, b: Side, skill: string, seed: number,
 	swap: boolean?, -- b comes first into the arena and stands where a would
@@ -80,7 +80,7 @@ function Duels.fight(o: Options): Result
 	for i, name in names do
 		local side: Side = if name == "a" then o.a else o.b
 		local z = if i == 1 then APART else -APART
-		local fighter = arena:spawn({ kitName = "Player", weapon = side.weapon, loadout = { side.weapon }, frame = CFrame.lookAt(Vector3.new(0, 0, z), Vector3.zero) })
+		local fighter = arena:spawn({ kitName = "Player", weapon = side.weapon, loadout = { side.weapon }, steady = side.steady, frame = CFrame.lookAt(Vector3.new(0, 0, z), Vector3.zero) })
 		StandIns.confine(fighter.character, RING)
 		-- the numbers somebody draws belong to a or b, not to the place, so that a swapped duel is another one only by its places
 		who[name] = StandIns.new(arena, fighter, side.style, o.skill, o.seed * 2 + (if name == "a" then 0 else 1))
