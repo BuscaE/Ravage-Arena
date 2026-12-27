@@ -49,6 +49,7 @@ local EPIC_BODY, EPIC_LOOK, WEAPON = 600, 300, 1000
 local READY: { [string]: boolean } = {
 	ArenaVeteran = true, DuneStrider = true, Gaoler = true, IronVanguard = true, NexusWarden = true,
 	ForgedSteel = true, WornWarrior = true, Daybreak = true,
+	Traditional = true, CrimsonEdge = true, Ironbreaker = true, Stonecrusher = true,
 }
 
 local items: { [string]: Item }, order: { Item } = {}, {}
@@ -81,7 +82,7 @@ basic("Look", "ForgedSteel", 300, "Forged Steel", "Dark, hammered, honest.", "Lo
 basic("Look", "WornWarrior", 300, "Worn Warrior", "One quillon gone, the grip in rags. It still cuts.", "Longsword")
 epic("Look", "Daybreak", EPIC_LOOK, "Daybreak", "Split along its middle by the first light. Air Slash is the edge of a rising sun.", "Longsword")
 basic("Look", "Traditional", 350, "Traditional", "Black lacquer, white ray skin, one pale line.", "Katana")
-basic("Look", "CrimsonEdge", 400, "Crimson Edge", "Dark red lacquer and a pale edge.", "Katana")
+basic("Look", "CrimsonEdge", 400, "Crimson Edge", "Dark red lacquer, a pale edge, and iron before the knuckles.", "Katana")
 epic("Look", "PhantomEdge", EPIC_LOOK, "Phantom Edge", "Smoke in glass. What Flash Dash leaves behind wears a hood.", "Katana")
 basic("Look", "Ironbreaker", 350, "Ironbreaker", "An anvil on a haft, with the chain it was held by.", "Hammer")
 basic("Look", "Stonecrusher", 400, "Stonecrusher", "A hewn block in iron bands.", "Hammer")
