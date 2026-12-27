@@ -40,6 +40,7 @@ ServerStorage/VoxelLab
   Modes/Endless, FreeForAll, Duel    pure courses, made like Encounters
   Modes/Waves          pure: wave number + difficulty + players + seed -> who comes
   Modes/Difficulty     data: Easy, Normal, Hard, every number in one table
+  Modes/Report         pure: what everybody did in a wave, or in a match against each other; `Host`'s option `report` gets it
   Modes/Records        best results, with a stand-in when saving is not available
 ReplicatedStorage/VoxelNet
   HazardMotion         pure: state + since when -> where the moving parts are, how the ground glows
@@ -122,6 +123,9 @@ arena changes after it (every five waves, configurable), the run goes on with wa
 
 A wave cannot hang: whoever has not been near a player, hurt or been hurt for 25 s comes to them another way; after 60 s they
 are taken out and the wave is counted without them (and it is written to the log, because it is a fault).
+
+Whoever wants the next wave says "ready" once, from the moment the last one is won; that holds through a change of arena until the
+fight. When all have, the end of a great opponent is as short as any other (3 s) and the breath lasts 3 s more.
 
 ## 7. Free For All and Duel
 **Free For All:** 2 to 8 players, everybody against everybody, hazards on. Ends at a number of kills, at a time, or with the last one

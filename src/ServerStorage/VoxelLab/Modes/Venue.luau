@@ -78,8 +78,9 @@ function Venue.draw(self: Venue, arena: string?): (Schema.Definition, number)
 	for _, d in self.arenas do
 		definition = if d.name == arena then d else definition
 	end
-	local seed = self.random:NextInteger(1, 1e6)
-	return definition or Rotation.next(self.arenas, seed, self.history), seed
+	-- Two numbers: with one for both, the arena would have settled its layout as well, and some layouts would hardly ever come.
+	local turn, seed = self.random:NextInteger(1, 1e6), self.random:NextInteger(1, 1e6)
+	return definition or Rotation.next(self.arenas, turn, self.history), seed
 end
 
 -- breathe: may yield; the choice takes up to a third of a second.

@@ -165,6 +165,8 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
   `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
 - **A barricade does not**: `ArenaPlace.step`, before the bodies move, breaks what a dash or a throw is about to run into, from its first step on.
+  The rule is `VoxelNet/Breach`, because the client needs it too: a player's own dash opens the barricade on their screen at once (`Mover`),
+  where it stands until word of it arrives. What the server has not broken after a second is solid again there.
 - A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. A wall or an edge
   then ends the dash up to one such step (2 to 3 studs) early, never late.
 - With a leg lost it is refused ("needs all legs").
