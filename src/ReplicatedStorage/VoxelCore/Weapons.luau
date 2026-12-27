@@ -76,11 +76,12 @@ export type Move = {
 	limb: string?, -- struck with this limb only (one of a pair of blades, a claw); nil: the hand that holds the weapon
 	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
+	light: boolean?, -- a quick cut that nobody can answer once it has begun: what holds against the first of these is up to the body
 	thrust: Thrust?, quake: Quake?, grab: Grab?, throws: Throws?, rush: Rush?, ultimate: Ultimate?,
 }
 export type Guard = {
 	raise: number, lower: number,
-	parryWindow: number, -- a block this soon after the guard was started is a parry
+	parryWindow: number, -- a block this soon after the guard was started is a parry; it stands only after `raise`, see PARRY
 	parryStagger: number,
 	-- A blade can only be on one side of a body at a time, so a guard covers a line: the side the blow comes from, as
 	-- the defender sees it. Each line holds one pose per GUARD_PITCHES entry, right-hand view:
@@ -160,18 +161,18 @@ local SWORD_BLOCKS = {
 -- other line reaches. The '...Off' lines are for attacker and defender using different hands.
 local LONGSWORD_LINES = {
 	Left = {
-		{ -1.26, -0.98, -1.65, 0.01, 0.40 },
-		{ -1.37, -1.00, -1.60, 0.37, 0.41 },
-		{ -1.47, -0.92, -1.70, 0.59, 0.43 },
-		{ -1.60, -0.52, -1.53, 0.85, 0.35 },
-		{ -1.57, -0.40, -1.80, 0.57, 0.40 },
+		{ -1.21, -0.87, -2.19, 0.13, 0.10 },
+		{ -1.28, -0.89, -2.18, 0.46, 0.47 },
+		{ -1.48, -0.63, -2.50, 0.91, 0.16 },
+		{ -1.53, -0.62, -2.60, 1.11, 0.23 },
+		{ -1.55, -0.59, -2.36, 0.97, 0.10 },
 	},
 	Right = {
-		{ 0.26, 0.10, 1.41, -1.55, 0.77 },
-		{ 0.27, 0.46, 1.51, -1.48, 0.79 },
-		{ 0.17, 0.60, 1.44, -1.22, 0.76 },
-		{ -0.01, 0.80, 1.26, -0.96, 0.79 },
-		{ 0.16, 0.90, 1.28, -1.04, 0.80 },
+		{ 0.29, -0.10, 1.32, -1.55, 1.60 },
+		{ 0.19, 0.78, 1.33, -1.55, 1.19 },
+		{ 0.42, 0.93, 0.99, -1.55, 0.67 },
+		{ 0.17, 0.73, 1.28, -1.55, 0.77 },
+		{ 0.76, 1.35, 1.41, -1.06, 0.93 },
 	},
 	High = {
 		{ 0.31, 0.89, -1.46, 0.28, 0.47 },
@@ -181,11 +182,11 @@ local LONGSWORD_LINES = {
 		{ 0.30, 1.02, -1.40, 0.31, 0.47 },
 	},
 	Diagonal = {
-		{ -0.81, 0.63, -1.66, -0.09, 0.28 },
-		{ -0.84, 0.96, -2.05, -0.25, 0.33 },
-		{ -0.72, 1.09, -2.15, -0.00, 0.31 },
-		{ -0.80, 1.06, -1.97, -0.02, 0.31 },
-		{ -0.85, 0.88, -1.53, -0.10, 0.32 },
+		{ -1.39, 0.53, -2.60, -0.86, 1.02 },
+		{ -1.16, 0.87, -2.60, -0.71, 0.60 },
+		{ -1.22, 1.03, -2.27, -0.30, 0.41 },
+		{ -1.12, 1.30, -2.09, -0.53, 0.35 },
+		{ -0.99, 1.33, -1.87, -0.34, 0.33 },
 	},
 	DiagonalOff = {
 		{ 0.19, 0.87, 1.77, -0.65, 0.28 },
@@ -218,18 +219,18 @@ local LONGSWORD_LINES = {
 }
 local KATANA_LINES = {
 	Left = {
-		{ -1.29, -0.86, -1.67, 0.09, 0.50 },
-		{ -1.34, -0.85, -1.76, 0.16, 0.43 },
-		{ -1.40, -0.63, -1.52, 0.53, 0.48 },
-		{ -1.42, -0.49, -1.37, 0.51, 0.55 },
-		{ -1.14, -0.13, -1.18, 0.84, 0.56 },
+		{ -1.10, -0.79, -1.95, -0.05, 0.10 },
+		{ -1.38, -0.72, -2.09, 0.48, 0.10 },
+		{ -1.30, -0.48, -2.51, 0.47, 0.10 },
+		{ -1.27, -0.64, -2.60, 1.11, 0.18 },
+		{ -1.38, -0.63, -2.05, 0.76, 0.30 },
 	},
 	Right = {
-		{ 0.26, -0.26, 1.17, -1.55, 0.74 },
-		{ 0.34, 0.21, 1.16, -1.52, 0.78 },
-		{ 0.29, 0.66, 1.16, -1.14, 0.74 },
-		{ 0.11, 0.82, 1.03, -0.68, 0.74 },
-		{ 0.26, 0.92, 1.18, -1.01, 0.75 },
+		{ 0.28, -0.14, 1.15, -1.55, 0.85 },
+		{ 0.34, 0.62, 1.22, -1.55, 0.90 },
+		{ 0.34, 0.68, 1.38, -1.55, 0.88 },
+		{ 0.41, 0.82, 1.28, -1.55, 0.94 },
+		{ -0.02, 0.93, 1.32, -1.35, 0.63 },
 	},
 	High = {
 		{ 0.11, 0.80, -1.65, 0.35, 0.37 },
@@ -239,25 +240,25 @@ local KATANA_LINES = {
 		{ 0.35, 1.04, -1.42, 0.04, 0.46 },
 	},
 	Diagonal = {
-		{ -0.54, -0.01, -1.87, -0.06, 0.51 },
-		{ -0.77, 0.02, -2.32, 0.15, 0.54 },
-		{ -0.68, 0.24, -2.17, 0.18, 0.64 },
-		{ -0.41, 0.51, -2.17, 0.32, 0.60 },
-		{ -0.36, 0.57, -1.64, 0.35, 0.60 },
+		{ -1.53, 0.61, -2.33, -0.82, 0.40 },
+		{ -1.08, 0.91, -2.30, -0.73, 0.40 },
+		{ -1.18, 0.74, -2.22, -0.33, 0.47 },
+		{ -0.70, 1.02, -1.82, -0.42, 0.31 },
+		{ -0.69, 1.12, -1.74, -0.34, 0.32 },
 	},
 	DiagonalOff = {
-		{ 0.21, 1.13, 1.34, -0.81, 0.45 },
-		{ 0.15, 1.17, 1.35, -0.76, 0.48 },
-		{ 0.31, 0.92, 1.12, -0.71, 0.42 },
-		{ -0.18, 1.02, 1.07, -0.67, 0.46 },
-		{ 0.04, 1.16, 1.19, -0.69, 0.46 },
+		{ -0.34, 0.61, 1.77, -0.53, 0.38 },
+		{ -0.24, 0.81, 2.13, -0.44, 0.37 },
+		{ -0.30, 0.94, 1.97, -0.36, 0.35 },
+		{ -0.39, 0.98, 1.91, -0.32, 0.36 },
+		{ -0.32, 1.04, 1.90, -0.34, 0.35 },
 	},
 	LeftOff = {
-		{ -0.87, -1.00, -1.08, 0.40, 0.36 },
-		{ -1.21, -1.00, -1.09, 0.62, 0.24 },
-		{ -1.33, -0.70, -1.12, 0.82, 0.43 },
-		{ -1.34, -0.63, -0.94, 0.78, 0.53 },
-		{ -1.11, -0.09, -1.05, 1.00, 0.55 },
+		{ -1.60, -0.28, -0.90, -1.49, 0.35 },
+		{ -1.59, -0.20, -0.90, -1.52, 0.34 },
+		{ -1.40, 0.18, -0.92, -1.17, 0.36 },
+		{ -1.41, 0.61, -1.10, -0.74, 0.47 },
+		{ -1.38, 0.41, -0.93, -0.95, 0.37 },
 	},
 	RightOff = {
 		{ 0.90, -0.19, 1.39, -1.26, 0.51 },
@@ -515,7 +516,7 @@ Weapons.all = {
 			Smash = styled(move("Smash", 0.64, 0.2, 0.74, 0.35, 0.45, {}, arc(math.pi / 2, 100, -65, 0), HAMMER_SMASH), 0.9, 2, 45, 15, 0.24),
 		},
 		openers = { "Swing", "Smash" },
-		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.14, parryStagger = 0.6, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
+		guard = { raise = 0.22, lower = 0.2, parryWindow = 0.28, parryStagger = 0.6, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
 		clashRecoil = 0.5, clashWeight = 2.2,
 		slots = { Primary = "Swing", Secondary = "Swing", Heavy = "Smash" },
 		offhand = 1.2, heft = 1,
@@ -561,7 +562,7 @@ Weapons.all.TwinBlades = {
 		Dart = styled(stab("Dart", 0.25, 0.13, 0.42, 0.14, 0.17, { "LeftCut" }, 0.4, 2.1, DART), 3.2, 1.2, 0, 0),
 	},
 	openers = { "RightCut", "LeftCut", "Cross", "Dart" },
-	guard = { raise = 0.1, lower = 0.1, parryWindow = 0.2, parryStagger = 0.5, lines = KATANA_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	guard = { raise = 0.1, lower = 0.1, parryWindow = 0.2, parryStagger = 0.5, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
 	clashRecoil = 0.42, clashWeight = 0.6,
 	slots = { Primary = "RightCut", Secondary = "LeftCut", Heavy = "Cross" },
 	heft = 0.2,
@@ -579,7 +580,7 @@ Weapons.all.Spear = {
 		Sweep = styled(move("Sweep", 0.44, 0.2, 0.52, 0.2, 0.32, { "Thrust" }, arc(0, 72, -62, 1.1), SPEAR_CUT), -1.2, 1.4, 30, 25),
 	},
 	openers = { "Thrust", "Sweep" },
-	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.16, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	guard = { raise = 0.16, lower = 0.15, parryWindow = 0.22, parryStagger = 0.6, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
 	clashRecoil = 0.46, clashWeight = 1,
 	slots = { Primary = "Thrust", Secondary = "Sweep", Heavy = "Thrust" },
 	heft = 0.5,
@@ -597,7 +598,7 @@ Weapons.all.Shield = {
 	moves = { Bash = styled(stab("Bash", 0.3, 0.13, 0.42, 0.2, 0.3, {}, 0.6, 1.9, BASH), 1.6, 1.2, 0, 0) },
 	openers = { "Bash" },
 	guard = {
-		raise = 0.2, lower = 0.2, parryWindow = 0.12, parryStagger = 0.6,
+		raise = 0.2, lower = 0.2, parryWindow = 0.26, parryStagger = 0.6,
 		lines = {
 			-- Fitted to the body of the clip Shield_Guard and to the ways of all light blows (tools/guardfit/shield.luau): met before
 			-- the body by those from the front and the shield's side, after it by those from the side of the spear.
@@ -638,11 +639,21 @@ Weapons.all.Cleaver = {
 		Cleave = styled(move("Cleave", 0.7, 0.21, 0.84, 0.4, 0.55, { "Reap" }, arc(rad(42), 98, -74, 1.1, nil, nil, 15), CLEAVER_CUT), 0.8, 1.8, 40, 30, 0.28),
 	},
 	openers = { "Execute", "Reap", "Cleave" },
-	guard = { raise = 0.24, lower = 0.2, parryWindow = 0.14, parryStagger = 0.7, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
+	guard = { raise = 0.24, lower = 0.2, parryWindow = 0.29, parryStagger = 0.7, lines = HAMMER_LINES, blocks = KIT_BLOCKS, default = "Left" },
 	clashRecoil = 0.55, clashWeight = 2.4,
 	slots = { Primary = "Reap", Secondary = "Cleave", Heavy = "Execute" },
 	offhand = 1.15, heft = 1,
 }
+
+-- What is live 0.13 to 0.3 seconds after a player has asked for it: nobody sees that and has a guard up in time. An opponent
+-- winds the same cut up more slowly (Tells); it is the cut that is light, not the hand.
+for id, moves in {
+	Longsword = { "Slash", "Backslash" }, Katana = { "Kesa", "Rise", "Crosscut" }, Gladius = { "Cut", "Cleave" }, TwinBlades = { "RightCut", "LeftCut", "Cross" },
+} :: { [string]: { string } } do
+	for _, name in moves do
+		Weapons.all[id].moves[name].light = true
+	end
+end
 
 -- Ultimates. They cannot be feinted or rolled out of: the meter is spent as the windup begins, and whoever is struck in it
 -- has lost it.
@@ -827,6 +838,9 @@ function Weapons.reach(w: Weapon, limbLength: number): (number, number)
 	return near, far
 end
 
+-- The least time for which a guard that stands can still turn a blow away. Without it a slow guard would never parry.
+Weapons.PARRY = 0.05
+
 local function positive(x: number, what: string)
 	assert(x > 0 and x < math.huge, `{what} must be a positive finite number`)
 end
@@ -903,6 +917,7 @@ function Weapons.validate(w: Weapon)
 	local g = w.guard
 	if g then
 		positive(g.raise, w.id); positive(g.lower, w.id); positive(g.parryStagger, w.id)
+		assert(g.parryWindow - g.raise >= Weapons.PARRY - 1e-9, `{w.id}: its guard stands when the time to parry is over`)
 		assert(g.lines[g.default], `{w.id}: default guard line`)
 		assert(g.boxes == nil or #g.boxes > 0, `{w.id}: a guard with boxes needs one`)
 		for line, knots in g.lines do

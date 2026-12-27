@@ -7,6 +7,7 @@ return function(t)
 	end
 	local ServerStorage = game:GetService("ServerStorage")
 	local Game = require(ServerStorage.UnitTest.Game)
+	local Locomotion = require(game:GetService("ReplicatedStorage").VoxelCore.Locomotion)
 	local expect = t.expect
 	local FLAT = Vector3.new(1, 0, 1)
 	local FAIR = { up = 0.03, down = 0.03, jitter = 0.01, loss = 0.01 }
@@ -19,8 +20,8 @@ return function(t)
 	end
 
 	-- Presses a blow on the way along a path; the largest and the mean distance between the tip the player sees and the one that
-	-- cuts, at the same moment of the blow.
-	local function blade(P, path)
+	-- cuts, at the same moment of the blow. cutting: only as long as it does cut, without what comes after it.
+	local function blade(P, path, cutting)
 		P.place(Vector3.new(0, 0, 8))
 		local began, pressed = P.now() + 0.6, false
 		local seen, cuts = {}, {}
@@ -28,7 +29,7 @@ return function(t)
 		P.each = function()
 			local own, c = P.own().state, f.character
 			if own.action and own.action.kind == "Attack" then table.insert(seen, { t = own.actionT, frame = own.frame }) end
-			if c.attack and c.attack.live and c.now.action then table.insert(cuts, { t = c.now.actionT, frame = c:led(1, c.now.frame) }) end
+			if c.attack and c.attack.live and c.now.action and (not cutting or c.attack:phase() == "Active") then table.insert(cuts, { t = c.now.actionT, frame = c:led(1, c.now.frame) }) end
 		end
 		for _ = 1, 90 do
 			local at = P.now() - began
@@ -69,6 +70,29 @@ return function(t)
 			P.stop()
 		end
 		return table.concat(told, ", ") .. " studs off"
+	end)
+
+	t.test("late: whoever throws the camera round while the blade cuts still sees it about where it cuts", function()
+		local told = {}
+		local limit = Locomotion.CUT_TURN
+		for i, line in { FAIR, BAD } do
+			for _, rate in { math.huge, limit } do
+				Locomotion.CUT_TURN = rate
+				local P = Game.new(t.here, line)
+				local far = 0
+				for _, from in { 0.27, 0.32 } do -- a quarter turn within a tenth of a second
+					local _, worst = blade(P, function(at) return Vector3.zero, math.rad(90) * math.clamp((at - from) / 0.1, 0, 1) end, true)
+					far = math.max(far, worst)
+				end
+				Locomotion.CUT_TURN = limit
+				local own = P.own().state.frame.LookVector
+				expect.near(math.deg(math.atan2(-own.X, -own.Z)), 90, 1, "in the end it looks where the camera does")
+				P.stop()
+				table.insert(told, string.format("%.1f %s", far, if rate == limit then "with the limit" else "without"))
+				if rate == limit then expect.truthy(far < (if i == 1 then 2.4 else 3.2), `{far} studs off`) end
+			end
+		end
+		return table.concat(told, ", ") .. " (studs, good line, then bad)"
 	end)
 
 	t.test("late: a dash and a roll out of a run are the same on both sides", function()
@@ -199,6 +223,34 @@ return function(t)
 		expect.truthy(clock < 0.15, `the clocks are {clock} s apart`)
 		expect.truthy(far < 0.1, `{far} studs apart`)
 		return string.format("%.3f studs, clocks %.2f s apart", far, clock)
+	end)
+
+	t.test("late: one long hang of the server, and the own clock is back within two seconds without ever standing still", function()
+		local P = Game.new(t.here, FAIR)
+		P.place(); P.run(1)
+		local function off() return P.own().state.time - P.fighter().character.now.time end
+		local usual = off()
+		-- only the server hangs: nothing from it for 1.4 s, then one long step, while the screen goes on
+		local step = P.game.step
+		P.game.step = function() end
+		P.run(1.4)
+		P.game.step = function() step(1.4) end
+		P.step()
+		P.game.step = step
+		local after, slowest, back = 0, math.huge, 0
+		for i = 1, 300 do
+			local before = P.own().state.time
+			P.step()
+			slowest = math.min(slowest, (P.own().state.time - before) * 60)
+			local now = math.abs(off() - usual) -- what the server has dropped the client only hears from the next packet
+			after, back = math.max(after, now), if now > 0.25 then i / 60 else back
+		end
+		P.stop()
+		expect.truthy(after > 0.6, `it is only {after} s off, so this shows nothing`)
+		expect.truthy(back > 0 and back < 2, `back after {back} s`)
+		expect.truthy(slowest > 0.2, `at {slowest} of its pace`)
+		expect.truthy(math.abs(off() - usual) < 0.05, `{off() - usual} s off in the end`)
+		return string.format("%.2f s off, within 0.25 s after %.2f s, at %.2f of its pace at the slowest", after, back, slowest)
 	end)
 
 	t.test("late: at the same place the own feet are at the same step as the server's, even after the machine has hung", function()

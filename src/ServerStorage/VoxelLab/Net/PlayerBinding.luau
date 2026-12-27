@@ -30,12 +30,13 @@ PlayerBinding.UNSEEN = 20 -- seconds after which it is fair game although its cl
 local PING_SAMPLES = 9
 local FALLEN = 10 -- studs under a start place at which somebody has fallen out of the world
 
-export type Outfit = { skin: string?, looks: { [string]: string }? } -- see Kit.get; by weapon, see WeaponModel.build
+-- skin: see Kit.get. looks: by weapon, see WeaponModel.build. loadout: nil: that of the options.
+export type Outfit = { skin: string?, looks: { [string]: string }?, loadout: { string }? }
 export type Options = {
 	arena: any,
 	replicator: Replicator.Replicator,
 	kit: string, -- name of the kit, as Kit.get takes it
-	loadout: { string }, -- the first is in hand
+	loadout: { string }, -- of whoever has no other; the first is in hand
 	spawnFrame: (player: Player) -> CFrame, -- ground frame
 	groundAt: (Vector3) -> number?,
 	holds: ((at: Vector3) -> boolean)?, -- whether a player may be there; nil: everywhere
@@ -141,6 +142,9 @@ end
 function PlayerBinding.follow(arena: any, fighter: any, guard: MovementGuard.MovementGuard): Follow.Follow
 	return Follow.new(fighter.character, guard, {
 		exclude = arena.walls, group = PlayerBinding.RIDE_GROUP,
+		ground = function(): { Instance }?
+			return arena.ground
+		end,
 		others = function(): { any }
 			local list = {}
 			for _, f in arena.fighters do
@@ -175,6 +179,10 @@ local function lead(self: PlayerBinding, b: Bound, fighter: any, root: BasePart,
 	b.follow = follow
 end
 
+local function loadoutOf(self: PlayerBinding, b: Bound): { string }
+	return b.outfit.loadout or self.options.loadout
+end
+
 -- A whole body for the capsule, where that stands. meters: what an earlier body had earned.
 local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: MovementGuard.MovementGuard, frame: CFrame, weapon: string, meters: { [string]: number }?)
 	local options = self.options
@@ -184,11 +192,11 @@ local function embody(self: PlayerBinding, b: Bound, root: BasePart, guard: Move
 		side, safe, still = options.stance(b.player)
 		b.still = still == true
 	end
-	local looks: { [number]: string } = {}
-	for place, id in options.loadout do
+	local loadout, looks = loadoutOf(self, b), {} :: { [number]: string }
+	for place, id in loadout do
 		looks[place] = (b.outfit.looks or {})[id]
 	end
-	local fighter = options.arena:spawn({ kitName = options.kit, skin = b.outfit.skin, frame = frame, weapon = weapon, loadout = options.loadout, looks = looks, side = side, safe = safe })
+	local fighter = options.arena:spawn({ kitName = options.kit, skin = b.outfit.skin, frame = frame, weapon = weapon, loadout = loadout, looks = looks, side = side, safe = safe })
 	if meters then
 		fighter.vitals.meters = table.clone(meters)
 	end
@@ -215,7 +223,7 @@ local function spawnFighter(self: PlayerBinding, b: Bound)
 	local frame = self.options.spawnFrame(b.player)
 	local root, guard = encapsulate(self, b, frame)
 	b.bornAt, b.awakeAt = os.clock(), nil
-	embody(self, b, root, guard, frame, self.options.loadout[1])
+	embody(self, b, root, guard, frame, loadoutOf(self, b)[1])
 end
 
 local function disembody(self: PlayerBinding, b: Bound)
@@ -257,11 +265,27 @@ local function wanted(self: PlayerBinding, b: Bound): boolean
 	return b.connected and (not self.options.body or self.options.body(b.player))
 end
 
--- What this player's bodies wear, from the next one on.
-function PlayerBinding.dress(self: PlayerBinding, player: Player, outfit: Outfit)
+-- Another whole body in place of the one that stands there, on the spot, with what that has earned.
+local function renew(self: PlayerBinding, b: Bound)
+	local fighter, guard = b.fighter, b.guard
+	local root = b.model and b.model.PrimaryPart
+	if not fighter or not fighter.status.alive or not guard or not root then
+		return
+	end
+	local loadout, held = loadoutOf(self, b), fighter.character.now.weapon
+	local frame, meters = fighter.character.now.frame, fighter.vitals.meters
+	disembody(self, b)
+	embody(self, b, root, guard, frame, if table.find(loadout, held) then held else loadout[1], meters)
+end
+
+-- What this player's bodies wear and carry from the next one on; now: and the one that stands there, which is whole again by it.
+function PlayerBinding.dress(self: PlayerBinding, player: Player, outfit: Outfit, now: boolean?)
 	local b = self.bound[player]
 	if b then
 		b.outfit = outfit
+		if now then
+			renew(self, b)
+		end
 	end
 end
 
@@ -277,20 +301,16 @@ end
 -- Everybody who stands gets back what they have lost, limbs and weapons, on the spot; what they have earned they keep.
 function PlayerBinding.mend(self: PlayerBinding)
 	for _, b in self.bound do
-		local fighter, guard = b.fighter, b.guard
-		local root = b.model and b.model.PrimaryPart
-		if not fighter or not fighter.status.alive or not guard or not root then
+		local fighter = b.fighter
+		if not fighter or not fighter.status.alive then
 			continue
 		end
-		local held, complete = fighter.character.now.weapon, true
-		for place, weapon in self.options.loadout do
+		local complete = true
+		for place, weapon in loadoutOf(self, b) do
 			complete = complete and fighter.loadout[place] == weapon
 		end
 		if fighter.character.structure.grid.count < b.voxels or not complete then
-			local weapon = if table.find(self.options.loadout, held) then held else self.options.loadout[1]
-			local frame, meters = fighter.character.now.frame, fighter.vitals.meters
-			disembody(self, b)
-			embody(self, b, root, guard, frame, weapon, meters)
+			renew(self, b)
 		end
 	end
 end

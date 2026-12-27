@@ -253,6 +253,9 @@ local function legsFor(self: Director, fighter: any): Legs.Legs
 	local arena = self.arena
 	return Legs.new(fighter.character, {
 		exclude = arena.walls, group = arena.group, within = self.options.within, falls = self.options.within ~= nil,
+		ground = function(): { Instance }?
+			return arena.ground
+		end,
 		through = if self.options.through then function(): { Instance }
 			return (self.options.through :: any)(fighter)
 		end else nil,

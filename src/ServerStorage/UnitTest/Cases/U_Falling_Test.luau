@@ -28,7 +28,7 @@ return function(t)
 		t.here.look(folder)
 		local s = { layout = layout, now = 0, died = {}, impacts = {}, place = place, fighters = {} }
 		s.arena = Arena.new(bodies, { looseCubes = false })
-		s.arena.walls = { bodies }
+		s.arena.walls, s.arena.ground = { bodies }, place.floor
 		s.hazards = Hazards.new(s.arena, { now = function() return s.now end })
 		s.hazards:start({ configuration = configuration, center = CENTER })
 		s.arena.listener = {
@@ -41,7 +41,7 @@ return function(t)
 			options.kit, options.frame = Kit.get(kit), CFrame.lookAt(from, from + CENTER:VectorToWorldSpace(looks))
 			local f = s.arena:spawn(options)
 			table.insert(s.fighters, f)
-			s[f] = Legs.new(f.character, { falls = true, exclude = s.arena.walls, group = s.arena.group, others = function()
+			s[f] = Legs.new(f.character, { falls = true, exclude = s.arena.walls, group = s.arena.group, ground = function() return s.arena.ground end, others = function()
 				local list = {}
 				for _, other in s.arena.fighters do table.insert(list, other.character) end
 				return list
@@ -191,6 +191,74 @@ return function(t)
 		end)
 	end
 
+	t.test("falling: nothing that lies under an edge holds anybody up, or keeps them alive, unless it belongs to the arena", function()
+		return with(Nexus, "TheGrid", function(s)
+			local from, way, far = shore(s)
+			local under = CENTER:PointToWorldSpace(from + way * far)
+			-- a floor nobody has taken away, and what may lie or stand on it; boxes a test puts up belong to nothing
+			table.insert(t.here.walls, { CFrame = CFrame.new(under - Vector3.yAxis * 28), Size = Vector3.new(400, 16, 400) }) -- top 20 below
+			for i = 1, 5 do table.insert(t.here.walls, { CFrame = CFrame.new(under + CENTER:VectorToWorldSpace(way) * (i * 3) - Vector3.yAxis * (17 + i)), Size = Vector3.new(3, 2, 12) }) end
+			local told = {}
+			for _, kit in { "Player", "Brute", "Stalker", "Ravager", "Colossus" } do
+				local f = s.put(kit, from + way * (far - 0.8), way, {})
+				s.run(0.1); s.push(f, way * 60)
+				expect.truthy(s.run(0.8, function() return doing(f) == "Falling" end), `{kit} falls`)
+				local began, slowest, last = s.now, math.huge, s.at(f).Y
+				s.run(3, function()
+					if s.died[f] then return true end
+					local y = s.at(f).Y
+					if s.now - began > 0.5 then slowest = math.min(slowest, (last - y) / DT) end
+					last = y
+					return false
+				end)
+				expect.truthy(s.died[f], `{kit} stands at {s.at(f).Y}, alive`); expect.equal(s.died[f].what, "Abyss")
+				expect.truthy(s.died[f].at - began < 1.6, `{s.died[f].at - began} s`); expect.truthy(slowest > 25, `held up: {slowest} studs/s`)
+				table.insert(told, string.format("%s %.2f s", kit, s.died[f].at - began))
+				s.arena:remove(f)
+			end
+			table.clear(t.here.walls)
+			return table.concat(told, ", ")
+		end)
+	end)
+
+	t.test("falling: whatever keeps somebody in the air, after two seconds they are gone; and whoever is that deep is, without falling", function()
+		return with(Nexus, "TheCore", function(s)
+			local f = s.put("Player", Vector3.new(20, 0, 8), Vector3.xAxis, { weapon = "Longsword" })
+			local g = s.put("Player", Vector3.new(20, 0, 2), Vector3.xAxis, { weapon = "Longsword" })
+			s.run(0.1)
+			local at = f.character.now.frame - Vector3.yAxis * 12
+			f.character.drive = function() return at, 0 end -- it hangs there
+			CombatState.interrupt(f.machine, { kind = "Falling" }, s.arena.clock)
+			local began = s.now
+			s.run(1.9); expect.equal(f.status.alive, true)
+			s.run(0.2); expect.equal(f.status.alive, false); expect.equal(s.died[f].what, "Abyss")
+			local deep = g.character.now.frame - Vector3.yAxis * 60
+			g.character.drive = function() return deep, 0 end -- it stands there
+			s.run(0.1); expect.equal(g.status.alive, false); expect.equal(s.died[g].what, "Abyss")
+			return string.format("%.2f s", s.died[f].at - began)
+		end)
+	end)
+
+	t.test("falling: nothing of the arena lies under the edges of the Nexus either, until long after somebody is gone", function()
+		local told = {}
+		for _, layout in Nexus.layouts do
+			with(Nexus, layout.name, function(s)
+				local spots, found = 0, {}
+				for x = -60, 60, 2 do for z = -60, 60, 2 do
+					local from = CENTER:PointToWorldSpace(Vector3.new(x + 0.13, 0, z + 0.21))
+					if s.place:within(from) or not workspace:Raycast(from + Vector3.yAxis * 2, Vector3.yAxis * -5, RaycastParams.new()) then
+						spots += 1
+						local hit = workspace:Raycast(from - Vector3.yAxis * 3, Vector3.yAxis * -70, RaycastParams.new())
+						if hit and not workspace:Raycast(from + Vector3.yAxis * 2, Vector3.yAxis * -5, RaycastParams.new()) then table.insert(found, `{hit.Instance.Name} {CENTER:PointToObjectSpace(hit.Position)}`) end
+					end
+				end end
+				expect.equal(#found, 0, table.concat(found, ", "):sub(1, 400))
+				table.insert(told, `{layout.name} {spots}`)
+			end)
+		end
+		return table.concat(told, ", ") .. " places"
+	end)
+
 	t.test("falling: from how far a push takes whom over the edge", function()
 		return with(Nexus, "TheCore", function(s)
 			local from, way, far = shore(s)
@@ -304,6 +372,43 @@ return function(t)
 			s.run(3)
 			expect.equal(doing(g), nil); expect.equal(g.status.alive, true); expect.truthy(s.at(g).Y < -1 and s.at(g).Y > -4.3)
 			expect.equal(next(s.died), nil)
+		end)
+	end)
+
+	t.test("falling: whoever cuts a corner of a bridge walks along its edge onto the deck; straight out nobody creeps, and nobody walks over", function()
+		local told = with(Nexus, "TwinDecks", function(s)
+			-- where one stood for a minute in a match, 0.8 before the deck, and wanted past the corner
+			local from, wish = Vector3.new(-21.7, 0, -28.8), Vector3.new(-0.51, 0, 0.68)
+			local told = {}
+			for _, kit in { "Player", "Brute", "Stalker" } do
+				local f, legs = s.put(kit, from, wish)
+				legs:steer(CENTER:VectorToWorldSpace(wish))
+				local began = s.now
+				expect.truthy(s.run(6, function() return s.at(f).Z > -26 end), `{kit} stands at {s.at(f)}`)
+				table.insert(told, string.format("%s %.1f s", kit, s.now - began))
+				expect.equal(doing(f), nil); s.arena:remove(f)
+			end
+			return table.concat(told, ", ")
+		end)
+		return with(Nexus, "TheGrid", function(s) -- every way that leads out over a straight edge, on foot
+			local place, way, far = shore(s)
+			local crept = 0
+			for _, kit in { "Player", "Stalker" } do
+				for angle = -80, 80, 20 do
+					local out = CFrame.Angles(0, math.rad(angle), 0) * way
+					local f, legs = s.put(kit, place + way * (far - 2), out)
+					legs:steer(CENTER:VectorToWorldSpace(out))
+					s.run(2); local at = s.at(f); s.run(2)
+					expect.truthy(f.status.alive and doing(f) ~= "Falling" and s.at(f).Y > -0.5, `{kit} walked over it at {angle} degrees`)
+					if angle == 0 then
+						crept = math.max(crept, ((s.at(f) - at) * FLAT).Magnitude)
+						expect.truthy(math.abs((s.at(f) - place):Dot(way:Cross(Vector3.yAxis))) < 0.8, `{kit} went aside to {s.at(f)}`)
+					end
+					s.arena:remove(f)
+				end
+			end
+			expect.truthy(crept < 0.05, `it creeps {crept} studs in 2 s`)
+			return told
 		end)
 	end)
 

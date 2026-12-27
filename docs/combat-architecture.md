@@ -165,8 +165,10 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
   `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
 - **A barricade does not**: `ArenaPlace.step`, before the bodies move, breaks what a dash or a throw is about to run into, from its first step on.
-- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. A wall or an edge
-  then ends the dash up to one such step (2 to 3 studs) early, never late.
+  The rule is `VoxelNet/Breach`, because the client needs it too: a player's own dash opens the barricade on their screen at once (`Mover`),
+  where it stands until word of it arrives. What the server has not broken after a second is solid again there.
+- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. `Legs.travel` goes a
+  long way in pieces of half a stud, so walls and edges end a dash where they would have ended it without the hitch.
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
@@ -231,11 +233,19 @@ round in a tenth of a second. A client that went by its own picture, one long fr
 **Over an edge** (`VoxelCore/Falling`): whoever has no ground within 2.5 studs under their feet falls, every body by the same rule
 and with the gravity of throws. `Legs` does it for opponents (option `falls`; the labs have no floor), `Follow` for players on the
 server and `Mover` on their own screen. `character.fell` tells the arena, which breaks off what they are doing (stagger "Falling")
-and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge, and
+and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge
+(an opponent on foot goes along it, as along a wall), and
 so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
-clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
-down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
-`FallEye` keeps the camera up.
+clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. Ground is only what belongs to the
+arena (`Arena.ground`, set by `Scene` from `ArenaPlace.floor`; the client takes the same parts from the folder `Combat`): a floor a
+place comes with, terrain, a severed limb or another arena under an edge holds nobody up. `Hazards` takes whoever is 54 studs down,
+which in the Nexus is under the dark ground, or has been falling for 2 s, for whoever struck or threw them last (3 s), and clears away
+what else falls there. That takes the whole body apart, but a limb counts for the results only if a blow took it (`what` of the
+listener's `damaged`). It is heard as air that closes behind them, lower each time, and a dull end (`Feedback.AWAY`, `GONE`), and `Host`
+tells every client of every death (`SessionModel.Fell`; `edge`: over an edge).
+`FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
+It does so for whoever the camera is with, the own body or one that is watched (in the picture in 74 of 74 frames, without it in 25);
+whether they fall deep both ask of `Mover.hollow`. When it is done it puts the camera behind whoever it is with then.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
@@ -284,14 +294,31 @@ a body only the parts that cover the player do, as if there were a window in it,
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
 studs of the player does at all, and weapons never do. From the lens a part and the window are compared as two rectangles; 27 sight lines
 for each part cost 14 times as much. The camera does not step aside for a body: that would move the view with every step of the opponent.
+What comes within 5 studs of the lens is gone altogether, wherever in the picture it is (`Veil.AT`), and the window of a great body is up to
+3.2 times as wide (`Veil.wide`, by its height). Corpses and what was struck off get the same window (`CombatVeil.lies`), only that nothing
+beside the player fades by half; the camera goes through all of it, a corpse in its way would push it to the ground. Ornaments of a skin are
+no cells of the body, they are told to the window by `Adorn` (`hung`, `follow`).
+What shines by itself is as clear as the parts around it, so no heart hangs in the air. A weapon in a hand clears like the body, and like
+the arm not while it strikes. Only what stands on this side of the player, measured level, clears: from above, the chest of a giant in
+front of them is nearer to the lens than they are.
 
 **HUD, menu, results** (`HudModel`, `MenuModel`). They know the state of the session (`SessionModel.read`) and nothing else, so every page
 can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
 lie over others, `tools/look.sh` makes pictures. What a player presses is asked of the server (`Ask`); the page changes only when the
 session does. While the menu lies over a fight the keys of the fight are off and the feet stand (`Mover.still`).
-Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad has no button left for it: the one
-for a feint says it as long as the own body does nothing. `InputContext.Sink` is not used for that, its reference leaves open whether it
+A `ScreenGui` begins below Roblox's own bar (58 points) and between the notches. The HUD is laid out in that part (`CombatHud.layout`, `area`),
+not in `ViewportSize`; what points at the world, like the marks of the gates, is reckoned with the whole screen and moved by `from`. The
+runner has both (`GetInsetArea`, two of the phones with a notch). On a phone nothing to read or press may lie on the own body
+(`Q_Screens_Test`): what is announced stands right under the line at the top, or in its place while a great opponent has a bar.
+It takes that place too when both would say the same. The mark of a gate goes under whatever there is to read where it would stand.
+For a finger the menu gives its buttons what height the screen has left, up to 40 points (`MenuModel.measure`).
+Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
+it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
+
+Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
+phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
+or suffered as long as there is another.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
@@ -325,9 +352,16 @@ capsule, measured). While a player strikes, the blade is therefore moved on with
 time, at most 0.15 s, 1.4 studs and 1.2 times the walking speed, less while either is changing, never into a wall or over an
 edge, not in a dash and not within 0.1 s of a roll or a stagger. `Character.led` applies it to the grip only: the body
 stands, is seen and is struck where it has arrived.
+While a blade cuts its body turns by 300 degrees a second at most (`Locomotion.CUT_TURN`, the only place to change it; math.huge: no
+limit), and is back at its full speed 0.15 s later. Windup and recovery are free, and the camera always is: the body comes after it. It
+holds for every body (`Locomotion.turning`), for a player on both sides: the server measures it 0.06 s and the latency later, for that is
+how old what arrives of the capsule is (`Follow`). A quarter turn thrown into a cut set the blade that is seen 4.3 studs apart from the
+one that cuts, now 1.7 (150 ms: 5.6, now 2.3). One at the end of the windup still does by 3 to 4.
 The own body on the screen runs ahead of the server's by the same time, but has to stand in the same pose at the same place, or the
 blade on the screen is not the one that cuts. Its breath and its steps are therefore drawn to the server's (`ClientWorld.CATCH_UP`,
-`InStep`) by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides at most.
+`InStep`), the steps by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides
+at most. The breath hurries the more the farther it is off, up to three quarters: a server that hangs for 1.4 s is met again after 1.9 s
+(4.3 at a fixed quarter).
 
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
@@ -345,6 +379,12 @@ another line stays up on the way and cannot parry again. An attacker with latenc
   of all others (`Kick`/`Drive`: 18 cells instead of 6, 0.42 s of warning instead of 0.3, and whoever it harms goes down, not twice
   running). `CombatState.choose` decides, for the server and for the client's prediction. Who has only dropped the weapon keeps
   the ordinary kick, and nobody can ask for the other.
+- A blow or a guard that the client showed and the server refuses is drawn back like a feint (0.15 s, only on that screen); a stagger that
+  arrives meanwhile starts from the pose shown. Nothing the player does next waits for it (`P_Refused_Test`).
+- A blow asked for while another runs waits on both sides (`CombatState.BUFFER`) and begins by one rule, `CombatState.follows`: as soon as it
+  may, but not before the key went down; the server gives back the way of the request, at most `Config.MaxAdvance`. The client begins it by
+  itself on the server's clock (`late`), so nothing of the windup is skipped. Out of a guard a blow begins with the key, a riposte with
+  its short windup. What the client could not foresee starts from the pose shown and catches up within the windup (`catching`).
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need

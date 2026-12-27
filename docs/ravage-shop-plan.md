@@ -75,9 +75,15 @@ Repainted whole body at most 160 boxes. Ornaments: Basic 30, Epic 60. So 190 and
 studs, as are ornaments if it is needed. Eight Epics in Free For All are 1760 parts instead of 1070. Frame times of clients have never been measured on a quiet machine: that is done with the
 first skin eight times, **before** the others are made.
 ### Epic effects
-One table `VoxelNet/Styles`, by look: `trail` (two colours, life), `hit` (one extra burst for a heavy contact, from the pools), `wave`, `ghost`, `giant` (colours and small extras for
-AirSlash, FlashDash, Titan), read by `CombatFeel`, `CombatEffects`, `CombatWaves` instead of their constants. Path, size, duration and moment stay as `Waves` and `Weapons` give them: who is
-attacked must see the same wave, as wide as it is. A weapon look keeps the outline of blade or head to 0.1 studs; it is free at guard, grip, pommel and haft.
+One table `VoxelNet/Styles`, by look, read by `CombatFeel`, `CombatEffects` and `CombatWaves` instead of their constants. **Built with Daybreak, the pattern for the others:** `trail`, `sparks`, `wave`
+and `rays`, each only colours. An entry cannot say how large, how long, how many or where: that is the same for every look, so who is attacked sees the same trail and the same wave.
+- `V_Styles_Test` measures every entry: 0.85 to 1.35 times as bright as the usual colour (no lamp, nothing hard to see), and at least 30 away from the colour of a wound.
+- `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
+  on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
+- PhantomEdge needs `ghost` and Worldbreaker `giant` besides (images of FlashDash, cracks of Titan). They come with those skins, under the same rule.
+- An Epic weapon look without an entry cannot become `ready` (`V_Catalogue_Test`).
+
+ A weapon look keeps the outline of blade or head to 0.1 studs; it is free at guard, grip, pommel and haft.
 
 ## 3. The data
 **Catalogue** `VoxelNet/Catalogue.luau`, shared, the only place with items and prices: `IronVanguard = { kind = "Body", tier = "Basic", currency = "Arena", price = 900, title = ..., about =
@@ -118,40 +124,85 @@ middle still gets it. After "not yet" the receipt stays in the queue: the coins 
 - Robux buys coins only: nothing random, no gifts, no trade. That keeps us clear of the rules on odds [7] and on price differences between regions [5]. Refunds: for products Roblox takes
   nothing back; since September 2026 it can tell a web address of our own [9]. Not built now; `receipts` keeps what is needed.
 
-## 4. What a client may ask
-A `RemoteEvent` `Shop` in `CombatNet` with its own bucket (2 a second, 5 at once), charged before anything is read. Asking for nothing but the account is always allowed. The answer goes to
-the asker alone: the own account (coins, owned, worn) or a reason. Others see of somebody only what is in `Spawn`. The client never says what it gets.
-| ask | the server checks |
-|---|---|
-| `buy item, seen` | a string of at most 32 letters in the catalogue; ready, not free, not owned; `seen` is today's price (else "The price has changed"); no other purchase under way; coins, inside the write |
-| `wear slot, item` | the slot exists; the item is owned or free and of that kind; a look belongs to that weapon; `""` takes it off |
-| `loadout three` | exactly three different weapons, each owned, free or open in this mode; not in a match |
-| `emote place` | worn there; nobody can hurt anybody now; stands, has both arms, does nothing else; every 2 s |
+## 4. What a client may ask, and what the page gets
+The contract is **`VoxelNet/CounterModel.luau`** (as `SessionModel` is for the session): types, sentences, and `can`, the one rule for server and page. Items, prices, packs: `VoxelNet/Catalogue`.
+A `RemoteEvent` `Shop` in `CombatNet`, both ways, with its own bucket (2 a second, 5 at once), charged before anything is read. Everything goes to the asker alone; others see of somebody
+only what is in `Spawn`. **The first ask must be `{ kind = "account" }`**: before it the server sends this client nothing.
 
+| ask (`FireServer`) | fields | the server checks (`can`) |
+|---|---|---|
+| `account` | | always allowed |
+| `buy` | `item`, `seen` = the price shown | in the catalogue, ready, not yours, `seen` is today's price, no other purchase under way, enough coins (once more inside the write) |
+| `wear` | `slot` = `"Body"` or a weapon, `item`; `""` takes it off | the slot exists, the item is yours or free and belongs there |
+| `carry` | `items` = three weapons, the first in hand | three different ones; not in a match that has begun. A weapon that is not yours may be chosen: it is used where all are open, and a free one stands in for it in Endless |
+| `wheel` | `items` = up to eight emotes | different ones, yours or free |
+
+| message (`OnClientEvent`), one of | fields |
+|---|---|
+| `account` | `state` (`open`, or a key of `NOTICES`: `loading`, `silent`, `closed`, `unsaved`), `coins` by currency (**nil: not known, show none**), `owned` (id = true; what has no price is not in it, use `owns`), `body` (`""` = plain), `looks` (weapon = look), `loadout` (always three), `emotes`, `tasks` = list of `title, count, goal, coins`. Comes whole whenever something has changed, and before the answer that it belongs to |
+| `answer` | `kind`, `item`, `slot` as asked, `why` = key of `REASONS`, nil: done. One to every `buy`, `wear`, `carry`, `wheel`. An ask of the wrong shape gets none; too many get one with `kind = ""`, `why = "slow"`, and then silence |
+| `till` | coins for Robux: `word` = key of `TILL` (`granted`, `late`, `refused`), `pack`, `currency`, `coins` |
+| `reward` | for the results and the HUD: `kind` (`Wave`, `Match`, `Gift`), `coins`, `lines` = list of `what` (key of `FOR`), `coins`; `why` = key of `NOTHING` or nil |
+
+For the page: `Catalogue.ORDER` (show only `ready`), `CounterModel.owns`, `wears`, `can(view, ask, resting)`, `sells(view, pack)`. Confirm every purchase before asking. An answer can take 10 s
+when the store is slow; `silent` then says so.
 For a pack the client itself calls `PromptProductPurchase`; the till believes only the receipt. We never write a Robux price: `GetProductInfoAsync` on the client says what this player pays
-(30 to 100 % of the base price, by region [5]). Trying on is local and asks nobody.
+(30 to 100 % of the base price, by region [5]). While the prices are not decided `sells` says `not ready` for all of them. Trying on is local and asks nobody. Playing an emote (`emote place`)
+comes with step 6: nobody can hurt anybody then; stands, has both arms, does nothing else; every 2 s.
 
 ## 5. Arena Coins, and weapons that are for sale
-**What a run yields today** (`tools/ai/runs.luau` at `71ef976`, average stand-in, waves 1 to 9, only 4 seeds each, so rough): 21 to 27 s of fighting a wave. That hand clears about 5 waves on
-Easy, 3 on Normal, 2 on Hard, and a run with rests, menu and loading (these estimated) takes 5, 3 and 2.5 minutes. **Aim: about 10 coins a minute for an average hand,** whatever is played,
-and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 to somebody who clears 15 waves.
+**Aim: about 10 coins a minute for an average hand,** whatever is played, and more for whoever gets far. The numbers were set with an early measurement; what they give now stands below.
+
 | source | coins |
 |---|---|
 | Endless, each wave cleared, for everybody in the run | 8 + wave (9, 10, 11 ... at most 28), 10 more for a great opponent; Easy x 0.8, Hard x 1.5 |
 | Duel, played to its end | 12 each, the winner 8 more |
-| Free For All | 4 a kill, 2 for help, the winner 10 more |
-| three tasks a day, the same for all, counted by `Tally` ("take ten limbs", "parry eight blows", "clear wave 6") | 50 each, 50 for all three |
-| marks, once: best wave 5, 10, 15, 20 for each difficulty | 50, 100, 200, 300 |
+| Free For All | 4 a kill, 2 for help, 3 a minute for whoever has wounded somebody (a weaker hand has something as well), the winner 10 more |
+| three tasks a day, the same for all ("take ten limbs", "parry eight blows", "clear wave six"); every one can be done alone; what is done is saved | 50 each, 50 for all three |
+| marks, once: wave 5, 10, 15, 20 for each difficulty, to who had a part in the wave that reached it | 50, 100, 200, 300 |
 | first time in the game | 150 |
 
-**Against farming** (pure `Shop/Rewards`, numbers in one table):
-- A wave pays only whoever felled or helped to fell somebody in it (`Tally` counts by wave for this). Standing still pays nothing.
-- A match against players pays at most 10 a minute of fighting, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays nothing.
+**Against farming** (`Shop/Rewards`, all numbers at its top; it is given `Modes/Report` for each wave and each match, counted by the server):
+- A wave pays only whoever felled or helped to fell somebody in it. Standing still pays nothing.
+- **An opponent who never reaches anybody** is taken out after 60 s. Such a wave pays the part that has fallen (one of three lost: two thirds), but no mark, no great opponent and no "cleared
+  wave". So standing where nobody comes earns nothing, and a bad corner does not cost a player the whole wave. It does happen: modes saw it in Twin Decks (27 December; repair is under way).
+- A report pays once: each payment has an id made of server, match and wave.
+- A match against players pays at most 10 a minute of fighting, 15 to who wins it, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays
+  nothing; whoever stays is paid.
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
 
-An hour gives about 600, with the day's tasks 800: the first weapon skin in the first half hour, the first character soon after the first hour, all 11 Basic skins after about 10 hours, the
-four weapons 7 more.
+**What an average player gets** (`tools/coins.luau`; with the gift of 150, without tasks and marks; for each: as measured, and if a run ends where ai wants it to end):
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| half of the runs end by wave | 8 (aim 9) | 5 (aim 6) | 3 (aim 4) |
+| Endless, coins an hour | 660, 670 | 710, 740 | 780, 860 |
+| the first character, Arena Veteran (500) | 32, 31 min | 29, 28 min | 27, 24 min |
+| Iron Vanguard (900) | 68, 67 min | 63, 61 min | 57, 52 min |
+| all 11 Basic skins (6200) | 9.2, 9.0 h | 8.5, 8.1 h | 7.7, 7.1 h |
+| one Epic skin | never | never | never |
+
+- **An Epic skin cannot be earned, however long somebody plays.** Epics cost Premium Coins, and those come only for Robux: by the proposal 299 for a weapon skin, 549 for a character.
+- The three tasks of a day bring up to 200 more. With all of them the Veteran is there after 11 to 14 minutes of play, so it lies well within a first evening.
+- **How rough this is:** ai's stand-in "Average", alone, Longsword, 9 fights a wave, each fought by itself with a whole body on a ring without walls or traps, 27 December, `ra/ai` at 83b5a85.
+  With 9 fights a wave the middle of a run lies anywhere between wave 3 and 9 on Easy, 2 and 5 on Normal, 2 and 4 on Hard; and a stand-in is no player. 60 s from the end of a run to the
+  next first fight are a guess. New numbers go into the table at the top of the script.
+- That is 11 to 14 coins a minute; about 10 were aimed at. Nothing has been changed for it. If it turns out too much, `Rewards.FIRST` 4 instead of 8 gives 480 to 520 an hour.
+
+**The most in an hour** (no cap on Endless yet), for whoever never falls:
+
+| a wave takes | Easy | Normal | Hard |
+|---|---|---|---|
+| 60 s | 1270 | 1610 | 2420 |
+| 40 s | 1980 | 2510 | 3770 |
+| 30 s | 2690 | 3410 | 5120 |
+| 25 s | 3250 | 4120 | 6190 |
+
+At least 6 s lie between two fights, and the fights of an average hand take 5 to 66 s, mostly 20 to 35, so 30 s a wave is a guess for a good hand, not a limit: a strong group could be faster, and nothing
+but the 6 s stops it. From wave 20 on a wave on Hard pays 45 on average. No run of 120 waves has ever been seen; the first 15 waves on Hard give 409. Matches against players: at most 600 a
+day, not faster than 15 a minute. On top 200 a day (tasks), and once for ever 150 and 650 for each difficulty. All 11 Basic skins cost 6200, so somebody who
+never falls would have them in about two hours on Normal. There is no cap on Endless for now. **If one is wanted later,** it goes where that of matches is (`daily` in `Rewards.take`).
 
 **Weapons.** Longsword, Katana and Hammer stay free for everybody. So that a bought weapon is another one and not a better one:
 1. Everybody carries exactly three. A bought one takes a place, it never adds one.
@@ -167,10 +218,10 @@ session, actions, the own meter.
 | id | home | what it is |
 |---|---|---|
 | IronVanguard | Colosseum | weathered steel, dark leather, off-white cloth. A crest from ear to ear in black and white that is seen from far behind; straps over the thighs. The soldier who came first |
-| ArenaVeteran | Underground | nothing fits: one bandaged eye, a piece of a broken shield as a shoulder, an olive sash, tips of broken blades along the belt, one for every fight. The cheapest, and proud of it |
-| DuneStrider (Desert Raider) | Wasteland | sand cloth and an indigo cowl with goggles, blanket and water skins on the back, wrapped forearms. Tells of a long way |
-| NexusWarden (Royal Guard) | Nexus | white-grey ceramic, a visor in one piece with a thin dark line, two upright fins at the shoulders. Cold and orderly, the guard of a place without a king |
-| Gaoler (Executioner) | Underground | a dark iron cage around the head, a ring of large keys at the hip, chains crossed on the back. Renamed: the Executioner already is an opponent |
+| ArenaVeteran | Underground | nothing fits: one bandaged eye, grey hair tied up, half a round shield on the left shoulder blade, an olive sash, tips of broken blades along the belt, one for every fight. The cheapest, and proud of it |
+| DuneStrider (Desert Raider) | Wasteland | a wide straw hat over an indigo cowl with goggles, a sand coat, blanket and gourd on the back, wrapped forearms. Tells of a long way |
+| NexusWarden (Royal Guard) | Nexus | grey-white ceramic over a dark suit, a visor in one piece with a thin dark line, an empty frame upright above the head, shoulders like walls, one straight pale-blue line down the back. Cold and orderly, the guard of a place without a king |
+| Gaoler (Executioner) | Underground | an iron cage around a head in sackcloth, a plum-coloured coat, and on the back a brass key as long as the back, held by crossed chains. Renamed: the Executioner already is an opponent |
 ### Epic characters (Premium Coins)
 | id | home | what it is | effect |
 |---|---|---|---|
@@ -216,12 +267,12 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 |---|---|---|
 | 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests. **Built**: `Looks/Sample`, `WeaponLooks/SampleSword`, `V_Dress`, `V_Adorn`, `V_Wear`. To look at it in Studio: `CombatProbe:Invoke("wear", "Sample", "SampleSword")` and `Invoke("model", 6, "Sample")`, then `Invoke("cut", id, bone)`. The sample goes with 1b | shop |
 | 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
-| 1c | **Daybreak** for the Longsword; `Styles` with trail, hit and AirSlash | modeller; shop |
+| 1c | **Daybreak** for the Longsword; `Styles` with trail, sparks, rays and AirSlash. **Built**: `V_Styles`. Not `ready` before it has been seen in Studio | modeller; shop |
 | **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
-| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts`. Nothing calls them yet | shop |
-| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), what the menu needs; joined to `CombatServer` | shop, modes |
+| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts` | shop |
+| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), `CounterModel` (what the page needs), `Shop` (joins them to `CombatServer`; `Shop.open` is the first thing the server does). **Built**: `V_Rewards`, `V_Counter`, `V_Shop`; with real clients: `MatchSession`, parts `run`, `shop`, `duel` | shop, modes |
 | 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
-| 4 | the other 4 Basic characters and 6 Basic weapon skins | modeller |
+| 4 | the other 4 Basic characters and 6 Basic weapon skins. **On sale since 27 December** (`READY` in `Catalogue`): Arena Veteran, Dune Strider, Iron Vanguard, the Gaoler. Not yet: Nexus Warden | modeller |
 | 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |
 | 6 | five emotes | animation; shop |
 | 7 | products, one real purchase, saving across servers | user, lead |
@@ -252,12 +303,26 @@ pictures from the front, from behind, from 40 studs, and beside all opponents.
 3. Robux buys coins only, no single skins directly, at the start. Agreed?
 4. May names of the brief change where they clash (Executioner to Gaoler, Solar Executioner to Daybreak)?
 
-**What only the user can do, and not before step 7**
-1. Publish the place with the till in it, then make the seven products (Creator Hub, or give us a key for it), unlisted, and tell us their numbers. Decide on regional prices: new products
-   have them switched on [5].
-2. Allow data stores in Studio, for a **separate test copy** of the game, not for the real one [2].
-3. Buy one pack with real Robux in the published game, once: Studio only plays purchases.
-4. Enter `User_{UserId}` of `Records` and `Accounts` for automatic deletion (Creator Hub, Data Stores Manager) [8].
+**What only the user can do, in this order.** Nothing of it before the shop page stands. Menus as the documentation named them on 27 December 2026; none of it has been tried by us.
+
+| | what you do | how you see that it worked |
+|---|---|---|
+| 1 | **Decide the prices** in part 7: what an item costs in coins, and above all what a pack costs in Robux. Change any number you like | you have said yes to the table |
+| 2 | **Publish the game.** Studio: File > Publish, name, icon, Save. It stays private: only you and those with edit rights can join until you release it | the game is listed at create.roblox.com under Creations |
+| 3 | **Make a test copy** and let Studio save there. Studio: File > Publish As, as a new game with "Test" in its name. In that copy: File > Experience Settings > Security > Enable Studio Access to API Services, Save. Not in the real game: Roblox advises against it | press Play in the copy: the Output no longer says "[Accounts] nothing is saved here". Stop, press Play again: your coins are still the same |
+| 4 | **Make the seven products** in the real game. Creations > the game > Monetization > Developer Products > Create developer product: icon (512 x 512 at most), name, description, category, price, Save Changes. Names and prices are in the table below. Leave them unlisted, and leave Managed Pricing off for now | seven products in that list, with the prices you decided |
+| 5 | **Send us the seven numbers.** For each product: the "..." on its picture > Copy Asset ID. We enter them; you publish once more (File > Publish) | the shop shows a price at each pack and no longer "Not available yet" |
+| 6 | **Buy a pack in Studio**, in the real game (products belong to one game, the test copy has none), with Play, not Team Test: there the till is said to hear nothing. The window should say that it is a test and costs nothing. **If it does not say so, cancel** | the shop says "Paid, but nothing can be saved here. Your coins come on the next server." and gives **no** coins. That is right: Studio may not save in the real game. It shows that the purchase reaches our till |
+| 7 | **Buy one pack for real,** the smallest (600 Arena, 99 Robux by the proposal), in the published game in the Roblox app. This costs real Robux | the coins are there; leave, join again: still there, and only once. In Creations > the game > Configurations > Data stores manager > `Accounts` your key `User_<your number>` has one entry under `receipts`. If no coins come: do not buy again, tell us. Roblox asks the game again when you join |
+| 8 | **Set up deletion,** so that Roblox carries out requests to delete a player's data by itself. Same place, tab RTBF Deletion > Create Template: Standard Key, Data Store `Accounts`, Key Pattern `User_{UserId}`, Scope `global`. The same again for `Records` | the sample in that window reads `Accounts` and `User_` with a number |
+
+| product | coins | Robux (proposal) |
+|---|---|---|
+| Premium300, Premium600, Premium1300, Premium2800 | 300, 600, 1300, 2800 Premium | 299, 549, 1099, 2199 |
+| Arena600, Arena1500, Arena4000 | 600, 1500, 4000 Arena | 99, 229, 549 |
+
+Not certain: that Studio's purchase is free and reaches our till is what developers report in the forum; Roblox's own pages only call it "mocked". That is why step 7 exists. To release the
+game to everybody is another matter, with its own questions (age rating, verified account), and not part of this list.
 
 ## Sources (create.roblox.com/docs unless named otherwise)
 [1] reference/engine/classes/MarketplaceService (ProcessReceipt, BindReceiptHandler), production/monetization/developer-products. [2] cloud-services/data-stores, and there

@@ -7,6 +7,7 @@
 
 local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
 local Course = require(script.Parent.Course)
+local Report = require(script.Parent.Report)
 local Tally = require(script.Parent.Tally)
 
 export type Someone = {
@@ -28,6 +29,8 @@ export type Io = {
 	clean: () -> (), -- the match is over, and what it has left goes
 	-- Writes down what somebody has done, once, when the match ends for them. Returns their best wave and whether this is it.
 	record: ((match: SessionModel.Match, entry: Tally.Entry, wave: number, won: boolean) -> (number, boolean))?,
+	-- What has been done, as soon as a wave of a run is over, or a match against each other. See Report.
+	report: ((report: Report.Report) -> ())?,
 	warn: ((text: string) -> ())?,
 }
 type Seat = { role: SessionModel.Role, ready: boolean, vote: string, since: number, again: boolean }
@@ -35,6 +38,7 @@ type Fields = {
 	io: Io, auto: SessionModel.Ask?, stage: SessionModel.Stage, ends: number, since: number,
 	people: { Someone }, seats: { [number]: Seat }, joined: number, -- counts who joins, for the order
 	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, phase: string, tally: Tally.Tally,
+	matches: number, part: Report.Part?, -- how many have begun; what the next report is about, once there is a fight
 	done: { [number]: { best: number, record: boolean, wave: number } }, -- for whom the match has ended
 	results: SessionModel.Results?, dirty: boolean, nextTell: number,
 }
@@ -54,7 +58,7 @@ local RETURN = 1.5 -- seconds a fallen body lies there when no match says otherw
 function Session.new(io: Io, auto: SessionModel.Ask?): Session
 	return setmetatable({
 		io = io, auto = auto, stage = "Hall", ends = 0, since = 0, people = {}, seats = {}, joined = 0, match = nil, course = nil, courseEnds = 0, phase = "",
-		tally = Tally.new(), done = {}, results = nil, dirty = true, nextTell = 0,
+		tally = Tally.new(), matches = 0, part = nil, done = {}, results = nil, dirty = true, nextTell = 0,
 	} :: Fields, Session)
 end
 
@@ -174,6 +178,8 @@ local function begin(self: Session)
 		self.tally:enter(p.id, p.name)
 	end
 	self.since, self.courseEnds, self.phase = self.io.now(), 0, ""
+	self.matches += 1
+	self.part = nil
 	local course: Course.Course
 	course = self.io.course(match, {
 		tally = self.tally,
@@ -253,7 +259,39 @@ local function linesOf(self: Session, winner: number): { SessionModel.Line }
 	return lines
 end
 
+-- A wave of a run is over, or the match against each other.
+local function report(self: Session, won: boolean, why: string?, winner: number?)
+	local part, match, course = self.part, self.match, self.course
+	self.part = nil
+	if not part or not match or not course or not self.io.report then
+		return
+	end
+	part:look(those(self, "In"))
+	local r, state = part:of(self.matches, match, won), course.state
+	if r.kind == "Wave" then
+		local lost = state.lost or 0
+		r.wave, r.boss, r.counted = state.wave, state.boss, state.counts or state.wave
+		r.total, r.lost, r.earned = #state.kinds, lost, lost == 0
+	else
+		r.why, r.winner = why, winner
+	end
+	self.io.report(r)
+end
+
+-- A run is told of wave by wave, with a tally of its own for each; a match against each other as a whole.
+local function watch(self: Session, course: Course.Course, dt: number)
+	local endless = (self.match :: SessionModel.Match).mode == "Endless"
+	if Report.FIGHT[course.state.phase] then
+		local part = self.part or Report.new(if endless then Tally.new() else self.tally)
+		self.part = part
+		part:step(dt, those(self, "In"))
+	elseif endless then
+		report(self, course.state.phase == "Won")
+	end
+end
+
 local function toResults(self: Session, outcome: Course.Outcome)
+	report(self, self.match ~= nil and self.match.mode ~= "Endless", outcome.why, outcome.winner)
 	for _, id in self.tally.order do
 		finish(self, id, id == outcome.winner)
 	end
@@ -266,15 +304,16 @@ local function toResults(self: Session, outcome: Course.Outcome)
 	go(self, "Results", self.io.now() + (if self.auto then Session.AUTO elseif #those(self, "Queue") > 0 then Session.HURRIED else SessionModel.RESULTS))
 end
 
--- Whoever is ready says so once for every breath; when all have, it is cut short.
+-- Whoever is ready for the next wave says so once, from the moment the last one is won; when all have, the rest is cut short.
 local function hurry(self: Session, course: Course.Course)
-	if course.state.phase ~= self.phase then
+	local before = self.phase
+	if course.state.phase ~= before then
 		self.phase = course.state.phase
 		for _, s in self.seats do
-			s.ready = false
+			s.ready = s.ready and (before == SessionModel.WON or before == "Move") -- it holds until the fight, also in another arena
 		end
 	end
-	if self.phase ~= SessionModel.REST or not course.hurry then
+	if not SessionModel.rests(self.phase) or not course.hurry then
 		return
 	end
 	local list = those(self, "In")
@@ -298,6 +337,7 @@ local function play(self: Session, dt: number)
 		end
 	end
 	course:step(dt)
+	watch(self, course, dt)
 	hurry(self, course)
 	if course.outcome then
 		toResults(self, course.outcome)
@@ -452,6 +492,7 @@ end
 -- The server closes: what has been done so far counts.
 function Session.close(self: Session)
 	if self.stage == "Match" then
+		report(self, false, "Closed", 0)
 		for _, id in self.tally.order do
 			finish(self, id, false)
 		end
@@ -555,32 +596,45 @@ function Session.stance(self: Session, id: number): (string?, boolean, boolean)
 	return nil, true, false
 end
 
--- This one has struck.
+-- Where a deed is counted: for the match, and in a run for the wave as well.
+local function tallies(self: Session): { Tally.Tally }
+	local part = self.part
+	return if self.stage ~= "Match" then {} elseif part and part.tally ~= self.tally then { self.tally, part.tally } else { self.tally }
+end
+
+-- This one has struck. Only a fight counts: before and after it there is nobody to be struck.
 function Session.struck(self: Session, id: number)
-	if self.stage == "Match" then
-		(self.course :: Course.Course):struck(id)
+	if self.stage ~= "Match" then
+		return
+	end
+	local course = self.course :: Course.Course
+	course:struck(id)
+	for _, tally in if Report.FIGHT[course.state.phase] then tallies(self) else {} do
+		tally:struck(id)
 	end
 end
 
--- A body was wounded by a player, and a body has fallen: see Tally. body: the same thing in both.
-function Session.wounded(self: Session, body: any, by: number)
-	if self.stage == "Match" then
-		self.tally:wounded(body, by)
+-- A body was wounded by a player, and a body has fallen: see Tally. body: the same thing in both. player: whose body it is.
+function Session.wounded(self: Session, body: any, by: number, player: number?)
+	for _, tally in tallies(self) do
+		tally:wounded(body, by, player)
 	end
 end
 function Session.maimed(self: Session, by: number, limbs: number)
-	if self.stage == "Match" then
-		self.tally:maimed(by, limbs)
+	for _, tally in tallies(self) do
+		tally:maimed(by, limbs)
 	end
 end
 function Session.parried(self: Session, by: number)
-	if self.stage == "Match" then
-		self.tally:parried(by)
+	for _, tally in tallies(self) do
+		tally:parried(by)
 	end
 end
 function Session.fell(self: Session, body: any, fall: Course.Fall)
 	if self.stage == "Match" then
-		self.tally:fell(body, fall.player, fall.kind, fall.by)
+		for _, tally in tallies(self) do
+			tally:fell(body, fall.player, fall.kind, fall.by)
+		end
 		self.dirty = true;
 		(self.course :: Course.Course):fell(fall)
 	end

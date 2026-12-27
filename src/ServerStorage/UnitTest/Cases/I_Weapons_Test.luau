@@ -93,7 +93,9 @@ return function(t)
 		local ls, k, h = LONGSWORD.moves.Slash, KATANA.moves.Kesa, HAMMER.moves.Swing
 		expect.truthy(k.startup < ls.startup and ls.startup < h.startup, "startup")
 		expect.truthy(k.recovery < ls.recovery and ls.recovery < h.recovery, "recovery")
-		expect.truthy(KATANA.guard.parryWindow > LONGSWORD.guard.parryWindow and LONGSWORD.guard.parryWindow > HAMMER.guard.parryWindow)
+		-- how long a guard that stands can parry
+		local function parries(w) return w.guard.parryWindow - w.guard.raise end
+		expect.truthy(parries(KATANA) > parries(LONGSWORD) and parries(LONGSWORD) > parries(HAMMER) and parries(HAMMER) >= Weapons.PARRY)
 		expect.truthy(KATANA.guard.parryStagger < LONGSWORD.guard.parryStagger, "the katana punishes a parry less")
 		expect.truthy(h.profile.stagger > 0 and h.profile.shove > 10 * LONGSWORD.moves.Slash.profile.shove, "the hammer throws back")
 		expect.truthy(Weapons.recoil(LONGSWORD, HAMMER) > LONGSWORD.clashRecoil, "a blade is knocked back longer")
@@ -165,23 +167,29 @@ return function(t)
 		expect.truthy(guard(-0.05, 0.3))
 
 		local Arena = require(game:GetService("ServerStorage").VoxelLab.Arena)
-		for _, id in { "Sword", "Longsword" } do
-			for _, distance in { 2.5, 3 } do
-				local folder = Instance.new("Folder")
-				folder.Parent = workspace
-				local arena = Arena.new(folder, { looseCubes = false, resolution = 1 })
-				local a = arena:spawn({ frame = CFrame.new(), weapon = id })
-				local v = arena:spawn({ frame = CFrame.new(0, 0, -distance) * CFrame.Angles(0, math.pi, 0), weapon = id })
-				local lost = 0
-				arena.listener = { damaged = function(f, cells) if f == v then lost += #cells end end }
-				assert(arena:request(v, { kind = "GuardUp" }))
-				for _ = 1, 20 do arena:step(1 / 60) end
-				assert(arena:request(a, { kind = "Attack", move = "Slash", pitch = -0.05 }))
-				for _ = 1, 60 do arena:step(1 / 60) end
-				arena:clear()
-				folder:Destroy()
-				expect.equal(lost, 0, `{id} at {distance}`)
+		-- The arsenal on the bodies that carry it in the game. The tests' coarse body holds only the test sword: its upper arm stands
+		-- out further than anybody's, and a guard made for it would come too early for all the others.
+		for _, held in { { "Sword" }, { "Longsword", "Player" }, { "Longsword", "Raider" }, { "Longsword", "Brute" }, { "Longsword", "Champion" }, { "Gladius", "Gladiator" }, { "Katana", "Player" } } do
+			local id, kit = held[1], held[2]
+			for _, distance in { 2.5, 3, 3.5 } do
+				for _, pitch in if kit then { -0.15, -0.05, 0.05 } else { -0.05 } do
+					local folder = Instance.new("Folder")
+					folder.Parent = workspace
+					local arena = Arena.new(folder, { looseCubes = false, resolution = 1 })
+					local a = arena:spawn({ frame = CFrame.new(), weapon = if kit then "Longsword" else id, kitName = if kit then "Player" else nil })
+					local v = arena:spawn({ frame = CFrame.new(0, 0, -distance) * CFrame.Angles(0, math.pi, 0), weapon = id, kitName = kit })
+					local lost = 0
+					arena.listener = { damaged = function(f, cells) if f == v then lost += #cells end end }
+					assert(arena:request(v, { kind = "GuardUp" }))
+					for _ = 1, 20 do arena:step(1 / 60) end
+					assert(arena:request(a, { kind = "Attack", move = "Slash", pitch = pitch }))
+					for _ = 1, 60 do arena:step(1 / 60) end
+					arena:clear()
+					folder:Destroy()
+					expect.equal(lost, 0, `{id} {kit or ""} at {distance}, aimed {pitch}`)
+				end
 			end
+			task.wait()
 		end
 	end)
 
