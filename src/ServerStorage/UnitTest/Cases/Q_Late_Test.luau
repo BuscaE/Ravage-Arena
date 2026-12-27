@@ -231,12 +231,7 @@ return function(t)
 		local function off() return P.own().state.time - P.fighter().character.now.time end
 		local usual = off()
 		-- only the server hangs: nothing from it for 1.4 s, then one long step, while the screen goes on
-		local step = P.game.step
-		P.game.step = function() end
-		P.run(1.4)
-		P.game.step = function() step(1.4) end
-		P.step()
-		P.game.step = step
+		P.hang(1.4); P.run(1.4)
 		local after, slowest, back = 0, math.huge, 0
 		for i = 1, 300 do
 			local before = P.own().state.time

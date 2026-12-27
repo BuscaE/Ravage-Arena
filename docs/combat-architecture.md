@@ -307,7 +307,9 @@ which rule and where. What was refused is drawn again, up to 20 times, then it i
 turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks. With a wall at the back the lens goes up
 along it and looks down more steeply. A new capsule turns the camera to where the body looks, not the body to the camera.
 
-**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
+**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. What
+shines on them (Neon, flames) is gone altogether within 10 studs of the lens and as it is from 13 on, whether it hides anything or not
+(`Veil.glares`): at a start in The Grid the picture over a console was a pale blot in a corner although it was 95 % clear. Dangers keep their light. Of
 a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
 studs of the player does at all. From the lens a part and the window are compared as two rectangles; 27 sight lines
@@ -341,8 +343,8 @@ sent it and works out cards, state (worn, yours, within reach, beyond it, closed
 is not where the first one was. A button that gets no answer is let go after 12 s and the account asked for anew. As long as
 `Catalogue.DECIDED` is false the tab for coins says that they cannot be bought, and has no button; a price in Robux only ever comes from
 `GetProductInfoAsync`. The pictures on the cards are worked out from the data of a skin or a weapon (`Portrait`: front or flat side, on a grid
-of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 3000 studs above the
-arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
+of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 76 studs under the
+middle of the arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
 so kit, skin, ornaments, weapon and poses are those of the game, and its strikes are predictions that nobody confirms. While the page is
 open the camera is `Scriptable`, every frame of the game still goes on from where the player had it (`level`), and the body does not follow
 it (`Mover.away`). The page can be opened by whoever nobody can strike (`MenuModel.idle`): in the hall, while players gather, or without a body.
@@ -352,14 +354,22 @@ leads to the shop. Of what one cannot afford yet the nearest card says how many 
 The light of the stage is there to show colours. In Studio two lamps behind the body coloured its face as well, as if nobody asked which way
 a surface looks (a conclusion from the picture; no reference says so). So nothing relies on it: everything that falls on the body is white, whatever side it comes from, and as much as in an arena; the
 orange behind the gate ends before it. `Q_Shop_Test` adds up all lamps for every cell (the first set of lamps gave five times as much, half of
-it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out, and
-given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
+it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out
+somewhere. It is given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
 (`GuiService.TouchControlsEnabled`).
+Where the stage stands, and when, is a matter of its lamps. Seen in Studio with the stage 3000 studs up: its lamps shone five seconds and more
+after the first picture. Roblox says of `Camera.Focus` that light is worked out first around it and that lamps "may not render at distances far
+from the focus". So the stage is near the focus that the player has in the hall, and in the world, lamps lit, from the moment a page is open
+that leads to the shop (`ShopStage.wait`); in a fight nothing of it is there. Under the ground, because its walls have to be real while it
+waits (without them the place would count as open sky) and above the arena they would throw a shadow into it. No floor, pit or lamp of any arena
+reaches it; `Q_Shop_Test` looks at all layouts. When it opens only the fire behind the gate changes: it flares up, and flickers.
 Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
 
 Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
 phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
-or suffered as long as there is another.
+or suffered as long as there is another. The coins of a wave come in the same moment as its last kill. The kill is the event, so
+the coins have a row of their own below (`HudModel.gain`), never one of the kills'; where there is only one row they wait until the kill has had
+its time, at most 8 s, and then have theirs. They do not move up when a kill goes.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.

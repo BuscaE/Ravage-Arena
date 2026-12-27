@@ -326,6 +326,9 @@ if RunService:IsStudio() then
 		if what == "fell" then
 			return Probe.fell(arena, id :: number)
 		end
+		if what == "page" then
+			return Probe.page(id, bone)
+		end
 		if what == "still" then
 			return Probe.still(id, bone)
 		end
