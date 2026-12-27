@@ -115,7 +115,8 @@ return function(t)
 			end)
 			P.client.device(if how == "pad" then Enum.PreferredInput.Gamepad elseif how == "thumb" then Enum.PreferredInput.Touch else Enum.PreferredInput.KeyboardAndMouse)
 			local round = if how == "thumb" then P.gui("CombatTouch").Feint else nil
-			if round then expect.equal(round.Text, "Feint", "in a fight") end
+			P.run(0.3); expect.equal(phase(), "Won"); expect.equal(flash.Visible, round == nil, "from the end of the wave on")
+			if round then expect.equal(round.Text, "READY", "from the end of the wave on") end
 			until_(P, 10, "a breath", function() return phase() == "Breath" end)
 			P.run(0.5)
 			local before = left()

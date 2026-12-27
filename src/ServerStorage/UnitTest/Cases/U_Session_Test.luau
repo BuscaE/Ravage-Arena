@@ -260,6 +260,25 @@ return function(t)
 		W.ask(c, { kind = "join" }); W.run(0.5); expect.equal(W.role(c), "In"); expect.truthy(left() < SessionModel.HURRY); W.phase("Fight"); expect.equal(c.alive, true)
 	end)
 
+	t.test("session: whoever is ready once the wave is won need not say so again in the breath, nor in the next arena", function()
+		local W = world(); W.last = 5; local a, b = W.join(1), W.join(2); W.run(0.2)
+		local ready = { kind = "ready", yes = true }
+		local function passed(from) local began = W.clock; W.phase(from); return W.clock - began end
+		W.ask(a, { kind = "open", mode = "Endless", open = true }); W.ask(b, { kind = "join" }); W.run(0.1); W.ask(a, { kind = "start" })
+		for wave = 1, 4 do -- an end like any other lasts as long as ever; what is said in it counts for the breath
+			if wave > 1 then W.phase("Fight"); W.fall(b) end
+			W.win(1); expect.equal(W.state.course.phase, "Won"); expect.equal(SessionModel.hurries(W.state, 1, W.clock), true)
+			expect.equal(SessionModel.hurries(W.state, 2, W.clock), true, "whoever has fallen is asked too")
+			expect.equal(W.ask(a, ready), true); expect.equal(W.ask(b, ready), true)
+			expect.near(passed("Breath"), Encounters.WON, 0.16); W.run(0.1); expect.equal(W.state.people[1].ready, true)
+			expect.near(passed("Fight"), SessionModel.HURRY, 0.16); expect.equal(W.state.people[1].ready, false); expect.equal(b.alive, true)
+		end
+		-- a great opponent has fallen, and the arena changes: 7 + 2.5 + 10 seconds if nobody says anything
+		W.win(1); expect.equal(W.state.course.boss, true); W.ask(a, ready); W.run(Encounters.WON + 1); expect.equal(W.state.course.phase, "Won", "one is not ready")
+		W.ask(b, ready); expect.truthy(passed("Move") < 0.16, "long enough"); W.run(0.1); expect.equal(select(2, W.ask(a, ready)), "begun")
+		expect.near(passed("Breath"), Encounters.MOVE, 0.16); expect.near(passed("Fight"), SessionModel.HURRY, 0.16); expect.equal(W.state.course.wave, 6); expect.equal(W.moves, 1)
+	end)
+
 	t.test("session: a vote: the arena most want, and one of the best when they are even", function()
 		local seen = {}
 		for try = 1, 12 do
