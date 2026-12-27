@@ -111,7 +111,7 @@ end
 
 -- Where a stone can come down that is meant for a place: on ground that is even or leans as a whole, and beside nothing it would fall
 -- into. Its front looks to where the stone comes from, its up is that of the ground. size: of the stone's mark. nil: nowhere near.
-local NEAR, UNEVEN, BESIDE = 5, 0.35, 1.9 -- studs: from there at most; between the ground and its mark; from its middle to a wall
+local NEAR, UNEVEN, BESIDE = 5, 0.35, 2.5 -- studs: from there at most; between the ground and its mark; from its middle to a wall
 function Events.spot(grid: Grid.Grid, at: Vector3, size: number, from: Vector3): CFrame?
 	type Near = { n: number, far: number }
 	local order: { Near } = {}
