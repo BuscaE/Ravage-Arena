@@ -55,6 +55,10 @@ local CRACK, RIM = around(4, 0.35, 0.35), around(12, 0.7, 1.3)
 local FAR = 1e6 -- a push that nothing withstands
 local PIECE = 0.5 -- studs of a way that are looked at in one: what the fastest charge covers in a frame that does not hang
 local SHOULDERS = { 0, math.rad(50), math.rad(-50) } -- beside the way it goes: there it feels for walls too, or it would graze into them
+local AHEAD = 0.5 -- studs before its middle at which it sees an edge
+local TURN, TURNS, HALVES = math.rad(30), 5, 4 -- how it feels for where an edge runs: in turns to either side, the last one halved
+local SIDEWAYS = 0.15 -- share of a way that must be left along an edge: whoever wants straight out over it stands still
+local HARDLY = 0.5 -- studs/s of a push that is as good as over
 
 local function floorAt(self: Legs, position: Vector3, reach: number?): number?
 	local params = RaycastParams.new()
@@ -111,8 +115,39 @@ local function apart(self: Legs, from: Vector3, move: Vector3, dt: number): Vect
 	return Locomotion.separate(from, move, at, dt, not planted, -Locomotion.facing(self.state.yaw), gaps)
 end
 
+-- What is left of a move over an edge if it goes along that. The drop begins and ends somewhere on a circle around the feet, and the edge
+-- faces the middle between the two.
+local function skirt(self: Legs, from: Vector3, move: Vector3): Vector3
+	local reach = move.Unit * (AHEAD + move.Magnitude)
+	local function drop(angle: number): boolean
+		return floorAt(self, from + CFrame.Angles(0, angle, 0) * reach) == nil
+	end
+	local middle = 0
+	for _, side in { 1, -1 } do
+		local last, step = 0, TURN
+		for _ = 1, TURNS do
+			if not drop(side * (last + step)) then
+				break
+			end
+			last += step
+		end
+		for _ = 1, HALVES do
+			step /= 2
+			last += if drop(side * (last + step)) then step else 0
+		end
+		middle += side * last / 2
+	end
+	local out = CFrame.Angles(0, middle, 0) * move.Unit
+	local left = move - out * move:Dot(out)
+	if left.Magnitude < SIDEWAYS * move.Magnitude or not floorAt(self, from + left + left.Unit * AHEAD) or not open(self, from, left) then
+		return Vector3.zero
+	end
+	return left
+end
+
 -- What is left of a wanted move: walls stop it or turn it along them, drops stop it. over: a push that may take it over one.
-local function allowed(self: Legs, from: Vector3, move: Vector3, over: Vector3): Vector3
+-- walks: a drop turns it along the edge as well, or whoever cuts a corner of a bridge would stand there for good.
+local function allowed(self: Legs, from: Vector3, move: Vector3, over: Vector3, walks: boolean): Vector3
 	if move.Magnitude < 1e-6 then
 		return Vector3.zero
 	end
@@ -135,16 +170,16 @@ local function allowed(self: Legs, from: Vector3, move: Vector3, over: Vector3):
 		return Vector3.zero
 	end
 	-- a player who hangs over the edge already is not held there, and in a lab without a floor nobody is
-	if not Falling.over(over, result.Unit) and not floorAt(self, from + result + result.Unit * 0.5)
+	if not Falling.over(over, result.Unit) and not floorAt(self, from + result + result.Unit * AHEAD)
 		and ((self.options.falls and not self.options.rim) or floorAt(self, from)) then
-		return Vector3.zero
+		return if walks then skirt(self, from, result) else Vector3.zero
 	end
 	return result
 end
 
-local function piece(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean, over: Vector3, thrown: boolean): (Vector3, boolean, boolean)
+local function piece(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean, over: Vector3, thrown: boolean, walks: boolean): (Vector3, boolean, boolean)
 	local wanted = if through then move else apart(self, from, move, dt)
-	local result = allowed(self, from, wanted, if thrown and wanted.Magnitude > 1e-6 then wanted.Unit * FAR else over)
+	local result = allowed(self, from, wanted, if thrown and wanted.Magnitude > 1e-6 then wanted.Unit * FAR else over, walks)
 	local to = from + result
 	local floor = floorAt(self, to)
 	return if floor then Vector3.new(to.X, floor, to.Z) else to, (result - wanted).Magnitude > 1e-4,
@@ -152,14 +187,14 @@ local function piece(self: Legs, from: Vector3, move: Vector3, dt: number, throu
 end
 
 -- Where a wanted move really ends, on the ground if there is any. through: other bodies do not matter. over: a push (studs/s) that may
--- take it over an edge; thrown: somebody has, wherever that goes. Second result: whether something was in the way. Third: whether there is
--- ground. A wall or a drop refuses all of what is asked for at once, so a long way, after a frame that hung, is gone in pieces: it ends
--- where it would have ended without, and follows a slope.
-function Legs.travel(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean, over: Vector3?, thrown: boolean?): (Vector3, boolean, boolean)
+-- take it over an edge; thrown: somebody has, wherever that goes. walks: it goes there step by step, and so along an edge.
+-- Second result: whether something was in the way. Third: whether there is ground. A wall or a drop refuses all of what is asked for
+-- at once, so a long way, after a frame that hung, is gone in pieces: it ends where it would have ended without, and follows a slope.
+function Legs.travel(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean, over: Vector3?, thrown: boolean?, walks: boolean?): (Vector3, boolean, boolean)
 	local count = math.max(1, math.ceil(move.Magnitude / PIECE))
 	local at, held, grounded = from, false, false
 	for _ = 1, count do
-		local to, stopped, ground = piece(self, at, move / count, dt / count, through, over or Vector3.zero, thrown == true)
+		local to, stopped, ground = piece(self, at, move / count, dt / count, through, over or Vector3.zero, thrown == true, walks == true)
 		local stuck = stopped and ((to - at) * FLAT).Magnitude < 1e-3 -- along a wall it goes on
 		at, held, grounded = to, held or stopped, ground
 		if stuck then
@@ -183,7 +218,7 @@ function Legs.fallen(self: Legs, dt: number): (CFrame, number)
 	local at = c.now.frame.Position
 	local from = Vector3.new(at.X, fall.feet, at.Z)
 	local wanted = fall.drift * dt
-	local moved = if wanted.Magnitude > 1e-6 then allowed(self, from, wanted, wanted.Unit * FAR) else Vector3.zero
+	local moved = if wanted.Magnitude > 1e-6 then allowed(self, from, wanted, wanted.Unit * FAR, false) else Vector3.zero
 	if (moved - wanted).Magnitude > 1e-4 then
 		local along = if moved.Magnitude > 1e-6 then moved.Unit else Vector3.zero
 		fall.drift = along * math.max(0, fall.drift:Dot(along))
@@ -236,8 +271,9 @@ local function drive(self: Legs, dt: number): (CFrame, number?)
 	}, dt)
 	local dashing = action ~= nil and action.kind ~= "Roll" and select(3, Locomotion.carried(action, t)) == true
 	local flies = Legs.flies(action, t)
+	local walks = (action == nil or action.kind == "Guard") and push.Magnitude < HARDLY
 	-- a dash goes through the others, and so does a body that is thrown
-	local to, held, grounded = self:travel(frame.Position, moved, dt, dashing, push, flies and Locomotion.airborne(action))
+	local to, held, grounded = self:travel(frame.Position, moved, dt, dashing, push, flies and Locomotion.airborne(action), walks)
 	c.blocked = held
 	if held then -- it ran into something: only what goes along that is left
 		local went = (to - frame.Position) * FLAT

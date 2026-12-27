@@ -236,7 +236,7 @@ return function(t)
 		local before = f.character.structure.grid.count
 		s.untilState(trap, "Activation")
 		s.run(seconds)
-		local r = { lost = before - f.character.structure.grid.count, of = before, alive = f.status.alive, at = f.character.now.frame.Position, says = "", stats = f.status }
+		local r = { lost = before - f.character.structure.grid.count, of = before, alive = f.status.alive, at = f.character.now.frame.Position, says = "", stats = f.status, grid = f.character.structure.grid, action = f.machine.action }
 		expect.equal(s.lost[near], 0, `{kind}: beside it`)
 		r.says = `{kit} {r.lost} of {before}{if r.alive then "" else " " .. tostring(f.status.cause)}`
 		s.done()
@@ -305,6 +305,29 @@ return function(t)
 		expect.truthy(s.lost[f] > 0); expect.equal(f.machine.action and f.machine.action.kind, "Stagger")
 		s.done()
 		return r.says
+	end)
+
+	t.test("floor, fire and crust: monsters are met as well, each by its size", function()
+		local out = {}
+		for _, kit in { "Brute", "Stalker", "Ravager", "Colossus" } do
+			local jolt = under("ElectricFloor", Vector3.new(10, 1, 10), kit, Vector3.new(0.5, 0, 0.4), Vector3.new(9.5, 0, 0), 0.5)
+			local worn = 0
+			for _, idx in jolt.grid:occupied() do worn += if buffer.readu8(jolt.grid.durability, idx) < buffer.readu8(jolt.grid.tough, idx) then 1 else 0 end
+			expect.truthy(jolt.lost + worn > 5 and jolt.alive, `jolt: {jolt.says}, {worn} worn`)
+			local fire = under("FireVent", Vector3.new(6, 7, 6), kit, Vector3.new(0.5, 0, 0.3), Vector3.new(9.5, 0, 0), 2.4)
+			expect.truthy(fire.lost > 5, `fire: {fire.says}`)
+			table.insert(out, `jolt {jolt.says} {worn} worn {jolt.action and jolt.action.kind}, fire {fire.says}`)
+			local s = stage({ { id = "u", kind = "CrumblingGround", at = CFrame.new(0, 1.3, 0), size = Vector3.new(10, 2, 10) } }, { { kit, CFrame.new(14, 0, 0) } })
+			local f, trap = s.bodies[1], s.hazards.traps[1]
+			local x = 14
+			f.character.drive = function() return CFrame.new(x, if x == 0 and #trap.kind.solid(trap) > 0 then 1.3 else 0, 0), 0 end
+			s.run(8, nil, true); expect.equal(trap.round, 0)
+			x = 0; s.run(1.9)
+			expect.equal(trap.round, 1, `it gives way under a {kit}`); expect.truthy(s.lost[f] > (if kit == "Colossus" then 0 else 5), `crust: {kit} {s.lost[f]}`)
+			table.insert(out, `crust {s.lost[f]}`)
+			s.done()
+		end
+		return table.concat(out, ", ")
 	end)
 
 	t.test("barrier: it throws whoever touches it back to their side", function()
