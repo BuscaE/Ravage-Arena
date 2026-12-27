@@ -359,7 +359,6 @@ return function(t)
 		local GRAZE, HAFT = 0.1, 0.3
 		local bad, count, worst, off = {}, 0, 0, 0
 		for _, weapon in ARSENAL do
-			if Weapons.get(weapon).hands == 2 then continue end -- its guards are still the old ones
 			local held: any = { id = 1, kind = "Guard", weapon = weapon, move = "Left", limb = "RightArm", pitch = 0, startup = 0.1, duration = math.huge }
 			local pace = Config.WalkSpeed * Locomotion.combat(held, 1)
 			local lines = {}

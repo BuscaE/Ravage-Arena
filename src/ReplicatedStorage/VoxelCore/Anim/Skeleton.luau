@@ -382,7 +382,7 @@ function Skeleton.letGo(k: Skeleton, p: Posture.Posture, main: string, behind: n
 	local at = CFrame.fromMatrix(ZERO, side, hinge, -lower) * fist(p[c + 4] * arm.side, p[c + 5] * arm.side, p[c + 6])
 	local o = other.first
 	local own = trunk.torsoAt + trunk.torso * (other.shoulder + Vector3.new(p[o] * other.side, p[o + 1], p[o + 2]) * other.length)
-	local _, reached = armOf(other, p, trunk, own:Lerp(hand + at.ZVector * behind, p[38]), p[38])
+	local _, reached = armOf(other, p, trunk, own:Lerp(hand + at.ZVector * (behind + p[42]), p[38]), p[38])
 	Skeleton.place(other, p, trunk, reached)
 	p[38] = 0
 end
@@ -560,7 +560,7 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: H
 				bend = fore:Inverse() * at
 			end
 			if weapon.behind and not missing.LeftArm and not missing.RightArm then
-				held = hand + at.ZVector * weapon.behind
+				held = hand + at.ZVector * (weapon.behind + p[42])
 			end
 		end
 		grips[arm.name] = arm.hold * bend

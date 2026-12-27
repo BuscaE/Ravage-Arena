@@ -203,6 +203,7 @@ local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: num
 	Posture.blend(a, b, w, out, 1, 12)
 	Posture.blend(a, b, v, out, 37, 38)
 	Posture.blend(a, b, w, out, 39, 41)
+	Posture.blend(a, b, v, out, 42, 42)
 	if held and way then
 		Skeleton.point(held, out, Skeleton.trunk(scene.k, out), 1, function(): CFrame
 			return way :: CFrame
@@ -462,6 +463,9 @@ local function direction(yaw: number, pitch: number): Vector3
 	return Vector3.new(math.cos(pitch) * math.sin(yaw), math.sin(pitch), -math.cos(pitch) * math.cos(yaw))
 end
 
+-- Studs between the fists on a haft in a guard, least and most.
+Moves.HAFT = { 0.7, 1.6 }
+
 -- How a body stands behind a guard, read off where its hand is: the trunk turns towards it, the knees give under a high
 -- one and follow a low one down. In radians to the hand's own side and leg lengths.
 local function braced(handYaw: number, handPitch: number): (number, number)
@@ -489,15 +493,11 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 		local trunk = Skeleton.trunk(k, out)
 		Skeleton.place(arm, out, trunk, trunk.torsoAt + trunk.torso * arm.shoulder + direction(handYaw, handPitch) * far)
 		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch), 1)
-	elseif w.hands == 2 then
-		ground(scene, out, legs)
-		local trunk = Skeleton.trunk(k, out)
-		Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
-		Skeleton.point(arm, out, trunk, 1, function(): CFrame
-			return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
-		end)
 	else
 		local turn, sink = braced(handYaw * side, handPitch)
+		if w.hands == 2 then
+			turn *= 1 - smooth((handPitch - 0.45) / 0.4) -- square under a haft held overhead, or one arm is too short
+		end
 		-- whatever way the clip is turned: it is written for a guard held straight ahead
 		local more = -turn * side - (out[4] + out[7])
 		out[2] -= sink
@@ -510,6 +510,10 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 		ground(scene, out, legs)
 		-- a step throws the hips about; behind a blade that stays where it is they do not go with it
 		out[1], out[3] = aside + 0.3 * (out[1] - aside), ahead + 0.3 * (out[3] - ahead)
+		if w.hands == 2 then
+			-- nor does it lean into its steps: the shoulders would pull the fists off a haft that stays where it is
+			Strain.lean(scene.pace, out, -1)
+		end
 		-- The weapon is where the guard line puts it, seen from the shoulder of a body that stands like that, whatever else
 		-- moves this one.
 		local shoulder = k.pelvis - Vector3.new(0, sink * k.leg, 0) + CFrame.Angles(0, -turn * side, 0) * (k.torso + arm.shoulder)
@@ -520,7 +524,13 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 			return SwingPose.frame(dir, -Vector3.zAxis)
 		end)
 		local own = trunk.torsoAt + trunk.torso * other.shoulder
-		if w.offhand and out[38] > 0 then
+		if w.offhand and w.hands == 2 then
+			-- where it cannot reach its place it slides along the haft, only as far as it has to and never past the other fist
+			local to = hand - own
+			local along = to:Dot(dir)
+			local half = math.sqrt(math.max(0, along * along - to:Dot(to) + (0.95 * other.length) ^ 2))
+			out[42] = math.clamp(math.clamp(w.offhand, along - half, along + half), Moves.HAFT[1], Moves.HAFT[2]) - w.offhand
+		elseif w.offhand and out[38] > 0 then
 			-- it lets go of a handle that the turned shoulder would have to strain for
 			local need = (hand - dir * w.offhand - own).Magnitude / other.length
 			out[38] *= 1 - smooth((need - 0.88) / 0.12)

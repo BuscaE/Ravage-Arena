@@ -10,6 +10,7 @@ local Kit = require(Core.Kit)
 local Pose = require(Core.Pose)
 local Rig = require(Core.Rig)
 local Config = require(Core.Config)
+local Moves = require(Core.Anim.Moves)
 
 local SPACING = 0.1 -- studs between sample points of a weapon
 local REACH = 4 -- cells: depths are measured up to this far
@@ -18,7 +19,7 @@ export type Depths = {
 	core: number, -- studs the weapon, hilt, hand or forearm is inside Head, Neck, Torso or Pelvis
 	arm: number, -- the same inside the other arm (not for a weapon that arm holds)
 	behind: number, -- studs the weapon passes behind the back, within the body's width
-	offhand: number, -- studs from the free hand to its grip on the haft; 0 for a one-handed weapon
+	offhand: number, -- studs from the free hand to where it may hold the haft; 0 for a one-handed weapon
 }
 export type Collect = (region: number, x: number, y: number, z: number) -> ()
 export type Probe = {
@@ -94,7 +95,8 @@ local function samples(weapon: string): { Cloud }
 			table.insert(clouds, cloud(points))
 		end
 	end
-	for _, box in Weapons.get(weapon).boxes do
+	local w = Weapons.get(weapon)
+	for _, box in Weapons.boxes(w, (w.guard :: Weapons.Guard).default) do
 		fill(box.offset, box.size)
 	end
 	local model = require(Core.WeaponModels:FindFirstChild(weapon) :: ModuleScript) :: any
@@ -375,7 +377,8 @@ function GuardClearance.new(kitName: string, weapon: string): Probe
 		end
 		local offhand = 0
 		if twoHanded and w.offhand then
-			offhand = (gripOf(other).Position - grip * Vector3.new(0, 0, w.offhand)).Magnitude
+			local at = grip:PointToObjectSpace(gripOf(other).Position)
+			offhand = (at - Vector3.new(0, 0, math.clamp(at.Z, Moves.HAFT[1], Moves.HAFT[2]))).Magnitude
 		end
 		return { core = worstCore, arm = worstArm, behind = behind, offhand = offhand }
 	end

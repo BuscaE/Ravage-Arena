@@ -510,7 +510,7 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 		local up = math.clamp((ready - started) / dt, 0, 1)
 		local lowered = action.releasedAt ~= nil
 		table.insert(list, {
-			id = f.id, kind = "Guard" :: "Guard", owner = f, boxes = weapon.boxes,
+			id = f.id, kind = "Guard" :: "Guard", owner = f, boxes = Weapons.boxes(weapon, action.move),
 			pose = function(alpha: number): CFrame
 				return if lowered or alpha < up then FAR else c:gripAt(alpha, limb)
 			end,

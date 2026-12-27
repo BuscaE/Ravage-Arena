@@ -16,16 +16,22 @@ function Strain.pulse(t: number, peak: number): number
 	return if t <= 0 then 0 else x * x
 end
 
+-- Leaning into the way one goes, `share` of it.
+function Strain.lean(pace: Gait.Pace, p: Posture.Posture, share: number)
+	local lean = 0.05 * pace.speed * pace.moving * share
+	p[5] -= 0.4 * lean * pace.ahead
+	p[6] -= 0.4 * lean * pace.aside
+	p[8] -= 0.6 * lean * pace.ahead
+	p[9] -= 0.6 * lean * pace.aside
+end
+
 function Strain.of(s: Pose.State, pace: Gait.Pace, out: { number })
 	for i = 1, 12 do
 		out[i] = 0
 	end
 	-- leaning into the way one goes and into a turn
-	local lean = 0.05 * pace.speed * pace.moving
-	out[5] -= 0.4 * lean * pace.ahead
-	out[6] -= 0.4 * lean * pace.aside
-	out[8] -= 0.6 * lean * pace.ahead
-	out[9] += math.clamp(0.012 * s.turn * pace.speed, -0.2, 0.2) - 0.6 * lean * pace.aside
+	Strain.lean(pace, out, 1)
+	out[9] += math.clamp(0.012 * s.turn * pace.speed, -0.2, 0.2)
 
 	local two = not (s.missing.LeftLeg or s.missing.RightLeg)
 	if two and s.landed < 0.8 and s.air <= 0 then

@@ -90,6 +90,7 @@ export type Guard = {
 	lines: { [string]: { { number } } },
 	blocks: { [string]: string }, -- move name -> the line that meets it, for a right-handed attacker
 	default: string,
+	boxes: { Box }?, -- what of the weapon stops a blow then, inside of what is drawn; nil: what it strikes with
 	-- Of a guard that does not go over to the other side: the line a blade would need there. Blows it would meet get in.
 	open: string?,
 }
@@ -275,32 +276,32 @@ local KATANA_LINES = {
 }
 local HAMMER_LINES = {
 	Left = {
-		{ -1.43, -0.18, -1.61, -0.77, 0.22 },
-		{ -1.12, 0.05, -1.65, -0.64, 0.23 },
-		{ -1.45, 0.36, -1.69, -0.39, 0.17 },
-		{ -1.60, 0.58, -1.31, -0.15, 0.10 },
-		{ -1.60, 0.12, -1.60, -0.07, 0.10 },
+		{ -1.62, -0.32, -0.05, 1.04, 0.28 },
+		{ -1.81, -0.15, -0.01, 1.21, 0.15 },
+		{ -1.56, -0.09, -0.25, 1.25, 0.29 },
+		{ -1.65, -0.02, -0.34, 1.30, 0.32 },
+		{ -1.66, 0.07, -0.41, 1.29, 0.36 },
 	},
 	Right = {
-		{ -0.59, -0.50, 2.00, -1.18, 1.29 },
-		{ -0.76, -0.21, 2.02, -0.94, 1.13 },
-		{ -0.36, 1.26, 1.82, -1.32, 0.40 },
-		{ 0.19, 1.21, 1.05, -1.13, 0.27 },
-		{ 0.19, 1.21, 1.05, -1.13, 0.27 },
+		{ 0.15, -0.38, 1.42, 1.17, 0.60 },
+		{ 0.19, -0.41, 1.50, 1.11, 0.60 },
+		{ 0.36, -0.22, 1.65, 1.02, 0.61 },
+		{ 0.39, 0.05, 1.40, 1.14, 0.65 },
+		{ 0.37, 0.10, 1.27, 1.16, 0.63 },
 	},
 	High = {
-		{ 0.55, 0.74, -2.44, 0.48, 0.84 },
-		{ 0.47, 1.19, -1.44, 0.42, 0.80 },
-		{ -0.11, 1.17, -1.59, 0.30, 0.73 },
-		{ -0.18, 1.05, -1.66, 0.26, 0.66 },
-		{ -0.27, 1.00, -1.81, 0.57, 0.64 },
+		{ -0.62, 0.92, 1.59, 0.03, 0.10 },
+		{ -0.61, 0.93, 1.59, 0.04, 0.10 },
+		{ -0.60, 0.95, 1.60, 0.05, 0.10 },
+		{ -0.56, 0.83, 1.73, 0.04, 0.10 },
+		{ -0.59, 0.88, 1.70, 0.05, 0.10 },
 	},
 	Diagonal = {
-		{ -0.89, 0.20, -2.00, -0.18, 0.49 },
-		{ -1.08, 0.33, -1.90, 0.05, 0.41 },
-		{ -1.27, 0.70, -1.57, 0.07, 0.35 },
-		{ -0.81, 1.26, -1.29, -0.22, 0.41 },
-		{ -0.83, 1.35, -1.43, 0.30, 0.46 },
+		{ -1.60, 0.21, -0.50, 1.21, 0.19 },
+		{ -1.66, 0.24, -0.49, 1.22, 0.19 },
+		{ -1.50, 0.40, -0.47, 1.29, 0.17 },
+		{ -1.59, 0.38, -0.48, 1.30, 0.18 },
+		{ -1.57, 0.38, -0.46, 1.30, 0.17 },
 	},
 	DiagonalOff = {
 		{ -1.57, 0.39, 1.71, -0.42, 0.10 },
@@ -651,6 +652,16 @@ local function ultimate(w: Weapon, m: Move, charge: number, what: Ultimate)
 	w.ultimate, w.charge = m.id, charge
 end
 -- A wave leaves the blade as the swing begins and flies along the aim. The blade itself cuts nobody.
+-- Between two fists on a haft the wood stops a blade as well as ahead of them.
+for id, wood in {
+	Hammer = { size = Vector3.new(0.2, 0.2, 2.45), offset = CFrame.new(0, 0, 0.455) },
+	Cleaver = { size = Vector3.new(0.18, 0.18, 2.5), offset = CFrame.new(0, 0, 0.52) },
+} :: { [string]: Box } do
+	local w = Weapons.all[id]
+	local boxes = table.clone(w.boxes)
+	table.insert(boxes, wood)
+	;(w.guard :: Guard).boxes = boxes
+end
 ultimate(Weapons.all.Longsword, styled(move("AirSlash", 0.46, 0.14, 0.5, 0.25, 0.3, {}, arc(0, -80, 80, 1.1), AIR_CUT), 0, 1.3, 40, 30, 0), 0.2,
 	{ kind = "Wave", speed = 52, range = 28, size = Vector3.new(5.5, 0.22, 0.7), targets = 3 })
 -- Through everybody in the way. Its blade goes with the body, not with the hand, as high as the aim says.
@@ -690,8 +701,12 @@ function Weapons.muzzle(frame: CFrame, height: number, pitch: number): CFrame
 	return frame * CFrame.new(0, height * 0.65, 0) * CFrame.Angles(pitch, 0, 0) * CFrame.new(0, 0, -1)
 end
 
--- What a move strikes with.
+-- What a move strikes with, or what a guard, named by its line, stops blows with.
 function Weapons.boxes(w: Weapon, move: string?): { Box }
+	local g = w.guard
+	if g and g.boxes and move and g.lines[move] then
+		return g.boxes
+	end
 	local m = move and w.moves[move]
 	return (m and m.boxes) or w.boxes
 end
@@ -889,7 +904,9 @@ function Weapons.validate(w: Weapon)
 	if g then
 		positive(g.raise, w.id); positive(g.lower, w.id); positive(g.parryStagger, w.id)
 		assert(g.lines[g.default], `{w.id}: default guard line`)
+		assert(g.boxes == nil or #g.boxes > 0, `{w.id}: a guard with boxes needs one`)
 		for line, knots in g.lines do
+			assert(not w.moves[line], `{w.id}: {line} is a guard line and a move`) -- Weapons.boxes tells them apart by name
 			assert(#knots == #GUARD_PITCHES, `{w.id}.{line}: one pose per guard pitch`)
 			for _, pose in knots do
 				assert(#pose == 5, `{w.id}.{line}: a pose is five numbers`)
