@@ -109,7 +109,7 @@ local CURVES: { [string]: Curve } = {
 	},
 	Bulkhead = {
 		warn = function(u, seconds) return if u < 0.3 then 0 else 0.02 + 0.012 * math.sin(seconds * 42) end,
-		go = function(u) return 0.03 + 0.97 * u * u end, back = away, hits = 0.4,
+		go = function(u) return 0.03 + 0.97 * u * u end, back = away, hits = 0.79,
 	},
 	-- One tug, and it is up.
 	RingGate = {

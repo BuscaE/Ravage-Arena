@@ -365,15 +365,19 @@ def crusher():
 
 
 def bulkhead():
-    p = Piece("Bulkhead", "A portal 14 wide; its door, 8 high, comes down.")
+    p = Piece("Bulkhead", "A portal 14 wide, 18 high, so that a giant walks through; its door, 8 high, hangs under the beam in two leaves and comes down.")
     for side in (-1, 1):
-        p.box("Post" + ("Left" if side < 0 else "Right"), (1.8, 17, 2.6), (side * 7.9, 0, 0), LIGHT, "Concrete", solid=True)
-    p.box("Beam", (17.6, 1.6, 2.6), (0, 16.6, 0), LIGHT, "Concrete")
+        p.box("Post" + ("Left" if side < 0 else "Right"), (1.8, 22, 2.6), (side * 7.9, 0, 0), LIGHT, "Concrete", solid=True)
+        # Whoever stands before it does not see the door: its runners hang down the posts into their picture, rattle and fall with it.
+        p.box("Runner" + ("Left" if side < 0 else "Right"), (0.7, 9.4, 3), (side * 7.6, 8.6, 0), EDGE, "Metal", group="Lower")
+    p.box("Beam", (17.6, 1.4, 2.6), (0, 22, 0), LIGHT, "Concrete")
     p.box("Slot", (14, 0.2, 2), (0, -0.14, 0), (84, 88, 94), "Metal", **FLAT)
-    p.box("Plate", (14, 8, 0.9), (0, 8, 0), PAINT, "Metal", group="Door")
-    for k, y in enumerate((8, 11.6, 15.2)):
-        p.box(f"Rib{k + 1}", (13.8, 0.8, 1.5), (0, y, 0), STEEL, "Metal", group="Door")
-    p.moves["Door"] = {"by": (0, -8, 0)}
+    for leaf, side in (("Lower", -1), ("Upper", 1)):
+        p.box("Plate" + leaf, (14, 4, 0.7), (0, 18, side * 0.36), PAINT, "Metal", group=leaf)
+        p.box("Rib" + leaf, (13.8, 0.8, 0.3), (0, 20.4, side * 0.8), STEEL, "Metal", group=leaf)
+    p.box("Edge", (13.8, 0.7, 1.7), (0, 17.9, 0), YELLOW, "Metal", group="Lower")  # what wounds
+    p.moves["Lower"] = {"by": (0, -18, 0)}
+    p.moves["Upper"] = {"by": (0, -14, 0)}
     p.finish()
 
 

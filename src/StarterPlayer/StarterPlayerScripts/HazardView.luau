@@ -64,7 +64,7 @@ local EVENTS: { [string]: { [string]: Event } } = {
 	},
 	Bulkhead = {
 		Warning = { voices = { { name = "clash", volume = 0.5, speed = 0.45 } } },
-		Active = { voices = { { name = "clash", volume = 1, speed = 0.4 }, { name = "quake", volume = 0.7, speed = 1.3 } }, dust = { places = 1, count = 18, high = 0.3 } },
+		Strike = { voices = { { name = "clash", volume = 1, speed = 0.4 }, { name = "quake", volume = 0.7, speed = 1.3 } }, dust = { places = 1, count = 18, high = 0.3 } },
 		Deactivation = { voices = { { name = "clash", volume = 0.5, speed = 0.5 } } },
 	},
 	Steam = { Warning = { voices = { { name = "swing", volume = 0.4, speed = 1.6 } } }, Active = { voices = { { name = "swing", volume = 0.9, speed = 0.7 } } } },
@@ -391,7 +391,11 @@ local function show(self: HazardView, model: any, now: number, still: boolean)
 		happen(self, danger, model, state)
 	end
 	if struck and not last.struck and seconds - from < FRESH then
-		happen(self, danger, model, "Strike", if held then danger.size.Y * (1 - held) else nil)
+		local falls = 0
+		for _, g in danger.groups do
+			falls = math.max(falls, if g.move and g.move.by then -g.move.by.Y else 0)
+		end
+		happen(self, danger, model, "Strike", if held then falls * (1 - held) else nil)
 	end
 	if strength < last.strength and state == "Idle" then
 		happen(self, danger, model, "Hurt")
