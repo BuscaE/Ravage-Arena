@@ -504,7 +504,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	end
 
 	-- What the clients show against what the server has, while nobody can be hurt.
-	local function compare(at: string)
+	-- onPieces: ornaments that must lie about on severed limbs and corpses, at least.
+	local function compare(at: string, onPieces: number?)
 		table.clear(shots)
 		task.wait(1.5)
 		all({ cmd = "snapshot" })
@@ -542,6 +543,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			if ornaments > 0 or #amiss > 0 then
 				check(`{at}: {player.Name} sees every ornament that still holds`, #amiss == 0,
 					`{ornaments} on bodies, {shot.onPieces} on pieces{if #amiss > 0 then "; " .. table.concat(amiss, ", ") else ""}`)
+			end
+			if onPieces then
+				local first = shots[present[1]]
+				check(`{at}: {player.Name} sees ornaments on what came off`, shot.onPieces >= onPieces and first ~= nil and shot.onPieces == first.onPieces,
+					`{shot.onPieces}, at least {onPieces}, the first client {first and first.onPieces}`)
 			end
 			check(`{at}: no errors at {player.Name}`, #shot.errors == 0, if #shot.errors > 0 then `{#shot.errors}, first: {shot.errors[1]}` else nil)
 		end
@@ -589,11 +595,14 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		if fb then
 			Probe.cut(arena, fb.id, "LeftUpperArm")
 		end
-		compare("dressed, an arm off")
+		compare("dressed, an arm off", 1) -- the bracer
 		all({ cmd = "fight" })
 		wait(12, function() return phase() ~= "Fight" end)
 		all({ cmd = "stop" })
-		compare("dressed, after blows")
+		if phase() == "Fight" and fb then
+			Probe.cut(arena, fb.id, "Neck")
+		end
+		compare("dressed, one of them dead", 8)
 		ask(b, { kind = "leave" })
 		local over = wait(10, function() return state().stage == "Results" end)
 		Probe.wear(binding)
