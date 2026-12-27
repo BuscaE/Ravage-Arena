@@ -1,7 +1,7 @@
 # The second mission, demand by demand
 
 Arenas, variations, traps, Endless, Free For All, Duel: what the user asked for on 2026-12-26 against what the code does on
-2026-12-27: `443955e`, and what `ra/hazards` (`3ef281b`) and `ra/modes` have repaired since, which is said in the line. In the mission's order and in our own words; the mission itself is not in the repository.
+2026-12-27: `443955e`, and what `ra/hazards` (`3ef281b`) and `ra/modes` have repaired since, which is said in the line; read again on `d4284e6`, merged into `ra/modes`. In the mission's order and in our own words; the mission itself is not in the repository.
 
 **How to read it.** `met`: the code does it and a test tries exactly that, or somebody has looked at it in Studio. `partly`: what is
 missing stands there. `missing`. `otherwise`: decided differently, with the place where that is written. A name like `U_Arenas` is a test
@@ -142,7 +142,7 @@ real network and no real store.
 | 7.2 no return in the same wave; the state is kept | met | U_Session "one falls, is back with the next wave" |
 | ... watch the others | met | `Spectate`; Q_Hud "who has no body watches the players who stand"; choose with next and previous |
 | end: wave reached, kills, numbers, again | met | `MenuModel.results`; Q_Menu "a run that is lost ends with its results" |
-| ... **what was earned** | **missing** | the shop pays coins for each wave (`Shop/Rewards`), but no screen shows it, neither after a wave nor in the results |
+| ... **what was earned** | **missing** | the shop pays coins for each wave (`Shop/Rewards`) and tells the client each time (`CounterModel`, `till`), but no screen here shows it, neither after a wave nor in the results. On `ra/systems` there is an `Earned` that is to do so: not merged, not tried by me |
 | lasting rewards | partly | records per difficulty and coins; neither has ever been written to a real store |
 | 7.3 Easy, Normal, Hard, chosen before; all get harder | met | `Difficulty`; T_Waves "each is harder than the one before"; three choices in the menu |
 | ... **harder without an end** | partly | everything stops. On Normal the purse and how many stand at once end at wave 18, the danger at 17, skill at 24, that of great ones at 27, and the share of masters, the last one, at 37; on Easy at 40, on Hard at 26. After that no wave is harder than the one before. The test calls it "everything stops" on purpose (plan, section 6: "each with a limit"), the mission wants limits for single numbers and growth all the same |
@@ -216,7 +216,7 @@ real network and no real store.
 | not the same check for everybody; size, room, obstacles, way, players, traps | partly | `Check` knows the largest body that is expected; which gate it then takes was not looked at until `32518a6` (see 4.4) |
 | room for the way in | met | rooms behind every entrance; P_Doors, P_Place "clear for the Colossus" (main gates of the Colosseum) |
 | giants never in walls | met since `32518a6` | the same fault. In walls inside of the arena: `Grid`, see the measurement |
-| nobody stuck; round things, narrow, giants, heights, traps, what breaks | met since THISHASH; it was **a fault**, four of them | `Grid`, `Guide`, `Route`; U_Arenas "grid" (5 tests) and "route", P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured for this file: two of 13 had places where somebody stopped for good and two a gate where they lost 7 s, see "Does everybody who comes find the player" |
+| nobody stuck; round things, narrow, giants, heights, traps, what breaks | met since `4de0cc5`; it was **a fault**, four of them | `Grid`, `Guide`, `Route`; U_Arenas "grid" (5 tests) and "route", P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured for this file: two of 13 had places where somebody stopped for good and two a gate where they lost 7 s, see "Does everybody who comes find the player" |
 | no way: another entrance, or not this configuration | met | `Encounters` brings them in elsewhere; `Check` refuses |
 
 ## Part 13: Blender
@@ -319,7 +319,24 @@ Then once more, and in every wave a Brute and a Ravager, a Colossus or a Stalker
 
 With all four repairs:
 
-GREATTABLE
+| layout | came with the first two repairs (edges, frames) | with all four | slowest | Brute | Ravager | Colossus | Stalker |
+|---|---|---|---|---|---|---|---|
+| The Old Ring | 20 of 20 | 20 of 20 | 14.5 s | 14.5 | 10.5 | 9.5 | 7.0 |
+| The Broken Colosseum | 20 of 20 | 20 of 20 | 15.9 s | 9.1 | 15.9 | 6.7 | 8.3 |
+| The Execution Grounds | 20 of 20 | 20 of 20 | 12.6 s | 11.1 | 12.6 | 11.5 | 6.7 |
+| The Fallen Arena | 20 of 20 | 20 of 20 | 13.9 s | 13.2 | 9.8 | 13.9 | 7.0 |
+| Assembly Line | 20 of 20 | 20 of 20 | 16.1 s | 16.1 | 9.1 | 14.6 | 11.8 |
+| Pump Hall | 20 of 20 | 20 of 20 | 18.3 s | 18.3 | 10.1 | 17.6 | 8.4 |
+| Container Yard | 20 of 20 | 20 of 20 | 14.3 s | 14.3 | 8.4 | 11.5 | 9.1 |
+| The Core | 19 of 20 | 20 of 20 | 19.9 s | 19.9 | 15.0 | 11.4 | 11.2 |
+| Twin Decks | 18 of 20 | 20 of 20 | 16.9 s | 13.9 | 16.9 | 12.3 | 10.9 |
+| The Grid | 19 of 20 | 20 of 20 | 17.9 s | 17.9 | 15.9 | 11.0 | 8.8 |
+| The Crater | 20 of 20 | 20 of 20 | 15.6 s | 15.6 | 15.2 | 10.5 | 8.2 |
+| The Slagworks | 20 of 20 | 20 of 20 | 16.8 s | 12.3 | 16.8 | 12.2 | 8.7 |
+| The Fallen Tower | 20 of 20 | 20 of 20 | 14.0 s | 12.4 | 14.0 | 12.2 | 8.2 |
+
+All together 260 of 260. The columns by kind say how long the slowest of that kind took. Of the four missing before, only the Colossus in Twin Decks
+stood still for good; a Ravager there and a Brute each in The Core and The Grid were still walking when the 22 s were over.
 
 What this does not show: one seed for each layout, one player, on Normal; nobody who fights back, no crowd, nothing that breaks on purpose.
 
@@ -341,12 +358,12 @@ Small and certain first, then what the player meets most often, then the large o
 
 | # | what | who | size |
 |---|---|---|---|
-| 1 | nobody stops at an edge, at the frame of a trap, at the end of a thin wall, on a landing | hazards (`a2a5e92`), modes (THISHASH) | done |
+| 1 | nobody stops at an edge, at the frame of a trap, at the end of a thin wall, on a landing | hazards (`a2a5e92`), modes (`4de0cc5`) | done |
 | 2 | giants through gates that fit | modes (`32518a6`) | done, to be looked at: list above, 3 |
 | 3 | `Layout` for all 13 layouts, so that each can be looked at alone | modes (`32518a6`) | done |
 | 4 | words of the difficulties only once | ai (`Difficulty.about` and `title` go: nobody reads them) | minutes |
 | 5 | Press falls on giants, RingGate settled; barrier against a flying blow | hazards, being built | small |
-| 6 | what was earned, after a wave and in the results | shop (says it), modes (carries it in the results), systems (shows it) | small |
+| 6 | what was earned, after a wave and in the results | systems (`Earned` on `ra/systems`), being built | small |
 | 7 | an end to the end of growth: after the limits something still rises slowly (masters, two great ones, the second striker on Normal, times of traps) | ai, asks lead | small |
 | 8 | invitation to a duel inside the server | modes (`SessionModel`, `Session`), systems (menu) | medium |
 | 9 | numbers: quiet computer, four clients, eight in a Free For All, one hour | lead; destruction explains the long frames | medium |
