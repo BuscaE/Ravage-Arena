@@ -109,9 +109,9 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 (blunt hits break at most that many, first contacted first) and `shove: number` (studs/s). An `Attack` carries
 `id, boxes, profile, owner, gripAt, rewind, visible?` and still yields 240 Hz segments from `advance(dt)`.
 `Attack.SWINGS` stays for the scripted lab and tests.
-A `Move` says two more things about itself, and its attack carries them: `light`, a quick cut (Slash, Backslash, Kesa, Rise,
-Crosscut, Cut, Cleave of the Gladius, RightCut, LeftCut, Cross; no stab, no heavy blow, nothing of a monster, not while the
-weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
+A `Move` says two more things about itself, and its attack carries them: `light`, whatever cuts or stabs within 0.3 s of the key
+(Slash, Backslash, Kesa, Rise, Crosscut, the Gladius' Cut, Cleave and Stab, RightCut, LeftCut, Cross, Dart; not the Chop and the
+Spear's Thrust, which are seen coming, no blunt blow, nothing of a monster, not while the weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
 behind it needs. No weapon has `firm` yet.
 `DamageProfile.dent` is what a heavy blade does to the iron that holds it (only the Longsword's Chop has it): it goes on cracking
 for 0.03 s instead of `Config.BladeBite`, and the plates 0.2 studs around the edge crack too. A helmet is two voxels thick and a
@@ -439,6 +439,10 @@ left until December 2026 and could never parry.
   may, but not before the key went down; the server gives back the way of the request, at most `Config.MaxAdvance`. The client begins it by
   itself on the server's clock (`late`), so nothing of the windup is skipped. Out of a guard a blow begins with the key, a riposte with
   its short windup. What the client could not foresee starts from the pose shown and catches up within the windup (`catching`).
+- **Heavy stays heavy.** A quick key asks for whatever can follow the running blow, so that the same key makes a series; the heavy key
+  always asks for the heavy blow (`CombatState.meant`). Where that cannot follow (a Chop after a Chop, a Crosscut out of a Kesa) it
+  waits for the whole rest of the running blow instead of `BUFFER` seconds, and begins with its full windup (`CombatState.kept`). A guard,
+  a roll or a quick blow asked for meanwhile takes its place.
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need
@@ -449,7 +453,9 @@ the shield one sees and 0.1 studs more on every side, so that a blade is stopped
 - It leaves open the side of the weapon hand, also from straight ahead (`Weapons.open`), and the back. That is geometry, not a rule: the
   lines are fitted so that such blades meet the body first (`tools/guardfit/shield.luau`).
 - It does not hold heavy blows (`CombatState.holds`). They go into its voxels, which crack and break as any iron, and push it aside: for
-  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready.
+  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready. Unless the shield is raised into the
+  blow in time: that is a parry, as with a blade. Raised `High` 0.12 to 0.2 s before Smash and Swing are live (Chop: 0.16 to 0.2) it
+  costs him nothing; a frame later the blow is in the iron already. A kick and an ultimate go through even then.
 
 Four blows of a longsword at a Sentinel, voxels lost without his guard and with it: Slash 59 and 0, Backslash 72 and 35, Chops with a
 Slash among them 47 and 160 (the shield is gone).
