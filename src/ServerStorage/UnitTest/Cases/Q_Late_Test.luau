@@ -201,6 +201,55 @@ return function(t)
 		return string.format("%.3f studs, clocks %.2f s apart", far, clock)
 	end)
 
+	t.test("late: at the same place the own feet are at the same step as the server's, even after the machine has hung", function()
+		local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
+		local told = {}
+		for name, line in { fair = FAIR, bad = BAD } do
+			local P = Game.new(t.here, line)
+			P.place()
+			local seen, there = {}, {}
+			P.each = function()
+				for list, s in { [seen] = P.own().state, [there] = P.fighter().character.now } do
+					table.insert(list, { t = P.now(), p = s.frame.Position, a = s.phase, w = s.walk })
+				end
+			end
+			local began, most, last = P.now(), 0, nil
+			for i = 1, 60 * 7 do
+				local a = 1.2 * (P.now() - began)
+				P.wish, P.yaw = Vector3.new(-math.sin(a), 0, -math.cos(a)), a
+				if i < 180 and i % 60 == 30 then P.step(0.3) else P.step() end
+				-- it hurries, it does not jump: that would be a foot that slides
+				local s = P.own().state
+				if last and i > 200 and s.walk > 0.5 then
+					local went = (s.frame.Position - last.p).Magnitude + 0.6 * math.abs(1.2 / 60)
+					most = math.max(most, wrap(s.phase - last.a) / math.max(went, 0.05))
+				end
+				last = { p = s.frame.Position, a = s.phase }
+			end
+			P.each, P.wish = nil, Vector3.zero
+			local sum, worst, n = 0, 0, 0
+			for i, b in there do
+				if b.w > 0.8 and i > 60 * 5 then
+					local best, near
+					for k = i - 40, i do
+						local d = ((seen[k].p - b.p) * FLAT).Magnitude
+						if not near or d < near then best, near = seen[k], d end
+					end
+					if near < 0.12 then
+						local off = math.abs(wrap(b.a - best.a))
+						sum += off; n += 1; worst = math.max(worst, off)
+					end
+				end
+			end
+			P.stop()
+			expect.truthy(n > 60, `compared {n} times`)
+			table.insert(told, string.format("%s %.2f/%.2f rad, at most %.2f rad a stud", name, sum / n, worst, most))
+			expect.truthy(sum / n < 0.25 and worst < 0.6, told[#told])
+			expect.truthy(most < 1.35 * 2 * math.pi / P.own().kit.STRIDE, told[#told])
+		end
+		return table.concat(told, "; ")
+	end)
+
 	t.test("late: two blows that cross meet as often as on a good line", function()
 		for _, line in { FAIR, BAD } do
 			local P = Game.new(t.here, line)

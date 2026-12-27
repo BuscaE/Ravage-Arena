@@ -354,7 +354,7 @@ return function(t)
 			local bodies = Instance.new("Folder"); bodies.Parent = workspace
 			local arena = Arena.new(bodies, { looseCubes = false })
 			local f = arena:spawn({ kit = Kit.get("Player"), frame = place.center * CFrame.new(0, 0, 8), weapon = "Longsword" })
-			local legs = Legs.new(f.character, { exclude = arena.walls, group = arena.group })
+			local legs = Legs.new(f.character, { falls = true, exclude = arena.walls, group = arena.group })
 			local function seconds(n, way) legs:steer(place.center:VectorToWorldSpace(way), nil); for _ = 1, n * 60 do arena:step(DT) end; return place.center:PointToObjectSpace(f.character.now.frame.Position) end
 			local at = seconds(2.8, Vector3.new(0, 0, -1))
 			expect.near(at.Y, 5, 0.05, `up there, at {at}`)
@@ -377,7 +377,7 @@ return function(t)
 				local bodies = Instance.new("Folder"); bodies.Parent = workspace
 				local arena = Arena.new(bodies, { looseCubes = false })
 				local f = arena:spawn({ kit = Kit.get(kit), frame = place.center * CFrame.new(from), weapon = if kit == "Player" then "Longsword" else nil })
-				local legs = Legs.new(f.character, { exclude = arena.walls, group = arena.group, within = function(at) return place:within(at) end })
+				local legs = Legs.new(f.character, { falls = true, exclude = arena.walls, group = arena.group, within = function(at) return place:within(at) end })
 				local guide = Guide.new(function(...) return place:way(...) end)
 				local goal, now, near = place.center:PointToWorldSpace(to), 0, math.huge
 				while now < 25 do
@@ -426,7 +426,7 @@ return function(t)
 			local arena = Arena.new(bodies, { looseCubes = false })
 			local function walk(from, way, n, ahead)
 				local f = arena:spawn({ kit = Kit.get("Player"), frame = place.center * CFrame.new(from), weapon = "Longsword" })
-				local legs = Legs.new(f.character, { exclude = arena.walls, group = arena.group })
+				local legs = Legs.new(f.character, { falls = true, exclude = arena.walls, group = arena.group })
 				legs:steer(place.center:VectorToWorldSpace(way), nil, ahead)
 				local aside = 0
 				for _ = 1, n * 60 do
@@ -655,6 +655,27 @@ return function(t)
 			expect.equal(run(nil, 25, { kind = "Roll" }), false, "a roll")
 			expect.equal(run({ radius = 3, weight = 10 }, 6), true, "the Colossus"); expect.equal(run({ radius = 2.4, weight = 3 }, 20), true, "the Ravager")
 			expect.equal(run({ radius = 1.8, weight = 1.5 }, 11), false, "the Stalker, on its paws")
+			-- Right in front of it, in two steps: how long they are, how far it goes in between, and what it is doing.
+			local function near(one, way, two, action, t, turn, off)
+				place:mend(); place:step(DT, {}); expect.equal(standing(place), all)
+				local front = place.barricades[1].at -- always the same one: mend turns the order of `solids` about
+				local f = body(Vector3.zero, nil, action)
+				local now = f.character.now
+				now.actionT, now.frame = t, front * CFrame.new(0, 0, (off or 2.1) + way) * CFrame.Angles(0, turn or 0, 0)
+				place:step(one, { f })
+				now.frame = front * CFrame.new(0, 0, off or 2.1) * CFrame.Angles(0, turn or 0, 0)
+				place:step(two, { f })
+				return standing(place) < all
+			end
+			-- After a long frame the bodies have moved for Config.MaxStep, not for as long as it hung.
+			expect.equal(near(DT, 18 * DT, 0.5), true, "a fast one, while the server hangs"); expect.equal(near(0.5, 12 * 0.1, DT), false, "a man who runs, after it hung")
+			-- A dash and a throw that begin there: there is no step before that one could go by.
+			local move = require(Core.Weapons).get("StalkerClaws").moves.Drop
+			local dash = { kind = "Attack", weapon = "StalkerClaws", move = "Drop", startup = move.startup, duration = move.startup + move.active + move.recovery }
+			expect.equal(near(DT, 0, DT, dash, move.startup - 0.1), false, "it still winds up"); expect.equal(near(DT, 0, DT, dash, move.startup - 0.005), true, "its first step")
+			expect.equal(near(DT, 0, DT, dash, move.startup, 0, 4), false, "still out of reach"); expect.equal(near(DT, 0, 0.5, dash, move.startup, 0, 4), true, "a long step gets there")
+			expect.equal(near(DT, 0, DT, { kind = "Stagger", move = "Thrown", yaw = 0, duration = Locomotion.THROW.time }, 0, math.pi), true, "thrown")
+			expect.equal(near(DT, 0, DT, { kind = "Roll", yaw = 0 }, 0), false, "a roll begins")
 		end)
 	end)
 

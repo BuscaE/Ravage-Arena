@@ -55,6 +55,7 @@ function Biped.new(spec: Spec): Animator
 	local k = Skeleton.new(spec)
 	if spec.name and Library.own(spec.name .. "_Idle") then
 		k.kind = spec.name
+		k.limps = spec.gaits ~= nil and spec.gaits[1] == "Limp"
 	end
 	local accel = Locomotion.params(spec.name or "").brake
 

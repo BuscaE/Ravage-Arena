@@ -1,9 +1,15 @@
 """Saved weapon .blend -> VoxelCore/WeaponModels/<Name>.luau. Refuses anything that is not an exact box, wedge or cylinder.
 
 blender --background --factory-startup --python-exit-code 1 --python export_weapon.py -- <Name> [<Name> ...]
+
+<Weapon>+<Look>, e.g. Longsword+Daybreak: <Weapon>/Looks/<Look>/Source/<Look>.blend -> VoxelCore/WeaponLooks/<Look>.luau. Whoever is
+attacked has to see the same weapon, so a look also has to keep the outline of the blade and to show everything that hits; its
+colours keep their distance from an open wound as those of the skins do (Framework/dresskit.py).
 """
 
+import json
 import os
+import re
 import sys
 
 import bpy
@@ -13,6 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "..", "src", "ReplicatedStorage", "VoxelCore", "WeaponModels")
 SWAP = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))  # Blender <-> Roblox, its own inverse
 EPS = 1e-4
+OUTLINE = 0.1  # studs that the outline of a blade or head may move
+HANDLE = 0.25  # studs that guard, pommel and haft may reach beyond those of the plain weapon
+GLOWING = 12  # parts of Neon
 
 
 def expected(shape, size):
@@ -77,6 +86,119 @@ def export(name):
     print(f"exported {path}: {len(lines)} parts")
 
 
+def spans(points, edges, axis, z):
+    """How far a set of parts reaches along an axis (0: x, 1: y) in the plane at this z: (low, high) or None."""
+    found = []
+    for a, b in edges:
+        p, q = points[a], points[b]
+        if (p.z - z) * (q.z - z) <= 0 and abs(p.z - q.z) > 1e-9:
+            found.append((p + (q - p) * ((z - p.z) / (q.z - p.z)))[axis])
+    return (min(found), max(found)) if found else None
+
+
+def wires():
+    """Corners and edges of all parts of the open file, in grip space."""
+    points, edges = [], []
+    for obj in bpy.context.scene.collection.all_objects:
+        at = len(points)
+        points += [SWAP @ (obj.matrix_world @ v.co) for v in obj.data.vertices]
+        edges += [(at + a, at + b) for a, b in (e.vertices for e in obj.data.edges)]
+    return points, edges
+
+
+def hit_boxes(weapon):
+    """Its plain boxes in VoxelCore/Weapons: (size, position)."""
+    text = open(os.path.join(OUT, "..", "Weapons.luau"), encoding="utf-8").read()
+    block = re.search(rf"\n\t{weapon} = \{{.*?boxes = \{{(.*?)\n\t\t\}}", text, re.S)[1]
+    boxes = [[float(n) for n in re.findall(r"-?[\d.]+", a + "," + b)] for a, b in
+             re.findall(r"size = Vector3\.new\(([^)]*)\), offset = CFrame\.new\(([^)]*)\) \}", block)]
+    assert boxes and len(boxes) == block.count("\n\t\t\t"), f"{weapon}: only boxes that lie straight can be checked here"
+    return [(b[:3], b[3:]) for b in boxes]
+
+
+def holds(obj, point):
+    shape, (x, y, z) = obj["shape"], (s / 2 for s in obj["size"])
+    p = SWAP @ (obj.matrix_world.inverted() @ (SWAP @ point))
+    if abs(p.x) > x + EPS or abs(p.y) > y + EPS or abs(p.z) > z + EPS:
+        return False
+    return p.y ** 2 + p.z ** 2 <= y * y + EPS if shape == "Cylinder" else shape == "Block" or p.y / y <= p.z / z + EPS
+
+
+def export_look(weapon, look):
+    sys.path.insert(0, os.path.join(HERE, "..", "Framework"))
+    import dresskit  # noqa: PLC0415
+
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(HERE, weapon, "Source", f"{weapon}.blend"))
+    plain, plain_edges = wires()
+    folder = os.path.join(HERE, weapon, "Looks", look)
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(folder, "Source", f"{look}.blend"))
+    points, edges = wires()
+    boxes, broken = hit_boxes(weapon), []
+    begin = max(at[2] + size[2] / 2 for size, at in boxes) - 0.35  # beside its first third of a stud a guard may still reach forward
+
+    moved, where = abs(min(p.z for p in plain) - min(p.z for p in points)), "at the point"
+    tip = max(min(p.z for p in plain), min(p.z for p in points))
+    for i in range(401):
+        z = begin + (tip + 0.02 - begin) * i / 400
+        for axis in (0, 1):
+            a, b = spans(plain, plain_edges, axis, z), spans(points, edges, axis, z)
+            assert a and b, f"{look}: no blade at z {z:.2f}"
+            gap = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+            if gap > moved:
+                moved, where = gap, f"at z {z:.2f}, {'xy'[axis]}"
+    if moved > OUTLINE + EPS:
+        broken.append(f"the outline moves by {moved:.3f} studs {where}, allowed are {OUTLINE}")
+    beyond = 0.0
+    for axis in range(3):
+        a, b = ([p[axis] for p in cloud if p.z > begin] for cloud in (plain, points))
+        beyond = max(beyond, max(b) - max(a), min(a) - min(b) if axis < 2 else 0)
+    if beyond > HANDLE + EPS:
+        broken.append(f"guard and handle reach {beyond:.3f} studs further than the plain ones, allowed are {HANDLE}")
+
+    objects = sorted(bpy.context.scene.collection.all_objects, key=lambda o: o.get("order", 0))
+    for n, (size, at) in enumerate(boxes, 1):
+        for i in range(9):
+            for j in range(3):
+                for k in range(41):
+                    p = Vector([c + (t - 0.5) * s * 0.998 for c, s, t in zip(at, size, (i / 8, j / 2, k / 40))])
+                    if not any(holds(o, p) for o in objects):
+                        broken.append(f"hit box {n} is not seen at ({p.x:.3f}, {p.y:.3f}, {p.z:.3f})")
+    lines = [part_line(obj) for obj in objects]
+    if not 12 <= len(lines) <= 30:
+        broken.append(f"{len(lines)} parts; the budget is 12 to 30")
+    glowing, wound = sum(o["material"] == "Neon" for o in objects), {}
+    if glowing > GLOWING:
+        broken.append(f"{glowing} parts glow, allowed are {GLOWING}")
+    for paint in {(*(int(c) for c in o["color"]), o["material"]) for o in objects}:
+        distance, place = dresskit.nearest(paint)
+        wound[f"{paint[0]},{paint[1]},{paint[2]} {paint[3]}"] = round(distance, 1)
+        least = dresskit.FAR_NEON if paint[3] == "Neon" else dresskit.FAR
+        if distance < least:
+            broken.append(f"{paint} is {distance:.1f} from a wound ({place}), needed are {least}")
+    for line in broken[:20]:
+        print("LOOK_BROKEN", line)
+    if broken:
+        raise SystemExit(f"{look}: {len(broken)} rules are broken")
+
+    path = os.path.normpath(os.path.join(OUT, "..", "WeaponLooks", f"{look}.luau"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", newline="\n") as f:
+        f.write(f"-- Generated by Assets/Blender/Weapons/export_weapon.py from {look}.blend. Do not edit.\n")
+        f.write("-- Grip space: -Z from the hand along the weapon, +X leads the swing. cf as in CFrame.new(x, y, z, R00..R22).\n")
+        f.write(f'return {{\n\tid = "{look}",\n\tweapon = "{weapon}",\n\tparts = {{\n' + "\n".join(lines) + "\n\t},\n}\n")
+    os.makedirs(os.path.join(folder, "Documentation"), exist_ok=True)
+    with open(os.path.join(folder, "Documentation", "Look_Report.json"), "w", newline="\n") as f:
+        json.dump({"look": look, "weapon": weapon, "parts": len(lines), "glowing": glowing, "outline_moves": round(moved, 3), "outline_where": where,
+                   "handle_beyond": round(beyond, 3), "wound": dict(sorted(wound.items(), key=lambda w: w[1]))}, f, indent=1)
+        f.write("\n")
+    closest = min(wound, key=wound.get)
+    print(f"LOOK_OK {look}: {len(lines)} parts, {glowing} glow, outline moves {moved:.3f} {where}, handle {beyond:.3f} beyond, nearest to a wound: {closest} {wound[closest]}")
+
+
 if __name__ == "__main__":
-    for weapon in sys.argv[sys.argv.index("--") + 1:]:
-        export(weapon)
+    for name in sys.argv[sys.argv.index("--") + 1:]:
+        weapon, _, look = name.partition("+")
+        if look:
+            export_look(weapon, look)
+        else:
+            export(weapon)

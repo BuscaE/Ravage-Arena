@@ -60,7 +60,8 @@ like at armour, and the impact is told as `Stuck`. `dense`, by bone: each voxel 
 (longsword 4, katana and gladius 3.6, twin blades 2.4, spear 3 to 4, cleaver 7); ultimates have none, nothing holds them. One number per weapon alone
 would not do: among men a Chop touches up to 14 square studs and a cleaver 24, and the waist of a Ravager has 11.
 `Anatomy.firm` multiplies `clings` by bone: the Ravager stands on his arms and is hit there most, so they hold a blade 2.5 times as firmly.
-Clean blows at one place until an arm goes: longsword 3 to 5, katana 3 to 6, hammer Swing 2 to 3, never one. On three limbs he goes on fighting.
+Clean blows at one place until an arm goes: longsword 3 to 5, hammer Swing 2 to 3 (4 from two of 8 places), katana 3 to 8 with 4 or 5 as the middle, but Kesa up to 14, and from 2 of 24 places the arm was still on after 14. Never one blow, but for a hammer Smash squarely on the shoulder.
+The Stalker's trunk is `firm` 4.5: one Chop from the side split it, now it takes 3 to 6 at one place; three clean blows still take its head. On three limbs he goes on fighting.
 Measured, blows in a row until dead: longsword Slash at a Ravager 4 to 9 (7 on average, it was 1 to 2), hammer Swing 1 to 6 (3).
 
 **Anatomy.** `VoxelCore/Anatomy/<Name>.luau` describes a body: bone -> region, plan, limbs, feet, natural weapons, animator, body constants (radius,

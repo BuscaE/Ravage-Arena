@@ -4,6 +4,7 @@
 
 local Weapons = require(script.Parent.Weapons)
 local Pose = require(script.Parent.Pose)
+local Falling = require(script.Parent.Falling)
 local Locomotion = require(script.Parent.Locomotion)
 
 -- The least seconds from the first motion of a blow until it is live: the first of an exchange, a heavy one, one that follows
@@ -23,13 +24,14 @@ export type Caps = {
 export type Intent = {
 	kind: "Attack" | "Feint" | "GuardUp" | "GuardDown" | "Equip" | "Roll",
 	move: string?, pitch: number?, -- Equip: move is the id of the weapon to draw
-	yaw: number?, -- Roll: where to, seen from the body, as Action.yaw
+	yaw: number?, -- Roll: where to, seen from the body, as Action.yaw. A blow that goes up a wall: how a body looks that faces it, world
 	advance: number?, -- latency compensation: the action starts this far in
 }
 export type Event = {
 	-- Broken: a wound has broken its blow.
 	-- Thrown, Dropped: somebody who held it has let go of it in the air (Locomotion.lifted).
-	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown" | "Broken" | "Thrown" | "Dropped",
+	-- Falling: no ground under it any more. Landed: there is again; duration: how long that staggers it.
+	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown" | "Broken" | "Thrown" | "Dropped" | "Falling" | "Landed",
 	at: number?, -- action time of the stop (Attack.stoppedAt)
 	duration: number?, -- recoil or stagger length
 	yaw: number?, -- Hit, Knockdown, Thrown: where the blow pushes, as Action.yaw
@@ -66,6 +68,7 @@ local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
 local RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
 local STEADY = 1 -- seconds on its feet before a body can be knocked down again
+local LANDED = 0.12 -- seconds a leap that was stopped in the air goes on after its feet are down
 local STAGGERS = 0.4 -- what a knockdown is to a body that is steady
 local ARM_LOST_TIME, LEG_LOST_TIME = 0.35, 0.6
 local DRAW_TIME, DRAW_HEFT = 0.25, 0.2 -- seconds to draw a weapon, and more for a heavy one
@@ -218,20 +221,31 @@ local function anyArm(caps: Caps): boolean
 	return caps.limbs.RightArm == true or caps.limbs.LeftArm == true
 end
 
+-- A move of a natural weapon as this body does it, see Weapon.armless.
+local function naturally(w: Weapons.Weapon, id: string, caps: Caps): Weapons.Move?
+	local last = w.armless
+	if last and not anyArm(caps) then
+		return if w.moves[id] then w.moves[last] else nil
+	end
+	return if id == last then nil else w.moves[id]
+end
+
 -- Which weapon, move and limb a request means, or why it cannot be done.
-local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
+function CombatState.choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string)
 	local held = if caps.weapon then Weapons.all[caps.weapon] else nil
 	if not (held and held.moves[id]) then
 		local own = false
 		for _, name in caps.natural or KICK do
 			local w = Weapons.all[name]
-			local move = w and w.moves[id]
-			for _, limb in if move then move.limbs or w.limbs else {} do
-				if caps.limbs[limb] and (not move.limb or move.limb == limb) then
-					return w, move, limb
+			local move = naturally(w, id, caps)
+			if move then
+				for _, limb in move.limbs or w.limbs do
+					if caps.limbs[limb] and (not move.limb or move.limb == limb) then
+						return w, move, limb
+					end
 				end
+				own = true
 			end
-			own = own or move ~= nil
 		end
 		if own then
 			return nil, nil, "no limb for it"
@@ -255,6 +269,8 @@ local function choose(id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, 
 	end
 	return held, move, move.limb or hand
 end
+
+local choose = CombatState.choose
 
 -- A copy of an action as it was at time t, keeping only as much history as its pose at t still depends on.
 local function frozen(a: Pose.Action, t: number): Pose.Action
@@ -297,7 +313,7 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	local w, move, limb = choose(intent.move or "", caps)
 	if not w or not move then
 		return limb
-	elseif not table.find(w.openers, move.id) and not move.ultimate then
+	elseif not table.find(w.openers, move.id) and not move.ultimate and move.id ~= w.armless then
 		return "not an opener"
 	elseif (m.readyAt[`{w.id}/{move.id}`] or 0) > now + 1e-9 then
 		return "cooldown"
@@ -306,6 +322,9 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 			if not works and string.sub(name, -3) == "Leg" then
 				return "needs all legs"
 			end
+		end
+		if move.rush.climb and not intent.yaw then
+			return "no wall"
 		end
 	end
 	local from, fromT = nil :: Pose.Action?, nil :: number?
@@ -320,6 +339,9 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	end
 	m.riposte = nil
 	attack(m, now, w, move, limb, intent.pitch or 0, startup, math.clamp(advance, 0, startup * 0.5), from, fromT)
+	if move.rush and move.rush.climb and m.action then
+		m.action.yaw = intent.yaw
+	end
 	return nil
 end
 
@@ -640,6 +662,23 @@ function CombatState.breakable(m: Machine, now: number): boolean
 end
 
 -- Something done to the fighter. Call between steps.
+-- The ground again after a fall. Who was knocked off their feet lies there; a stagger that the fall cut short goes on; and else it
+-- is only the landing.
+local function land(m: Machine, fall: Pose.Action, given: number, now: number)
+	local from = fall.from
+	if from and (from.move == "Knockdown" or from.move == "Thrown") then
+		m.steady = now + CombatState.KNOCKDOWN + STEADY
+		stagger(m, now, CombatState.KNOCKDOWN, "Knockdown", nil, nil, from.yaw)
+		return
+	end
+	local rest = if from and from.kind == "Stagger" then from.duration - (fall.fromT or 0) - (now - m.since) else 0
+	if math.max(given, rest) > 0 then
+		stagger(m, now, math.max(given, rest), "Landing", nil, nil, fall.yaw)
+	else
+		m.action = nil
+	end
+end
+
 function CombatState.interrupt(m: Machine, event: Event, now: number)
 	local a = m.action
 	if m.dead then
@@ -649,6 +688,16 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 	local given = event.duration
 	if kind == "Thrown" or kind == "Dropped" then
 		stagger(m, now, if kind == "Thrown" then Locomotion.THROW.time else given or 0, kind, nil, nil, event.yaw)
+		return
+	elseif kind == "Falling" then
+		if not (a and a.move == "Falling") then
+			stagger(m, now, Falling.LASTS, "Falling", nil, nil, if a and a.kind == "Stagger" then a.yaw else nil)
+		end
+		return
+	elseif kind == "Landed" then
+		if a and a.move == "Falling" then
+			land(m, a, given or 0, now)
+		end
 		return
 	elseif a and Locomotion.airborne(a) and now - m.since < a.duration then
 		-- Only a wall changes the way of a body in the air: it falls down there.
@@ -690,6 +739,10 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 			stagger(m, now, event.duration or PARRIED_TIME, "Parried", frozen(stopped, now - m.since), now - m.since)
 		else
 			stopped.duration = at + (event.duration or Weapons.all[a.weapon].clashRecoil)
+			local high = Locomotion.lifted(a, at)
+			if high > 0 then -- it is not over before the body is down
+				stopped.duration = math.max(stopped.duration, at + Locomotion.fall(high) + LANDED)
+			end
 			m.action = stopped
 		end
 	end

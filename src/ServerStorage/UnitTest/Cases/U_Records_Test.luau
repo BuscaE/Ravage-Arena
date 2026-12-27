@@ -3,16 +3,16 @@ return function(t)
 	local expect = t.expect
 	local Records = require(game:GetService("ServerStorage").VoxelLab.Modes.Records)
 
-	-- fails: how many calls in a row fail. slow: seconds a call takes.
+	-- fails: how many calls in a row fail. lies: so many say that they have failed after they have written. slow: seconds a call takes.
 	local function world(without, doubtful)
-		local W = { clock = 0, data = {}, fails = 0, slow = 0.2, writes = {}, reads = 0, warnings = {}, threads = {} }
+		local W = { clock = 0, data = {}, fails = 0, lies = 0, slow = 0.2, writes = {}, reads = 0, warnings = {}, threads = {} }
 		local function wait(seconds) table.insert(W.threads, { at = W.clock + seconds, co = coroutine.running() }); coroutine.yield() end
 		local function call() wait(W.slow); if W.fails > 0 then W.fails -= 1; error("the store is not there", 0) end end
 		W.records = Records.new({
-			doubtful = doubtful,
+			doubtful = doubtful, server = "s1",
 			store = if without then nil else {
 				read = function(key) W.calls = (W.calls or 0) + 1; call(); W.reads += 1; return W.data[key] end,
-				update = function(key, change) W.calls = (W.calls or 0) + 1; call(); W.data[key] = change(W.data[key]); table.insert(W.writes, W.clock) end,
+				update = function(key, change) W.calls = (W.calls or 0) + 1; call(); W.data[key] = change(W.data[key]); table.insert(W.writes, W.clock); if W.lies > 0 then W.lies -= 1; error("no answer in time", 0) end end,
 			},
 			now = function() return W.clock end, wait = wait, warn = function(text) table.insert(W.warnings, text) end,
 			spawn = function(fn) local co = coroutine.create(fn); assert(coroutine.resume(co)) end,
@@ -70,7 +70,20 @@ return function(t)
 		W.fails = 2; W.records:note(2, run(5)); W.run(60); expect.equal(W.data.User_2.best.Normal, 5, "once it has worked, a failure is only a failure")
 	end)
 
+	t.test("records: a write that came through although it failed counts once: tried again, read in between, and when the server closes", function()
+		local W = world(); W.records:load(7); W.run(1); W.lies = 2; W.records:note(7, run(4)); W.records:note(7, run(5)); W.run(3)
+		expect.equal(W.data.User_7.kills, 18, "it stands there, and the server does not know"); W.records:load(7); W.run(1); expect.equal(W.records:of(7).kills, 18, "read again: as many as there were")
+		W.run(40); expect.equal(W.data.User_7.kills, 18); expect.equal(W.data.User_7.runs, 2); expect.equal(W.records:of(7).kills, 18)
+		-- More than one write can take, all the tries used up, and then the next deed.
+		W = world(); W.lies = Records.TRIES; for _ = 1, 100 do W.records:note(7, run(1)) end; W.run(120); expect.equal(W.data.User_7.runs, 30)
+		W.records:note(7, run(1)); W.run(60); expect.equal(W.data.User_7.runs, 101); expect.equal(W.data.User_7.kills, 202); expect.equal(#W.data.User_7.done, Records.DONE)
+		W = world(); W.lies = 3; W.records:note(7, run(4)); local done; local co = coroutine.create(function() done = W.records:finish(25) end); coroutine.resume(co); W.run(20)
+		expect.equal(done, true); expect.equal(W.data.User_7.runs, 1)
+	end)
+
 	t.test("records: whatever stands in the store, it is read as something", function()
+		local many = { 5, {}, false }; for i = 1, 200 do table.insert(many, `x{i}`) end
+		local ids = Records.read({ done = many }).done; expect.equal(#ids, Records.DONE); expect.equal(ids[#ids], "x200"); expect.equal(#Records.read({ done = "x" }).done, 0)
 		for _, odd in { 5, "x", {}, { best = 3 }, { best = { Normal = "a", Hard = -2, Easy = 0 / 0, [3] = 4 }, kills = {}, runs = 2.7 }, false } do
 			local kept = Records.read(odd); expect.equal(next(kept.best), nil); expect.equal(kept.kills, 0)
 			expect.equal(Records.add(kept, run(3)).best.Normal, 3)

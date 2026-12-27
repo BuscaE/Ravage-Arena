@@ -49,8 +49,9 @@ type Fields = {
 	-- empty), and the cells that went since that was looked at.
 	thin: { [number]: { number } }?, changed: { number },
 }
--- Colours of a body: shared by a body and everything cut from it. flesh = the entry that cut surfaces show.
-export type Look = { palette: { { color: Color3, material: Enum.Material, plate: string? } }, flesh: number }
+-- Colours of a body: shared by a body and everything cut from it. flesh = the entry that cut surfaces show. skin: its name, if it
+-- wears one (Dress).
+export type Look = { palette: { { color: Color3, material: Enum.Material, plate: string? } }, flesh: number, skin: string? }
 export type VoxelGrid = typeof(setmetatable({} :: Fields, VoxelGrid))
 -- Rest-pose cell bounds (inclusive) of everything one bone carries.
 export type BoneBounds = { bone: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number }
