@@ -417,7 +417,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	end
 	if camera then
 		local own = world.fighters[world.yourId]
-		fallEye:frame(camera, player.Character, if own then (own.state.frame * CFrame.new(0, own.state.air + 2.5, 0)).Position else nil,
+		fallEye:frame(camera, lens, room, player.Character, if own then (own.state.frame * CFrame.new(0, own.state.air + 2.5, 0)).Position else nil,
 			mover:plunges(), fell ~= nil and not watched, dt)
 	end
 	feel:frame(dt)

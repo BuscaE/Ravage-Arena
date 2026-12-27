@@ -235,7 +235,7 @@ and ends that on the ground: they go on, stagger, or lie there if they were thro
 so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
 clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
 down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
-`FallEye` keeps the camera up.
+`FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
