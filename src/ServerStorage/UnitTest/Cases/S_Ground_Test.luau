@@ -79,12 +79,12 @@ return function(t)
 	t.test("ground: a giant walks over what costs him little, and round what costs him as much as a man", function()
 		local rows = {}
 		for i, giants in { false, true } do
-			local danger, gap = square(Vector3.new(0, 0, 16), 4.5, function() return nil end, giants)
+			local danger, gap = square(Vector3.new(0, 0, 24), 4.5, function() return nil end, giants)
 			local inside, arrived = 0, false
-			scene({ kind = "Colossus", seed = 1, from = Vector3.new(0.4, 0, 34), to = Vector3.zero, seconds = 20, danger = danger }, function(_, foe)
+			scene({ kind = "Colossus", seed = 1, from = Vector3.new(0.4, 0, 42), to = Vector3.zero, seconds = 20, danger = danger }, function(_, foe)
 				local at = foe.fighter.character.now.frame.Position
 				inside += if gap(at) < 0 then DT else 0
-				arrived = arrived or at.Z < 10
+				arrived = arrived or at.Z < 15
 				return arrived
 			end)
 			rows[i] = string.format("%.1f s in it", inside)

@@ -16,6 +16,7 @@ local DOWN = 4 -- studs above the ground that it and what it hangs on are in the
 local FORCE = 27000
 local SLICE, EVERY = 0.25, 3 -- studs, height of a layer; one voxel of so many is looked at
 local HARDEST = 255 -- durability of a plate
+local HELPED = 3 -- times as much at most that a part of him bears because of the rest
 local EARLY = 0.15 -- seconds before it falls at which it is known who holds it up, so that every screen knows it in time
 local ASK, SETTLED = 0.1, 1 / 30 -- seconds between two looks at that; and after which the last step of its way has been swept
 
@@ -24,26 +25,33 @@ WEIGHT.jars = 1 -- a giant staggers as well
 
 -- The share of its way at which what stands on the plate now would hold it up; nil: nothing does.
 local function holds(trap: Trap.Trap, io: Trap.Io): number?
-	local size, layers, most, force = trap.size, {} :: { [number]: number }, 0, trap.set.force
+	local size, force = trap.size, trap.set.force
+	local layers, most = {} :: { [number]: number }, 0
 	for _, body in io.bodies do
 		local s, kit = body.character.structure, body.character.kit
 		local grid = s.grid
 		local volume = grid.voxelSize ^ 3
-		local gap, radius = Trap.gap(trap:areas()[1], body.character.now.frame.Position), kit.radius or 1
-		if grid.count * volume * HARDEST < force / 2 or gap > 2 * radius then
+		if grid.count * volume * HARDEST < force / 2 or Trap.gap(trap:areas()[1], body.character.now.frame.Position) > 2 * (kit.radius or 1) then
 			continue -- a man does not count
 		end
-		-- With his trunk under it all of him bears it, or it would go deepest into whoever has nearly got away.
-		local whole = gap < radius
 		local cells, dense = grid:occupied(), s.dense or {}
+		local own, all, here = {} :: { [number]: number }, 0, 0
 		for i = 1, #cells, EVERY do
 			local idx = cells[i]
 			local p = trap.at:PointToObjectSpace(World.cellPosition(s, idx))
-			if p.Y > 0 and (whole or (math.abs(p.X) < size.X / 2 and math.abs(p.Z) < size.Z / 2)) then
+			local bears = buffer.readu8(grid.durability, idx) * volume * EVERY * (dense[buffer.readu8(grid.bone, idx)] or 1)
+			all += bears
+			if math.abs(p.X) < size.X / 2 and math.abs(p.Z) < size.Z / 2 and p.Y > 0 then
 				local layer = math.floor(p.Y / SLICE)
-				layers[layer] = (layers[layer] or 0) + buffer.readu8(grid.durability, idx) * volume * EVERY * (dense[buffer.readu8(grid.bone, idx)] or 1)
-				most = math.max(most, layer)
+				own[layer] = (own[layer] or 0) + bears
+				here += bears
 			end
+		end
+		-- He is of one piece: what is under it is borne by the rest of him, or it would go deepest into whoever has nearly got away.
+		local helped = math.min(HELPED, all / math.max(here, 1))
+		for layer, bears in own do
+			layers[layer] = (layers[layer] or 0) + bears * helped
+			most = math.max(most, layer)
 		end
 	end
 	for layer = most, 0, -1 do
