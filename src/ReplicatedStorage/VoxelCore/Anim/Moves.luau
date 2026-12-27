@@ -489,6 +489,13 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 		local trunk = Skeleton.trunk(k, out)
 		Skeleton.place(arm, out, trunk, trunk.torsoAt + trunk.torso * arm.shoulder + direction(handYaw, handPitch) * far)
 		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch), 1)
+	elseif w.hands == 2 then
+		ground(scene, out, legs)
+		local trunk = Skeleton.trunk(k, out)
+		Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
+		Skeleton.point(arm, out, trunk, 1, function(): CFrame
+			return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
+		end)
 	else
 		local turn, sink = braced(handYaw * side, handPitch)
 		-- whatever way the clip is turned: it is written for a guard held straight ahead

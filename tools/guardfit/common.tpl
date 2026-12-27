@@ -40,11 +40,12 @@ end
 local Clear = require(game:GetService("ServerStorage").VoxelLab.GuardClearance)
 local PITCH_OF = { -0.6, -0.3, 0, 0.25, 0.5 }
 local PARTNER = { Left = "Right", Right = "Left", LeftOff = "RightOff", RightOff = "LeftOff" }
-local LOW = { -1.6, -1.0, -2.6, -1.55, 0.1 }
+local LOW = { -2.0, -1.0, -2.6, -1.55, 0.1 }
 local HIGH = { 1.6, 1.35, 2.6, 1.55, 1.8 }
 local GRAZE, HAFT = 0.09, 0.29 -- a little inside the limits of the test (0.1, 0.3)
 local WALKS = {}
-for _, vel in { Vector3.new(0, 0, -7), Vector3.new(7, 0, 0), Vector3.new(-7, 0, 0) } do
+local PACE = 13 * (0.65 - 0.25 * (Weapons.get("@W@").heft or 0.5)) -- a little more than Locomotion.combat leaves a guard
+for _, vel in { Vector3.new(0, 0, -PACE), Vector3.new(PACE, 0, 0), Vector3.new(-PACE, 0, 0) } do
 	for i = 0, 3 do table.insert(WALKS, { vel, i * math.pi / 2 }) end
 end
 local function clearance(weapon, line)

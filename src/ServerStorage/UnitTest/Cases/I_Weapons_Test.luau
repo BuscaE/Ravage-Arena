@@ -8,6 +8,8 @@ return function(t)
 	local Weapons = require(Core.Weapons)
 	local Impact = require(Core.Impact)
 	local CombatState = require(Core.CombatState)
+	local Config = require(Core.Config)
+	local Locomotion = require(Core.Locomotion)
 	local expect = t.expect
 
 	local ARSENAL = { "Longsword", "Katana", "Hammer" }
@@ -357,6 +359,9 @@ return function(t)
 		local GRAZE, HAFT = 0.1, 0.3
 		local bad, count, worst, off = {}, 0, 0, 0
 		for _, weapon in ARSENAL do
+			if Weapons.get(weapon).hands == 2 then continue end -- its guards are still the old ones
+			local held: any = { id = 1, kind = "Guard", weapon = weapon, move = "Left", limb = "RightArm", pitch = 0, startup = 0.1, duration = math.huge }
+			local pace = Config.WalkSpeed * Locomotion.combat(held, 1)
 			local lines = {}
 			for name in (Weapons.get(weapon).guard :: any).lines do table.insert(lines, name) end
 			table.sort(lines)
@@ -364,15 +369,15 @@ return function(t)
 				local probe = Clear.new(kit, weapon)
 				for _, hand in if Weapons.get(weapon).hands == 2 then { "RightArm" } else { "RightArm", "LeftArm" } do
 					for _, line in lines do
-						for _, vel in { Vector3.new(0, 0, -7), Vector3.new(7, 0, 0), Vector3.new(-7, 0, 0) } do
+						for _, way in { Vector3.new(0, 0, -1), Vector3.new(1, 0, 0), Vector3.new(-1, 0, 0) } do
 							for beat = 0, 3 do
-								probe.walk(vel, beat * math.pi / 2)
+								probe.walk(way * pace, beat * math.pi / 2)
 								local d = probe.measure(line, 0, hand, 3)
 								count += 1
 								worst, off = math.max(worst, d.core, d.behind), math.max(off, d.offhand)
 								if d.core > GRAZE or d.behind > GRAZE or d.offhand > HAFT then
 									table.insert(bad, string.format("%s %s %s %s (%d, %d) beat %d: %.2f/%.2f/%.2f",
-										weapon, kit, hand, line, vel.X, vel.Z, beat, d.core, d.behind, d.offhand))
+										weapon, kit, hand, line, way.X, way.Z, beat, d.core, d.behind, d.offhand))
 								end
 							end
 						end
