@@ -226,8 +226,21 @@ local function press(self: Grid, w: Wall)
 	end
 end
 
--- breathe: called now and then during the work, for whoever wants to spread it over frames.
-function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
+-- What stands on the ground.
+local function stood(self: Grid, breathe: (() -> ())?): Grid
+	self.room, self.wide = table.create(self.count, Grid.ROOM), table.create(self.count, Grid.ROOM)
+	for i, w in self.walls do
+		press(self, w)
+		if breathe and i % 20 == 0 then
+			breathe()
+		end
+	end
+	return self
+end
+
+-- breathe: called now and then during the work, for whoever wants to spread it over frames. like: the grid of another choice of the same
+-- layout, with the same ground: that is not reckoned again, only what stands on it.
+function Grid.new(c: Schema.Configuration, breathe: (() -> ())?, like: Grid?): Grid
 	local CELL = Grid.CELL
 	local low, high = c.within[1], c.within[1]
 	for _, corner in c.within do
@@ -248,6 +261,13 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 		count = 0, x = {}, y = {}, z = {}, cell = {}, stack = table.create(columns * rows), edge = {}, to = {}, from = {},
 		walls = wallsOf(c, ground), gone = {}, room = {}, wide = {}, cost = {}, danger = {}, shut = {}, bars = {}, flows = {}, clock = 0,
 	} :: Fields, Grid)
+
+	if like then
+		assert(like.columns == columns and like.rows == rows, `{c.layout} is not on the same ground`)
+		self.count, self.x, self.y, self.z, self.cell, self.stack = like.count, like.x, like.y, like.z, like.cell, like.stack
+		self.edge, self.to, self.from, self.cost = like.edge, like.to, like.from, table.create(like.count, 0)
+		return stood(self, breathe)
+	end
 
 	local floors = plain(ground)
 	local on: { number } = {} -- the slab of each node
@@ -316,14 +336,7 @@ function Grid.new(c: Schema.Configuration, breathe: (() -> ())?): Grid
 			end
 		end
 	end
-	self.room, self.wide = table.create(self.count, Grid.ROOM), table.create(self.count, Grid.ROOM)
-	for i, w in self.walls do
-		press(self, w)
-		if breathe and i % 20 == 0 then
-			breathe()
-		end
-	end
-	return self
+	return stood(self, breathe)
 end
 
 -- Is there room for this body at a node, and nothing shut? Not whether anybody comes there.

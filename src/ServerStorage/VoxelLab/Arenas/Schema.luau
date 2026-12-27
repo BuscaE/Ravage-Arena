@@ -36,10 +36,18 @@ export type Entrance = {
 -- it asks of a player with `most` of them; with fewer it is less in proportion.
 export type TrapSet = { name: string, of: { Trap }, least: number, most: number, danger: number }
 
--- Made by hand and tried out.
+-- What may stand on a plot, as seen from it. mirror: as well with left and right changed over. of: may be empty, the plot is free then.
+export type Props = { name: string, of: { Obstacle }, mirror: boolean? }
+
+-- A place in a layout where not the same stands every time. of: two to four sets, each drawn in its turn; the first one belongs to the
+-- layout as it was drawn by hand. sides: so many times round the middle, each side with a set of its own, and for two duellists all with the same.
+export type Plot = { name: string, at: CFrame, sides: number?, of: { Props } }
+
+-- Made by hand and tried out. obstacles: its bones, by which one knows it again, and which are always there; plots: what stands between them.
 export type Layout = {
 	name: string, title: string,
 	items: { Item }?, obstacles: { Obstacle }, ground: { Slab }?, -- ground: instead of the arena's own
+	plots: { Plot }?,
 	traps: { TrapSet }, -- the first one is plain: always right, the one to fall back on
 	entrances: { { string } }, -- groups of ids that go well together; the first one is for the plain set
 	starts: { CFrame }, -- of players, at least eight, looking to where it is worth looking
@@ -61,6 +69,7 @@ export type Edge = "Wall" | "Fence" | "Drop"
 export type Configuration = {
 	arena: string, layout: string, title: string, seed: number, danger: number, light: string,
 	items: { Item }, obstacles: { Obstacle }, ground: { Slab }?, traps: { Trap }, trapSet: string,
+	props: { string }, -- what stands on the plots: the plot with the number of its side, =, the set, and a * if it is mirrored
 	entrances: { Entrance }, -- those that open
 	closed: { Entrance }, -- those that are there and stay shut
 	starts: { CFrame }, duel: { CFrame }?, within: { Vector3 }, edge: Edge,
@@ -71,6 +80,6 @@ export type Configuration = {
 export type Wish = { danger: number, entrances: number, largest: number, duel: boolean?, layout: string? }
 
 -- What was played lately, newest last.
-export type Played = { arena: string, layout: string, trapSet: string, entrances: { string } }
+export type Played = { arena: string, layout: string, trapSet: string, entrances: { string }, props: { string } }
 
 return {}
