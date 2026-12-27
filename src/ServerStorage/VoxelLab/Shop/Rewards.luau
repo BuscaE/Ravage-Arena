@@ -125,16 +125,26 @@ local function rival(self: Rewards, report: Report, share: Share): boolean
 	return times > Rewards.RIVAL.times
 end
 
--- A wave that this one has earned something with.
-local function earned(report: Report, share: Share): boolean
-	return report.kind == "Wave" and report.won and report.earned == true and share.felled + share.helped > 0
+-- A wave that is won, and this one had a part in it.
+local function cleared(report: Report, share: Share): boolean
+	return report.kind == "Wave" and report.won and share.felled + share.helped > 0
+end
+
+-- How much of a wave is paid, 0 to 1: as much of it as has fallen. Who is taken out because they never reached anybody pays
+-- nothing, or one could stand where nobody comes; the others do, since it may be no fault of the player.
+function Rewards.part(report: Report): number
+	local lost, total = report.lost or 0, report.total or 0
+	if lost == 0 or total == 0 then
+		return if report.earned then 1 else 0
+	end
+	return math.max(0, total - lost) / total
 end
 
 -- What counts for the tasks: so much more, and as far as this.
 local function deeds(report: Report, share: Share): ({ [string]: number }, { [string]: number })
 	local add: { [string]: number } = { limbs = share.limbs, parries = share.parries, felled = share.felled, monsters = share.monsters }
 	local most: { [string]: number } = {}
-	if earned(report, share) then
+	if report.earned and cleared(report, share) then
 		add.waves, add.great, most.wave = 1, if report.boss then 1 else 0, report.wave or 0
 	end
 	for what, n in table.clone(add) do
@@ -174,11 +184,15 @@ function Rewards.take(self: Rewards, report: Report): { [number]: Reward }
 		local function earn(what: string, coins: number, id: string, once: string?, daily: { source: string, most: number }?): number
 			return if coins <= 0 then 0 else pay(what, coins, { kind = "earn", id = `{key}:{id}`, currency = CURRENCY, coins = coins, once = once, daily = daily })
 		end
-		if earned(report, share) then
-			local cleared, great = Rewards.wave(report.wave or 1, report.boss == true, report.difficulty)
-			earn("wave", cleared, "wave")
-			earn("great", great, "great")
-			for _, mark in Rewards.MARKS do
+		if cleared(report, share) then
+			local all, great = Rewards.wave(report.wave or 1, report.boss == true, report.difficulty)
+			earn("wave", math.floor(all * Rewards.part(report)), "wave")
+			if report.earned then
+				earn("great", great, "great")
+			else
+				reward.why = "lost"
+			end
+			for _, mark in if report.earned then Rewards.MARKS else {} do
 				if before < mark.wave and counted >= mark.wave then
 					earn("mark", mark.coins, `mark{mark.wave}`, `{report.difficulty}:{mark.wave}`)
 				end

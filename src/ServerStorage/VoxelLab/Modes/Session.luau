@@ -269,7 +269,9 @@ local function report(self: Session, won: boolean, why: string?, winner: number?
 	part:look(those(self, "In"))
 	local r, state = part:of(self.matches, match, won), course.state
 	if r.kind == "Wave" then
-		r.wave, r.boss, r.earned, r.counted = state.wave, state.boss, state.earned ~= false, state.counts or state.wave
+		local lost = state.lost or 0
+		r.wave, r.boss, r.counted = state.wave, state.boss, state.counts or state.wave
+		r.total, r.lost, r.earned = #state.kinds, lost, lost == 0
 	else
 		r.why, r.winner = why, winner
 	end
