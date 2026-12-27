@@ -95,6 +95,8 @@ scene("slam", None, [(0.1, "Attack", "Slam")], 0.1, 2.2, 16)
 scene("beast_hit", None, [(0.1, "Hit", None, {"duration": 0.6}), (0.1, "Turn", None, {"yaw": 0})], 0.1, 0.8, 8)
 scene("fall", W, [(0, "Move", None, {"z": 10}), (0.5, "Stagger", "Falling", {"duration": 8})], 0.4, 2.0, 14)
 scene("fall_none", None, [(0.1, "Stagger", "Falling", {"duration": 8, "yaw": 0})], 0.1, 1.5, 12)
+for move, live, over in (("Smash", 0.64, 0.84), ("Swing", 0.52, 0.74)):
+    scene("cling_" + move.lower(), "Hammer", [(0.1, "Attack", move), (live - 0.1, "Cling", "LeftArm"), (over + 0.1, "LetGo", None, {"duration": 0.7})], 0.45, 1.7, 18)
 scene("held", W, [(0.1, "Held", None, {"z": 4})], 0.1, 1.7, 14)
 scene("thrown", W, [(0.1, "Held", None, {"z": 4}), (0.8, "Release", "Thrown", {"yaw": 3.14159})], 0.75, 2.0, 14)
 scene("dropped", None, [(0.1, "Held", None, {"z": 4}), (0.8, "Release", "Dropped")], 0.7, 1.5, 12)

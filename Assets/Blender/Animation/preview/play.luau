@@ -63,6 +63,16 @@ local function apply(e, now)
 	elseif kind == "Flinch" then
 		state = table.clone(state)
 		state.flinch = { at = state.time, yaw = e.yaw or 0, power = e.power or 0.5 }
+	elseif kind == "Cling" then -- an arm is cut off, and the other one goes on with the blow
+		local weapon, hand = state.weapon, state.hand
+		lose(e.move)
+		state.weapon, state.hand, caps.weapon, caps.hand = weapon, hand, weapon, hand
+		caps.limbs[e.move] = true
+		state.flinch = { at = state.time, yaw = 1, power = 0.8 }
+	elseif kind == "LetGo" then
+		CombatState.interrupt(machine, { kind = "WeaponLost", duration = e.duration }, now)
+		state = table.clone(state)
+		state.weapon, state.hand, caps.weapon, caps.hand = nil, nil, nil, nil
 	elseif kind == "Held" then -- lifted by somebody, z studs high; "Release" opens the hand: move "Thrown" or "Dropped"
 		aloft = { at = now, high = e.z or 5 }
 	elseif kind == "Release" then
