@@ -5,6 +5,7 @@ return function(t)
 	local Check = require(Lab.Arenas.Check)
 	local Configure = require(Lab.Arenas.Configure)
 	local Draw = require(Lab.Arenas.Draw)
+	local Footprint = require(Lab.Arenas.Footprint)
 	local Grid = require(Lab.Arenas.Grid)
 	local Rotation = require(Lab.Arenas.Rotation)
 	local Colosseum = require(Lab.Arenas.Colosseum)
@@ -782,5 +783,166 @@ return function(t)
 		for _, d in list do expect.truthy(count[d.name] >= 40, `{d.name} {count[d.name]} times in 200`) end
 		expect.equal(Rotation.next({ list[1] }, 1, history).name, "A")
 		expect.equal(Rotation.due(5), true); expect.equal(Rotation.due(0), false); expect.equal(Rotation.due(6), false); expect.equal(Rotation.due(6, 3), true)
+	end)
+
+	-- What is seen is mostly not solid, so that nothing stops a giant from walking with their head through a beam: found here by the map they
+	-- walk by and the pieces as they are built. It counts what gets within a good stud of their middle line, above their knees;
+	-- posts are walked round, and what only brushes an elbow does nobody harm.
+	t.test("room: wherever a giant walks nothing hangs in their way, in every layout, with every danger and every set that can be drawn", function()
+		local ArenaPiece, Core = require(Lab.ArenaPiece), game:GetService("ReplicatedStorage").VoxelCore
+		local Arena, Kit, World = require(Lab.Arena), require(Core.Kit), require(Lab.World)
+		local KNEES, MIDDLE = 2, { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+
+		local giants, says = {}, {}
+		for _, file in Core.Kits:GetChildren() do
+			local kit = Kit.get(file.Name)
+			if (kit.radius or 1) < 2 then continue end
+			local folder = Instance.new("Folder"); folder.Parent = workspace
+			local arena = Arena.new(folder, { looseCubes = false })
+			local f, z, tall = arena:spawn({ kit = kit, frame = CFrame.identity }), 0, 0
+			f.character.drive = function(dt) z -= 6 * dt; return CFrame.new(0, 0, z), 0 end
+			for i = 1, 150 do
+				arena:step(1 / 60)
+				if i % 10 == 0 then
+					for k, idx in f.character.structure.grid:occupied() do if k % 3 == 0 then tall = math.max(tall, World.cellPosition(f.character.structure, idx).Y) end end
+				end
+			end
+			arena:clear(); folder:Destroy()
+			table.insert(giants, { name = file.Name, tall = tall, body = { radius = kit.radius, heavy = (kit.weight or 1) >= 3 } })
+			table.insert(says, string.format("%s %.1f high", file.Name, tall))
+		end
+		expect.truthy(#giants >= 3, "giants")
+
+		local pieces = {} -- of each the parts that are seen, as they are at rest, and as they are when it is open
+		local function add(list, name, at, open)
+			local data = ArenaPiece.data(name)
+			if not pieces[name] then
+				local own = {}
+				for _, spec in data.parts do
+					if not spec.hidden then table.insert(own, { name = spec.name, group = spec.group, at = CFrame.new(table.unpack(spec.cf)), half = Vector3.new(spec.size[1], spec.size[2], spec.size[3]) / 2 }) end
+				end
+				pieces[name] = own
+			end
+			for _, p in pieces[name] do
+				local move = open and p.group and data.moves and data.moves[p.group]
+				local by = if move and move.by then CFrame.new(move.by[1], move.by[2], move.by[3]) else CFrame.identity
+				table.insert(list, { name = `{name}.{p.name}`, at = at * by * p.at, half = p.half })
+			end
+		end
+		local function seenOf(c)
+			local list = {}
+			for _, item in c.items do add(list, item.piece, item.at) end
+			for _, o in c.obstacles do add(list, o.piece, o.at) end
+			for _, e in c.entrances do add(list, e.piece, e.at, true) end
+			for _, e in c.closed do add(list, e.piece, e.at) end
+			for _, trap in c.traps do if not trap.of and Footprint.exists(trap.kind) then add(list, trap.kind, trap.at) end end
+			return list
+		end
+		-- Adds to `met` what they meet: its name -> the lowest and the highest point of it, and at how many places.
+		local function walk(c, list, met, where)
+			local grid = Grid.new(c)
+			local fx, fz = grid.x[1] % 1, grid.z[1] % 1
+			local over = {} -- a column of the arena, a stud wide -> what is in it: from, to, name
+			for _, p in list do
+				local at, half = p.at, p.half
+				local r, u, l = at.RightVector, at.UpVector, at.LookVector
+				local wide, deep = math.abs(r.X) * half.X + math.abs(u.X) * half.Y + math.abs(l.X) * half.Z, math.abs(r.Z) * half.X + math.abs(u.Z) * half.Y + math.abs(l.Z) * half.Z
+				local high = math.abs(r.Y) * half.X + math.abs(u.Y) * half.Y + math.abs(l.Y) * half.Z
+				if at.Y + high < KNEES - 30 or high < 0.05 then continue end
+				local up = at:VectorToObjectSpace(Vector3.yAxis)
+				for x = math.floor(at.X - wide - fx), math.ceil(at.X + wide - fx) do
+					for z = math.floor(at.Z - deep - fz), math.ceil(at.Z + deep - fz) do
+						local o = at:PointToObjectSpace(Vector3.new(x + fx, 0, z + fz))
+						local from, to = -1e9, 1e9
+						for _, a in { { o.X, up.X, half.X }, { o.Y, up.Y, half.Y }, { o.Z, up.Z, half.Z } } do
+							local h = math.max(a[3], 0.5) -- no bar is so thin that it falls between two columns
+							if math.abs(a[2]) < 1e-6 then
+								if math.abs(a[1]) > h then from = 1e9 end
+							else
+								local one, other = (-a[3] - a[1]) / a[2], (a[3] - a[1]) / a[2]
+								from, to = math.max(from, math.min(one, other)), math.min(to, math.max(one, other))
+							end
+						end
+						if from < to then
+							local key = x * 10000 + z
+							over[key] = over[key] or {}
+							table.insert(over[key], { from, to, p.name })
+						end
+					end
+				end
+			end
+			local walked = 0
+			for _, giant in giants do
+				local starts = {}
+				for _, at in c.starts do table.insert(starts, grid:nearest(at.Position, giant.body, 12)) end
+				local reached, count = grid:reach(starts, giant.body)
+				walked += count
+				for n in reached do
+					for _, off in MIDDLE do
+						for _, o in over[(math.round(grid.x[n] - fx) + off[1]) * 10000 + math.round(grid.z[n] - fz) + off[2]] or {} do
+							if o[1] < grid.y[n] + giant.tall and o[2] > grid.y[n] + KNEES then
+								local key = `{where}: {giant.name} through {o[3]}`
+								local m = met[key] or { low = math.huge, high = -math.huge, count = 0 }
+								met[key] = m
+								m.low, m.high, m.count = math.min(m.low, o[1] - grid.y[n]), math.max(m.high, o[2] - grid.y[n]), m.count + 1
+							end
+						end
+					end
+				end
+			end
+			return walked
+		end
+		local function told(met)
+			local rows = {}
+			for key, m in met do table.insert(rows, string.format("%s, %.1f to %.1f high, %d times", key, m.low, m.high, m.count)) end
+			table.sort(rows)
+			return table.concat(rows, "\n")
+		end
+
+		-- that it finds what there is: a beam over an empty hall, at three heights
+		for _, case in { { 4, 3 }, { 9, 2 }, { 13, 1 }, { 18, 0 } } do
+			local met, count = {}, 0
+			walk(hall(), { { name = "Beam", at = CFrame.new(0, case[1] + 0.5, 0) * CFrame.Angles(0, 0.4, 0), half = Vector3.new(6, 0.5, 0.2) } }, met, "Hall")
+			for _ in met do count += 1 end
+			expect.equal(count, case[2], `a beam at {case[1]}: {told(met)}`)
+		end
+
+		local met, drawn, walked, alone, known = {}, 0, 0, 0, {}
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local missing, sets, history = 0, {}, {}
+				for _, plot in layout.plots or {} do for _, props in plot.of do sets[`{plot.name}={props.name}`] = true; missing += 1 end end
+				local seed = 0
+				repeat
+					seed += 1
+					local c
+					if seed == 1 then
+						c = table.clone(Configure.of(d, layout.name))
+						local all, had = {}, {}
+						for _, set in layout.traps do for _, trap in set.of do if not had[trap.id] then had[trap.id] = true; known[trap.kind] = true; table.insert(all, trap) end end end
+						c.traps = all
+					else
+						c = Configure.pick(d, seed, history, { danger = seed % 3 / 2, entrances = 1, largest = 3, layout = layout.name }, { kind = kind })
+						history = Rotation.note(history, c)
+					end
+					for _, name in c.props do
+						local key = name:gsub("%d+=", "="):gsub("%*", "")
+						if sets[key] then sets[key] = nil; missing -= 1 end
+					end
+					drawn += 1; walked += walk(c, seenOf(c), met, layout.name)
+				until missing == 0 and seed >= 3 or seed >= 40
+				expect.equal(missing, 0, `{layout.name}: sets that never came`)
+			end
+		end
+		-- and what no layout has yet
+		for _, file in kinds:GetChildren() do
+			if not known[file.Name] and Footprint.exists(file.Name) then
+				alone += 1
+				local c = hall({ traps = { { id = "One", kind = file.Name, at = CFrame.identity, size = Vector3.new(9, 9, 9) } } })
+				walk(c, seenOf(c), met, "alone")
+			end
+		end
+		expect.equal(told(met), "")
+		return `{table.concat(says, ", ")}; {drawn} configurations, {walked} places, {alone} kinds of danger that no layout has`
 	end)
 end

@@ -107,7 +107,7 @@ def slag_fall():
     p.box("Stream", (1.7, 8, 0.6), (0.9, 13.4, -1.3), SLAG, "Neon", rotation=turn("Z", 4) @ turn("X", 3), **FLAT)
     p.box("StreamSide", (0.8, 5.6, 0.6), (-1.2, 8.4, -1.4), SLAG, "Neon", rotation=turn("Z", -7), **FLAT)
     p.box("StreamLow", (2.6, 9.6, 0.6), (0.2, 5, -1.7), SLAG, "Neon", rotation=turn("Z", -5) @ turn("X", 6), **FLAT)
-    for k, (x, y, w, h, r) in enumerate(((-0.4, 11, 1.6, 2.6, 16), (1.5, 7, 1.5, 3, -12), (-0.8, 4, 1.3, 2, 30))):  # where it has set
+    for k, (x, y, w, h, r) in enumerate(((-0.4, 11, 1.6, 2.6, 16), (1.3, 13.2, 1.5, 2.4, -12), (-0.8, 4, 1.3, 2, 30))):  # where it has set
         p.box(f"Set{k + 1}", (w, h, 1), (x, y, -1.6 - 0.1 * k), BLACK, "Slate", rotation=turn("Z", r), **FLAT)
     for side, x, h, r in ((-1, -2.8, 15, -4), (1, 3, 13, 5)):
         p.box("Bank" + ("Left" if side < 0 else "Right"), (3, h, 2.4), (x, h / 2 - 0.6, -0.9), SOOT, "Slate", rotation=turn("Z", r))
@@ -162,19 +162,19 @@ def wreck():
 
 
 def furnace():
-    p = Piece("Furnace", "A blast furnace, 14 across, 20 high; its last charge still glows in the mouth.")
+    p = Piece("Furnace", "A blast furnace, 14 across, 24 high, its pipe above the head of a giant; its last charge still glows in the mouth.")
     p.post("Base", (14, 3), (0, 0, 0), SEAM, "Slate")
     p.post("Belly", (12, 9), (0, 3, 0), IRON, "Metal")
-    p.post("Neck", (8, 7), (0, 12, 0), BURNT, "Metal")
+    p.post("Neck", (8, 12), (0, 12, 0), BURNT, "Metal")
     for k, y in enumerate((4.6, 10.6)):
         p.post(f"Hoop{k + 1}", (12.8, 0.9), (0, y, 0), BURNT, "Metal")
     p.box("Mouth", (4.4, 4, 1.4), (0, 2.6, -6), BLACK)
     p.box("Charge", (3.4, 2.4, 0.3), (0, 2.9, -6.7), SLAG, "Neon", **FLAT)
     p.box("Grate", (0.5, 3.4, 0.4), (0.7, 2.7, -6.9), BLACK, "Metal")
     p.box("Lip", (5.6, 1, 2.6), (0, 1.8, -6.6), IRON, "Metal")
-    p.cylinder("Pipe", 9, 2, (6.4, 13, 0), IRON, "Metal", axes())
+    p.cylinder("Pipe", 9, 2, (6.4, 19, 0), IRON, "Metal", axes())
     p.points["Glow"] = (0, 4, -8.4)
-    p.points["Smoke"] = (0, 19.2, 0)
+    p.points["Smoke"] = (0, 24.2, 0)
     p.body = ((12.4, 19, 12.4), (0, 9.5, 0))
     p.finish()
 

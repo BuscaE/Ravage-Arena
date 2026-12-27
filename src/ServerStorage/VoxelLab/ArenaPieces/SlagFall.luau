@@ -11,7 +11,7 @@ return {
 		{ name = "StreamSide", shape = "Block", size = { 0.8, 5.6, 0.6 }, cf = { -1.2, 8.4, -1.4, 0.99255, 0.12187, 0, -0.12187, 0.99255, 0, 0, 0, 1 }, color = { 255, 190, 110 }, material = "Neon", shadow = false },
 		{ name = "StreamLow", shape = "Block", size = { 2.6, 9.6, 0.6 }, cf = { 0.2, 5, -1.7, 0.99619, 0.08668, -0.00911, -0.08716, 0.99074, -0.10413, 0, 0.10453, 0.99452 }, color = { 255, 190, 110 }, material = "Neon", shadow = false },
 		{ name = "Set1", shape = "Block", size = { 1.6, 2.6, 1 }, cf = { -0.4, 11, -1.6, 0.96126, -0.27564, 0, 0.27564, 0.96126, 0, 0, 0, 1 }, color = { 28, 24, 27 }, material = "Slate", shadow = false },
-		{ name = "Set2", shape = "Block", size = { 1.5, 3, 1 }, cf = { 1.5, 7, -1.7, 0.97815, 0.20791, 0, -0.20791, 0.97815, 0, 0, 0, 1 }, color = { 28, 24, 27 }, material = "Slate", shadow = false },
+		{ name = "Set2", shape = "Block", size = { 1.5, 2.4, 1 }, cf = { 1.3, 13.2, -1.7, 0.97815, 0.20791, 0, -0.20791, 0.97815, 0, 0, 0, 1 }, color = { 28, 24, 27 }, material = "Slate", shadow = false },
 		{ name = "Set3", shape = "Block", size = { 1.3, 2, 1 }, cf = { -0.8, 4, -1.8, 0.86603, -0.5, 0, 0.5, 0.86603, 0, 0, 0, 1 }, color = { 28, 24, 27 }, material = "Slate", shadow = false },
 		{ name = "BankLeft", shape = "Block", size = { 3, 15, 2.4 }, cf = { -2.8, 6.9, -0.9, 0.99756, 0.06976, 0, -0.06976, 0.99756, 0, 0, 0, 1 }, color = { 56, 48, 48 }, material = "Slate" },
 		{ name = "BankRight", shape = "Block", size = { 3, 13, 2.4 }, cf = { 3, 5.9, -0.9, 0.99619, -0.08716, 0, 0.08716, 0.99619, 0, 0, 0, 1 }, color = { 56, 48, 48 }, material = "Slate" },

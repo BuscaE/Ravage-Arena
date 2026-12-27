@@ -421,17 +421,17 @@ def great_wheel():
 
 
 def gibbet():
-    p = Piece("Gibbet", "A gibbet 13 high; its cage hangs towards -Z.")
+    p = Piece("Gibbet", "A gibbet 26 high; its cage hangs towards -Z, so high that a giant walks under it.")
     p.box("Stone", (3.6, 0.8, 3.6), (0, 0, 0), SOOT)
-    p.box("Post", (1.4, 12.6, 1.4), (0, 0.6, 0), WOOD, "Wood")
-    p.box("Arm", (1.1, 1.1, 6), (0, 12, -2.2), WOOD, "Wood")
-    p.box("Brace", (0.8, 0.8, 4.2), (0, 10.6, -1.7), SPLIT, "Wood", rotation=turn("X", 45))
-    p.box("Chain", (0.22, 2, 0.22), (0, 10.1, -4.4), EDGE, "Metal")
-    p.box("CageTop", (2.2, 0.5, 2.2), (0, 9.6, -4.4), IRON, "Metal")
-    p.box("CageFloor", (2.4, 0.5, 2.4), (0, 5.2, -4.4), IRON, "Metal")
+    p.box("Post", (1.4, 25.4, 1.4), (0, 0.6, 0), WOOD, "Wood")
+    p.box("Arm", (1.1, 1.1, 6), (0, 24.8, -2.2), WOOD, "Wood")
+    p.box("Brace", (0.8, 0.8, 4.2), (0, 23.4, -1.7), SPLIT, "Wood", rotation=turn("X", 45))
+    p.box("Chain", (0.22, 2, 0.22), (0, 22.9, -4.4), EDGE, "Metal")
+    p.box("CageTop", (2.2, 0.5, 2.2), (0, 22.4, -4.4), IRON, "Metal")
+    p.box("CageFloor", (2.4, 0.5, 2.4), (0, 18, -4.4), IRON, "Metal")
     for k, (x, z) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        p.box(f"CageBar{k + 1}", (0.3, 4, 0.3), (x, 5.7, -4.4 + z), IRON, "Metal")
-    p.box("CageBand", (2.3, 0.3, 2.3), (0, 7.6, -4.4), IRON, "Metal")
+        p.box(f"CageBar{k + 1}", (0.3, 4, 0.3), (x, 18.5, -4.4 + z), IRON, "Metal")
+    p.box("CageBand", (2.3, 0.3, 2.3), (0, 20.4, -4.4), IRON, "Metal")
     p.body = ((1.8, 12, 1.8), (0, 6, 0))
     p.finish()
 
