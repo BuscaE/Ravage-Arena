@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 to=$1; only=$2
 mkdir -p "$to"
 to=$(cd "$to" && pwd -W 2>/dev/null || pwd)
-"${LUNE:-lune}" run tools/localtest.luau --script tools/look.luau > "$to/pages.txt"
+ONLY=$only "${LUNE:-lune}" run tools/localtest.luau --script tools/look.luau > "$to/pages.txt"
 font=$(ls -d "$LOCALAPPDATA"/Roblox/Versions/*/content/fonts/Oswald-Regular.ttf | head -1)
 python - "$to" "$only" "$font" <<'PY'
 import os, pathlib, subprocess, sys
