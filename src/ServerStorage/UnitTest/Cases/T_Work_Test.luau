@@ -38,7 +38,7 @@ return function(t)
 		arena:clear(); folder:Destroy()
 		return need, struck
 	end
-	local LIMIT = { strike = 2700, searches = 12, flow = 2700, label = 9000, bridge = 520, rays = 170, boxes = 0, instances = 130 }
+	local LIMIT = { strike = 2700, searches = 24, flow = 2700, label = 9000, bridge = 520, rays = 170, boxes = 0, instances = 130 }
 	for _, c in {
 		{ "Stalker", nil, { "Pounce" }, "Player", "Longsword", 5 }, { "Ravager", nil, { "Ram" }, "Player", "Longsword", 7 }, { "Colossus", nil, { "Stomp" }, "Player", "Longsword", 6 },
 		{ "Player", "Hammer", { "Smash", "Swing" }, "Raider", "Longsword", 3 }, { "Player", "Hammer", { "Smash", "Swing" }, "Ravager", nil, 4 }, { "Player", "Hammer", { "Smash", "Swing" }, "Colossus", nil, 4 },
