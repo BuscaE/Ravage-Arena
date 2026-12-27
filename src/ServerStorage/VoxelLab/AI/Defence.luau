@@ -26,7 +26,8 @@ local CAUGHT = 0.8 -- how surely the wrong expectation misleads
 local AGAIN = 2 -- seconds within which the same blow counts as the same again
 local EVADED = 0.17 -- seconds into a roll at which a blow should arrive: in the middle of what nothing can hit
 local HIGH = 0.6 -- the aim of a shield that waits for a slow blow
-local SETS = { 1, 1.7 } -- seconds for which it holds it there
+local SETS = { 1.2, 1.9 } -- seconds for which it holds it there
+local WARNS = 0.45 -- seconds for which it has been seen there before it turns anything away
 local AFTER = { 9, 14 } -- seconds until it tries that again once it has worked: never twice in a row
 local SPECIAL = 0.75 -- chance to roll out of an ultimate, for those who are not even better at it
 local TAUGHT, FORGETS = 0.35, 14 -- what one blow past its shield teaches it, and seconds until half of that is forgotten
@@ -128,7 +129,7 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, now: nu
 		self.setUntil = 0
 		local with = Weapons.get(seen.actionWeapon :: string)
 		local contact = remaining + ARRIVES * swing.active
-		if own and own.guard and guarding and seen.grown <= 1 and Tactics.slow(seen) and contact >= own.guard.raise
+		if own and own.guard and guarding and now - self.guardSince >= WARNS and seen.grown <= 1 and Tactics.slow(seen) and contact >= own.guard.raise
 			and CombatState.holds(own, with, swing, true) and not Weapons.open(own, seen.move :: string, seen.side) then
 			self.pressed, self.pressedAt, self.lastBlow = Mind.pressure(self, now) + 1, now, seen.move
 			self.guardLine, self.guardPitch = "High", seen.pitch -- in front of it a heavy blow has touched the iron before it is turned away

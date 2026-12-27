@@ -119,7 +119,7 @@ local Archetypes: { [string]: Archetype } = {
 	Sentinel = {
 		kit = "Sentinel", tempo = 1.45, tells = TELLS, weapon = "Spear", loadout = { "Spear" }, personality = "Balanced",
 		reaction = { 0.22, 0.34 }, reflex = { 0.2, 0.28 }, sight = 60, fov = 1.6, hearing = 10, memory = 6, turnRate = 3.4,
-		guardError = 0.15, guardDelay = { 0, 0.03 }, sets = 0.3, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2, care = 0.5,
+		guardError = 0.15, guardDelay = { 0, 0.03 }, sets = 0.35, crowd = 4.2, keep = 4.6, whiff = { 0.1, 0.3 }, recover = { 0.1, 0.3 }, blows = 2, care = 0.5,
 		insight = 0.8, rage = 0.2,
 		temper = {
 			bold = 1, aggression = 0.35, cooldown = { 1.2, 2.4 }, patience = 3, greet = { 1, 1.8 }, charge = 0, meet = 0.8, punish = 0.6, chain = 0.45,
