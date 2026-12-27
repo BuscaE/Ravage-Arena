@@ -24,7 +24,7 @@ local WIDE = MenuModel.CANVAS.X
 local TOP = 52 -- of what is below the row of tabs
 local SIDE, STAGE, PANEL = 328, 336, 568 -- width of the cards; where the stage begins, and what is at the right of it
 local GAP = 8
-local AXIS = 378 -- about which the body turns: so far to the left that no weapon goes under the panel, and its trunk stays free of the cards
+local BESIDE = 8 -- so much nearer to the cards than to the panel: a tip may touch those, the panel is read
 local LINE = 20 -- the one below what stands there
 local TABS = { 96, 106, 82, 72, 62 }
 local CHOICES = 7 -- weapons whose looks can be chosen from, three beside each other
@@ -287,7 +287,7 @@ function CombatShop.new(parent: Instance, options: Options): CombatShop
 			shop.held = not shop.held
 			shop:sound("Pick")
 		end),
-		notice = Look.text(canvas, "Notice", UDim2.new(), UDim2.fromOffset(PANEL - STAGE - 2 * GAP, LINE), 16, LEFT),
+		notice = Look.text(canvas, "Notice", UDim2.new(), UDim2.fromOffset(PANEL - STAGE - 2 * GAP, LINE), 16, Enum.TextXAlignment.Center),
 		panel = panel, title = text("Title", 10, 34, 29), tier = text("Tier", 43, 22, 17), about = wrapped(text("About", 68, 40, 18)), source = wrapped(text("Source", 114, 38, 17)),
 		said = wrapped(text("Said", 0, 40, 18)), actions = actions, places = places, today = text("Today", 98, 22, 17), tasks = tasks,
 	} :: Fields, CombatShop)
@@ -533,7 +533,7 @@ end
 -- Where on the screen what is shown stands, in pixels from its middle, how high it may be, and how far to the right it may go.
 function CombatShop.window(self: CombatShop): (Vector2, number, number)
 	local alone = self.model.tab == "Look" and not self.held -- a weapon by itself stands upright
-	local x, high = if alone then (STAGE + PANEL - GAP) / 2 else AXIS, self.tall - self.press - GAP - LINE
+	local x, high = (STAGE + PANEL - GAP) / 2 - (if alone then 0 else BESIDE), self.tall - self.press - GAP - LINE
 	local middle = Vector2.new(x - WIDE / 2, self.top + high / 2 - self.canvas.Size.Y.Offset / 2)
 	-- the page keeps clear of a notch, the picture behind it does not
 	local free, whole = GuiService:GetInsetArea(self.gui.ScreenInsets), GuiService:GetInsetArea(Enum.ScreenInsets.None)
@@ -579,8 +579,8 @@ function CombatShop.frame(self: CombatShop, resting: boolean, dt: number): ShopM
 	self.near.frame.Visible, self.strike.frame.Visible = look, not look or self.held
 	Look.show(self.near, if self.held then "CLOSE UP" else "IN HAND", true, false, false)
 	Look.show(self.strike, "STRIKE", true, false, false)
-	self.strike.frame.Position = UDim2.fromOffset(STAGE + 4, self.strike.frame.Position.Y.Offset)
-	self.near.frame.Position = UDim2.fromOffset(if self.held then STAGE + 116 else STAGE + 4, self.near.frame.Position.Y.Offset)
+	self.strike.frame.Position = UDim2.fromOffset(if look then STAGE + 4 else STAGE + 60, self.strike.frame.Position.Y.Offset)
+	self.near.frame.Position = UDim2.fromOffset(if self.held then STAGE + 116 else STAGE + 60, self.near.frame.Position.Y.Offset)
 	-- a gamepad always has something selected, also when what it had is gone
 	local selected = GuiService.SelectedObject
 	if self.tab ~= self.model.tab or (pad and not (selected and selected.Visible and selected:IsDescendantOf(self.canvas))) then

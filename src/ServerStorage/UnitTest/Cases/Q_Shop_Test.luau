@@ -92,7 +92,7 @@ return function(t)
 		end)
 		if P then P.stop() end
 		Catalogue.item, Accounts.open, ShopStage.new = item, open, build
-		workspace.CurrentCamera.ViewportSize = Vector2.new(1280, 720)
+		here.resize(Vector2.new(1280, 720))
 		if not ok then error(why, 0) end
 		return why
 	end
@@ -135,13 +135,14 @@ return function(t)
 			P.press("CombatMenu", "Shop")
 			local gui = P.gui("CombatShop")
 			for _, size in { Vector2.new(1280, 720), Vector2.new(844, 390), Vector2.new(667, 375), Vector2.new(932, 430), Vector2.new(1024, 768), Vector2.new(2560, 1080), Vector2.new(820, 1180) } do
-				camera.ViewportSize = size
+				here.resize(size)
 				P.press("CombatShop", "Back"); P.client.device(if size.Y < 500 then Enum.PreferredInput.Touch else Enum.PreferredInput.KeyboardAndMouse)
 				P.press("CombatMenu", "Shop"); P.run(0.3)
 				-- the interface's points are told from the whole screen, like those of the picture
 				local place = {}
 				for _, item in Screen.lay(gui) do place[item.instance.Name] = place[item.instance.Name] or item end
 				local g, name = place.Grip, `{size.X}x{size.Y}`
+				expect.truthy(place.Panel.x1 <= size.X and place.Panel.y1 <= size.Y, `{name}: the page is laid out for this screen`)
 				local x0, y0, x1, y1 = P.seen(P.cells())
 				local up = (y1 - y0) / (g.y1 - g.y0)
 				expect.truthy(x1 <= place.Panel.x0, `{name}: from {x0} to {x1}, the panel from {place.Panel.x0}`)
@@ -150,23 +151,25 @@ return function(t)
 				expect.truthy(up > 0.55, `{name}: {up} of the height`); expect.truthy((camera.CFrame.Position - ShopStage.AT.Position).Magnitude < 28, `{name}: in the niche`)
 				local _, w0, _, w1 = P.seen(P.parts(stageOf():FindFirstChild("Weapon")))
 				expect.truthy(w0 >= g.y0 - 20 and w1 <= size.Y, `{name}: the weapon from {w0} to {w1}`)
-				-- all the way round, no weapon goes under the panel, and the trunk stays beside the cards
-				local far, trunk = -1e9, 1e9
+				-- all the way round, no weapon goes under the panel, nor under the cards by more than its very tip
+				local far, trunk, first = -1e9, 1e9, 1e9
 				for i = 1, 16 do
 					local built = P.stage(); built.turned = i * math.pi / 8; built.idle = 0; P.run(1 / 60)
-					far = math.max(far, (select(3, P.seen(P.parts(stageOf():FindFirstChild("Weapon"))))))
+					local a, _, b = P.seen(P.parts(stageOf():FindFirstChild("Weapon"))); first, far = math.min(first, a), math.max(far, b)
 					local f, points = built.world.fighters[1], {}
 					for _, idx in f.grid:occupied() do if f.rig.bones[buffer.readu8(f.grid.bone, idx)].name == "Torso" then table.insert(points, f.corner * f.poses[buffer.readu8(f.grid.bone, idx)] * f.grid:center(idx)) end end
 					trunk = math.min(trunk, (P.seen(points)))
 				end
-				expect.truthy(far <= place.Panel.x0, `{name}: the sword reaches {far}, the panel begins at {place.Panel.x0}`); expect.truthy(trunk >= g.x0 - 8, `{name}: the trunk from {trunk}, the cards until {g.x0}`)
-				table.insert(out, string.format("%s %d %% high, sword %d before the panel", name, up * 100, place.Panel.x0 - far))
+				expect.truthy(far <= place.Panel.x0, `{name}: the sword reaches {far}, the panel begins at {place.Panel.x0}`); expect.truthy(trunk >= g.x0, `{name}: the trunk from {trunk}, the cards until {g.x0}`)
+				local scale = (place.Panel.x1 - place.Panel.x0) / 232
+				expect.truthy(first >= g.x0 - 20 * scale, `{name}: the sword from {first}, the cards until {g.x0}`)
+				table.insert(out, string.format("%s %d %% high, sword %d before the panel and %d beside the cards", name, up * 100, place.Panel.x0 - far, first - g.x0))
 			end
 			return table.concat(out, "; ")
 		end)
 	end)
 
-	-- An engine that saves on light does not ask which way a surface looks: so all of it is added up, whatever side it comes from.
+	-- All of it is added up, whatever side it comes from: see LAMPS in ShopStage.
 	t.test("shop page: what falls on the body is white, not too much of it, and there with the first picture", function()
 		return with({}, nil, function(P)
 			local Lighting, GuiService = game:GetService("Lighting"), game:GetService("GuiService")

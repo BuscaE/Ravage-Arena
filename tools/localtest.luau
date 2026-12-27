@@ -265,13 +265,32 @@ services.GuiService.GetInsetArea = function(_, insets)
 	}
 end
 -- Lune lets nobody reckon a property that it knows itself: whoever wants to hear of its size gets a gui that has one.
+local function measure(gui)
+	local area = services.GuiService:GetInsetArea(gui.ScreenInsets)
+	gui.AbsoluteSize = area.Max - area.Min
+end
+local sized: { [any]: { () -> () } } = setmetatable({}, { __mode = "k" }) :: any
 roblox.implementMethod("Instance", "GetPropertyChangedSignal", function(gui, name)
-	if name == "AbsoluteSize" then
-		local area = services.GuiService:GetInsetArea(gui.ScreenInsets)
-		gui.AbsoluteSize = area.Max - area.Min
+	if name ~= "AbsoluteSize" then
+		return signal()
 	end
-	return signal()
+	measure(gui)
+	return { Connect = function(_, fn)
+		sized[gui] = sized[gui] or {}
+		table.insert(sized[gui], fn)
+		return { Disconnect = function() end }
+	end }
 end)
+-- Another screen for everything that is on it now: t.here.resize(size).
+local function resize(size)
+	workspaceInstance.CurrentCamera.ViewportSize = size
+	for gui, fns in sized do
+		if gui.Parent then
+			measure(gui)
+			for _, fn in fns do fn() end
+		end
+	end
+end
 if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.ViewportSize = roblox.Vector2.new(1280, 720) end
 -- What happens to a button, for a test to make happen: t.here.touch(button, "Activated"), or to every input:
 -- t.here.touch(t.here.input, "InputChanged", input).
@@ -567,7 +586,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, sticks = sticks, only = process.env.ONLY, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, resize = resize, sticks = sticks, only = process.env.ONLY, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])

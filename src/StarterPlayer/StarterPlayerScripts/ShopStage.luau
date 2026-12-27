@@ -24,6 +24,7 @@ type Fields = {
 	folder: Folder, parent: Instance, world: ClientWorld.ClientWorld, feel: CombatFeel.CombatFeel,
 	shown: ShopModel.Shown?, alone: Model?, middle: number, length: number, -- alone: the weapon by itself, and how much of it there is
 	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, frames: number, -- since it was opened
+	tip: Vector3?, -- where the weapon ends while it rests, from the body
 	ambient: Color3?, -- what the arena has, while this has its own
 	body: { occupancy: buffer, cracks: buffer }?,
 }
@@ -37,7 +38,10 @@ ShopStage.FIELD = 40 -- degrees: narrower than in the fight, so that a body is s
 local FARTHEST = 26 -- studs from the body: behind that there is a wall. On a window higher than wide the lens gets wider instead
 local PLAYER, ID = "Player", 1
 local BODY, BODY_MIDDLE = 7.6, 3.1 -- studs: so much is to be seen of a body with its weapon, and the height of its middle
-local REACH = 6 -- studs to the side that the longest weapon takes up at any angle, as the lens sees it
+-- A weapon held far to one side is as much of the picture as the body. So the picture is centred on both: SIDE studs belong to the
+-- body on the side where the weapon is not, and then neither goes farther than REACH from the middle, whichever way it is turned.
+local SIDE, REACH = 2.2, 4.35
+local LEANS = 6 -- per second: how fast the picture follows another weapon; a blow does not move it
 local MARGIN = 1.12 -- around a weapon by itself
 local FIRST, SPIN, WAITS = 0.35, 0.35, 3 -- radians it stands turned at first, so that its weapon is seen whole; radians/s it turns by itself; and how long after a hand has let go
 local HAND = 1.7 -- radians/s with the stick
@@ -50,9 +54,9 @@ local WALLS: { { number } } = {
 	{ 0, 8, 17, 16, 22, 1 }, { -28, 8, -6, 1, 22, 48 }, { 28, 8, -6, 1, 22, 48 }, { 0, 19, -6, 58, 1, 48 }, { 0, 8, -29, 58, 22, 1 }, -- shut all round
 	{ -6.6, 5, 7.2, 1.6, 12, 1.2 }, { 6.6, 5, 7.2, 1.6, 12, 1.2 },
 }
--- One has to see what one gets: what falls on the body is white, and no more of it than in an arena. Where the engine saves on
--- light it does not ask which way a surface looks, and a lamp behind the body colours its face as well; so whatever has a colour
--- is weak, and the glow behind the gate ends before it reaches the body (Q_Shop_Test adds all of it up).
+-- One has to see what one gets: what falls on the body is white, and no more of it than in an arena. In Studio strong
+-- lamps behind the body coloured its face as well, as if nobody asked which way a surface looks; so whatever has a colour is
+-- weak, and the glow behind the gate ends before it reaches the body (Q_Shop_Test adds all of it up).
 -- The first is as bright, at this share of its range, as the lamps Underground.
 local LAMPS: { Lamp } = {
 	{ place = { -9, 12, -13 }, color = { 255, 253, 249 }, bright = 2.4, range = 40, shadows = true }, -- from the left above
@@ -124,7 +128,7 @@ function ShopStage.new(parent: Instance, sound: CombatSound.CombatSound): ShopSt
 	world:receive({ type = "welcome", yourId = ID }) -- as one's own body it runs on this clock and needs no packets
 	return setmetatable({
 		folder = folder, parent = parent, world = world, feel = CombatFeel.new(world, CombatEffects.new(folder), sound), shown = nil, alone = nil, middle = 0, length = 1,
-		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), frames = 0, ambient = nil, body = nil,
+		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), frames = 0, tip = nil, ambient = nil, body = nil,
 	} :: Fields, ShopStage)
 end
 
@@ -232,11 +236,11 @@ local function shade(self: ShopStage)
 end
 
 -- One frame. screen: of the whole picture; at: where the middle of what is shown belongs, from the middle of that; high: how much
--- room it has, and wide: how much there is at the right of its middle, all in pixels; stick: of a gamepad, -1 to 1.
+-- room it has, and wide: how much of it is at the right of its middle, all in pixels; stick: of a gamepad, -1 to 1.
 -- Returns where the camera stands, and its field of view.
 function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, wide: number, stick: number): (CFrame, number)
 	if not self.open then
-		self.open, self.folder.Parent, self.turned, self.idle, self.frames = true, self.parent, FIRST, 0, 0
+		self.open, self.folder.Parent, self.turned, self.idle, self.frames, self.tip = true, self.parent, FIRST, 0, 0, nil
 	end
 	shade(self)
 	self.frames += 1
@@ -264,6 +268,12 @@ function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vecto
 		f.state.frame = AT * CFrame.new(0, if near then -60 else 0, 0) * CFrame.Angles(0, self.turned, 0)
 		self.world:render(now)
 		self.feel:frame(dt)
+		local weapon, held = f.state.weapon and Weapons.all[f.state.weapon], f.weapon and f.weapon.PrimaryPart
+		if weapon and held and not f.state.action then
+			local _, far = Weapons.reach(weapon, 0)
+			local tip = f.state.frame:PointToObjectSpace(held.CFrame * Vector3.new(0, 0, -far))
+			self.tip = if self.tip then self.tip:Lerp(tip, 1 - math.exp(-LEANS * dt)) else tip
+		end
 	end
 	local model = self.alone
 	if model and model.PrimaryPart then
@@ -273,7 +283,12 @@ function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vecto
 	local each = if near then high / (math.max(self.length, 2.4) * MARGIN) else math.min(high / BODY, wide / REACH) -- pixels for a stud
 	local tall = screen.Y / 2 / each -- half the picture, in studs
 	local away = math.min(tall / math.tan(math.rad(ShopStage.FIELD / 2)), FARTHEST)
-	local eye = Vector3.new(at.X / each, BODY_MIDDLE + at.Y / each, -away)
+	local tip, lean = self.tip, 0
+	if tip and not near then
+		local out = Vector3.new(tip.X, 0, tip.Z)
+		lean = CFrame.Angles(0, self.turned, 0):VectorToWorldSpace(out).X * math.max(0, 1 - SIDE / math.max(out.Magnitude, 0.1)) / 2
+	end
+	local eye = Vector3.new(at.X / each + lean, BODY_MIDDLE + at.Y / each, -away)
 	return AT * CFrame.lookAlong(eye, Vector3.zAxis), math.deg(2 * math.atan(tall / away))
 end
 

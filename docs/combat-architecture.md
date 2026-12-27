@@ -313,7 +313,8 @@ not in `ViewportSize`; what points at the world, like the marks of the gates, is
 runner has both (`GetInsetArea`, two of the phones with a notch). On a phone nothing to read or press may lie on the own body
 (`Q_Screens_Test`): what is announced stands right under the line at the top, or in its place while a great opponent has a bar.
 It takes that place too when both would say the same. The mark of a gate goes under whatever there is to read where it would stand.
-For a finger the menu gives its buttons what height the screen has left, up to 40 points (`MenuModel.measure`).
+For a finger the menu gives its buttons what height the screen has left, up to 44 points (`MenuModel.measure`); on the shop page the cards give way
+to that.
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
@@ -330,7 +331,14 @@ so kit, skin, ornaments, weapon and poses are those of the game, and its strikes
 open the camera is `Scriptable`, every frame of the game still goes on from where the player had it (`level`), and the body does not follow
 it (`Mover.away`). The page can be opened by whoever nobody can strike (`MenuModel.idle`): in the hall, while players gather, or without a body.
 It shuts by itself when a match begins or the body comes back. What a match brings in coins stands in the list of who fell and on the
-results (`Earned`); the gift for somebody new on the button that leads to the shop.
+results (`Earned`), there with the reason if it was less than it could be, also of a single wave; the gift for somebody new on the button that
+leads to the shop. Of what one cannot afford yet the nearest card says how many coins are missing, if they are of the kind one earns.
+The light of the stage is there to show colours. In Studio two lamps behind the body coloured its face as well, as if nobody asked which way
+a surface looks (a conclusion from the picture; no reference says so). So nothing relies on it: everything that falls on the body is white, whatever side it comes from, and as much as in an arena; the
+orange behind the gate ends before it. `Q_Shop_Test` adds up all lamps for every cell (the first set of lamps gave five times as much, half of
+it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out, and
+given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
+(`GuiService.TouchControlsEnabled`).
 Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
 
 Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
