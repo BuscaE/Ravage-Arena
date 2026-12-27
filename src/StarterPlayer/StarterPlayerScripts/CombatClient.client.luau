@@ -19,6 +19,7 @@ local Pose = require(Core.Pose)
 local Vitals = require(Core.Vitals)
 local Locomotion = require(Core.Locomotion)
 local Falling = require(Core.Falling)
+local CombatState = require(Core.CombatState)
 local Weapons = require(Core.Weapons)
 local Kit = require(Core.Kit)
 local ArenaView = require(script.Parent.ArenaView)
@@ -690,7 +691,7 @@ end
 
 local actions = {
 	attack = attack,
-	-- An attack button names a move of whatever is in hand; during a swing, one that can follow it.
+	-- An attack button names a move of whatever is in hand (CombatState.meant).
 	strike = function(slot: string)
 		local own = world.fighters[world.yourId]
 		if (own and not own.alive) or (slot == "Primary" and hud and hud:over()) then
@@ -700,13 +701,7 @@ local actions = {
 		if not weapon then
 			return
 		end
-		local slots: { [string]: string } = weapon.slots or { Primary = "Slash", Secondary = "Backslash", Heavy = "Chop" } :: any
-		local move = slots[slot]
-		local running = own.state.action
-		local current = if running and running.kind == "Attack" then weapon.moves[running.move] else nil
-		if current and #current.next > 0 and not table.find(current.next, move) then
-			move = current.next[1]
-		end
+		local move = CombatState.meant(weapon, slot, own.state.action)
 		-- a move of an arm that is gone: whatever the rest can still do
 		local wanted = weapon.moves[move]
 		if wanted then

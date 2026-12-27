@@ -18,6 +18,11 @@ function Draw.turned<T>(list: { T & { at: CFrame } }, times: number): { T }
 	return out
 end
 
+-- A place on the ground, turned by so many degrees. For what stands on a plot.
+function Draw.at(x: number, z: number, degrees: number?): CFrame
+	return CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(degrees or 0), 0)
+end
+
 -- The same for bare places.
 function Draw.round(list: { CFrame }, times: number): { CFrame }
 	local out = {}

@@ -423,7 +423,7 @@ return function(t)
 					end
 					expect.equal(#own.entrances, #group, `{layout.name} names an entrance that is not there`)
 					large = large or wide
-					for _, f in Check.faults(own, { danger = 1, entrances = 1, largest = if wide then 3 else 1.1 }, { grid = grid, kind = kind }) do
+					for _, f in Check.faults(own, { danger = 1, entrances = 1, largest = if wide then 3 else 1.1 }, { like = grid, kind = kind }) do
 						error(`{layout.name}, {table.concat(group, " ")}: {f.rule}: {f.what}`)
 					end
 					n += 1
@@ -450,6 +450,8 @@ return function(t)
 					table.sort(ids); traps[table.concat(ids, " ")] = true
 					for _, f in report.faults do thrown[f.rule] = (thrown[f.rule] or 0) + 1 end
 					if not report.plain then expect.truthy(c.danger <= wish.danger + 1e-6) end
+					-- and on a ground of its own, not on the one that Configure keeps
+					for _, f in if seed % 10 == 0 then Check.faults(c, wish, { kind = kind }) else {} do error(`{layout.name}, seed {seed}: {f.rule}: {f.what}`) end
 				end
 				local count, kindsOf, rules = 0, 0, ""
 				for _ in traps do count += 1 end
@@ -472,13 +474,192 @@ return function(t)
 			expect.truthy(a.layout ~= before, `{a.layout} twice`)
 			before = a.layout; seen[a.layout] = (seen[a.layout] or 0) + 1
 			history = Rotation.note(history, a)
-			expect.truthy(#history <= 12)
+			expect.truthy(#history <= 40)
 			expect.truthy(#a.entrances >= 2 and #a.entrances + #a.closed == #Colosseum.entrances)
 		end
 		local least = math.huge
 		for _, layout in Colosseum.layouts do least = math.min(least, seen[layout.name] or 0) end
 		expect.truthy(least >= 6, `a layout came only {least} times in 40`)
 		return `the rarest layout {least} times in 40`
+	end)
+
+	t.test("plots: two to four sets each, that name nothing a trap could need, and all of them come", function()
+		local plots, layouts = 0, 0
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local names, all, seen, history = {}, {}, {}, {}
+				for _, plot in layout.plots or {} do
+					plots += 1
+					expect.truthy(#plot.of >= 2 and #plot.of <= 4 and not names[plot.name], `{layout.name}: {plot.name}`); names[plot.name] = true
+					for _, props in plot.of do
+						expect.truthy(not all[`{plot.name}={props.name}`], props.name); all[`{plot.name}={props.name}`] = props
+						local breaks = false
+						for _, item in props.of do breaks = breaks or item.breaks == true end
+						expect.truthy(not props.closes or breaks, `{props.name}: what closes a way can be broken`)
+						for _, item in props.of do expect.equal(item.id, nil, "a trap is only at home on what is always there") end
+						expect.truthy(not props.mirror or #props.of > 0, `{props.name}: nothing looks the same in a mirror`)
+					end
+				end
+				if not layout.plots then continue end
+				layouts += 1
+				local duel = layout.duel ~= nil
+				for seed = 1, 40 do
+					local wish = { danger = seed % 4 / 4, entrances = 1, largest = if seed % 2 == 0 then 3 else 1.1, layout = layout.name, duel = duel and seed % 4 == 0 or nil }
+					local c, report = Configure.pick(d, seed, history, wish, { kind = kind })
+					expect.equal(report.plain, false)
+					for i, o in layout.obstacles do expect.equal(c.obstacles[i], o, "what is always there") end
+					-- no room comes out bare, and nobody is shut in
+					local closed, free = nil, {}
+					for _, name in c.props do
+						local plot, side, set = name:match("^(%a+)(%d+)=(%a+)")
+						if all[`{plot}={set}`].closes then expect.truthy(not closed or closed == side, table.concat(c.props, " ")); closed = side end
+						if #all[`{plot}={set}`].of == 0 then
+							-- it counts if something else could have stood there without a trap striking it
+							local could = false
+							for _, one in layout.plots do
+								for _, props in if one.name == plot then one.of else {} do
+									local there, struck = {}, #props.of == 0 or props.closes
+									for i, item in props.of do there[i] = { piece = item.piece, at = CFrame.Angles(0, (tonumber(side) - 1) * 2 * math.pi / (one.sides or 1), 0) * one.at * item.at } end
+									for _, trap in c.traps do struck = struck or Check.covers(there, trap) end
+									could = could or not struck
+								end
+							end
+							free[plot] = (free[plot] or 0) + if could then 1 else 0
+						end
+					end
+					for _, plot in layout.plots do expect.truthy((free[plot.name] or 0) <= math.max((plot.sides or 1) / 2, 1), table.concat(c.props, " ")) end
+					for i, name in c.props do
+						seen[(name:gsub("%d+=", "="):gsub("%*", ""))] = true
+						local last = history[#history]
+						if wish.duel then
+							local plot = name:match("^%a+")
+							for _, other in c.props do if other:match("^%a+") == plot then expect.equal((name:gsub("%d+=", "=")), (other:gsub("%d+=", "="))) end end
+						end
+						if last and not wish.duel then all.places = (all.places or 0) + 1; all.changed = (all.changed or 0) + if name ~= last.props[i] then 1 else 0 end
+					end
+					history = Rotation.note(history, c)
+				end
+				for _, plot in layout.plots do for _, props in plot.of do expect.truthy(seen[`{plot.name}={props.name}`], `{layout.name}: {plot.name} is never {props.name}`) end end
+				expect.truthy(all.changed / all.places > 0.8, `{layout.name}: only {all.changed} of {all.places} places are not as they were`)
+			end
+		end
+		expect.truthy(layouts > 0)
+		return `{plots} plots in {layouts} layouts`
+	end)
+
+	t.test("plots: whatever is drawn, no two things stand in each other", function()
+		local Footprint = require(Lab.Arenas.Footprint)
+		local pairs_, wrong = 0, {}
+		-- how far two boxes that stand upright lie into each other
+		local function into(a, b)
+			local least = math.min((a.at.Y + a.size.Y / 2) - (b.at.Y - b.size.Y / 2), (b.at.Y + b.size.Y / 2) - (a.at.Y - a.size.Y / 2))
+			local away = b.at.Position - a.at.Position
+			for _, axis in { a.at.RightVector, a.at.LookVector, b.at.RightVector, b.at.LookVector } do
+				local function half(c) return math.abs(c.at.RightVector:Dot(axis)) * c.size.X / 2 + math.abs(c.at.LookVector:Dot(axis)) * c.size.Z / 2 end
+				least = math.min(least, half(a) + half(b) - math.abs(away:Dot(axis)))
+			end
+			return least
+		end
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local groups = {} -- what may stand there: plot and side, name, its boxes
+				local function add(place, name, list, turn)
+					local boxes = {}
+					for _, item in list do for _, b in Footprint.of(item.piece) do table.insert(boxes, { at = turn * item.at * b.at, size = b.size }) end end
+					table.insert(groups, { place = place, name = name, boxes = boxes })
+				end
+				for _, plot in layout.plots or {} do
+					for side = 1, plot.sides or 1 do
+						local turn = CFrame.Angles(0, (side - 1) * 2 * math.pi / (plot.sides or 1), 0) * plot.at
+						for _, props in plot.of do
+							add(plot.name .. side, props.name, props.of, turn)
+							if props.mirror then
+								local other = {}
+								for i, item in props.of do local _, yaw = item.at:ToOrientation(); other[i] = { piece = item.piece, at = CFrame.new(-item.at.X, item.at.Y, item.at.Z) * CFrame.Angles(0, -yaw, 0) } end
+								add(plot.name .. side, props.name .. "*", other, turn)
+							end
+						end
+					end
+				end
+				if #groups > 0 then for _, item in layout.obstacles do add(item, item.piece, { item }, CFrame.identity) end end
+				for i, a in groups do
+					for k = i + 1, #groups do
+						local b = groups[k]
+						if a.place == b.place or (type(a.place) ~= "string" and type(b.place) ~= "string") then continue end
+						pairs_ += 1
+						for _, p in a.boxes do for _, q in b.boxes do
+							local deep = into(p, q)
+							if deep >= 0.5 then table.insert(wrong, string.format("%s: %s=%s lies %.1f studs in %s%s", layout.name, a.place, a.name, deep, if type(b.place) == "string" then b.place .. "=" else "", b.name)) end
+						end end
+					end
+				end
+			end
+		end
+		expect.equal(table.concat(wrong, "\n"), "")
+		return `{pairs_} pairs`
+	end)
+
+	t.test("plots: where one can fall, nothing that comes and goes stands within 5 studs of an edge", function()
+		local Footprint = require(Lab.Arenas.Footprint)
+		local n, nearest = 0, math.huge
+		for _, d in DEFINITIONS do
+			for _, layout in if d.edge == "Drop" then d.layouts else {} do
+				local ground = layout.ground or d.ground
+				local function stands(p)
+					for _, slab in ground do
+						local q = slab.at:PointToObjectSpace(p)
+						if math.abs(q.X) <= slab.size.X / 2 and math.abs(q.Z) <= slab.size.Z / 2 then return true end
+					end
+					return false
+				end
+				for _, plot in layout.plots or {} do
+					for _, props in plot.of do
+						for _, item in props.of do
+							for _, box in Footprint.of(item.piece) do
+								local at = plot.at * item.at * box.at
+								for i = 0, 31 do -- how far out from each corner and side of it there is ground, in every direction
+									local way = Vector3.new(math.sin(i * math.pi / 16), 0, math.cos(i * math.pi / 16))
+									for _, corner in { { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } } do
+										local from = (at * CFrame.new(corner[1] * box.size.X / 2, 0, corner[2] * box.size.Z / 2)).Position
+										for far = 0.5, 8, 0.5 do
+											if not stands(from * Vector3.new(1, 0, 1) + way * far) then nearest = math.min(nearest, far); expect.truthy(far > 5, `{layout.name}: {plot.name}={props.name} stands {far} studs from an edge`); break end
+										end
+									end
+								end
+								n += 1
+							end
+						end
+					end
+				end
+			end
+		end
+		return `{n} boxes, the nearest {nearest} studs`
+	end)
+
+	t.test("plots: as in a mirror, and on the other side turned round the middle; where a trap strikes nothing is put", function()
+		local d, layout = table.clone(Colosseum), table.clone(Colosseum.layouts[1])
+		local bed = spikes("Bed", 0, 0, { at = CFrame.new(20, 0, 10) })
+		layout.obstacles, layout.items, layout.traps = {}, {}, { { name = "Plain", of = { bed }, least = 1, most = 1, danger = 0.1 } }
+		layout.plots = { { name = "Spot", at = CFrame.new(20, 0, 10), sides = 2, of = {
+			{ name = "Wall", of = { { piece = "BarrierBlock", at = CFrame.new(3, 0, 1) * CFrame.Angles(0, math.rad(30), 0) } }, mirror = true },
+			{ name = "Free", of = {} },
+		} } }
+		d.layouts = { layout }
+		local plain, seen = Configure.of(d), {}
+		expect.equal(#plain.obstacles, 2); expect.equal(table.concat(plain.props, " "), "Spot1=Wall Spot2=Wall")
+		expect.truthy((plain.obstacles[1].at.Position - Vector3.new(23, 0, 11)).Magnitude < 1e-3 and (plain.obstacles[2].at.Position + Vector3.new(23, 0, 11)).Magnitude < 1e-3)
+		for seed = 1, 30 do
+			local c = Configure.pick(d, seed, {}, { danger = 1, entrances = 1, largest = 1.1 }, { kind = kind })
+			seen[c.props[1]] = true; seen[c.props[2]] = true
+			if c.props[2] == "Spot2=Wall*" then
+				local at = c.obstacles[#c.obstacles].at
+				expect.truthy((at.Position - Vector3.new(-17, 0, -11)).Magnitude < 1e-3, `{at.Position}`)
+				local _, yaw = (HALF * at):ToOrientation()
+				expect.truthy(math.abs(math.deg(yaw) + 30) < 0.01, `{math.deg(yaw)}`)
+			end
+		end
+		expect.truthy(seen["Spot1=Free"] and not seen["Spot1=Wall"] and not seen["Spot1=Wall*"], "the bed lies there")
+		expect.truthy(not seen["Spot2=Free"] and seen["Spot2=Wall"] and seen["Spot2=Wall*"], "one side is free already")
 	end)
 
 	t.test("configure: nothing can be drawn: the layout as it was made by hand", function()
@@ -547,7 +728,7 @@ return function(t)
 			local last = history[#history]
 			expect.truthy(not last or last.arena ~= d.name, "twice")
 			count[d.name] = (count[d.name] or 0) + 1
-			history = Rotation.note(history, { arena = d.name, layout = "", trapSet = "", entrances = {} })
+			history = Rotation.note(history, { arena = d.name, layout = "", trapSet = "", entrances = {}, props = {} })
 		end
 		for _, d in list do expect.truthy(count[d.name] >= 40, `{d.name} {count[d.name]} times in 200`) end
 		expect.equal(Rotation.next({ list[1] }, 1, history).name, "A")

@@ -211,6 +211,17 @@ return function(t)
 		expect.truthy(W.stage("Hall")); expect.equal(#W.there, 0); expect.equal(a.alive and b.alive, true)
 	end)
 
+	t.test("session: the last one goes in the very moment in which the match begins: the arena is free again", function()
+		for _, mode in { "Endless", "Duel" } do
+			local W = world(nil, if mode == "Duel" then function(io) return Duel.new(io, { goal = 2, seconds = 120 }, { begin = function() end, ended = function() end, fresh = function() end }) end else nil)
+			local a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+			W.ask(a, { kind = "open", mode = mode, open = mode == "Duel" }); W.run(0.1)
+			if mode == "Duel" then W.ask(b, { kind = "join" }); W.ask(a, { kind = "start" }) end
+			expect.truthy(W.stage("Match")); expect.equal(W.ask(a, { kind = "leave" }), true); W.ask(b, { kind = "leave" })
+			W.run(1); expect.equal(W.state.stage, "Hall", mode); expect.equal(W.ask(c, { kind = "open", mode = "Endless" }), true)
+		end
+	end)
+
 	t.test("session: somebody loses the connection and is back a moment later: a place in the run, and the same line in the result", function()
 		local W = world()
 		local a, b = W.join(1), W.join(2); W.run(0.2)
@@ -296,6 +307,80 @@ return function(t)
 		expect.truthy(seen.B and seen.C, "not always the same")
 	end)
 
+	t.test("invite: one asks another for a duel: a Yes begins it at once, a No costs nothing", function()
+		local W = world(nil, function(io) return Duel.new(io, { goal = 2, seconds = 120 }, { begin = function() end, ended = function() end, fresh = function() end }) end)
+		local a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		expect.equal(select(2, W.ask(a, { kind = "invite", who = 1 })), "unknown", "oneself"); expect.equal(select(2, W.ask(a, { kind = "invite", who = 9 })), "unknown")
+		expect.equal(select(2, W.ask(a, { kind = "invite" })), "unknown"); expect.equal(select(2, W.ask(a, { kind = "invite", who = 2, format = "Nine" })), "unknown")
+		expect.equal(W.ask(a, { kind = "invite", who = 2, format = "Five", hazards = true }), true); W.run(0.2)
+		local i = W.state.invites[1]
+		expect.equal(#W.state.invites, 1); expect.equal(i.from, 1); expect.equal(i.to, 2); expect.equal(i.open, true); expect.near(i.ends - W.clock, SessionModel.INVITE, 0.3)
+		expect.equal(W.state.stage, "Hall", "nothing has happened yet"); expect.equal(W.role(b), "Hall")
+		expect.equal(select(2, W.ask(c, { kind = "answer", who = 1, yes = true })), "late", "it was not for them")
+		expect.equal(select(2, W.ask(a, { kind = "answer", who = 2, yes = true })), "late", "nobody says yes for another")
+		expect.equal(W.ask(b, { kind = "answer", who = 1, yes = false }), true); W.run(0.2)
+		expect.equal(W.state.invites[1].open, false); expect.equal(W.state.stage, "Hall")
+		expect.equal(select(2, W.ask(b, { kind = "answer", who = 1, yes = true })), "late", "a No is a No")
+		-- and the other way round, a minute later
+		W.run(SessionModel.AGAIN + 1); expect.equal(select(2, W.ask(a, { kind = "invite", who = 2 })), "again", "a No holds longer")
+		W.run(SessionModel.NO); expect.equal(#W.state.invites, 0)
+		expect.equal(W.ask(b, { kind = "invite", who = 1, format = "Five", hazards = true }), true); W.run(1)
+		expect.equal(W.ask(a, { kind = "answer", who = 2, yes = true }), true); W.run(0.1)
+		expect.equal(W.state.stage, "Loading"); expect.equal(W.match.mode, "Duel"); expect.equal(W.match.format, "Five"); expect.equal(W.match.hazards, true); expect.equal(W.match.host, 2)
+		expect.equal(W.role(a), "In"); expect.equal(W.role(b), "In"); expect.equal(W.role(c), "Hall"); expect.equal(#W.state.invites, 0)
+		expect.truthy(W.stage("Match")); expect.equal(W.builds, 1)
+	end)
+
+	t.test("invite: nobody is pestered: one at a time, not the same again for a while, and a rest for whoever was asked", function()
+		local W = world()
+		local a, b, c, d = W.join(1), W.join(2), W.join(3), W.join(4); W.run(0.2)
+		expect.equal(W.ask(a, { kind = "invite", who = 2 }), true)
+		expect.equal(select(2, W.ask(a, { kind = "invite", who = 3 })), "asked"); expect.equal(select(2, W.ask(c, { kind = "invite", who = 2 })), "busy", "they are looking at one")
+		W.run(SessionModel.INVITE + 0.5); expect.equal(W.state.invites[1].open, false, "runs out by itself")
+		expect.equal(select(2, W.ask(a, { kind = "invite", who = 2 })), "again"); expect.equal(select(2, W.ask(c, { kind = "invite", who = 2 })), "busy", "a rest")
+		expect.equal(W.ask(a, { kind = "invite", who = 4 }), true, "somebody else"); expect.equal(W.ask(a, { kind = "answer", who = 4, yes = false }), true, "takes it back")
+		W.run(SessionModel.QUIET); expect.equal(W.ask(c, { kind = "invite", who = 2 }), true); expect.equal(select(2, W.ask(a, { kind = "invite", who = 2 })), "again")
+		expect.equal(W.ask(b, { kind = "answer", who = 3 }), true, "without a yes it is a No"); W.run(SessionModel.NO)
+		-- all of them do nothing but ask for ten minutes: how often is one asked?
+		local asked, was = 0, false
+		for _ = 1, 600 do
+			for _, p in { a, c, d } do W.ask(p, { kind = "invite", who = 2 }) end
+			local is = false
+			for _, i in W.state.invites do is = is or (i.open and i.to == 2) end
+			asked += if is and not was then 1 else 0; was = is
+			if is and asked % 2 == 0 then for _, p in { a, c, d } do W.ask(b, { kind = "answer", who = p.id, yes = false }) end end
+			W.run(1)
+		end
+		expect.truthy(asked >= 5 and asked <= 12, `{asked} times`)
+		-- whoever leaves and comes back asks no sooner for it
+		W.run(SessionModel.NO + SessionModel.INVITE)
+		expect.equal(W.ask(a, { kind = "invite", who = 2 }), true); W.leave(a); W.run(0.2); expect.equal(W.state.invites[1].open, false, "gone")
+		local again = W.join(1); W.run(0.2); expect.equal(select(2, W.ask(again, { kind = "invite", who = 2 })), "again")
+		return `asked {asked} times in ten minutes by three who do nothing else`
+	end)
+
+	t.test("invite: both ask each other: that is a Yes; out of a duel that is open; and it ends when one of them plays", function()
+		local W = world()
+		local a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		W.ask(a, { kind = "invite", who = 2 }); expect.equal(W.ask(b, { kind = "invite", who = 1 }), true); W.run(0.1)
+		expect.equal(W.state.stage, "Loading"); expect.equal(W.role(a) .. W.role(b), "InIn")
+		-- one waits in a duel of their own
+		W = world(); a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Duel", format = "Five" }); W.run(0.1); expect.equal(W.state.stage, "Gather")
+		expect.equal(select(2, W.ask(b, { kind = "invite", who = 3 })), "running", "the arena is taken")
+		expect.equal(W.ask(a, { kind = "invite", who = 2, format = "Three" }), true); W.run(0.1); expect.equal(W.state.invites[1].format, "Five", "of the one that is open")
+		expect.equal(W.ask(b, { kind = "answer", who = 1, yes = true }), true); W.run(0.1); expect.equal(W.state.stage, "Loading"); expect.equal(W.match.format, "Five")
+		-- the place is taken by somebody else before the answer
+		W = world(); a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		W.ask(a, { kind = "open", mode = "Duel" }); W.ask(a, { kind = "invite", who = 2 }); W.ask(c, { kind = "join" })
+		expect.equal(select(2, W.ask(b, { kind = "answer", who = 1, yes = true })), "running"); W.run(0.1); expect.equal(W.state.invites[1].open, false)
+		-- somebody begins a run while one is still thinking
+		W = world(); a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+		W.ask(a, { kind = "invite", who = 2 }); W.ask(c, { kind = "open", mode = "Endless", open = false }); W.run(0.1)
+		expect.equal(W.state.invites[1].open, false); expect.equal(select(2, W.ask(b, { kind = "answer", who = 1, yes = true })), "late")
+		expect.equal(select(2, W.ask(a, { kind = "invite", who = 3 })), "running"); expect.equal(W.role(a) .. W.role(b), "HallHall")
+	end)
+
 	t.test("session: without a menu it runs by itself: begins, takes in who comes, begins again, and stops when nobody is there", function()
 		local W = world({ kind = "open", mode = "Endless", difficulty = "Easy" })
 		W.run(3); expect.equal(W.state.stage, "Hall")
@@ -312,7 +397,7 @@ return function(t)
 		local stages = {}
 		for _ = 1, 5 do
 			local W = world()
-			local kinds = { "open", "change", "start", "ready", "vote", "join", "leave", "again" }
+			local kinds = { "open", "change", "start", "ready", "vote", "join", "leave", "again", "invite", "answer" }
 			for _ = 1, 300 do
 				local n = random:NextInteger(1, 12)
 				if n == 1 and #W.people < 7 then W.join(random:NextInteger(1, 1e6), random:NextInteger(1, 4) == 1)
