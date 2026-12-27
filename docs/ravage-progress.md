@@ -9,13 +9,15 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | the same without the Baseplate (`d57d282`) | Studio, solo, once | y 20 to -34 in 1.26 s, dead, the wave counts him; 31 frames on the screen, none upwards |
 | own body walked over the edge | Studio, solo, once | the camera stays at the edge and looks after it, largest step between two frames 0.8 studs, then the results |
 | a sharp turn while the blade cuts: blows that only the screen or only the server saw, of 48 | local, by combat; `ra/combat` with systems' `a0b5ce1` | 80 ms: 13 without a limit, 4 with 300 degrees/s; 160 ms: 16 and 6 |
-| a blow that the server refuses | local, by combat (P_Refused 4/4) | the leg is drawn back in 0.15 s, at most 0.50 studs a frame (before: 1.83 in one frame at 120 ms each way). Not seen in Studio |
+| a blow that the server refuses | local, by combat (P_Refused 4/4) | the leg is drawn back in 0.15 s, at most 0.50 studs a frame (before: 1.83 in one frame at 120 ms each way) |
+| run, duel, free for all with two real clients on `a68d376`, 100 to 150 ms round trip, 0.5 % loss | Studio | 50 of 50 checks; duel in The Grid, free for all in Container Yard |
+| refused kicks with the same lag | Studio, solo | 8 refusals, no error; smoothness not judged, the computer was overloaded (five long frames a second) |
 
 Changed: the game destroys the template's Baseplate when it starts (the place keeps it). The two labs of the first days run only where the workspace's attribute `Labs` is true; by the old measurement one of them sent about 41 KB/s to every client. The traffic without it has not been measured again.
 
 Decided: turning is limited to 300 degrees/s while a blade cuts (`ra/systems`, not merged yet).
 
-Open: an edge kill counts six limbs in the results, landing only on the arena's own ground, a word and a sound for the edge kill (`ra/hazards`); another player's fall with two real clients; sliding off a deck slowly; a refused guard (`ra/combat`).
+Open: an edge kill counts six limbs in the results, landing only on the arena's own ground, a word and a sound for the edge kill (`ra/hazards`); another player's fall with two real clients; sliding off a deck slowly; a refused guard, and whether a blow that the server starts from its buffer jumps into its middle on the own screen (`ra/combat`, a suspicion from the code).
 
 ## The first skins are worn, the shop has its books (2026-12-27, accepted: `eaded4b`; merged since: `cbc2046`)
 | what | where | result |
