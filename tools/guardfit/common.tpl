@@ -224,24 +224,37 @@ local function isArm(structure, idx)
 	local region = buffer.readu8(structure.grid.region, idx)
 	return region == Region.RightArm or region == Region.LeftArm
 end
+-- a limb's box as four thick lines along it: one alone would leave out its corners, and so half of a shoulder plate
+local function limb(list, cf, size)
+	local along = if size.X >= size.Y and size.X >= size.Z then Vector3.xAxis elseif size.Z >= size.Y then Vector3.zAxis else Vector3.yAxis
+	local u = if along == Vector3.xAxis then Vector3.yAxis else Vector3.xAxis
+	local v = along:Cross(u)
+	local wide, high, long = math.abs(size:Dot(u)), math.abs(size:Dot(v)), size:Dot(along)
+	local r = 0.3 * math.min(wide, high)
+	for _, x in { -1, 1 } do
+		for _, y in { -1, 1 } do
+			local side = u * (x * (wide / 2 - r)) + v * (y * (high / 2 - r))
+			local a, b = cf * (side - along * (long / 2 - r)), cf * (side + along * (long / 2 - r))
+			table.insert(list, { a.X, a.Y, a.Z, b.X - a.X, b.Y - a.Y, b.Z - a.Z, r })
+		end
+	end
+end
 local bones = {}
 local function arms(c)
 	local at = c:poseAt(1)
 	local list = {}
-	for name, limb in c.kit.limbs do
+	for name, arm in c.kit.limbs do
 		if (name == "RightArm" or name == "LeftArm") and not at.state.missing[name] then
 			if not bones[c.kit] then
 				bones[c.kit] = {}
 				for _, b in c.structure.grid:boneBounds() do bones[c.kit][b.bone] = b end
 			end
 			local unit = c.structure.grid.voxelSize
-			for _, bone in { limb.lower, limb.tail } do -- where the forearm is one bone, twice the same
+			for _, bone in { arm.upper, arm.lower, arm.tail } do -- where the forearm is one bone, twice the same
 				local b = bones[c.kit][bone]
 				if b then
 					local low, high = Vector3.new(b.x0, b.y0, b.z0) * unit, Vector3.new(b.x1 + 1, b.y1 + 1, b.z1 + 1) * unit
-					local s = { segment(at.corner * at.poses[bone] * CFrame.new((low + high) / 2), high - low) }
-					s[7] *= 0.9
-					table.insert(list, s)
+					limb(list, at.corner * at.poses[bone] * CFrame.new((low + high) / 2), high - low)
 				end
 			end
 		end
