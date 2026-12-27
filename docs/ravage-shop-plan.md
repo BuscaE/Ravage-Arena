@@ -269,8 +269,8 @@ session, actions, the own meter.
 | weapon | Basic | Basic | Epic and its effect |
 |---|---|---|---|
 | Longsword | ForgedSteel: dark hammered steel, straight black guard | WornWarrior: rag-bound grip, one quillon broken off, dull edge | **Daybreak** (Solar Executioner): a blade split along its middle by pale gold light, a guard of eight rays. Trail from white to pale gold, a short crown of rays at a heavy hit; AirSlash is a rising sun's edge |
-| Katana | Traditional: black lacquer, white ray skin, a pale line along the edge | CrimsonEdge: dark red lacquer, pale edge | **PhantomEdge**: a blade like smoke in glass. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
-| Hammer | Ironbreaker: an anvil, a chain round the haft | Stonecrusher: a hewn pale block in iron bands | **Worldbreaker**: a dark globe in four claws, green light in its cracks. With Titan the cracks open and small stones circle it; its blow leaves shining cracks in the ground for a second |
+| Katana | Traditional: a guard like a clover leaf in black lacquer, a bent grip of white ray skin, one pale waving line along the edge | CrimsonEdge: dark red lacquer, pale edge; no round guard, but a bow of black iron before the knuckles | **PhantomEdge**: a blade like smoke in glass. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
+| Hammer | Ironbreaker: an anvil with horn, waist and foot, a chain round the haft | Stonecrusher: a hewn pale block in iron bands, tied to a crooked branch, a stone at its other end | **Worldbreaker**: a dark globe in four claws, green light in its cracks. With Titan the cracks open and small stones circle it; its blow leaves shining cracks in the ground for a second |
 
 Later, each with its weapon: Gladius (LegionIssue, BoneGrip, **Laurels**: gold leaves fly where it hits), TwinBlades (RopeBound, Jade, **TwoMoons**: one dark, one pale, two crescents as
 trails), Spear (Pennant, Harpoon, **LightningRod**: an arc runs along it at a thrust), Cleaver (Butcher, ShipIron, **LastWord**: a falling blade in its frame, one white line downwards).
