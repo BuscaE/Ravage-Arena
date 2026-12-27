@@ -195,6 +195,14 @@ return function(t)
 		C.counter:leave(7); C.W.run(1); C.dressed = {}; C.join(7); expect.equal(#C.dressed, 1, "whoever comes back is dressed when the account is known"); expect.equal(C.dressed[1].outfit.skin, "ArenaVeteran")
 	end)
 
+	test("counter: a skin that is not ready is worn by nobody, also if an account says so", function()
+		local C = shop({ [7] = RICH, [8] = RICH }); local a, b = C.W.data.User_7, C.W.data.User_8
+		a.owned.EclipseRegent = true; a.worn.body = "EclipseRegent"; a.worn.looks.Katana = "PhantomEdge"; a.owned.PhantomEdge = true; b.owned.IronVanguard = true; b.worn.body = "IronVanguard"
+		C.join(7); C.join(8); C.W.run(3); local seen = 0
+		for _, d in C.dressed do if d.id == 7 then expect.equal(d.outfit.skin, nil); expect.equal(d.outfit.looks.Katana, nil) else seen += 1; expect.equal(d.outfit.skin, "IronVanguard") end end
+		expect.equal(seen, 1, "one that is ready is put on"); expect.equal(C.wear(7, "Body", "EclipseRegent"), "not ready"); expect.equal(C.wear(7, "Katana", "PhantomEdge"), "not ready"); expect.equal(C.view(7).coins.Arena, 5000)
+	end)
+
 	test("counter: a weapon that was not bought is carried where all are open, and a free one stands in for it in Endless", function()
 		local C = shop({ [7] = RICH }); C.join(7); C.W.run(2); expect.equal(C.ask(7, { kind = "carry", items = { "Spear", "Hammer", "Katana" } }), nil); C.W.run(2)
 		local function carried() return table.concat(C.dressed[#C.dressed].outfit.loadout, " ") end

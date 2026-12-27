@@ -93,6 +93,14 @@ return function(t)
 		W.run(120); expect.equal(W.data.User_7.worn.body, "Coat"); expect.equal(coins(W), 410)
 	end)
 
+	t.test("accounts: whoever changes again while the first change is being written loses no coins by it", function()
+		local W = world(); W.data.User_7 = start(500); local A = W.server(); A:load(7); W.run(1); W.ask(5, A.buy, A, 7, COAT); W.run(8); W.slow = 3
+		A:put(7, { kind = "wear", id = A:name(), item = COAT }); local queue = A.people[7].queue
+		for _ = 1, 200 do if queue[1].flying then break end; W.run(0.1) end; expect.equal(queue[1].flying, true)
+		earn(A, 7, 10); A:put(7, { kind = "bare", id = A:name(), what = "Body" }); W.run(60)
+		expect.equal(coins(W), 410); expect.equal(A:of(7).coins.Arena, 410); expect.equal(W.data.User_7.worn.body, nil, "the last word counts")
+	end)
+
 	t.test("accounts: where nothing can be saved, one call finds out; the account lasts as long as the server", function()
 		for _, more in { { doubtful = true }, { store = "none" } } do
 			local W = world(); W.fails = math.huge; local A = W.server(more); for id = 7, 9 do A:load(id) end; earn(A, 7, 150); W.run(5)
