@@ -343,6 +343,9 @@ The company of the first table again, in the three layouts where somebody was mi
 
 Two layouts with another draw, great opponents again: Twin Decks 20 of 20 (11.2 s), The Grid 20 of 20 (11.1 s).
 
+With the high presses of `ra/hazards` (`5fde394`, merged for the trial only), which are as solid and stand in the same places: Assembly Line 20 of 20
+(16.1 s), Container Yard 20 of 20 (14.3 s).
+
 What this does not show: one seed for each of the other layouts, one player, on Normal; nobody who fights back, no crowd, nothing that breaks on purpose.
 
 ## What only Studio can show
