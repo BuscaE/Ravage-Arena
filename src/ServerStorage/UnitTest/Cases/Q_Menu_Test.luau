@@ -109,7 +109,7 @@ return function(t)
 			P.game.binding:mend(); P.run(0.2)
 			until_(P, 30, "the wave is won", function()
 				for _, f in P.arena.fighters do
-					if f ~= P.fighter() and f.status.alive then P.game.probe("cut", f.id, "Neck") end
+					if f ~= P.fighter() and f.status.alive then P.game.probe("fell", f.id) end
 				end
 				return phase() ~= "Fight"
 			end)

@@ -5,6 +5,8 @@
 -- the server's. Does nothing until required, and refuses to run outside Studio.
 --     return game.ServerStorage.CombatProbe:Invoke("cut", <fighter id>, "RightThigh")
 -- cuts a fighter through the middle of a bone and answers with everybody's condition; without a bone it only answers.
+--     return game.ServerStorage.CombatProbe:Invoke("fell", <fighter id>)
+-- fells a fighter for certain, whatever it is: by what it cannot live without. (A Colossus survives a cut through the neck.)
 --     return game.ServerStorage.CombatProbe:Invoke("charge", <fighter id>)
 -- fills the ultimate meters of a fighter, or of everybody without an id, so that ultimates can be looked at.
 --     return game.ServerStorage.CombatProbe:Invoke("bring", 8, "Ravager")
@@ -258,6 +260,41 @@ local function lies(rig: any, bone: string): boolean
 	return false
 end
 
+-- These cells of a body are destroyed at once, as by a blow.
+local function strike(arena: any, f: any, cells: { number })
+	local hits: any = { map = {}, at = {}, order = cells, duplicates = 0 }
+	for _, idx in cells do
+		hits.map[idx] = f.character.now.frame.RightVector * 20
+	end
+	local report = arena.world:cut(f.character.structure, hits, 255)
+	local damaged = arena.listener.damaged :: ((any, { number }, Vector3) -> ())?
+	if damaged then
+		damaged(f, report.cells, report.velocity)
+	end
+end
+
+function Probe.fell(arena: any, id: number): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	for _, f in arena.fighters do
+		if f.id == id and f.status.alive then
+			local grid, least = f.character.structure.grid, nil :: { number }?
+			for _, part in f.character.structure.body.plan.parts do -- the smallest of those: head or core rather than the whole trunk
+				local cells: { number } = {}
+				for _, idx in if part.kind == "Vital" then grid:occupied() else {} do
+					if buffer.readu8(grid.region, idx) == part.region then
+						table.insert(cells, idx)
+					end
+				end
+				if #cells > 0 and (not least or #cells < #least) then
+					least = cells
+				end
+			end
+			strike(arena, f, assert(least, `nothing of {f.kitName} is vital`))
+		end
+	end
+	return Probe.cut(arena)
+end
+
 function Probe.cut(arena: any, id: number?, bone: string?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
 	local lines = {}
@@ -280,18 +317,13 @@ function Probe.cut(arena: any, id: number?, bone: string?): string
 				end
 			end
 			local middle = math.floor((low :: number + high :: number) / 2)
-			local hits: any = { map = {}, at = {}, order = {}, duplicates = 0 }
+			local hit: { number } = {}
 			for _, idx in cells do
 				if along(idx) == middle then
-					hits.map[idx] = c.now.frame.RightVector * 20
-					table.insert(hits.order, idx)
+					table.insert(hit, idx)
 				end
 			end
-			local report = arena.world:cut(c.structure, hits, 255)
-			local damaged = arena.listener.damaged :: ((any, { number }, Vector3) -> ())?
-			if damaged then
-				damaged(f, report.cells, report.velocity)
-			end
+			strike(arena, f, hit)
 		end
 		local s = c.structure.status or f.status
 		local action = c.now.action

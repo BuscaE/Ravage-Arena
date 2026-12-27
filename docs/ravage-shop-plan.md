@@ -118,18 +118,31 @@ middle still gets it. After "not yet" the receipt stays in the queue: the coins 
 - Robux buys coins only: nothing random, no gifts, no trade. That keeps us clear of the rules on odds [7] and on price differences between regions [5]. Refunds: for products Roblox takes
   nothing back; since September 2026 it can tell a web address of our own [9]. Not built now; `receipts` keeps what is needed.
 
-## 4. What a client may ask
-A `RemoteEvent` `Shop` in `CombatNet` with its own bucket (2 a second, 5 at once), charged before anything is read. Asking for nothing but the account is always allowed. The answer goes to
-the asker alone: the own account (coins, owned, worn) or a reason. Others see of somebody only what is in `Spawn`. The client never says what it gets.
-| ask | the server checks |
-|---|---|
-| `buy item, seen` | a string of at most 32 letters in the catalogue; ready, not free, not owned; `seen` is today's price (else "The price has changed"); no other purchase under way; coins, inside the write |
-| `wear slot, item` | the slot exists; the item is owned or free and of that kind; a look belongs to that weapon; `""` takes it off |
-| `loadout three` | exactly three different weapons, each owned, free or open in this mode; not in a match |
-| `emote place` | worn there; nobody can hurt anybody now; stands, has both arms, does nothing else; every 2 s |
+## 4. What a client may ask, and what the page gets
+The contract is **`VoxelNet/CounterModel.luau`** (as `SessionModel` is for the session): types, sentences, and `can`, the one rule for server and page. Items, prices, packs: `VoxelNet/Catalogue`.
+A `RemoteEvent` `Shop` in `CombatNet`, both ways, with its own bucket (2 a second, 5 at once), charged before anything is read. Everything goes to the asker alone; others see of somebody
+only what is in `Spawn`. **The first ask must be `{ kind = "account" }`**: before it the server sends this client nothing.
 
+| ask (`FireServer`) | fields | the server checks (`can`) |
+|---|---|---|
+| `account` | | always allowed |
+| `buy` | `item`, `seen` = the price shown | in the catalogue, ready, not yours, `seen` is today's price, no other purchase under way, enough coins (once more inside the write) |
+| `wear` | `slot` = `"Body"` or a weapon, `item`; `""` takes it off | the slot exists, the item is yours or free and belongs there |
+| `carry` | `items` = three weapons, the first in hand | three different ones; not in a match that has begun. A weapon that is not yours may be chosen: it is used where all are open, and a free one stands in for it in Endless |
+| `wheel` | `items` = up to eight emotes | different ones, yours or free |
+
+| message (`OnClientEvent`), one of | fields |
+|---|---|
+| `account` | `state` (`open`, or a key of `NOTICES`: `loading`, `silent`, `closed`, `unsaved`), `coins` by currency (**nil: not known, show none**), `owned` (id = true; what has no price is not in it, use `owns`), `body` (`""` = plain), `looks` (weapon = look), `loadout` (always three), `emotes`, `tasks` = list of `title, count, goal, coins`. Comes whole whenever something has changed, and before the answer that it belongs to |
+| `answer` | `kind`, `item`, `slot` as asked, `why` = key of `REASONS`, nil: done. One to every `buy`, `wear`, `carry`, `wheel`. An ask of the wrong shape gets none; too many get one with `kind = ""`, `why = "slow"`, and then silence |
+| `till` | coins for Robux: `word` = key of `TILL` (`granted`, `late`, `refused`), `pack`, `currency`, `coins` |
+| `reward` | for the results and the HUD: `kind` (`Wave`, `Match`, `Gift`), `coins`, `lines` = list of `what` (key of `FOR`), `coins`; `why` = key of `NOTHING` or nil |
+
+For the page: `Catalogue.ORDER` (show only `ready`), `CounterModel.owns`, `wears`, `can(view, ask, resting)`, `sells(view, pack)`. Confirm every purchase before asking. An answer can take 10 s
+when the store is slow; `silent` then says so.
 For a pack the client itself calls `PromptProductPurchase`; the till believes only the receipt. We never write a Robux price: `GetProductInfoAsync` on the client says what this player pays
-(30 to 100 % of the base price, by region [5]). Trying on is local and asks nobody.
+(30 to 100 % of the base price, by region [5]). While the prices are not decided `sells` says `not ready` for all of them. Trying on is local and asks nobody. Playing an emote (`emote place`)
+comes with step 6: nobody can hurt anybody then; stands, has both arms, does nothing else; every 2 s.
 
 ## 5. Arena Coins, and weapons that are for sale
 **What a run yields today** (`tools/ai/runs.luau` at `71ef976`, average stand-in, waves 1 to 9, only 4 seeds each, so rough): 21 to 27 s of fighting a wave. That hand clears about 5 waves on
@@ -139,19 +152,35 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 |---|---|
 | Endless, each wave cleared, for everybody in the run | 8 + wave (9, 10, 11 ... at most 28), 10 more for a great opponent; Easy x 0.8, Hard x 1.5 |
 | Duel, played to its end | 12 each, the winner 8 more |
-| Free For All | 4 a kill, 2 for help, the winner 10 more |
-| three tasks a day, the same for all, counted by `Tally` ("take ten limbs", "parry eight blows", "clear wave 6") | 50 each, 50 for all three |
-| marks, once: best wave 5, 10, 15, 20 for each difficulty | 50, 100, 200, 300 |
+| Free For All | 4 a kill, 2 for help, 3 a minute for whoever has wounded somebody (a weaker hand has something as well), the winner 10 more |
+| three tasks a day, the same for all ("take ten limbs", "parry eight blows", "clear wave six"); every one can be done alone; what is done is saved | 50 each, 50 for all three |
+| marks, once: wave 5, 10, 15, 20 for each difficulty, to who had a part in the wave that reached it | 50, 100, 200, 300 |
 | first time in the game | 150 |
 
-**Against farming** (pure `Shop/Rewards`, numbers in one table):
-- A wave pays only whoever felled or helped to fell somebody in it (`Tally` counts by wave for this). Standing still pays nothing.
-- A match against players pays at most 10 a minute of fighting, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays nothing.
+**Against farming** (`Shop/Rewards`, all numbers at its top; it is given `Modes/Report` for each wave and each match, counted by the server):
+- A wave pays only whoever felled or helped to fell somebody in it. Standing still pays nothing, and so does a wave in which somebody had to be taken out.
+- A report pays once: each payment has an id made of server, match and wave.
+- A match against players pays at most 10 a minute of fighting, 15 to who wins it, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays
+  nothing; whoever stays is paid.
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
 
 An hour gives about 600, with the day's tasks 800: the first weapon skin in the first half hour, the first character soon after the first hour, all 11 Basic skins after about 10 hours, the
 four weapons 7 more.
+
+**The most in an hour** (no cap on Endless yet), for whoever never falls:
+
+| a wave takes | Easy | Normal | Hard |
+|---|---|---|---|
+| 60 s | 1270 | 1610 | 2420 |
+| 40 s | 1980 | 2510 | 3770 |
+| 30 s | 2690 | 3410 | 5120 |
+| 25 s | 3250 | 4120 | 6190 |
+
+At least 6 s lie between two fights, and the fights of an average hand take 21 to 27 s, so 30 s a wave is a guess for a good hand, not a limit: a strong group could be faster, and nothing
+but the 6 s stops it. From wave 20 on a wave on Hard pays 45 on average. No run of 120 waves has ever been seen; the first 15 waves on Hard give 409. Matches against players: at most 600 a
+day, not faster than 15 a minute. On top 200 a day (tasks), and once for ever 150 and 650 for each difficulty. All 11 Basic skins cost 6200. **If a cap is wanted later,** it goes where the
+one of matches is (`daily` in `Rewards.take`).
 
 **Weapons.** Longsword, Katana and Hammer stay free for everybody. So that a bought weapon is another one and not a better one:
 1. Everybody carries exactly three. A bought one takes a place, it never adds one.
@@ -218,8 +247,8 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 | 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
 | 1c | **Daybreak** for the Longsword; `Styles` with trail, hit and AirSlash | modeller; shop |
 | **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
-| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts`. Nothing calls them yet | shop |
-| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), what the menu needs; joined to `CombatServer` | shop, modes |
+| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts` | shop |
+| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), `CounterModel` (what the page needs), `Shop` (joins them to `CombatServer`; `Shop.open` is the first thing the server does). **Built**: `V_Rewards`, `V_Counter`, `V_Shop` | shop, modes |
 | 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
 | 4 | the other 4 Basic characters and 6 Basic weapon skins | modeller |
 | 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |
