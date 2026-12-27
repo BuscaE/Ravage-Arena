@@ -341,7 +341,9 @@ stood still for good; a Ravager there and a Brute each in The Core and The Grid 
 The company of the first table again, in the three layouts where somebody was missing: 20 of 20 in each, the slowest after 17.4 s (Assembly Line),
 14.2 s (Twin Decks) and 12.6 s (Container Yard).
 
-What this does not show: one seed for each layout, one player, on Normal; nobody who fights back, no crowd, nothing that breaks on purpose.
+Two layouts with another draw, great opponents again: Twin Decks 20 of 20 (11.2 s), The Grid 20 of 20 (11.1 s).
+
+What this does not show: one seed for each of the other layouts, one player, on Normal; nobody who fights back, no crowd, nothing that breaks on purpose.
 
 ## What only Studio can show
 Shortest way each. `Layout` and `Auto` are attributes of the workspace, see the head of `CombatServer`.
