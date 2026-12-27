@@ -60,7 +60,7 @@ local services: { [string]: any } = {
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
 	StarterGui = { SetCoreGuiEnabled = function() end },
-	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil },
+	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil, TouchControlsEnabled = true },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
 		Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
@@ -307,6 +307,8 @@ roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 
 local game_ = setmetatable({ BindToClose = function() end, IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
+services.Lighting = roblox.Instance.new("Lighting") -- the shop's stage has a light of its own (ShopStage)
+services.Lighting.Ambient = roblox.Color3.fromRGB(38, 36, 48)
 
 -- In the engine a Random without a seed is another one every time. Here they come from one number, so that whatever fails
 -- fails again, and so that whoever wants another run asks for one (SEED, t.here.seed).

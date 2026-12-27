@@ -6,6 +6,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
+local Lighting = game:GetService("Lighting")
 local Config = require(ReplicatedStorage.VoxelCore.Config)
 local Kit = require(ReplicatedStorage.VoxelCore.Kit)
 local Pose = require(ReplicatedStorage.VoxelCore.Pose)
@@ -22,7 +23,8 @@ type Lamp = { place: { number }, color: { number }, bright: number, range: numbe
 type Fields = {
 	folder: Folder, parent: Instance, world: ClientWorld.ClientWorld, feel: CombatFeel.CombatFeel,
 	shown: ShopModel.Shown?, alone: Model?, middle: number, length: number, -- alone: the weapon by itself, and how much of it there is
-	turned: number, idle: number, strikes: number, open: boolean, rims: { Light },
+	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, frames: number, -- since it was opened
+	ambient: Color3?, -- what the arena has, while this has its own
 	body: { occupancy: buffer, cracks: buffer }?,
 }
 local ShopStage = {}
@@ -35,6 +37,7 @@ ShopStage.FIELD = 40 -- degrees: narrower than in the fight, so that a body is s
 local FARTHEST = 26 -- studs from the body: behind that there is a wall. On a window higher than wide the lens gets wider instead
 local PLAYER, ID = "Player", 1
 local BODY, BODY_MIDDLE = 7.6, 3.1 -- studs: so much is to be seen of a body with its weapon, and the height of its middle
+local REACH = 6 -- studs to the side that the longest weapon takes up at any angle, as the lens sees it
 local MARGIN = 1.12 -- around a weapon by itself
 local FIRST, SPIN, WAITS = 0.35, 0.35, 3 -- radians it stands turned at first, so that its weapon is seen whole; radians/s it turns by itself; and how long after a hand has let go
 local HAND = 1.7 -- radians/s with the stick
@@ -47,12 +50,22 @@ local WALLS: { { number } } = {
 	{ 0, 8, 17, 16, 22, 1 }, { -28, 8, -6, 1, 22, 48 }, { 28, 8, -6, 1, 22, 48 }, { 0, 19, -6, 58, 1, 48 }, { 0, 8, -29, 58, 22, 1 }, -- shut all round
 	{ -6.6, 5, 7.2, 1.6, 12, 1.2 }, { 6.6, 5, 7.2, 1.6, 12, 1.2 },
 }
+-- One has to see what one gets: what falls on the body is white, and no more of it than in an arena. Where the engine saves on
+-- light it does not ask which way a surface looks, and a lamp behind the body colours its face as well; so whatever has a colour
+-- is weak, and the glow behind the gate ends before it reaches the body (Q_Shop_Test adds all of it up).
+-- The first is as bright, at this share of its range, as the lamps Underground.
 local LAMPS: { Lamp } = {
-	{ place = { -9, 12, -13 }, color = { 255, 236, 208 }, bright = 5, range = 40, shadows = true }, -- from the left above
-	{ place = { 11, 6, -11 }, color = { 150, 172, 214 }, bright = 1.6, range = 34 },
-	{ place = { 5, 10, 6 }, color = { 255, 132, 58 }, bright = 5, range = 26, epic = { 158, 130, 255 } }, -- from behind, along the outline
-	{ place = { -5, 9, 6 }, color = { 255, 132, 58 }, bright = 3, range = 26, epic = { 158, 130, 255 } },
+	{ place = { -9, 12, -13 }, color = { 255, 253, 249 }, bright = 2.4, range = 40, shadows = true }, -- from the left above
+	{ place = { 11, 6, -11 }, color = { 226, 232, 244 }, bright = 0.5, range = 34 },
+	{ place = { 5, 10, 6 }, color = { 255, 150, 84 }, bright = 0.1, range = 26, epic = { 170, 146, 255 } }, -- from behind, along the outline
+	{ place = { -5, 9, 6 }, color = { 255, 150, 84 }, bright = 0.1, range = 26, epic = { 170, 146, 255 } },
 }
+local GLOW: Lamp = { place = { 0, 4, 13.5 }, color = { 255, 122, 42 }, bright = 4, range = 10, epic = { 150, 120, 255 } }
+-- What is in the shade, as grey as under the open sky by day. It is there with the first picture, whatever the lamps do. No arena
+-- has just this one: that is how one that the server sets meanwhile is told from it.
+local AMBIENT = Color3.fromRGB(113, 112, 114)
+ShopStage.AMBIENT = AMBIENT
+local WAKES = 3 -- frames after which the lamps go on: the engine has to have seen the camera arrive, or it does not work them out
 
 local function part(parent: Instance, name: string, frame: CFrame, size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -76,23 +89,31 @@ local function build(folder: Instance): { Light }
 	for _, y in { 3, 7.5 } do
 		part(folder, "Cross", CFrame.new(0, y, 9.4), Vector3.new(12, 0.35, 0.3), IRON, Enum.Material.Metal)
 	end
-	local glow = Instance.new("PointLight")
-	glow.Color, glow.Brightness, glow.Range = Color3.fromRGB(255, 122, 42), 4, 18
-	glow.Parent = part(folder, "Glow", CFrame.new(0, 4, 13.5), Vector3.one * 0.1, DARK, Enum.Material.Slate)
-	local rims: { Light } = {}
+	local lights: { Light } = {}
 	for i, lamp in LAMPS do
 		local from = Vector3.new(lamp.place[1], lamp.place[2], lamp.place[3])
 		local holder = part(folder, `Lamp{i}`, CFrame.lookAt(from, Vector3.new(0, 2.8, 0)), Vector3.one * 0.1, DARK, Enum.Material.Slate)
 		holder.Transparency = 1
 		local light = Instance.new("SpotLight")
 		light.Face, light.Angle, light.Range, light.Brightness, light.Shadows = Enum.NormalId.Front, 60, lamp.range, lamp.bright, lamp.shadows == true
-		light.Color = Color3.fromRGB(lamp.color[1], lamp.color[2], lamp.color[3])
+		light.Enabled = false
 		light.Parent = holder
-		if lamp.epic then
-			table.insert(rims, light)
-		end
+		table.insert(lights, light)
 	end
-	return rims
+	local glow = Instance.new("PointLight")
+	glow.Brightness, glow.Range, glow.Enabled = GLOW.bright, GLOW.range, false
+	glow.Parent = part(folder, "Glow", CFrame.new(GLOW.place[1], GLOW.place[2], GLOW.place[3]), Vector3.one * 0.1, DARK, Enum.Material.Slate)
+	table.insert(lights, glow)
+	return lights
+end
+
+-- The lamps in their colours, and those that have two in the one for what is Epic.
+local function paint(lights: { Light }, epic: boolean)
+	for i, light in lights do
+		local lamp = LAMPS[i] or GLOW
+		local c = if epic and lamp.epic then lamp.epic else lamp.color
+		light.Color = Color3.fromRGB(c[1], c[2], c[3])
+	end
 end
 
 -- parent: where the bodies of the fight are too, so that rays which pass by those pass by this.
@@ -103,7 +124,7 @@ function ShopStage.new(parent: Instance, sound: CombatSound.CombatSound): ShopSt
 	world:receive({ type = "welcome", yourId = ID }) -- as one's own body it runs on this clock and needs no packets
 	return setmetatable({
 		folder = folder, parent = parent, world = world, feel = CombatFeel.new(world, CombatEffects.new(folder), sound), shown = nil, alone = nil, middle = 0, length = 1,
-		turned = FIRST, idle = 0, strikes = 0, open = false, rims = build(folder), body = nil,
+		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), frames = 0, ambient = nil, body = nil,
 	} :: Fields, ShopStage)
 end
 
@@ -166,16 +187,7 @@ function ShopStage.show(self: ShopStage, what: ShopModel.Shown, now: number)
 		model.Parent = self.folder
 		self.alone = model
 	end
-	for i, light in self.rims do
-		local n = 0
-		for _, lamp in LAMPS do
-			if lamp.epic then
-				n += 1
-				local c = if what.epic then lamp.epic else lamp.color
-				light.Color = if n == i then Color3.fromRGB(c[1], c[2], c[3]) else light.Color
-			end
-		end
-	end
+	paint(self.lights, what.epic)
 end
 
 -- Somebody turns it by hand; by itself it goes on a while later.
@@ -206,13 +218,32 @@ end
 -- Nothing of it is in the world any more.
 function ShopStage.close(self: ShopStage)
 	self.open, self.folder.Parent = false, nil
+	if self.ambient then
+		Lighting.Ambient, self.ambient = self.ambient, nil
+	end
+end
+
+-- The light of the shade is one for the whole world. The server may set another while this is open: then that one is given back.
+local function shade(self: ShopStage)
+	local is = Lighting.Ambient
+	if is:ToHex() ~= AMBIENT:ToHex() then
+		self.ambient, Lighting.Ambient = is, AMBIENT
+	end
 end
 
 -- One frame. screen: of the whole picture; at: where the middle of what is shown belongs, from the middle of that; high: how much
--- room it has, all in pixels; stick: of a gamepad, -1 to 1. Returns where the camera stands, and its field of view.
-function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, stick: number): (CFrame, number)
+-- room it has, and wide: how much there is at the right of its middle, all in pixels; stick: of a gamepad, -1 to 1.
+-- Returns where the camera stands, and its field of view.
+function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, wide: number, stick: number): (CFrame, number)
 	if not self.open then
-		self.open, self.folder.Parent, self.turned, self.idle = true, self.parent, FIRST, 0
+		self.open, self.folder.Parent, self.turned, self.idle, self.frames = true, self.parent, FIRST, 0, 0
+	end
+	shade(self)
+	self.frames += 1
+	if self.frames <= WAKES + 1 then
+		for _, light in self.lights do
+			light.Enabled = self.frames > WAKES
+		end
 	end
 	if math.abs(stick) > 0.15 then
 		self:turn(stick * HAND * dt)
@@ -239,7 +270,7 @@ function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vecto
 		model.PrimaryPart.CFrame = AT * CFrame.new(0, BODY_MIDDLE, 0) * CFrame.Angles(0, self.turned, 0) * CFrame.Angles(math.pi / 2, 0, 0) * CFrame.new(0, 0, self.middle)
 	end
 	-- The picture is moved, not the camera turned: a body beside the middle stands as straight as one in it.
-	local each = high / (if near then math.max(self.length, 2.4) * MARGIN else BODY) -- pixels for a stud
+	local each = if near then high / (math.max(self.length, 2.4) * MARGIN) else math.min(high / BODY, wide / REACH) -- pixels for a stud
 	local tall = screen.Y / 2 / each -- half the picture, in studs
 	local away = math.min(tall / math.tan(math.rad(ShopStage.FIELD / 2)), FARTHEST)
 	local eye = Vector3.new(at.X / each, BODY_MIDDLE + at.Y / each, -away)

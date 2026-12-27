@@ -19,11 +19,13 @@ local Look = require(script.Parent.Look)
 
 local BONE, EMBER, IRON, NIGHT = Look.BONE, Look.EMBER, Look.IRON, Look.NIGHT
 local DUSK = Color3.fromRGB(150, 128, 226) -- the band of what is Epic; nowhere else
-local LEFT, RIGHT, MIDDLE = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right, Enum.TextXAlignment.Center
+local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 local WIDE = MenuModel.CANVAS.X
 local TOP = 52 -- of what is below the row of tabs
 local SIDE, STAGE, PANEL = 328, 336, 568 -- width of the cards; where the stage begins, and what is at the right of it
 local GAP = 8
+local AXIS = 378 -- about which the body turns: so far to the left that no weapon goes under the panel, and its trunk stays free of the cards
+local LINE = 20 -- the one below what stands there
 local TABS = { 96, 106, 82, 72, 62 }
 local CHOICES = 7 -- weapons whose looks can be chosen from, three beside each other
 local ACTIONS, PLACES, TASKS = 2, CounterModel.CARRIED, 3
@@ -120,6 +122,9 @@ local function place(self: CombatShop)
 	self.scaled = MenuModel.scale(screen)
 	self.scale.Scale = self.scaled
 	local press, high = MenuModel.measure(screen, UserInputService.PreferredInput == Enum.PreferredInput.Touch)
+	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+		press = math.max(press, MenuModel.FINGER / self.scaled) -- here the cards are what gives way
+	end
 	self.press, self.top = press, TOP + press - MenuModel.PRESS
 	self.tall = high - self.top
 	local top, tall = self.top, self.tall
@@ -138,10 +143,10 @@ local function place(self: CombatShop)
 		choice.frame.Position, choice.frame.Size = UDim2.fromOffset((i - 1) % 3 * (each + 4), top + (i - 1) // 3 * (press + 4)), UDim2.fromOffset(each, press)
 	end
 	self.banner.Position, self.instead.Position = UDim2.fromOffset(0, top), UDim2.fromOffset(0, top + 32)
-	self.grip.Position, self.grip.Size = UDim2.fromOffset(STAGE, top), UDim2.fromOffset(PANEL - STAGE - GAP, tall - press - GAP)
+	self.grip.Position, self.grip.Size = UDim2.fromOffset(STAGE, top), UDim2.fromOffset(PANEL - STAGE - GAP, tall - press - GAP - LINE)
 	self.strike.frame.Position, self.strike.frame.Size = UDim2.fromOffset(STAGE + 4, high - press), UDim2.fromOffset(104, press)
 	self.near.frame.Position, self.near.frame.Size = UDim2.fromOffset(STAGE + 116, high - press), UDim2.fromOffset(104, press)
-	self.notice.Position = UDim2.fromOffset(STAGE + 4, top)
+	self.notice.Position = UDim2.fromOffset(STAGE + 4, high - press - GAP / 2 - LINE)
 	self.panel.Position, self.panel.Size = UDim2.fromOffset(PANEL, top), UDim2.fromOffset(WIDE - PANEL, tall)
 	local wide = WIDE - PANEL - 28
 	for i, action in self.actions do -- the first at the very bottom
@@ -282,7 +287,7 @@ function CombatShop.new(parent: Instance, options: Options): CombatShop
 			shop.held = not shop.held
 			shop:sound("Pick")
 		end),
-		notice = wrapped(Look.text(canvas, "Notice", UDim2.new(), UDim2.fromOffset(PANEL - STAGE - 2 * GAP, 60), 17, MIDDLE)),
+		notice = Look.text(canvas, "Notice", UDim2.new(), UDim2.fromOffset(PANEL - STAGE - 2 * GAP, LINE), 16, LEFT),
 		panel = panel, title = text("Title", 10, 34, 29), tier = text("Tier", 43, 22, 17), about = wrapped(text("About", 68, 40, 18)), source = wrapped(text("Source", 114, 38, 17)),
 		said = wrapped(text("Said", 0, 40, 18)), actions = actions, places = places, today = text("Today", 98, 22, 17), tasks = tasks,
 	} :: Fields, CombatShop)
@@ -525,12 +530,14 @@ local function select(self: CombatShop, view: ShopModel.View)
 	GuiService.SelectedObject = object
 end
 
--- Where on the screen what is shown stands, in pixels from its middle, and how high it may be.
-function CombatShop.window(self: CombatShop): (Vector2, number)
-	local middle = Vector2.new((STAGE + PANEL - GAP) / 2 - WIDE / 2, self.top + (self.tall - self.press - GAP) / 2 - self.canvas.Size.Y.Offset / 2)
+-- Where on the screen what is shown stands, in pixels from its middle, how high it may be, and how far to the right it may go.
+function CombatShop.window(self: CombatShop): (Vector2, number, number)
+	local alone = self.model.tab == "Look" and not self.held -- a weapon by itself stands upright
+	local x, high = if alone then (STAGE + PANEL - GAP) / 2 else AXIS, self.tall - self.press - GAP - LINE
+	local middle = Vector2.new(x - WIDE / 2, self.top + high / 2 - self.canvas.Size.Y.Offset / 2)
 	-- the page keeps clear of a notch, the picture behind it does not
 	local free, whole = GuiService:GetInsetArea(self.gui.ScreenInsets), GuiService:GetInsetArea(Enum.ScreenInsets.None)
-	return middle * self.scaled + (free.Min + free.Max - whole.Min - whole.Max) / 2, (self.tall - self.press - GAP) * self.scaled
+	return middle * self.scaled + (free.Min + free.Max - whole.Min - whole.Max) / 2, high * self.scaled, (PANEL - GAP - x) * self.scaled
 end
 
 -- Each frame. resting: the player is in no match that has begun. Returns what is to be seen on the stage; nil: the page is shut.
@@ -566,14 +573,14 @@ function CombatShop.frame(self: CombatShop, resting: boolean, dt: number): ShopM
 	showCards(self, view)
 	showPanel(self, view)
 	local pad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
-	self.notice.Text = if view.notice ~= "" then view.notice elseif self.handled then "" elseif pad then "The right stick turns it" else "Drag to turn it"
-	self.notice.TextTransparency = if view.notice ~= "" then 0 else 0.35
+	self.notice.Text = if view.brief ~= "" then view.brief elseif self.handled then "" elseif pad then "The right stick turns it" else "Drag to turn it"
+	self.notice.TextTransparency = if view.brief ~= "" then 0 else 0.35
 	local look = self.model.tab == "Look"
 	self.near.frame.Visible, self.strike.frame.Visible = look, not look or self.held
 	Look.show(self.near, if self.held then "CLOSE UP" else "IN HAND", true, false, false)
 	Look.show(self.strike, "STRIKE", true, false, false)
-	self.strike.frame.Position = UDim2.fromOffset(if look then STAGE + 4 else STAGE + 60, self.strike.frame.Position.Y.Offset)
-	self.near.frame.Position = UDim2.fromOffset(if self.held then STAGE + 116 else STAGE + 60, self.near.frame.Position.Y.Offset)
+	self.strike.frame.Position = UDim2.fromOffset(STAGE + 4, self.strike.frame.Position.Y.Offset)
+	self.near.frame.Position = UDim2.fromOffset(if self.held then STAGE + 116 else STAGE + 4, self.near.frame.Position.Y.Offset)
 	-- a gamepad always has something selected, also when what it had is gone
 	local selected = GuiService.SelectedObject
 	if self.tab ~= self.model.tab or (pad and not (selected and selected.Visible and selected:IsDescendantOf(self.canvas))) then

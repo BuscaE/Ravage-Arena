@@ -60,6 +60,7 @@ return function(t)
 				P.run(seconds or 0.5)
 			end
 			function P.says(name) return (P.gui("CombatShop").Canvas:FindFirstChild(name) or P.gui("CombatShop").Canvas.Panel[name]).Text end
+			function P.stage() return built end
 			-- Where the cells of the body on the stage are, and the parts of a weapon: outside Studio nothing follows a weld.
 			function P.cells()
 				local f, out = built.world.fighters[1], {}
@@ -142,15 +143,59 @@ return function(t)
 				for _, item in Screen.lay(gui) do place[item.instance.Name] = place[item.instance.Name] or item end
 				local g, name = place.Grip, `{size.X}x{size.Y}`
 				local x0, y0, x1, y1 = P.seen(P.cells())
-				local across, up = (x0 + x1 - g.x0 - g.x1) / 2, (y1 - y0) / (g.y1 - g.y0)
-				expect.truthy(x0 >= g.x0 - 4 and x1 <= g.x1 + 4, `{name}: from {x0} to {x1}, between {g.x0} and {g.x1}`)
+				local up = (y1 - y0) / (g.y1 - g.y0)
+				expect.truthy(x1 <= place.Panel.x0, `{name}: from {x0} to {x1}, the panel from {place.Panel.x0}`)
+				expect.truthy(place.Notice.y0 >= y1 - 2, `{name}: the line at {place.Notice.y0} is below the feet at {y1}`)
 				expect.truthy(y0 >= g.y0 - 4 and y1 <= g.y1 + 4, `{name}: from {y0} to {y1}, between {g.y0} and {g.y1}`)
 				expect.truthy(up > 0.55, `{name}: {up} of the height`); expect.truthy((camera.CFrame.Position - ShopStage.AT.Position).Magnitude < 28, `{name}: in the niche`)
 				local _, w0, _, w1 = P.seen(P.parts(stageOf():FindFirstChild("Weapon")))
 				expect.truthy(w0 >= g.y0 - 20 and w1 <= size.Y, `{name}: the weapon from {w0} to {w1}`)
-				table.insert(out, string.format("%s %d %% high, %d beside", name, up * 100, across))
+				-- all the way round, no weapon goes under the panel, and the trunk stays beside the cards
+				local far, trunk = -1e9, 1e9
+				for i = 1, 16 do
+					local built = P.stage(); built.turned = i * math.pi / 8; built.idle = 0; P.run(1 / 60)
+					far = math.max(far, (select(3, P.seen(P.parts(stageOf():FindFirstChild("Weapon"))))))
+					local f, points = built.world.fighters[1], {}
+					for _, idx in f.grid:occupied() do if f.rig.bones[buffer.readu8(f.grid.bone, idx)].name == "Torso" then table.insert(points, f.corner * f.poses[buffer.readu8(f.grid.bone, idx)] * f.grid:center(idx)) end end
+					trunk = math.min(trunk, (P.seen(points)))
+				end
+				expect.truthy(far <= place.Panel.x0, `{name}: the sword reaches {far}, the panel begins at {place.Panel.x0}`); expect.truthy(trunk >= g.x0 - 8, `{name}: the trunk from {trunk}, the cards until {g.x0}`)
+				table.insert(out, string.format("%s %d %% high, sword %d before the panel", name, up * 100, place.Panel.x0 - far))
 			end
 			return table.concat(out, "; ")
+		end)
+	end)
+
+	-- An engine that saves on light does not ask which way a surface looks: so all of it is added up, whatever side it comes from.
+	t.test("shop page: what falls on the body is white, not too much of it, and there with the first picture", function()
+		return with({}, nil, function(P)
+			local Lighting, GuiService = game:GetService("Lighting"), game:GetService("GuiService")
+			local day = Color3.fromRGB(38, 36, 48); Lighting.Ambient = day
+			local said = {}
+			local function check(name)
+				local least, most, tint = 1e9, 0, 0
+				for _, at in P.cells() do
+					local sum = Vector3.zero
+					for _, light in stageOf():GetDescendants() do
+						if light:IsA("Light") and light.Enabled then
+							local d = (light.Parent.CFrame.Position - at).Magnitude / light.Range
+							if d < 1 then sum += Vector3.new(light.Color.R, light.Color.G, light.Color.B) * light.Brightness * (1 - d * d) ^ 2 end
+						end
+					end
+					local high, low = math.max(sum.X, sum.Y, sum.Z), math.min(sum.X, sum.Y, sum.Z)
+					least, most, tint = math.min(least, high), math.max(most, high), math.max(tint, (high - low) / high)
+				end
+				expect.truthy(tint < 0.08, `{name}: {tint} of it is a colour`); expect.truthy(least > 1.2 and most < 2.4, `{name}: from {least} to {most}`)
+				table.insert(said, string.format("%s %.1f to %.1f, %.0f %% colour", name, least, most, tint * 100))
+			end
+			P.press("CombatMenu", "Shop", 1 / 60); expect.equal(Lighting.Ambient:ToHex(), ShopStage.AMBIENT:ToHex(), "with the first picture"); expect.equal(GuiService.TouchControlsEnabled, false, "no stick for walking")
+			P.run(0.1); check("Basic"); P.press("CombatShop", "Weapon skins"); P.press("CombatShop", "Daybreak"); P.press("CombatShop", "In hand"); check("Epic")
+			-- the server sets another light meanwhile: that is the one that is given back
+			local night = Color3.fromRGB(56, 60, 66); Lighting.Ambient = night; P.run(0.1); expect.equal(Lighting.Ambient:ToHex(), ShopStage.AMBIENT:ToHex())
+			P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex()); expect.equal(GuiService.TouchControlsEnabled, true)
+			P.press("CombatMenu", "Shop"); P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex(), "a second time")
+			for name, light in require(game:GetService("ServerStorage").VoxelLab.ArenaLight).LIGHTS do expect.truthy(light.air.Ambient:ToHex() ~= ShopStage.AMBIENT:ToHex(), `{name} would not be told from it`) end
+			return table.concat(said, "; ")
 		end)
 	end)
 

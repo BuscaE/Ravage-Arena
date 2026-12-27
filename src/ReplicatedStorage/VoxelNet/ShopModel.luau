@@ -21,7 +21,7 @@ export type Press = { kind: "ask" | "sure" | "leave" | "pay", ask: Ask?, pack: C
 export type View = {
 	tabs: { Tab }, weapons: { Tab }, -- weapons: whose looks are shown
 	purses: { Purse }?, -- nil: what the player has is not known
-	notice: string, -- for as long as the account is in a state that is not all well
+	notice: string, brief: string, -- for as long as the account is in a state that is not all well; and in one line, under the stage
 	cards: { Card }, empty: string, -- empty: under the cards, where there are none or hardly any
 	banner: string, instead: string, -- over the cards: that none of this can be had yet, and what there is instead
 	title: string, tier: string, epic: boolean, about: string, source: string, -- of the one that is chosen; source: how one gets it
@@ -285,6 +285,8 @@ end
 
 -- For tabs on which there is nothing to buy yet.
 local EMPTY: { [string]: string } = { Emote = "No gestures yet. They are being practised.", Body = "Others are still being dressed.", Look = "Others are still being forged." }
+-- What is wrong, short enough for the line under the stage; the whole sentence (CounterModel.NOTICES) stands on the panel.
+local BRIEF: { [string]: string } = { loading = "Fetching your things ...", silent = "The shop cannot write right now.", closed = "This server is out of date.", unsaved = "Nothing can be saved here." }
 local EARNED = "Earned by playing: waves, matches, the tasks of the day."
 
 local function sourceOf(item: Item): string
@@ -385,8 +387,9 @@ function ShopModel.view(self: ShopModel, resting: boolean, now: number): View
 	local cards = cardsOf(self)
 	local card = chosenOf(self, cards)
 	local notice = if account then CounterModel.NOTICES[account.state] or "" else CounterModel.NOTICES.loading
+	local brief = if notice ~= "" then BRIEF[if account then account.state else "loading"] or "" else ""
 	local view: View = {
-		tabs = tabs, weapons = weapons, purses = purses, notice = notice, cards = cards, empty = "", banner = "", instead = "",
+		tabs = tabs, weapons = weapons, purses = purses, notice = notice, brief = brief, cards = cards, empty = "", banner = "", instead = "",
 		title = "", tier = "", epic = false, about = "", source = "", actions = {}, sure = nil, said = "", grave = false,
 		waits = self.asking ~= nil, tasks = if self.tab == "Coins" then tasksOf(account) else {},
 	}
@@ -423,7 +426,7 @@ function ShopModel.view(self: ShopModel, resting: boolean, now: number): View
 	local why
 	view.actions, why = actionsOf(self, card, resting)
 	if view.said == "" then
-		view.said, view.grave = why, false
+		view.said, view.grave = if why ~= "" then why else notice, false
 	end
 	if self.asking then
 		view.said, view.grave = "One moment ...", false

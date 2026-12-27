@@ -51,7 +51,7 @@ end
 
 -- How high, in points of the canvas, that is and what can be pressed on it. A phone is wide for its height, so the width says how
 -- large everything is and some height is left: that goes to the buttons until a finger hits them.
-MenuModel.PRESS, MenuModel.FINGER = 40, 40
+MenuModel.PRESS, MenuModel.FINGER = 40, 44
 local ROWS, EDGE = 4, 8 -- so many times on a page what can be pressed stands over other such things; and what stays free
 function MenuModel.measure(screen: Vector2, touch: boolean): (number, number)
 	local press, high, scale = MenuModel.PRESS, MenuModel.CANVAS.Y, MenuModel.scale(screen)

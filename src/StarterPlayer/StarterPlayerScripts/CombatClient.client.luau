@@ -535,6 +535,9 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	local display = shop:frame(MenuModel.resting(state, me), dt)
 	local busy = curtain.at > 0.5 or results.open or shop.open or (menu.open and menu.view ~= nil)
 	mover.still, mover.away = busy or rooted, shop.open
+	if GuiService.TouchControlsEnabled == shop.open then
+		GuiService.TouchControlsEnabled = not shop.open -- Roblox's stick for walking lies where the cards are
+	end
 	if hud and controls then
 		local ready = HudModel.ready(state, me, now)
 		canReady = ready ~= nil and ready.offer and not busy
@@ -580,8 +583,8 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 			end
 			stage = built
 			built:show(display, now)
-			local at, high = shop:window()
-			camera.CFrame, camera.FieldOfView = built:frame(dt, now, camera.ViewportSize, at, high, if controls then controls.stick() else 0)
+			local at, high, wide = shop:window()
+			camera.CFrame, camera.FieldOfView = built:frame(dt, now, camera.ViewportSize, at, high, wide, if controls then controls.stick() else 0)
 			camera.Focus = ShopStage.AT
 		elseif stage and stage.open then
 			stage:close()
