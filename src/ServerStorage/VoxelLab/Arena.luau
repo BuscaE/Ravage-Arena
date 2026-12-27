@@ -739,7 +739,7 @@ local function goLive(self: Arena, f: Fighter, attack: Attack.Attack, alpha: num
 	local c, what, growth = f.character, attack.ultimate, f.growth
 	if not what then
 		if growth and growth.weapon == attack.weapon then
-			attack.giant, attack.profile = true, Weapons.TITAN
+			attack.giant, attack.light, attack.profile = true, nil, Weapons.TITAN
 			attack.ultimate = Weapons.get(growth.weapon).moves[growth.move].ultimate -- so it earns nothing either
 		end
 		return
