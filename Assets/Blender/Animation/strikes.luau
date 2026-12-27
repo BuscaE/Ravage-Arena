@@ -12,7 +12,7 @@ local Library, Clip, Posture = require(Core.Anim.Library), require(Core.Anim.Cli
 local MOVES = { { "Longsword", "Slash" }, { "Longsword", "Backslash" }, { "Longsword", "Chop" }, { "Katana", "Kesa" }, { "Katana", "Rise" },
 	{ "Katana", "Crosscut" }, { "Hammer", "Swing" }, { "Hammer", "Smash" } }
 -- Changed since by decision: these come straight down, this many studs beside the middle of the body.
-local LINES = { Hammer_Smash = 0 }
+local LINES = { Hammer_Smash = 0, Longsword_Chop = 0 }
 local ENTER, LEAVE, SAMPLES = 0.9, 0.5, 14 -- as in Moves.luau: shares of the window before and after it
 
 local function short(v)

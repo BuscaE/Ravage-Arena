@@ -541,7 +541,7 @@ Weapons.all = {
 		moves = {
 			Slash = styled(move("Slash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Backslash", "Chop" }, arc(0, 80, -75, 1.0), LONGSWORD_CUT), 0.8, 1.3, 30, 25),
 			Backslash = styled(move("Backslash", 0.26, 0.16, 0.34, 0.1, 0.17, { "Slash", "Chop" }, arc(0, -75, 80, 1.0), LONGSWORD_CUT), 0.8, 1.3, 30, 25),
-			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0, nil, nil, 15), LONGSWORD_CHOP), 1.1, 1.45, 35, 20),
+			Chop = styled(move("Chop", 0.32, 0.16, 0.42, 0.12, 0.22, { "Slash" }, arc(math.pi / 2, 85, -75, 0), LONGSWORD_CHOP), 1.1, 1.45, 35, 20),
 		},
 		openers = { "Slash", "Backslash", "Chop" },
 		guard = { raise = 0.12, lower = 0.12, parryWindow = 0.22, parryStagger = 0.75, lines = LONGSWORD_LINES, blocks = KIT_BLOCKS, default = "Left" },
