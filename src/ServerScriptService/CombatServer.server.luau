@@ -300,6 +300,9 @@ if RunService:IsStudio() then
 		if what == "model" then
 			return Probe.model(arena, id, bone)
 		end
+		if what == "fell" then
+			return Probe.fell(arena, id :: number)
+		end
 		if what == "order" then
 			return Probe.order(arena, id, bone)
 		end

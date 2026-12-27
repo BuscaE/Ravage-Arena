@@ -1,4 +1,5 @@
 -- Runs UnitTest cases outside Studio: lune run tools/localtest.luau [module filter] [test name filter] [shard k/n]
+-- SEED=n: the game draws other numbers than usual (a failure says with which it was: run it again with those).
 -- Loads src/ into a stand-in DataModel. Vector3, CFrame and Instance come from @lune/roblox.
 -- There is NO physics: bodies never fall and velocities are only stored, so physics tests are skipped, and a pass here
 -- does not replace a run in Studio.
@@ -278,10 +279,18 @@ roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 local game_ = setmetatable({ BindToClose = function() end, IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
 
+-- In the engine a Random without a seed is another one every time. Here they come from one number, so that whatever fails
+-- fails again, and so that whoever wants another run asks for one (SEED, t.here.seed).
+local chance = { seed = tonumber(process.env.SEED) or 1, taken = 0 }
+local function chances(seed: number?) chance.seed, chance.taken = seed or tonumber(process.env.SEED) or 1, 0 end
 local Random_ = {}
 Random_.__index = Random_
 function Random_.new(seed)
-	local r = setmetatable({ s = (seed or 1) % 2147483647 + 1 }, Random_)
+	if not seed then
+		seed = chance.seed + chance.taken * 7919
+		chance.taken += 1
+	end
+	local r = setmetatable({ s = seed % 2147483647 + 1 }, Random_)
 	for _ = 1, 5 do r:next() end -- up to there neighbouring seeds give nearly the same numbers; those of the engine do not
 	return r
 end
@@ -523,7 +532,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve, look = look, touch = touch }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve, look = look, touch = touch, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])
@@ -551,6 +560,7 @@ for _, case in cases do
 				if name:find(pattern) then skipped += 1; return end
 			end
 			local t0 = os.clock()
+			chances()
 			-- What an expectation says is enough; anything else is a crash, and that wants to know where.
 			local ok, result = xpcall(fn, function(e)
 				local said = tostring(e):gsub("\nstack traceback.*", "") -- of the engine: names no function of ours
@@ -559,7 +569,8 @@ for _, case in cases do
 			table.clear(walls)
 			run += 1
 			if ok then passed += 1 else failed += 1 end
-			print(string.format("[%s] %s > %s%s (%.0f ms)", if ok then "PASS" else "FAIL", case.Name, name, if result ~= nil then " | " .. tostring(result):gsub("\nstack traceback.*", "") else "", (os.clock() - t0) * 1000))
+			local drew = if not ok and chance.taken > 0 then ` (seed {chance.seed})` else ""
+			print(string.format("[%s] %s > %s%s%s (%.0f ms)", if ok then "PASS" else "FAIL", case.Name, name, drew, if result ~= nil then " | " .. tostring(result):gsub("\nstack traceback.*", "") else "", (os.clock() - t0) * 1000))
 		end
 		local ok, err = pcall(function() requireNode(case)(t) end)
 		if not ok then failed += 1; print(`[FAIL] {case.Name} could not run: {err}`) end

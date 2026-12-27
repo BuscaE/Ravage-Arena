@@ -314,7 +314,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		local function behead(player: Player)
 			local f = binding:fighterOf(player)
 			if f then
-				Probe.cut(arena, f.id, "Neck")
+				Probe.fell(arena, f.id)
 			end
 		end
 		near, taken = 0, 0
@@ -335,7 +335,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		local won = wait(60, function()
 			for _, f in arena.fighters do
 				if f.status.alive and not binding.byId[f.id] then
-					Probe.cut(arena, f.id, "Neck")
+					Probe.fell(arena, f.id)
 				end
 			end
 			task.wait(0.5)
