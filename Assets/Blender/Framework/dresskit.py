@@ -72,15 +72,15 @@ def limb(bone):
 
 
 class Ornament:
-    def __init__(self, name, bone, shape, size, at, paint, rotation, over, kind):
-        self.name, self.bone, self.shape, self.paint, self.over, self.kind = name, bone, shape, paint, over, kind
+    def __init__(self, name, bone, shape, size, at, paint, rotation, over, kind, near):
+        self.name, self.bone, self.shape, self.paint, self.over, self.kind, self.near = name, bone, shape, paint, over, kind, near
         self.size, self.at, self.rotation = [float(v) for v in size], Vector(at), rotation or Matrix.Identity(3)
         self.on = []
 
     def mirrored(self, width, name):
         flip = Matrix(((-1, 0, 0), (0, 1, 0), (0, 0, 1)))
         return Ornament(name, other(self.bone), self.shape, self.size, (width - self.at.x, self.at.y, self.at.z), self.paint,
-                        flip @ self.rotation @ flip, other(self.over) if self.over else None, self.kind)
+                        flip @ self.rotation @ flip, other(self.over) if self.over else None, self.kind, self.near)
 
     def corners(self):
         x, y, z = (v / 2 for v in self.size)
@@ -154,26 +154,27 @@ class Skin:
                 for c in hit:
                     self.worn[c] = paint
 
-    def _add(self, name, bone, shape, size, at, paint, turn, mirror, over, kind):
+    def _add(self, name, bone, shape, size, at, paint, turn, mirror, over, kind, near):
         assert paint in self.paints, f"no paint {paint}"
-        one = Ornament(("Left" if mirror else "") + name, bone, shape, size, at, paint, turn, over, kind)
+        one = Ornament(("Left" if mirror else "") + name, bone, shape, size, at, paint, turn, over, kind, near)
         assert not mirror or at[0] <= self.size[0] / 2, f"{name}: give the left side (low x) of what is mirrored"
         self.ornaments.append(one)
         if mirror:
             self.ornaments.append(one.mirrored(self.size[0], "Right" + name))
 
-    def block(self, name, bone, size, at, paint, turn=None, mirror=False, over=None, kind=None):
-        """An ornament, `at` its middle. over: the ornament it sits on, whose cells it takes over. kind: "crest" on the head, "cloth" that hangs
-        behind, "sign": the one great thing of an Epic."""
-        self._add(name, bone, "Block", size, at, paint, turn, mirror, over, kind)
+    def block(self, name, bone, size, at, paint, turn=None, mirror=False, over=None, kind=None, near=TOUCH):
+        """An ornament, `at` its middle. over: the ornament it sits on, whose cells it takes over. kind: "crest" on the head, "cloth" for what hangs
+        or is carried behind, "sign": the one great thing of an Epic. near: how many cells off it still covers one; more for a plate that stands off, as it must not
+        hide a wound."""
+        self._add(name, bone, "Block", size, at, paint, turn, mirror, over, kind, near)
 
-    def wedge(self, name, bone, size, at, paint, turn=None, mirror=False, over=None, kind=None):
+    def wedge(self, name, bone, size, at, paint, turn=None, mirror=False, over=None, kind=None, near=TOUCH):
         """Slopes from the lower front edge (-z) to the upper back edge (+z)."""
-        self._add(name, bone, "Wedge", size, at, paint, turn, mirror, over, kind)
+        self._add(name, bone, "Wedge", size, at, paint, turn, mirror, over, kind, near)
 
-    def cylinder(self, name, bone, length, diameter, at, paint, turn=None, mirror=False, over=None, kind=None):
+    def cylinder(self, name, bone, length, diameter, at, paint, turn=None, mirror=False, over=None, kind=None, near=TOUCH):
         """Its axis along x."""
-        self._add(name, bone, "Cylinder", (length, diameter, diameter), at, paint, turn, mirror, over, kind)
+        self._add(name, bone, "Cylinder", (length, diameter, diameter), at, paint, turn, mirror, over, kind, near)
 
     # The rules ---------------------------------------------------------------------------------------------------
     def _settle(self):
@@ -196,7 +197,7 @@ class Skin:
             touched = set()
             for p in o.samples():
                 gap, c = min((away(p, c), c) for c in mine)
-                if gap <= TOUCH:
+                if gap <= o.near:
                     touched.add(c)
             o.on = sorted(touched, key=self._index)
         return broken
@@ -239,6 +240,11 @@ class Skin:
             if not 1 <= len(o.on) <= MOST:
                 broken.append(f"{o.name} lies on {len(o.on)} cells of {o.bone}, allowed are 1 to {MOST}")
             corners, out = o.corners(), 0.0
+            # The game's own test (V_Dress_Test): from its middle to the nearest of its cells it is no farther than half its diagonal and one cell.
+            middle, reach = Vector(o.at), Vector(o.size).length / 2 + 1
+            near = min(((middle - Vector(c) - Vector((0.5, 0.5, 0.5))).length for c in o.on), default=reach)
+            if near > reach:
+                broken.append(f"{o.name} hangs in the air: its middle is {near:.2f} cells from the cells that hold it, allowed are {reach:.2f}")
             for p in corners:
                 gap = self._gap(o, p)
                 out = max(out, gap)
@@ -251,8 +257,8 @@ class Skin:
                 broken.append(f"{o.name} reaches up to {top:.1f}, the chin is at {CHIN}")
             if o.kind == "crest" and (o.bone != "Head" or top > self.size[1] + 4):
                 broken.append(f"{o.name}: a crest stands on the head and at most 4 above it, not {top - self.size[1]:.1f}")
-            if o.kind == "cloth" and (low < KNEE or wide[0] < 0 or wide[1] > width or min(p.z for p in corners) < self.size[2] - 1.5):
-                broken.append(f"{o.name}: cloth hangs behind, not below the knee ({low:.1f}) and not beyond the shoulders ({wide[0]:.1f} to {wide[1]:.1f})")
+            if o.kind == "cloth" and (low < KNEE or top > CHIN or wide[0] < 0 or wide[1] > width or min(p.z for p in corners) < self.size[2] - 1.5):
+                broken.append(f"{o.name}: cloth hangs behind, not below the knee ({low:.1f}), above the chin ({top:.1f}) or beyond the shoulders ({wide[0]:.1f} to {wide[1]:.1f})")
             if o.kind == "sign" and min(p.z for p in corners) < 4:
                 broken.append(f"{o.name}: a sign stays behind the line of the shoulders")
             report["parts"][o.name] = {"bone": o.bone, "cells": len(o.on), "out": round(out, 2)}
