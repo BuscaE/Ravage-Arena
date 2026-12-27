@@ -150,6 +150,11 @@ way at which what stands under it has used up its force (durability, volume, `de
 rests. Server, blow and view all go through `HazardMotion.share(..., held)`; the view reads the attribute `Held`. `DamageProfile.jars`
 staggers whom it harms whatever they weigh, and `Trap.Kind.giants` tells opponents that a giant has to mind it as a man does.
 
+Opponents (`AI/Ground.heed`) go round a trap that rests and stay on the side they began with; if that leads nowhere they try the
+other, and after both they walk over it for a few seconds as long as it rests. From the warning on they get out, those who can run at
+a run, and whoever carries the head far before the body gets that out as well. A kind with `passage` is a door: it is a way like any
+other until it warns.
+
 ### Being held and thrown
 Two moves of a weapon (`VoxelLab/Grabs.luau`): one with `Move.grab` takes hold of the first body its hand meets, on a contact with
 the volume of the body and not its voxels, and turns by itself into the one with `Move.throws`, which carries the body through its windup

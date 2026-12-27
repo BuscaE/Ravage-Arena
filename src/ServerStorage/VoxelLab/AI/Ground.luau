@@ -100,17 +100,17 @@ function Ground.heed(self: Mind.Mind, now: number): boolean
 		local body = sense(there, size, SOON)
 		local before = head or snout(self)
 		head = before
-		if before.Magnitude + SWINGS > size + MARGIN then
-			local first = sense(there + before, SWINGS, SOON)
-			if first and first.due then
-				-- both: out on the side that is nearest to the body, and as far as the head needs
-				local both = body and body.level >= first.level
-				if not both or ((body :: Mind.Danger).trap == first.trap and first.way:Dot((body :: Mind.Danger).way) > 0.7 and first.out > (body :: Mind.Danger).out) then
-					return first
-				end
-			end
+		if before.Magnitude <= size then
+			return body -- as with everybody on two legs
 		end
-		return body
+		local first = sense(there + before, SWINGS, SOON)
+		if not first or not first.due then
+			return body
+		elseif not body or body.level < first.level then
+			return first
+		end
+		-- Both: out on the side that is nearest to the body, and as far as the head needs.
+		return if first.trap == body.trap and first.way:Dot(body.way) > 0.7 and first.out > body.out then first else body
 	end
 	local here = feels(at)
 	local crosses = now < self.crossesUntil
