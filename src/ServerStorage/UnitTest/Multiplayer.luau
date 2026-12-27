@@ -31,7 +31,7 @@ local Leaps = require(script.Parent.Leaps)
 local Support: any = require(script.Parent.Support)
 
 local JOIN_LIMIT = 90 -- seconds a joining Studio client is given to start
-local TIME_LIMIT = 420 -- seconds; the session is ended with whatever has been found
+local TIME_LIMIT = 480 -- seconds; the session is ended with whatever has been found
 local POSE_LIMIT = 0.25 -- studs, a voxel is 0.3
 local FASTEST_ATTACK = 0.4 -- seconds; a chained sword swing is 0.41 from start to the next start
 
@@ -962,13 +962,12 @@ local function scenario(arena: any, binding: any, args: any, scene: any, run: { 
 			end
 		end
 		task.wait(3) -- the arena on its way to the clients
-		tell(hero, { cmd = "draw", place = table.find(binding.options.loadout, "Katana") })
-		check("leaps: the player drew the Katana", waitFor(5, function()
+		local function armed(): boolean
 			local f = binding:fighterOf(hero)
 			return f ~= nil and f.character.now.weapon == "Katana"
-		end))
+		end
 		Leaps.run({
-			arena = arena, place = place, wait = task.wait, note = note, check = check, untested = untested,
+			arena = arena, place = place, wait = task.wait, check = check, untested = untested,
 			request = function(f: any, intent: any): (boolean, string?)
 				return request(arena, f, intent)
 			end,
@@ -984,7 +983,11 @@ local function scenario(arena: any, binding: any, args: any, scene: any, run: { 
 					local f = binding:fighterOf(hero)
 					return f ~= nil and f.status.alive
 				end)
-				binding:mend();
+				binding:mend()
+				if not armed() then -- the first time, and after a death
+					tell(hero, { cmd = "draw", place = table.find(binding.options.loadout, "Katana") })
+					waitFor(4, armed)
+				end
 				(ServerStorage:FindFirstChild("CombatProbe") :: BindableFunction):Invoke("charge")
 			end,
 			film = function(length: number, ids: { number }, barricade: any, toward: Vector3, dash: boolean, begin: () -> ()): Leaps.Film

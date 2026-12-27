@@ -6,7 +6,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local VoxelLab = game:GetService("ServerStorage").VoxelLab
-local Kit = require(ReplicatedStorage.VoxelCore.Kit)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local Legs = require(VoxelLab.Legs)
 local Checks = require(script.Parent.MultiplayerChecks)
@@ -24,7 +23,7 @@ export type Stage = {
 	mend: () -> (), wait: (seconds: number) -> (),
 	-- barricade: its number; toward: where the player looks; dash: they do their ultimate; begin: once it is running
 	film: (seconds: number, ids: { number }, barricade: any, toward: Vector3, dash: boolean, begin: () -> ()) -> Film,
-	note: (text: string) -> (), check: (name: string, ok: boolean, detail: string?) -> (), untested: (name: string, why: string) -> (),
+	check: (name: string, ok: boolean, detail: string?) -> (), untested: (name: string, why: string) -> (),
 }
 type Case = {
 	name: string, move: string, weapon: string, kit: string?, -- kit: nil: the player does it
@@ -38,6 +37,7 @@ local WAY = 0.7 -- studs that a way may be longer or shorter than the move says,
 local APART = 1.5 -- studs between a beast on the server and on a screen, at the same moment of its own time
 local REST = 0.5 -- studs between the places where somebody comes to rest here and there
 local HEARD = 0.6 -- seconds after which a screen has heard of a barricade
+local FELLED = { "Knockdown", "Thrown" }
 local FLAT = Vector3.new(1, 0, 1)
 
 local function front(along: number, to: number): (CFrame, Vector3) -- so far in front of the barricade, looking through it at a place behind
@@ -66,8 +66,12 @@ local function barricadeOf(place: any): any
 	error("no such barricade: this is not the Old Ring")
 end
 
-local function one(S: Stage, case: Case, round: number)
-	local label = `{case.name} {round}`
+-- What one criterion has come to in every round, for one line of the report.
+type Result = { name: string, ok: boolean, details: { string } }
+type Judge = (name: string, ok: boolean, detail: string?) -> ()
+
+local function one(S: Stage, case: Case, judge: Judge)
+	local label = case.name
 	local arena, place = S.arena, S.place
 	local b = barricadeOf(place)
 	local from, victim = place.center * case.from, case.victim and place.center * case.victim
@@ -78,15 +82,15 @@ local function one(S: Stage, case: Case, round: number)
 	local bound = S.bound()
 	local hero = bound and bound.fighter
 	if not hero or not hero.status.alive then
-		S.check(`{label}: the player stands`, false)
+		judge("the player stands", false)
 		return
 	elseif not b.model then
-		S.check(`{label}: the barricade stands`, false)
+		judge("the barricade stands", false)
 		return
 	end
 	local beast: any = nil
 	if case.kit then
-		beast = arena:spawn({ kit = Kit.get(case.kit), frame = from })
+		beast = arena:spawn({ kitName = case.kit, frame = from })
 		Legs.new(beast.character, { exclude = arena.walls, group = arena.group })
 		S.wait(0.3)
 	end
@@ -100,7 +104,7 @@ local function one(S: Stage, case: Case, round: number)
 	local film = S.film(case.seconds, ids, b, (if victim then from.Position - victim else from.LookVector) * FLAT, beast == nil, function()
 		if beast then
 			local ok, why = S.request(beast, { kind = "Attack", move = case.move, pitch = 0 })
-			S.check(`{label}: it begins`, ok, why)
+			judge("it begins", ok, why)
 		end
 	end)
 	bound.guard.reset = nil -- the class's own again
@@ -113,8 +117,8 @@ local function one(S: Stage, case: Case, round: number)
 	local distance = if move.rush then move.rush.distance else (move.ultimate :: any).distance
 	local there = film.server[actor.id] or {}
 	local far = Checks.ride(there)
-	S.check(`{label}: goes {distance} studs on the server`, math.abs(far - distance) < WAY, string.format("%.1f", far))
-	S.check(`{label}: the barricade is gone on the server`, film.gone ~= nil)
+	judge(`goes {distance} studs on the server`, math.abs(far - distance) < WAY, string.format("%.1f", far))
+	judge("the barricade is gone on the server", film.gone ~= nil)
 	for _, screen in film.screens do
 		local whose = if screen.own == actor.id then "own screen" elseif screen.own == hero.id then "screen of the struck" else "screen of a third"
 		if screen.drawn < 10 then
@@ -125,46 +129,60 @@ local function one(S: Stage, case: Case, round: number)
 		local shown = Checks.ride(here)
 		local most, late = Checks.apart(there, here)
 		local rest = Checks.rest(there, here)
-		local gone = if screen.gone and film.gone then screen.gone - film.gone else nil
-		S.note(string.format("%s, %s: %.1f studs, on the server %.1f; at the same moment of the move at most %.2f apart, shown %.0f ms later; %.2f at the end; barricade gone %s",
-			label, whose, shown, far, most, late * 1000, rest, if gone then string.format("%.0f ms after the server's", gone * 1000) else "NEVER"))
-		S.check(`{label}, {whose}: the same way`, math.abs(shown - far) < WAY, string.format("%.1f and %.1f", shown, far))
-		if screen.own ~= actor.id then -- the own dash is ahead of the server by the line, and is judged by its end
-			S.check(`{label}, {whose}: the same path`, most < APART, string.format("%.2f studs", most))
+		judge(`{whose}: the same way, studs`, math.abs(shown - far) < WAY, string.format("%.1f", shown))
+		-- a player's own dash is ahead of the server by the line, and is judged by its end
+		judge(`{whose}: {if screen.own == actor.id then "ahead or behind" else "off the path"} by at most, studs`, screen.own == actor.id or most < APART,
+			string.format("%.2f%s", most, if screen.own == actor.id then "" else string.format(" (shown %.0f ms later)", late * 1000)))
+		judge(`{whose}: the same end, studs apart`, rest < REST, string.format("%.2f", rest))
+		if screen.lacked then
+			S.untested(`{label}, {whose}: the barricade`, `{screen.name} did not have it`)
+		else
+			local gone = if screen.gone and film.gone then screen.gone - film.gone else nil
+			judge(`{whose}: the barricade is gone, ms after the server's`, gone ~= nil and gone < HEARD, if gone then string.format("%.0f", gone * 1000) else "it stands")
 		end
-		S.check(`{label}, {whose}: the same end`, rest < REST, string.format("%.2f studs", rest))
-		S.check(`{label}, {whose}: the barricade is gone`, screen.lacked or (gone ~= nil and gone < HEARD), if gone then nil else "it stands")
 	end
 	if victim then
 		-- The struck player: where the server has them at the end, and where every screen does
 		local lies = film.server[hero.id] or {}
-		local felled = Checks.did(lies, { "Knockdown", "Thrown" })
-		S.check(`{label}: strikes the player down`, felled ~= nil or not hero.status.alive)
-		local pushed = Checks.ride(lies)
+		local felled = Checks.did(lies, FELLED)
+		judge("strikes the player down", felled ~= nil or not hero.status.alive, string.format("pushed %.1f", (Checks.ride(lies))))
 		for _, screen in film.screens do
-			if screen.drawn >= 10 then
+			if screen.drawn >= 10 and hero.status.alive and felled then
 				local here = screen.bodies[hero.id] or {}
-				local whose = if screen.own == hero.id then "own screen" else "screen of a third"
-				local rest = Checks.rest(lies, here)
-				local fell = Checks.did(here, { "Knockdown", "Thrown" })
-				S.note(string.format("%s, the struck on their %s: pushed %.1f studs, on the server %.1f; %.2f apart at the end; down %s",
-					label, whose, (Checks.ride(here)), pushed, rest, if fell and felled then string.format("%.0f ms after the server", (fell - felled) * 1000) else "NEVER"))
-				if hero.status.alive then
-					S.check(`{label}, the struck on their {whose}: the same place`, rest < REST, string.format("%.2f studs", rest))
-					S.check(`{label}, the struck on their {whose}: down there too`, felled == nil or fell ~= nil)
-				end
+				local whose = if screen.own == hero.id then "their own screen" else "the screen of a third"
+				local rest, fell = Checks.rest(lies, here), Checks.did(here, FELLED)
+				judge(`the struck on {whose}: the same place, studs apart`, rest < REST, string.format("%.2f", rest))
+				judge(`the struck on {whose}: down, ms after the server`, fell ~= nil, if fell then string.format("%.0f", (fell - felled) * 1000) else "never")
 			end
 		end
 	end
-	S.check(`{label}: the player's capsule is never put back`, puts == 0, `{puts} times`)
+	judge("the player's capsule is never put back", puts == 0, `{puts} times`)
 end
 
 -- rounds: how often each of them.
 function Leaps.run(S: Stage, rounds: number, only: { string }?)
 	for _, case in cases() do
 		if not only or table.find(only, case.name) then
-			for round = 1, rounds do
-				one(S, case, round)
+			local results: { Result } = {}
+			for _ = 1, rounds do
+				one(S, case, function(name, ok, detail)
+					local at = 0
+					for i, r in results do
+						at = if r.name == name then i else at
+					end
+					if at == 0 then
+						table.insert(results, { name = name, ok = true, details = {} })
+						at = #results
+					end
+					local r = results[at]
+					r.ok = r.ok and ok
+					if detail then
+						table.insert(r.details, detail)
+					end
+				end)
+			end
+			for _, r in results do
+				S.check(`{case.name}: {r.name}`, r.ok, if #r.details > 0 then table.concat(r.details, ", ") else nil)
 			end
 		end
 	end

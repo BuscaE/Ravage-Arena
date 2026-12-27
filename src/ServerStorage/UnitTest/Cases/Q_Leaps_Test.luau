@@ -14,7 +14,6 @@ return function(t)
 		local link = table.clone(LINES[line]); link.arena = true
 		local P = Game.new(here, link)
 		local place, told, failed = P.game.scene.place, {}, {}
-		P.client.press("Draw2"); P.run(1)
 		local function row(s) return { clock = P.now(), t = s.time, p = s.frame.Position + Vector3.yAxis * s.air, move = s.action and s.action.move } end
 		Leaps.run({
 			arena = P.arena, place = place, wait = P.run, bound = P.bound,
@@ -22,7 +21,10 @@ return function(t)
 			put = function(frame) P.place(frame.Position - Game.CENTRE, math.atan2(-frame.LookVector.X, -frame.LookVector.Z)) end,
 			mend = function()
 				P.run(8, function() return P.fighter() ~= nil and P.fighter().status.alive end)
-				P.game.binding:mend(); P.game.probe("charge"); P.run(0.3)
+				P.game.binding:mend()
+				P.run(2, function() return P.fighter() ~= nil end) -- the screen has yet to hear whose the new body is
+				if P.fighter().character.now.weapon ~= "Katana" then P.client.press("Draw2"); P.run(1) end
+				P.game.probe("charge"); P.run(0.3)
 			end,
 			film = function(seconds, ids, b, toward, dash, begin)
 				local film = { server = {}, gone = nil, screens = { { name = "me", own = P.client.world.yourId, bodies = {}, gone = nil, lacked = false, drawn = 0 } } }
@@ -44,22 +46,34 @@ return function(t)
 				screen.drawn = P.client.world.renders - renders
 				return film
 			end,
-			note = function(text) table.insert(told, text) end,
 			untested = function(name, why) table.insert(failed, `NOT TESTED {name}: {why}`) end,
-			check = function(name, ok, detail) if not ok then table.insert(failed, `{name}: {detail}`) end end,
+			check = function(name, ok, detail) table.insert(if ok then told else failed, `{name}: {detail}`) end,
 		}, rounds, only)
 		P.stop()
 		return told, failed
 	end
 
-	for _, line in { "fair", "bad" } do
-		for _, name in { "Drop", "Pounce", "Ram", "dash" } do
-			t.test(`leaps: {name} through a barricade on a {line} line, on the server and on the screen`, function()
-				local told, failed = played(line, 1, { name })
-				expect.truthy(#told > 0, "nothing was filmed")
-				expect.equal(#failed, 0, table.concat(failed, "\n") .. "\n" .. table.concat(told, "\n"))
-				return table.concat(told, "; ")
-			end)
-		end
+	for line in LINES do
+		t.test(`leaps: Drop, Pounce, Ram and a dash go through a barricade on a {line} line, and the screen shows what the server does`, function()
+			local told, failed = played(line, 1)
+			expect.equal(#failed, 0, table.concat(failed, "\n") .. "\n\n" .. table.concat(told, "\n"))
+			expect.truthy(#told > 35, `only {#told} judged`)
+			return "\n  " .. table.concat(told, "\n  ")
+		end)
 	end
+
+	t.test("leaps: what is judged can fail: another path, another end, a barricade nobody has gone through", function()
+		local server, screen, off = {}, {}, {}
+		for i = 0, 60 do
+			local at = Vector3.new(0, 0, -i / 4)
+			table.insert(server, { clock = 100 + i / 60, t = i / 60, p = at, move = if i > 30 then "Thrown" else nil })
+			table.insert(screen, { clock = 100.1 + i / 60, t = i / 60, p = at })
+			table.insert(off, { clock = 100.1 + i / 60, t = i / 60, p = if i < 40 then at else Vector3.new(2, 0, -10) })
+		end
+		local most, late = Checks.apart(server, screen)
+		expect.near(most, 0, 1e-3); expect.near(late, 0.1, 1e-3); expect.near(Checks.rest(server, screen), 0, 1e-3)
+		expect.truthy(Checks.apart(server, off) > 2); expect.truthy(Checks.rest(server, off) > 5)
+		expect.equal((Checks.apart(server, {})), math.huge); expect.equal(Checks.rest(server, {}), math.huge)
+		expect.near(Checks.did(server, { "Knockdown", "Thrown" }), 100 + 31 / 60, 1e-3); expect.equal(Checks.did(screen, { "Thrown" }), nil)
+	end)
 end
