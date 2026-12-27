@@ -16,7 +16,7 @@ local HazardMotion = {}
 
 -- On the model of a danger. Attributes: Kind, Size, Since (nil: it rests), the Times by name, Heading (degrees, of what can go
 -- several ways), Strength (0..1, of what has to be broken first), Gone (when it was cleared away; nothing is left of it since),
--- Held (the share at which something holds its moving parts up in this round).
+-- Held (the share at which something holds its moving parts up in this round), Cast (it came up in the middle of a fight, for one round).
 HazardMotion.TAG = "ArenaHazard"
 HazardMotion.ORDER = { "Warning", "Activation", "Active", "Deactivation", "Cooldown" } :: { State }
 HazardMotion.YELLOW, HazardMotion.SOOT = Color3.fromRGB(255, 236, 40), Color3.fromRGB(30, 27, 30) -- the sign lit and at rest, in every arena
@@ -86,6 +86,7 @@ local CURVES: { [string]: Curve } = {
 		go = function(u) return LEAN + (1 - LEAN) * u ^ 2.3 end, hits = 0.6,
 	},
 	FallingStone = { go = function(u) return u * u end, hits = 0.7 },
+	HurledStone = { go = function(u) return u * u end, hits = 0.85 }, -- a giant's height above the ground
 	Ruin = { go = function(u) return u * u end, hits = 0.7 },
 	CrumblingGround = { warn = function(u, seconds) return (0.03 + 0.02 * math.sin(seconds * 40)) * u end, go = function(u) return math.max(0.05, u * u) end, hits = 1 },
 	Sweep = { go = function(u) return u end, back = away, hits = 0 }, -- a steady pace, so that the roll can be timed
