@@ -6,6 +6,7 @@
 local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
 local Encounters = require(script.Parent.Parent.Encounters.Encounters)
 local Course = require(script.Parent.Course)
+local Events = require(script.Parent.Events)
 
 -- What the arena does for it: Encounters.Io without what the session provides.
 export type Ground = {
@@ -15,8 +16,9 @@ export type Ground = {
 	call: ((fight: Encounters.Fight) -> ())?, begin: ((fight: Encounters.Fight) -> ())?, ended: (() -> ())?,
 	mood: ((opponent: any) -> Encounters.Mood)?, bring: ((opponent: any) -> any)?, report: ((opponent: any, what: string) -> ())?,
 	move: ((wave: number) -> ())?, moved: (() -> boolean)?,
+	event: ((fight: Encounters.Fight) -> Events.Event?)?, -- what the arena does of its own in this fight, if anything
 }
-type Fields = { run: Encounters.Encounters, state: any, outcome: Course.Outcome? }
+type Fields = { run: Encounters.Encounters, state: any, outcome: Course.Outcome?, event: Events.Event?, told: () -> () }
 
 local Endless = {}
 Endless.__index = Endless
@@ -36,7 +38,7 @@ end
 -- breath: seconds of rest between two waves.
 function Endless.new(io: Course.Io, ground: Ground, breath: number?): Endless
 	local self: Endless = setmetatable({
-		run = nil :: any, outcome = nil,
+		run = nil :: any, outcome = nil, event = nil, told = io.told,
 		state = { phase = "Empty", title = "", wave = 0, left = 0, kinds = {}, boss = false, returns = 0, round = 0, goal = 0, won = 0 },
 	} :: Fields, Endless)
 	local with: any = table.clone(ground)
@@ -56,8 +58,23 @@ function Endless.new(io: Course.Io, ground: Ground, breath: number?): Endless
 		self.state = {
 			phase = s.phase, seconds = s.seconds, title = fight.title, wave = fight.wave, left = s.left, kinds = kindsOf(fight), boss = fight.boss,
 			returns = 0, round = 0, goal = 0, won = 0, counts = self.run:counted(), lost = self.run.lost,
+			event = if self.event then self.event:shown() else nil,
 		}
 		io.told()
+	end
+	if ground.event then
+		with.begin = function(fight: Encounters.Fight)
+			if ground.begin then
+				ground.begin(fight)
+			end
+			self.event = (ground.event :: any)(fight)
+		end
+		with.ended = function()
+			self.event = nil
+			if ground.ended then
+				ground.ended()
+			end
+		end
 	end
 	self.run = Encounters.new(with, breath)
 	return self
@@ -66,6 +83,11 @@ end
 function Endless.step(self: Endless, dt: number)
 	local run = self.run
 	run:step(dt)
+	local event = self.event
+	if event and run.phase == "Fight" and event:step(dt) then
+		self.state.event = event:shown()
+		self.told()
+	end
 	if run.why and not self.outcome then
 		self.outcome = { why = run.why, wave = run.wave, winner = 0 }
 	end

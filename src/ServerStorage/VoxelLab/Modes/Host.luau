@@ -37,6 +37,7 @@ type Fields = {
 	options: Options, binding: PlayerBinding.PlayerBinding, session: Session.Session,
 	heard: { [Player]: boolean }, askers: { [Player]: Asker }, told: { [string]: any },
 	venue: Venue.Venue, source: Encounters.Source?, -- who comes in the run that is played
+	first: number, -- wave in this arena
 	used: boolean, -- the arena that stands has seen a match
 	changing: boolean, -- another one is being built
 	coming: Schema.Configuration?, -- it, as soon as it is chosen
@@ -132,7 +133,11 @@ local function endless(self: Host, match: SessionModel.Match, io: Course.Io): Co
 		bring = function(o: any): any
 			return scene:bring(o)
 		end,
+		event = function(fight: Encounters.Fight)
+			return scene:event(fight.wave - self.first + 1, fight.boss, Difficulty.all[match.difficulty].danger(fight.wave))
+		end,
 		move = function(wave: number)
+			self.first = wave
 			change(self, match, wave)
 		end,
 		moved = function(): boolean
@@ -200,7 +205,7 @@ end
 
 function Host.new(options: Options): Host
 	local self: Host = setmetatable({
-		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, venue = Venue.new(Random.new():NextInteger(1, 1e6)), source = nil, used = false, changing = false, coming = nil,
+		options = options, binding = nil :: any, session = nil :: any, heard = {}, askers = {}, told = {}, venue = Venue.new(Random.new():NextInteger(1, 1e6)), source = nil, first = 1, used = false, changing = false, coming = nil,
 		lost = setmetatable({}, { __mode = "k" }) :: any,
 	} :: Fields, Host)
 	self.session = Session.new({
@@ -217,6 +222,7 @@ function Host.new(options: Options): Host
 			return self.venue:choices()
 		end,
 		build = function(match: SessionModel.Match, arena: string?)
+			self.first = 1
 			self.source = if match.mode == "Endless" then Waves.new(match.difficulty, Random.new():NextInteger(1, 1e6)) :: any else nil
 			if self.used or not options.fixed then
 				change(self, match, 1, arena)

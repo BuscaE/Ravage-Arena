@@ -3,6 +3,7 @@
 -- no more of it. All of them are pure and are handed what they need.
 
 local SessionModel = require(game:GetService("ReplicatedStorage").VoxelNet.SessionModel)
+local Events = require(script.Parent.Events)
 local Tally = require(script.Parent.Tally)
 
 -- One who takes part, as the surroundings see them. fighter: id of the body, 0: none. whole: share of the body that is left.
@@ -15,6 +16,7 @@ export type Outcome = { why: string, wave: number, winner: number }
 export type Course = {
 	-- What clients are told of it; ends: seconds until the phase is over by itself.
 	state: { phase: string, seconds: number?, title: string, wave: number, left: number, kinds: { string }, boss: boolean, returns: number, round: number, goal: number, won: number,
+		event: Events.Shown?, -- what the arena does of its own now, or in a moment
 		counts: number?, -- the wave that counts for the best one; nil: `wave` does
 		lost: number? }, -- how many of this wave were taken out; it counts only if none was
 	outcome: Outcome?, -- set when it is over

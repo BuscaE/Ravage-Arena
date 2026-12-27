@@ -37,7 +37,7 @@ type Seat = { role: SessionModel.Role, ready: boolean, vote: string, since: numb
 type Fields = {
 	io: Io, auto: SessionModel.Ask?, stage: SessionModel.Stage, ends: number, since: number,
 	people: { Someone }, seats: { [number]: Seat }, joined: number, -- counts who joins, for the order
-	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, phase: string, tally: Tally.Tally,
+	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, event: SessionModel.Event?, phase: string, tally: Tally.Tally,
 	invites: { SessionModel.Invite }, met: boolean, -- the course has begun with somebody in it
 	matches: number, part: Report.Part?, -- how many have begun; what the next report is about, once there is a fight
 	done: { [number]: { best: number, record: boolean, wave: number } }, -- for whom the match has ended
@@ -58,7 +58,7 @@ local RETURN = 1.5 -- seconds a fallen body lies there when no match says otherw
 -- auto: there is no menu yet: this match is opened for whoever is there, everybody joins it, and it begins again by itself.
 function Session.new(io: Io, auto: SessionModel.Ask?): Session
 	return setmetatable({
-		io = io, auto = auto, stage = "Hall", ends = 0, since = 0, people = {}, seats = {}, joined = 0, match = nil, course = nil, courseEnds = 0, phase = "",
+		io = io, auto = auto, stage = "Hall", ends = 0, since = 0, people = {}, seats = {}, joined = 0, match = nil, course = nil, courseEnds = 0, event = nil, phase = "",
 		invites = {}, met = false, tally = Tally.new(), matches = 0, part = nil, done = {}, results = nil, dirty = true, nextTell = 0,
 	} :: Fields, Session)
 end
@@ -112,7 +112,7 @@ local function stateOf(self: Session): SessionModel.State
 		stage = self.stage, ends = self.ends, since = self.since, match = self.match, arena = arena, layout = layout, choices = choices, people = people, invites = self.invites,
 		course = if c then {
 			phase = c.phase, ends = self.courseEnds, title = c.title, wave = c.wave, left = c.left, kinds = c.kinds, boss = c.boss, returns = c.returns,
-			round = c.round, goal = c.goal, won = c.won,
+			round = c.round, goal = c.goal, won = c.won, event = self.event,
 		} else nil,
 		results = self.results,
 	}
@@ -178,7 +178,7 @@ local function begin(self: Session)
 	for _, p in those(self, "In") do
 		self.tally:enter(p.id, p.name)
 	end
-	self.since, self.courseEnds, self.phase = self.io.now(), 0, ""
+	self.since, self.courseEnds, self.event, self.phase = self.io.now(), 0, nil, ""
 	self.matches += 1
 	self.part, self.met = nil, false
 	local course: Course.Course
@@ -194,8 +194,9 @@ local function begin(self: Session)
 			return out
 		end,
 		told = function()
-			local seconds = (self.course or course).state.seconds
-			self.courseEnds = if seconds then self.io.now() + seconds else 0
+			local state, now = (self.course or course).state, self.io.now()
+			self.courseEnds = if state.seconds then now + state.seconds else 0
+			self.event = if state.event then { id = state.event.id, at = now + state.event.starts, ends = now + state.event.ends } else nil
 			self.dirty = true
 		end,
 	})

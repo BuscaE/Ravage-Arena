@@ -52,6 +52,7 @@ for _, one in {
 	put(i, { { "Cliff", -21, 0.5, 2 }, { "Cliff", 21, 0.5, -2 } })
 end
 table.insert(items, { piece = "Skyline", at = CFrame.identity })
+local ENGINE = (side(7) * CFrame.new(0, 30, 24)).Position -- of the old siege engine, on the rock behind the north-west side
 put(2, { { "Cliff", -9.5, 0.2, 2 }, { "Cliff", 9.5, 0.6, -3 } })
 put(3, { { "FortWall", -9.5, 0, 1 }, { "Cliff", 10, 0.6, -3 } })
 put(7, { { "Cliff", -9.5, 0.6, 3 }, { "FortWall", 9.5, 0, -1 } })
@@ -62,5 +63,6 @@ local definition: Schema.Definition = {
 	ground = { { at = CFrame.identity, size = Vector3.new(172, 20, 172), look = "Scorched" } }, -- reaches under the chambers
 	layouts = { require(script.Parent.Layouts.TheCrater), require(script.Parent.Layouts.TheSlagworks), require(script.Parent.Layouts.FallenTower) },
 	within = CORNERS, edge = "Wall",
+	event = { id = "Engine", from = ENGINE },
 }
 return definition

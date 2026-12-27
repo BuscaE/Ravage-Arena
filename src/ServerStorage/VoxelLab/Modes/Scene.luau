@@ -21,6 +21,7 @@ local Gates = require(Lab.Encounters.Gates)
 local Places = require(Lab.Encounters.Places)
 local Guide = require(Lab.Arenas.Guide)
 local Schema = require(Lab.Arenas.Schema)
+local Events = require(script.Parent.Events)
 local Spread = require(script.Parent.Spread)
 
 export type Options = {
@@ -44,6 +45,7 @@ type Fields = {
 	taking: boolean, -- the last arena is still being taken down
 	sweeping: boolean, -- what lies about is being taken away
 	introduction: boolean?, -- the very first opponent on this server walks in, to be looked at; nil: nobody has come yet
+	stones: number, -- have come down from beyond the rim, on this server
 	stirred: { [any]: number }, -- when a fighter was last hurt, or hurt somebody
 	anchors: { [any]: Anchor }, -- where a player has stayed, and since when
 }
@@ -65,12 +67,13 @@ local GIANT = 2 -- Kit.weight of a body that goes through barricades instead of 
 local SOON = 4 -- seconds within which a danger counts where somebody enters
 local LARGE = 1.5 -- radius of a body that needs a place of its own size
 local NEAR, STIR = 12, 4 -- studs from a player, and seconds after a wound, in which an opponent is in the fight
+local STONE = Vector3.new(7, 7, 7) -- studs, the mark of one that comes from beyond the rim
 local STAYS, SETTLED = 15, 20 -- a player who has kept within so many studs for so many seconds runs from nobody
 
 function Scene.new(options: Options): Scene
 	local arena = options.arena
 	local self: Scene = setmetatable({
-		options = options, clock = 0, place = nil, gates = nil, hazards = nil, spots = {}, random = Random.new(), site = 1, coming = nil, building = 0, taking = false, sweeping = false, introduction = nil, stirred = {}, anchors = {},
+		options = options, clock = 0, place = nil, gates = nil, hazards = nil, spots = {}, random = Random.new(), site = 1, coming = nil, building = 0, taking = false, sweeping = false, introduction = nil, stones = 0, stirred = {}, anchors = {},
 		director = Director.new(arena, { isTarget = options.awake }),
 	} :: Fields, Scene)
 	return self
@@ -406,6 +409,34 @@ function Scene.rest(self: Scene)
 	if self.hazards then
 		self.hazards:sleep()
 	end
+end
+
+-- What the arena does of its own in this fight, if it does anything. nth: which one this is in it. danger: of the wave.
+function Scene.event(self: Scene, nth: number, boss: boolean, danger: number): Events.Event?
+	local place, hazards = self.place, self.hazards
+	local event = if place then place.configuration.event else nil
+	if not place or not hazards or not event or not Events.comes(event.id, nth, boss, danger, place.configuration.seed) then
+		return nil
+	end
+	return Events.new(event.id, {
+		bodies = function(): { Events.Body }
+			local out: { Events.Body } = {}
+			for _, f in self.options.arena.fighters do
+				if f.status.alive and f.character.active and not f.safe and place:within(at(f)) then
+					table.insert(out, { id = f, player = self.options.isPlayer(f), at = place.center:PointToObjectSpace(at(f)) })
+				end
+			end
+			return out
+		end,
+		stone = function(where: Vector3): boolean
+			local spot = Events.spot(place.grid, where, STONE.X, event.from)
+			if not spot then
+				return false
+			end
+			self.stones += 1
+			return hazards:cast({ id = `Hurled{self.stones}`, kind = "HurledStone", at = spot, size = STONE }) ~= nil
+		end,
+	}, self.random)
 end
 
 function Scene.stands(self: Scene, o: any): boolean

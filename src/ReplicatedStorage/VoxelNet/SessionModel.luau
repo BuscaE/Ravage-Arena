@@ -73,7 +73,10 @@ export type Course = {
 	returns: number, -- seconds after which the fallen come back; 0: with the next wave or round, or, in "Last", not at all
 	round: number, goal: number, -- goal: kills or rounds that win, 0: none
 	won: number, -- UserId of who won the last round
+	event: Event?, -- in the Fight of an Endless wave, from the moment on in which it is told
 }
+-- Something the arena itself does. id: in EVENTS. at, ends: server times of its beginning, which is told some seconds before, and of its end.
+export type Event = { id: string, at: number, ends: number }
 export type State = {
 	stage: Stage,
 	ends: number, -- server time at which the stage ends by itself, 0: when somebody decides
@@ -111,6 +114,11 @@ SessionModel.INVITE = 20 -- seconds an invitation waits for an answer
 SessionModel.AGAIN, SessionModel.NO = 60, 300 -- seconds after its end in which the same one cannot ask the same other again; the second after a No
 SessionModel.QUIET = 20 -- seconds after its end in which nobody can ask that other
 SessionModel.RESULTS = 25 -- seconds the results stay; those who asked for another go then have it
+
+-- What the arena does of its own, for the line that tells it. about: what to do about it.
+SessionModel.EVENTS = {
+	Engine = { title = "The old engine fires", about = "Leave the mark before the stone is there." },
+} :: { [string]: { title: string, about: string } }
 
 export type Format = { id: string, title: string, goal: number, seconds: number } -- seconds: of a match, or of a duel's round
 export type ModeInfo = { id: string, title: string, about: string, least: number, most: number, formats: { Format } }
@@ -465,6 +473,7 @@ function SessionModel.write(s: State): { [string]: any }
 		Waves = 0, -- there is no last one
 		Left = if c then c.left else 0, Kinds = if c then table.concat(c.kinds, ",") else "", Boss = c ~= nil and c.boss,
 		Return = if c then c.returns else 0, Round = if c then c.round else 0, Goal = if c then c.goal else 0, Winner = if c then c.won else 0,
+		Event = if c and c.event then c.event.id else "", EventAt = if c and c.event then c.event.at else 0, EventEnds = if c and c.event then c.event.ends else 0,
 		Why = if r then r.why else "", ResultWave = if r then r.wave else 0, Seconds = if r then r.seconds else 0, Best = if r then r.winner else 0,
 		Lines = if r then rows(r.lines, LINE) else "",
 	}
@@ -484,6 +493,7 @@ function SessionModel.read(a: { [string]: any }): State
 			phase = phase, ends = a.Until or 0, title = a.Title or "", wave = a.Wave or 0, left = a.Left or 0,
 			kinds = if kinds ~= "" then string.split(kinds, ",") else {}, boss = a.Boss == true, returns = a.Return or 0,
 			round = a.Round or 0, goal = a.Goal or 0, won = a.Winner or 0,
+			event = if (a.Event or "") ~= "" then { id = a.Event, at = a.EventAt or 0, ends = a.EventEnds or 0 } else nil,
 		} else nil,
 		results = if (a.Why or "") ~= "" then {
 			why = a.Why, wave = a.ResultWave or 0, seconds = a.Seconds or 0, winner = a.Best or 0, lines = unrows(a.Lines, LINE, LINE_LIKE),
