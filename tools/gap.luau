@@ -38,7 +38,7 @@ return function(here)
 			foe.character.drive = function(dt)
 				x = if who == "opponent" then x + pace * dt else (P.now() - began) * pace
 				local wants = Game.CENTRE + from + Vector3.new(x, 0, 0)
-				if who ~= "opponent" then wants = guard:check(wants, P.now(), pace).position end
+				if who ~= "opponent" then guard:hung(P.now() - guard.at, P.now()); wants = guard:check(wants, P.now(), pace).position end
 				return CFrame.new(wants) * CFrame.Angles(0, math.pi, 0), 0
 			end
 			P.run(0.8)

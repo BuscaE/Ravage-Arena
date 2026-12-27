@@ -223,7 +223,9 @@ A clip's time is the phase of its action (windup, active, recovery), never secon
 ### Movement
 Two legs: the Roblox Humanoid walks. One leg: the Humanoid's states are off and `Mover` moves the capsule in hops made by
 `Locomotion`: load, take-off, ballistic flight, landing. There is no travel while the foot is down. The server moves its
-own fighters with the same module, and `MovementGuard` refuses anything a hop cannot do.
+own fighters with the same module, and `MovementGuard` refuses anything a hop cannot do. A server that hangs sees all that was
+walked meanwhile at once. What such a hang was worth beyond the allowance's ceiling counts one time, for 0.25 s, up to 1.5 s, and
+only if the server has measured it itself (`PlayerBinding.wake`, `MovementGuard.hung`); a line that stalls gets nothing.
 
 **Rolls and dashes of players** (`Net/Follow`): a capsule reaches the server late and drawn out (a dash of 0.18 s was seen to
 take a second), so a ride is the server's own path. It leaves from where the body stands, is held up by the same walls and

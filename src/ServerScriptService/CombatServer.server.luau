@@ -358,6 +358,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if dummies then
 		dummies(dt, now)
 	end
+	binding:wake(now)
 	scene:step(dt, calm) -- before the bodies move: whoever charges is not held up by what they break
 	arena:step(dt)
 	binding:step(now)

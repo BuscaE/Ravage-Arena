@@ -55,7 +55,7 @@ type Bound = {
 	follow: Follow.Follow?,
 	still: boolean, -- its feet stay where they are
 }
-type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound } }
+type Fields = { options: Options, bound: { [Player]: Bound }, byId: { [number]: Bound }, wokeAt: number? }
 export type PlayerBinding = typeof(setmetatable({} :: Fields, PlayerBinding))
 
 function PlayerBinding.speedFor(status: any, action: any?, actionT: number?): number
@@ -446,6 +446,17 @@ function PlayerBinding.shove(self: PlayerBinding, fighter: any, velocity: Vector
 	if b and b.guard then
 		b.guard:shove(velocity.Magnitude, os.clock())
 		self.options.replicator:shove(fighter, velocity)
+	end
+end
+
+-- Call every frame, before the arena steps: what its clock went on by while this server stood still, everybody has walked.
+function PlayerBinding.wake(self: PlayerBinding, now: number)
+	local gap = now - (self.wokeAt or now)
+	self.wokeAt = now
+	for _, b in self.bound do
+		if b.guard then
+			b.guard:hung(gap, now)
+		end
 	end
 end
 

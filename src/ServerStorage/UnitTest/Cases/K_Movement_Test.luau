@@ -726,6 +726,115 @@ return function(t)
 		return `ungranted rolls for {seconds} s: {math.round(free)} studs, walking {WALK * seconds}`
 	end)
 
+	-- A server that hangs. at(time) = where the client is; hangs = { { from, length } }. within: the hang falls into the step itself,
+	-- after the server has looked for news and before it checks this body. Returns the guard, the samples refused, times put back.
+	local function stands(at, seconds, hangs, o)
+		o = o or {}
+		local guard = MovementGuard.new(at(0), 0)
+		local rejected, corrected, now, woke, next = 0, 0, 0, 0, 1
+		while now < seconds do
+			now += 1 / 60
+			local length = if hangs[next] and now >= hangs[next][1] then hangs[next][2] else 0
+			next += if length > 0 then 1 else 0
+			if not o.within then now += length end
+			if not o.deaf then guard:hung(now - woke, now) end
+			woke = now
+			local seen = at(math.max(0, now - 0.05))
+			if o.within then now += length end
+			local verdict = guard:check(seen, now, o.speed or WALK, { hop = o.hop == true, air = seen.Y - ROOT })
+			rejected += if verdict.accepted then 0 else 1
+			corrected += if verdict.correct then 1 else 0
+		end
+		return guard, rejected, corrected
+	end
+	local function along(speed) return function(time) return Vector3.new(speed * time, ROOT, 0) end end
+
+	t.test("movement guard: whoever walks on while the server hangs is not put back, wherever in its step it hangs", function()
+		local out = {}
+		for _, length in { 0.2, 0.4, 0.6, 0.9, 1.2, 1.5 } do
+			for _, within in { false, true } do
+				local hangs = { { 2, length }, { 4 + length, length } }
+				local guard, rejected, corrected = stands(along(WALK), 9, hangs, { within = within })
+				expect.equal(rejected, 0, `walking, {length} s, within {within}: {guard.why}`); expect.equal(corrected, 0)
+				-- without knowing of the hang the long ones are refused: that is what this is for
+				if length >= 0.9 then expect.truthy(select(2, stands(along(WALK), 9, hangs, { within = within, deaf = true })) > 0, "the test shows it") end
+				local worst = 0
+				for _, wish in { function() return FORWARD end, function(clock) return Vector3.new(math.sin(clock), 0, math.cos(clock)) end } do
+					local path = hopped(10, wish)
+					for phase = 0, 11 do -- wherever in a hop it begins
+						local from = 2 + phase * 0.05
+						local hopper, _, back = stands(path, 9, { { from, length }, { from + 2 + length, length } }, { within = within, hop = true, speed = 6 })
+						expect.equal(back, 0, `hopping, {length} s from {from}, within {within}: {hopper.why}`)
+						worst = math.max(worst, hopper.rejected)
+					end
+				end
+				table.insert(out, worst)
+			end
+		end
+		return `hopping, samples refused at worst: {table.concat(out, " ")}`
+	end)
+
+	t.test("movement guard: a hang of the server is worth its own time, once, and nobody can make use of it", function()
+		local rate, ceiling = WALK * MovementGuard.SLACK, WALK * MovementGuard.SLACK * MovementGuard.WINDOW + MovementGuard.MARGIN
+		local still = { hop = false, air = 0 }
+		-- stands still with everything saved up until the server hangs for `length`; how far may it be `later` afterwards?
+		local function reach(length, later, told, before)
+			local far = 0
+			for studs = 0, 60, 0.25 do
+				local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+				local now = 0
+				for _ = 1, before or 1 do
+					for _ = 1, 60 do now += 1 / 60; guard:check(Vector3.new(0, ROOT, 0), now, WALK, still) end
+					now += length
+					if told then guard:hung(length, now) end
+				end
+				for _ = 1, math.round(later * 60) do guard:check(Vector3.new(0, ROOT, 0), now, WALK, still); now += 1 / 60 end
+				if guard:check(Vector3.new(studs, ROOT, 0), now, WALK, still).accepted then far = studs end
+			end
+			return far
+		end
+		for _, length in { 0.1, 0.4, 0.5 } do expect.near(reach(length, 0, true), ceiling, 0.3, `{length} s change nothing`) end
+		expect.near(reach(0.9, 0, false), ceiling, 0.3, "a line that stalls is no hang of the server")
+		expect.near(reach(0.9, 0, true), ceiling + rate * 0.4, 0.3, "only what the ceiling would have thrown away")
+		expect.near(reach(5, 0, true), ceiling + rate * 1, 0.3, "and of 1.5 s at most")
+		expect.near(reach(0.9, 0, true, 5), ceiling + rate * 0.4, 0.3, "five hangs are not saved up")
+		expect.near(reach(0.9, 0.4, true), ceiling, 0.3, "nor is one kept for later")
+		-- used once: whoever has taken it does not get it again
+		local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+		for frame = 1, 60 do guard:check(Vector3.new(0, ROOT, 0), frame / 60, WALK, still) end
+		guard:hung(0.9, 1.9)
+		local most = ceiling + rate * 0.4 - 0.1
+		expect.truthy(guard:check(Vector3.new(most, ROOT, 0), 1.9, WALK, still).accepted, "once")
+		expect.truthy(not guard:check(Vector3.new(most + 1, ROOT, 0), 1.92, WALK, still).accepted, "not twice")
+		-- runs at any speed through a server that hangs all the time: never further than the pace that is allowed anyway
+		local hangs = {}
+		for i = 1, 12 do hangs[i] = { i * 1.1 - 0.6, 0.9 } end
+		local got = {}
+		for _, within in { false, true } do
+			for _, speed in { 15, 18, 24, 60 } do
+				local runner = stands(function(time) return Vector3.new(speed * time, ROOT, 0) end, 13, hangs, { within = within })
+				expect.truthy(runner.position.X <= rate * 13 + ceiling + 0.5, `at {speed} studs/s it got {runner.position.X} of {rate * 13 + ceiling}`)
+				table.insert(got, math.round(runner.position.X))
+			end
+			-- one that is put back every time and tries again from there, a little further than allowed
+			local x, now, guard = 0, 0, MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
+			for _ = 1, 12 do
+				for _ = 1, 12 do now += 1 / 60; guard:check(guard.position, now, WALK, still) end
+				if within then guard:check(guard.position, now + 0.9, WALK, still) end
+				now += 0.9
+				guard:hung(0.9, now)
+				for try = 60, 0, -0.25 do
+					if guard:check(Vector3.new(x + try, ROOT, 0), now, WALK, still).accepted then x += try; break end
+				end
+			end
+			expect.truthy(x <= rate * now + ceiling, `jumping it got {x} of {rate * now + ceiling}`)
+		end
+		-- on one leg: sliding through hangs is not faster than hopping
+		local slider = stands(along(6), 13, hangs, { hop = true, speed = 6 })
+		expect.truthy(slider.position.X <= MovementGuard.HOP_PACE * 13 + MovementGuard.CRAWL_MARGIN, `slid {slider.position.X}`)
+		return `runners in 13 s: {table.concat(got, " ")} studs, allowed {math.round(rate * 13)}`
+	end)
+
 	t.test("movement guard: nobody gets out through an open gate, and whoever is out may come in", function()
 		local guard = MovementGuard.new(Vector3.new(0, ROOT, 0), 0)
 		guard.holds = function(at) return at.X <= 5 end
