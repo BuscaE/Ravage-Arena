@@ -3,6 +3,8 @@
 -- things. For tests outside Studio (`here` = t.here of the local runner). The capsule exists twice, as in the engine: the
 -- client moves its own, and the server sees where that was, handed on as Roblox does it, a moment later than a message.
 
+local CollectionService = game:GetService("CollectionService")
+local Breach = require(game:GetService("ReplicatedStorage").VoxelNet.Breach)
 local Shoulder = require(game:GetService("ReplicatedStorage").VoxelNet.Shoulder)
 
 local Game = {}
@@ -101,6 +103,46 @@ function Game.new(here, link)
 		end
 	end
 
+	-- The barricades on the client's screen are copies: they come and go as late as every message, and what the client does to one
+	-- the server does not hear of.
+	local standing, copies = {}, {} -- by barricade: the model the server has, and the solid part on the screen
+	local function replicate()
+		for _, b in if G.place then G.place.barricades else {} do
+			if standing[b] ~= b.model then
+				standing[b] = b.model
+				local up_, box = b.model ~= nil, b.solid.box
+				back.send(function()
+					local copy = nil
+					if up_ then
+						copy = Instance.new("Part")
+						copy.CFrame, copy.Size, copy.CanCollide = box.at, box.size, true
+						copy.Parent = P.screen
+					end
+					if copies[b] then copies[b]:Destroy() end
+					copies[b] = copy
+				end, true)
+			end
+		end
+	end
+	P.screen = Instance.new("Folder")
+	function P.shows(b) return copies[b] ~= nil end
+	local function onScreen(run)
+		local tagged, added = CollectionService.GetTagged, 0
+		here.screen.lacks = function(p) return p:HasTag(Breach.TAG) end
+		CollectionService.GetTagged = function(self, tag)
+			if tag ~= Breach.TAG then return tagged(self, tag) end
+			local list = {}
+			for _, copy in copies do table.insert(list, copy) end
+			return list
+		end
+		for _, copy in copies do
+			if copy.CanCollide then table.insert(here.walls, copy); added += 1 end
+		end
+		run()
+		for _ = 1, added do table.remove(here.walls) end
+		CollectionService.GetTagged, here.screen.lacks = tagged, nil
+	end
+
 	-- One frame everywhere. P.wish: where the player wants to walk (world); P.yaw: where the camera looks, 0 = -Z.
 	-- seconds: of a machine that hangs, 1/60 otherwise.
 	function P.step(seconds)
@@ -108,7 +150,7 @@ function Game.new(here, link)
 		frames += 1
 		out.arrive(); follow()
 		G.step(seconds); clock += seconds
-		hand()
+		hand(); replicate()
 		C.changed(); back.arrive()
 		-- the engine's camera script: behind the point over the shoulder, without what it does at walls
 		local look = CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
@@ -119,7 +161,7 @@ function Game.new(here, link)
 			C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
 			C.camera.CFrame = look + (focus - look.LookVector * P.zoom)
 		end
-		C.frame(seconds, P.wish)
+		onScreen(function() C.frame(seconds, P.wish) end)
 		if C.character ~= seen then -- with a new body the client turns the camera, and the camera script goes on from there
 			seen = C.character
 			P.yaw = math.atan2(-C.camera.CFrame.LookVector.X, -C.camera.CFrame.LookVector.Z)

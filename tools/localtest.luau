@@ -71,7 +71,7 @@ local services: { [string]: any } = {
 	},
 	Players = { GetPlayers = function() return {} end },
 	StudioTestService = { GetTestArgs = function() return nil end },
-	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = {},
+	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = { GetTagged = function() return {} end },
 }
 for _, name in SERVICES do
 	services[name] = node(name, nil)
@@ -173,6 +173,7 @@ end)
 -- filter names is no wall, nor is what the group of the ray passes through.
 local walls: { { CFrame: any, Size: any } } = {}
 local scenery: { any } = {} -- { part, solid = whether it is one now, box = its numbers }
+local screen: { lacks: ((part: any) -> boolean)? } = {} -- while a client's frame runs: what of the scenery is not there for it (UnitTest/Game)
 -- A box in plain numbers: most rays miss most boxes, and that has to cost next to nothing.
 local function numbers(cf, size)
 	local x, y, z, xx, yx, zx, xy, yy, zy, xz, yz, zz = cf:GetComponents()
@@ -211,7 +212,7 @@ roblox.implementMethod("Workspace", "Raycast", function(_, from, way, params)
 	for _, wall in walls do try(numbers(wall.CFrame, wall.Size), wall) end
 	local left, group = params and params.FilterDescendantsInstances or {}, params and params.CollisionGroup or "Default"
 	for _, item in scenery do
-		if not item.solid or strangers[`{group} {item.group}`] then continue end
+		if not item.solid or strangers[`{group} {item.group}`] or (screen.lacks and screen.lacks(item.part)) then continue end
 		local out = false
 		for _, instance in left do out = out or item.part == instance or item.within[instance] == true end
 		if not out then try(item.box, item.part) end
@@ -548,7 +549,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve, look = look, touch = touch, seed = chances, first = tonumber(process.env.SEED) or 1 }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])
