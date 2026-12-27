@@ -48,7 +48,7 @@ real network and no real store.
 | metal, energy, glass, large platforms, believable and not all neon | met | kit `nexus.py`; Studio list 1 |
 | screens that float in the air (holograms) | partly | `Console` has a lit screen; nothing hangs in the air |
 | raised and hanging platforms, bridges, generators, middle mechanism, doors by themselves | met | Core, Twin Decks, The Grid; `Core`, `Generator`; the doors are entrances only, not in the fight |
-| **moving platforms** | **missing** | no kind of it. Plan, section 5: "last, only if it is stable" |
+| **moving platforms** | **missing** | no kind of it. Decided: not for now (plan, 8.6) |
 | floor that is charged | met | `ElectricFloor`; U_Hazards "floor", and since `3ef281b` "floor, fire and crust: monsters are met as well" with Brute, Stalker, Ravager, Colossus |
 | energy barrier, stops bodies and flying blows, never without warning | partly | `Barrier` is solid while it stands, and `Arena` stops a flying blow at everything solid; that a flying blow meets **this** barrier no test tries. Man and Brute are tested |
 | beam that sweeps | met | `Sweep`; "sweep": man, Brute, Ravager, Colossus; a roll goes under it |
@@ -87,8 +87,8 @@ real network and no real store.
 | 4.1 identity apart from configuration | met | `Schema.Definition` and `Schema.Configuration`; `ArenaPlace.build` takes any |
 | configuration: traps, kinds, places, entrances, layout | met | `Configure.pick` |
 | ... rhythm of the traps | partly | a site can have its own times; they do not differ between two draws of the same set |
-| ... places of obstacles | partly | differ between layouts, **never inside one**: the same layout always has the same obstacles in the same places |
-| ... things that can be moved | missing | nothing in the game can be pushed |
+| ... places of obstacles | partly | differ between layouts. Inside one since `ra/modes-sets`, in Pump Hall only: four plots on each side, three or four sets for each; the other twelve follow |
+| ... things that can be moved | missing | nothing in the game can be pushed. Decided: not for now (plan, 8.6) |
 | ... things that break | met | barricades, pillars, drums, ruins, crust |
 | ... events of the arena | missing | optional in the mission; no such thing exists |
 | 4.2 at least three layouts per arena, by hand, really different | met | 4, 3, 3, 3; U_Arenas "layouts: as they were drawn they are right". Really different to play: nobody has compared it |
@@ -262,7 +262,7 @@ real network and no real store.
 |---|---|---|
 | no campaign, nothing for money that makes stronger, no loss of what works | met | the shop sells looks (`ravage-shop-plan.md`) |
 | own ideas | met | "ready" between waves, shoves that count, opponents who use traps, drums that set off each other |
-| 1 to 5 arenas, configurations, traps, entrances, obstacles vary | met | with the gap that obstacles stay inside a layout |
+| 1 to 5 arenas, configurations, traps, entrances, obstacles vary | met | with the gap that obstacles vary inside Pump Hall only, so far |
 | 6, 7 traps and monsters | partly | Press and RingGate, being built |
 | 8 to 10 alone, together, three difficulties | partly | works; three or four together and Hard are unseen |
 | 11 always harder | partly | stops at wave 40 (Easy), 37 (Normal), 26 (Hard) |
@@ -376,12 +376,12 @@ Small and certain first, then what the player meets most often, then the large o
 | 8 | invitation to a duel inside the server | modes (`SessionModel`, `Session`), systems (menu) | medium |
 | 9 | numbers: quiet computer, four clients, eight in a Free For All, one hour | lead; destruction explains the long frames | medium |
 | 10 | bots through whole runs on all three difficulties: where do they fall, and by what | ai | medium |
-| 11 | a few obstacles that change inside a layout, drawn and checked like traps | variation | medium |
+| 11 | obstacles that change inside a layout, drawn and checked like traps (`Schema.Plot`) | modes: Pump Hall done, twelve to go | medium |
 | 12 | review by somebody who has built none of it | lead | medium |
 | 13 | events of the arena from wave 10 on (for example: all traps awake at once, the light goes, a door stays open) | modes with hazards, asks lead | medium |
-| 14 | something that can be pushed: one kind, by formula like a thrown body and not by loose physics | hazards with destruction, asks lead | large |
+| 14 | something that can be pushed | decided: not for now (plan, 8.6) | none |
 | 15 | hatch in the sand or the hall's floor as an entrance | variation, models | medium |
-| 16 | moving platform | hazards with systems, asks lead: the riskiest of all, because the own body is ahead of the server | large |
+| 16 | moving platform | decided: not for now (plan, 8.6) | none |
 | 17 | pictures of the arenas for the menu; own sounds for traps | models, systems; pictures and sounds have to be uploaded, which is the user's to allow | medium |
 | 18 | matchmaking between servers | after the game is published; needs the user | large |
 

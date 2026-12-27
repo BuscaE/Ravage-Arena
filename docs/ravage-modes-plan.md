@@ -55,6 +55,12 @@ An **arena** is what never changes: walls, architecture, light, sound, entrances
 A **layout** is made by hand: obstacles, ground, which entrances and which sets of traps go with it. A **configuration** is what
 is played: one layout, one of its trap sets with some of its sites, one of its entrance groups, start places, a seed.
 
+A layout keeps its **bones**: what gives it its name, its ways, what a trap belongs to. Between them lie **plots** (`Schema.Plot`), on
+each of which one of two to four sets of props and barricades stands, or nothing: "Pump Hall, but the crossing is blocked this time". The
+first set of each plot is the layout as it was drawn by hand. Each side of the arena draws for itself, for two duellists both get the
+same; a set may come mirrored; none is offered where one of the drawn traps strikes; and what stood on a plot the last time the layout
+was played comes back last (`Rotation` remembers 40 configurations for that). `Check` judges the whole, on the ground of this one choice.
+
 `Configure.pick(definition, seed, history, wish)` gives the same configuration for the same seed, always. `wish` says how
 dangerous it may be (0..1, grows with the waves), how many entrances, and the largest body that has to fit. It never takes the
 layout played last in this arena, prefers trap sets and entrances used least lately, and hands the result to `Check`; what fails
@@ -89,7 +95,7 @@ needs to walk out of the middle of it, and is seen (the ground marks itself) and
 |---|---|
 | Colosseum | rising spikes; spike pit (trapdoors); **pillars that fall** when a heavy weapon or a monster breaks them; falling stone; gate that parts the ring |
 | Underground | floor spikes; hydraulic press; crusher that comes out of the wall; bulkhead doors; steam that pushes |
-| Nexus | electric floor; energy barrier; sweeping beam at chest height, **a roll goes under it**; the edge; moving platform (last, only if it is stable) |
+| Nexus | electric floor; energy barrier; sweeping beam at chest height, **a roll goes under it**; the edge |
 | Wasteland | fire vents; ground that breaks away; fuel drums that hiss before they blow; a ruin that drops stones when it is struck |
 
 What makes them part of *this* game:
@@ -148,6 +154,11 @@ opponents may, and that is part of the game).
 3. **Matches start when players have loaded** (`Player.Presence`), not when they join.
 4. **Hazards never move parts on the server per frame.** Bodies are tested against shapes given by formula; clients draw.
 5. **Layouts by hand, choice by seed.** No arena made only by chance.
+6. **Nothing to push and no moving platforms, for now** (2026-12-27). Both cost certainty about where a body stands when there is lag: the
+   own body is ahead of the server, and whatever carries it or gives way under it would have to be ahead by just as much. That certainty
+   has only just been won. Broken bridges and ways under the ground may come as sets on plots, where they need no new machinery
+   (`Hatch` and `Drop` are in `Schema`).
+7. **Growth has no end** (2026-12-27): past the last limit every wave adds a little, more pressure and better company, never shorter warnings.
 
 ## 9. Order
 | step | what | can be played after it |

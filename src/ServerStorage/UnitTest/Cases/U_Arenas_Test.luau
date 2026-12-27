@@ -423,7 +423,7 @@ return function(t)
 					end
 					expect.equal(#own.entrances, #group, `{layout.name} names an entrance that is not there`)
 					large = large or wide
-					for _, f in Check.faults(own, { danger = 1, entrances = 1, largest = if wide then 3 else 1.1 }, { grid = grid, kind = kind }) do
+					for _, f in Check.faults(own, { danger = 1, entrances = 1, largest = if wide then 3 else 1.1 }, { like = grid, kind = kind }) do
 						error(`{layout.name}, {table.concat(group, " ")}: {f.rule}: {f.what}`)
 					end
 					n += 1
@@ -450,6 +450,8 @@ return function(t)
 					table.sort(ids); traps[table.concat(ids, " ")] = true
 					for _, f in report.faults do thrown[f.rule] = (thrown[f.rule] or 0) + 1 end
 					if not report.plain then expect.truthy(c.danger <= wish.danger + 1e-6) end
+					-- and on a ground of its own, not on the one that Configure keeps
+					for _, f in if seed % 10 == 0 then Check.faults(c, wish, { kind = kind }) else {} do error(`{layout.name}, seed {seed}: {f.rule}: {f.what}`) end
 				end
 				local count, kindsOf, rules = 0, 0, ""
 				for _ in traps do count += 1 end
@@ -472,13 +474,77 @@ return function(t)
 			expect.truthy(a.layout ~= before, `{a.layout} twice`)
 			before = a.layout; seen[a.layout] = (seen[a.layout] or 0) + 1
 			history = Rotation.note(history, a)
-			expect.truthy(#history <= 12)
+			expect.truthy(#history <= 40)
 			expect.truthy(#a.entrances >= 2 and #a.entrances + #a.closed == #Colosseum.entrances)
 		end
 		local least = math.huge
 		for _, layout in Colosseum.layouts do least = math.min(least, seen[layout.name] or 0) end
 		expect.truthy(least >= 6, `a layout came only {least} times in 40`)
 		return `the rarest layout {least} times in 40`
+	end)
+
+	t.test("plots: two to four sets each, that name nothing a trap could need, and all of them come", function()
+		local plots, layouts = 0, 0
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local names, all, seen, history = {}, {}, {}, {}
+				for _, plot in layout.plots or {} do
+					plots += 1
+					expect.truthy(#plot.of >= 2 and #plot.of <= 4 and not names[plot.name], `{layout.name}: {plot.name}`); names[plot.name] = true
+					for _, props in plot.of do
+						expect.truthy(not all[`{plot.name}={props.name}`], props.name); all[`{plot.name}={props.name}`] = true
+						for _, item in props.of do expect.equal(item.id, nil, "a trap is only at home on what is always there") end
+						expect.truthy(not props.mirror or #props.of > 0, `{props.name}: nothing looks the same in a mirror`)
+					end
+				end
+				if not layout.plots then continue end
+				layouts += 1
+				local duel = layout.duel ~= nil
+				for seed = 1, 40 do
+					local wish = { danger = seed % 4 / 4, entrances = 1, largest = if seed % 2 == 0 then 3 else 1.1, layout = layout.name, duel = duel and seed % 4 == 0 or nil }
+					local c, report = Configure.pick(d, seed, history, wish, { kind = kind })
+					expect.equal(report.plain, false)
+					for i, o in layout.obstacles do expect.equal(c.obstacles[i], o, "what is always there") end
+					for i, name in c.props do
+						seen[(name:gsub("%d+=", "="):gsub("%*", ""))] = true
+						local last = history[#history]
+						if wish.duel then expect.equal((name:gsub("%d+=", "=")), (c.props[i - (i - 1) % 2]:gsub("%d+=", "="))) end
+						if last and not wish.duel then all.places = (all.places or 0) + 1; all.changed = (all.changed or 0) + if name ~= last.props[i] then 1 else 0 end
+					end
+					history = Rotation.note(history, c)
+				end
+				for _, plot in layout.plots do for _, props in plot.of do expect.truthy(seen[`{plot.name}={props.name}`], `{layout.name}: {plot.name} is never {props.name}`) end end
+				expect.truthy(all.changed / all.places > 0.8, `{layout.name}: only {all.changed} of {all.places} places are not as they were`)
+			end
+		end
+		expect.truthy(layouts > 0)
+		return `{plots} plots in {layouts} layouts`
+	end)
+
+	t.test("plots: as in a mirror, and on the other side turned round the middle; where a trap strikes nothing is put", function()
+		local d, layout = table.clone(Colosseum), table.clone(Colosseum.layouts[1])
+		local bed = spikes("Bed", 0, 0, { at = CFrame.new(20, 0, 10) })
+		layout.obstacles, layout.items, layout.traps = {}, {}, { { name = "Plain", of = { bed }, least = 1, most = 1, danger = 0.1 } }
+		layout.plots = { { name = "Spot", at = CFrame.new(20, 0, 10), sides = 2, of = {
+			{ name = "Wall", of = { { piece = "BarrierBlock", at = CFrame.new(3, 0, 1) * CFrame.Angles(0, math.rad(30), 0) } }, mirror = true },
+			{ name = "Free", of = {} },
+		} } }
+		d.layouts = { layout }
+		local plain, seen = Configure.of(d), {}
+		expect.equal(#plain.obstacles, 2); expect.equal(table.concat(plain.props, " "), "Spot1=Wall Spot2=Wall")
+		expect.truthy((plain.obstacles[1].at.Position - Vector3.new(23, 0, 11)).Magnitude < 1e-3 and (plain.obstacles[2].at.Position + Vector3.new(23, 0, 11)).Magnitude < 1e-3)
+		for seed = 1, 30 do
+			local c = Configure.pick(d, seed, {}, { danger = 1, entrances = 1, largest = 1.1 }, { kind = kind })
+			seen[c.props[1]] = true; seen[c.props[2]] = true
+			if c.props[2] == "Spot2=Wall*" then
+				local at = c.obstacles[#c.obstacles].at
+				expect.truthy((at.Position - Vector3.new(-17, 0, -11)).Magnitude < 1e-3, `{at.Position}`)
+				local _, yaw = (HALF * at):ToOrientation()
+				expect.truthy(math.abs(math.deg(yaw) + 30) < 0.01, `{math.deg(yaw)}`)
+			end
+		end
+		expect.truthy(seen["Spot1=Free"] and not seen["Spot1=Wall"] and not seen["Spot1=Wall*"], "the bed lies there")
+		expect.truthy(seen["Spot2=Free"] and seen["Spot2=Wall"] and seen["Spot2=Wall*"])
 	end)
 
 	t.test("configure: nothing can be drawn: the layout as it was made by hand", function()
@@ -547,7 +613,7 @@ return function(t)
 			local last = history[#history]
 			expect.truthy(not last or last.arena ~= d.name, "twice")
 			count[d.name] = (count[d.name] or 0) + 1
-			history = Rotation.note(history, { arena = d.name, layout = "", trapSet = "", entrances = {} })
+			history = Rotation.note(history, { arena = d.name, layout = "", trapSet = "", entrances = {}, props = {} })
 		end
 		for _, d in list do expect.truthy(count[d.name] >= 40, `{d.name} {count[d.name]} times in 200`) end
 		expect.equal(Rotation.next({ list[1] }, 1, history).name, "A")
