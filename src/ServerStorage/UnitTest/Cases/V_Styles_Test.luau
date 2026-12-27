@@ -222,72 +222,113 @@ return function(t)
 		if not ok then error(why, 0) end
 	end)
 
-	-- For a photograph (CombatProbe "still").
+	-- For a photograph (CombatProbe "still"). frame: seconds that this computer takes for a picture; sleepy: how much of a frame
+	-- passes for the engine's effects, which go by a clock of their own.
 	local Still, Probe = require(ReplicatedStorage.VoxelNet.Still), require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
-	local function value(sequence, time) -- as the engine reads one of numbers
-		local keys = sequence.Keypoints
-		for i = 2, #keys do
-			local a, b = keys[i - 1], keys[i]; if time <= b.Time then return if b.Time <= a.Time then b.Value else a.Value + (b.Value - a.Value) * (time - a.Time) / (b.Time - a.Time) end
-		end
-		return keys[#keys].Value
-	end
-
-	t.test("still: a trail that is held keeps the colours of its age for as long as it lives, and shows neither what is newer nor what had gone", function()
-		local color, fading, life = Styles.all.Daybreak.trail[3], NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) }), 0.13
-		for _, held in { 0, 0.004, 0.02, 1, 7, 15 } do
-			local c, f = Still.color(color, life, held), Still.fading(fading, life, held)
-			for _, keys in { c.Keypoints, f.Keypoints } do expect.equal(keys[1].Time, 0); expect.equal(keys[#keys].Time, 1); expect.truthy(#keys <= 20); for i = 2, #keys do expect.truthy(keys[i].Time >= keys[i - 1].Time) end end
-			for _, age in { 0.03, 0.2, 0.35, 0.6, 0.97 } do
-				local there = (held + age * life) / Still.LONG
-				expect.truthy(far(at(c, there), at(color, age)) < 2, `held {held}, age {age}`); expect.near(value(f, there), value(fading, age), 0.02, `held {held}, age {age}`)
-			end
-			expect.near(value(f, (held + life * 1.5) / Still.LONG), 1, 1e-6, "had gone"); if held > 0.01 then expect.near(value(f, held * 0.5 / Still.LONG), 1, 1e-6, "is newer") end
-		end
-	end)
-
-	t.test("still: a blow or the effect of one stands for a photograph, with every trail and every spark, and then all goes on as before", function()
+	local function studio(frame, act)
 		local Players, Run = game:GetService("Players"), game:GetService("RunService"); local camera = workspace.CurrentCamera; local before, stood = camera.CFrame, table.clone(here.steps)
-		local S = scene(1); local said, frame, order, sent = {}, nil, nil, 0
+		local S = scene(1); local said, render, order, sent = {}, nil, nil, 0
 		local signal = { Connect = function() return { Disconnect = function() end } end }
-		Players.LocalPlayer = {}; Run.RenderStepped = { Connect = function(_, fn) frame = fn; return { Disconnect = function() frame = nil end } end }
-		local net = Instance.new("Folder")
+		Players.LocalPlayer = {}; Run.RenderStepped = { Connect = function(_, fn) render = fn; return { Disconnect = function() if render == fn then render = nil end end } end }
+		local P = { S = S }
 		local ok, why = pcall(function()
 			camera.CFrame = CFrame.new(6, 6, 12)
 			local silent = { OnClientEvent = signal, FireServer = function() sent += 1 end }
-			require(ReplicatedStorage.VoxelNet.ProbeClient)({ Parent = net, OnClientEvent = { Connect = function(_, fn) order = fn end }, FireServer = function(_, m) table.insert(said, m) end }, {
+			require(ReplicatedStorage.VoxelNet.ProbeClient)({ Parent = Instance.new("Folder"), OnClientEvent = { Connect = function(_, fn) order = fn end }, FireServer = function(_, m) table.insert(said, m) end }, {
 				world = S.world, worldRemote = silent, motionRemote = silent, intentRemote = silent, helloRemote = silent, sequence = function() return 1 end,
-				actions = { attack = function(move) S.world:predict(move, 0, S.now, 1) end }, feel = S.feel, waves = S.waves, roots = { S.folder },
+				actions = { attack = function(move) -- and the server agrees
+					if S.world:predict(move, 0, S.now, 1) then local f = S.world.fighters[1]; S.world:receive({ type = "action", id = 1, time = f.startTime, startTime = f.startTime, action = table.clone(f.state.action) }) end
+				end }, feel = S.feel, waves = S.waves, roots = { S.folder },
 			})
-			local function play(seconds, till) -- in the time that it takes: the probe goes by the clock of this computer
-				local began, last = os.clock(), os.clock()
-				while os.clock() - began < seconds and not (till and till()) do
-					local now = os.clock(); if now - last >= 1 / 120 then if frame then frame() end; S.step(math.min(now - last, 1 / 60)); last = now end
+			P.aged = {} -- by emitter: how old what it has thrown is by the engine's clock
+			function P.play(seconds, till)
+				for _ = 1, math.ceil(seconds / frame) do
+					if till and till() then return end
+					local paces = {}; for _, e in S.all("ParticleEmitter") do paces[e] = e.TimeScale end
+					if render then render(frame) end
+					S.step(frame)
+					for e, pace in paces do P.aged[e] = (P.aged[e] or 0) + e.TimeScale * frame end
 				end
 			end
-			local function taken(at_, what) table.clear(said); frame = nil; order(Probe.photograph(at_, what)); play(9, function() return #said > 0 end); expect.equal(said[1] and said[1].kind, "frozen", what); expect.truthy(said[1].at, said[1].why); return said[1].at end
-			local function emitters() local n, all = 0, S.all("ParticleEmitter"); for _, e in all do if e.TimeScale == 0 then n += 1 end end; return n, #all end
-			play(0.1); local trails, plain = S.feel.tracks[1].trail, S.feel.tracks[2].trail[1]; local life = trails[1].Lifetime; local n, all = emitters(); expect.equal(n, 0)
-
-			local at_ = taken(nil, "Slash"); local move = Weapons.all.Longsword.moves.Slash; expect.truthy(at_ > move.active and at_ < 1.2, `{at_}`)
-			local held = os.clock(); local handle = S.world.fighters[1].weapon.PrimaryPart; local there = handle.CFrame; expect.equal(trails[1].Enabled, true, "in the middle of it")
-			n = emitters(); expect.equal(n, all, "every emitter")
-			table.clear(here.emitted); S.blow("Sever", 2, 3); play(0.7); S.effects:wound({ Vector3.zero }, Vector3.xAxis, Color3.new(1, 0, 0), 1); S.effects:flash(Vector3.zero, 1); S.effects:ring(Vector3.zero, 3); expect.equal(next(here.emitted), nil, "nothing new comes into the picture"); expect.equal(handle.CFrame, there)
-			for i, trail in trails do
-				expect.near(trail.Lifetime, Still.LONG, 1e-4); local since = trail.Color.Keypoints[2].Time * Still.LONG; expect.near(since, os.clock() - held, 0.4, "it wanders with the time") -- one frame here takes long
-				expect.truthy(far(at(trail.Color, (since + 0.2 * life) / Still.LONG), at(Styles.all.Daybreak.trail[i], 0.2)) < 2, `stripe {i}`); expect.near(value(trail.Transparency, (since + 0.5 * life) / Still.LONG), 0.725, 0.02)
-			end
-			order(Probe.photograph()); play(0.1)
-			for i, trail in trails do expect.equal(trail.Lifetime, life); expect.equal(trail.Color, Styles.all.Daybreak.trail[i]); expect.equal(#trail.Transparency.Keypoints, 2) end
-			expect.truthy(same(plain.Color, PLAIN.trail)); n = emitters(); expect.equal(n, 0); play(0.3); expect.truthy(handle.CFrame ~= there, "it goes on"); expect.truthy(next(here.emitted), "with the blow that was due")
-
-			play(1); for _, kind in { "Clash", "Sever", "ArmorBreak", "Blocked", "Clash" } do
-				local rays = if kind == "Blocked" then 0 else 8; table.clear(here.emitted); at_ = taken(nil, kind); expect.truthy(at_ >= 0.05 and at_ < 0.5, `{at_}`); expect.equal(here.emitted.rays or 0, rays, kind); local light = S.all("PointLight")[1].Brightness; play(0.15); expect.equal(S.all("PointLight")[1].Brightness, light, "its light stays as well"); expect.truthy(light > 0 or kind == "Blocked", kind); n = emitters(); expect.equal(n, all); order(Probe.photograph())
-			end
-			expect.truthy(taken(0.3, "Clash") >= 0.3); order(Probe.photograph()); n = emitters(); expect.equal(n, 0); expect.equal(sent, 0, "the server hears nothing of it")
+			function P.take(at_, what) table.clear(said); order(Probe.photograph(at_, what)); P.play(0.31); table.clear(P.aged); P.play(9, function() return #said > 0 end); expect.equal(said[1] and said[1].kind, "frozen", what); expect.truthy(said[1].at, said[1].why); return said[1].at end
+			function P.said() return said end
+			function P.go() order(Probe.photograph()) end
+			function P.held() local out = {}; for _, d in S.folder:GetDescendants() do if d:IsA("Trail") and d.Name == "Held" then table.insert(out, d) end end; return out end
+			P.play(0.2); act(P); expect.equal(sent, 0, "the server hears nothing of it")
 		end)
 		camera.CFrame = before; Players.LocalPlayer, Run.RenderStepped = nil, nil; for name in here.steps do if not stood[name] then here.steps[name] = nil end end
-		if not ok then error(why, 0) end
-		local studio = Run.IsStudio; Run.IsStudio = function() return false end; local went = pcall(Probe.still, nil, "Slash"); Run.IsStudio = studio; expect.equal(went, false, "only in Studio")
+		if not ok then error(`{frame} s a frame: {why}`, 0) end
+	end
+	local FRAMES = { 1 / 30, 1 / 8 } -- a good computer, and that on which these pictures are taken
+	local function places(trail) return trail.Attachment0.Position, trail.Attachment1.Position end
+
+	t.test("still: a blow stands at its very end, the trail with the colours of its age laid down for good, on a slow computer as on a fast one", function()
+		local notes, first = {}, nil
+		for _, frame in FRAMES do
+			studio(frame, function(P)
+				local S = P.S; local stripes, life = Styles.all.Daybreak.trail, S.feel.tracks[1].trail[1].Lifetime; local move = Weapons.all.Longsword.moves.Slash
+				local at_ = P.take(nil, "Slash"); local a = S.world.fighters[1].state.action; expect.truthy(at_ >= a.startup + move.active and at_ < a.startup + move.active + 2 * Still.STEP, `{at_}`); expect.equal(S.world.fighters[1].state.actionT, at_)
+				local handle = S.world.fighters[1].weapon.PrimaryPart; local there = handle.CFrame
+				local held, by, count = P.held(), {}, 0
+				for _, trail in held do
+					local color, clear = trail.Color.Keypoints, trail.Transparency.Keypoints; expect.equal(#color, 2); expect.equal(color[1].Value, color[2].Value, "whatever clock the engine goes by"); expect.near(clear[1].Value, clear[2].Value, 1e-6)
+					expect.near(trail.Lifetime, 20, 1e-4); expect.equal(trail.Enabled, true)
+					local age, best, which = (clear[1].Value - 0.45) / 0.55, math.huge, 0; for i, stripe in stripes do local d = far(color[1].Value, at(stripe, age)); if d < best then best, which = d, i end end
+					expect.truthy(best < 1, `it has the colour of its age: {best}`); expect.truthy(age >= 0 and age <= 1); by[which] = by[which] or {}; table.insert(by[which], { age = age, trail = trail }); count += 1
+				end
+				expect.equal(#by, 3)
+				for i, list in by do
+					table.sort(list, function(x, y) return x.age < y.age end); expect.truthy(#list >= 10, `{#list} pieces`); expect.truthy(list[1].age < 0.1 and list[#list].age > 0.8, `from {list[1].age} to {list[#list].age}`)
+					-- the newest ends at the blade
+					local real = S.feel.tracks[1].trail[i]; local inner, outer = places(list[1].trail); expect.truthy((inner - there * real.Attachment0.Position).Magnitude < 1e-3 and (outer - there * real.Attachment1.Position).Magnitude < 1e-3, "at the blade"); expect.equal(real.Enabled, false)
+				end
+				local list = {}; for _, x in by[3] do table.insert(list, (select(2, places(x.trail)))) end
+				if first then expect.truthy(math.abs(#list - #first) <= 1); for i = 1, math.min(#list, #first) do expect.truthy((list[i] - first[i]).Magnitude < 0.75, `piece {i}: {(list[i] - first[i]).Magnitude} studs from where a fast computer has it`) end end
+				first = first or list
+				-- nothing moves and nothing comes in
+				table.clear(here.emitted); S.blow("Sever", 2, 3); P.play(0.5); S.effects:wound({ Vector3.zero }, Vector3.xAxis, Color3.new(1, 0, 0), 1); S.effects:flash(Vector3.zero, 1)
+				expect.equal(next(here.emitted), nil, "nothing new comes into the picture"); expect.equal(handle.CFrame, there); expect.equal(#P.held(), count); for _, e in S.all("ParticleEmitter") do expect.equal(e.TimeScale, 0) end
+				P.go(); expect.equal(#P.held(), 0); for _, e in S.all("ParticleEmitter") do expect.equal(e.TimeScale, 1) end
+				for i, trail in S.feel.tracks[1].trail do expect.equal(trail.Lifetime, life); expect.equal(trail.Color, stripes[i]) end
+				P.play(0.5); expect.truthy(handle.CFrame ~= there, "it goes on"); expect.truthy(next(here.emitted), "with the blow that was due")
+				expect.near(P.take(0.35, "Slash"), 0.35, 2 * Still.STEP, "a time that is asked for"); P.go()
+				table.insert(notes, string.format("%.3f s a frame: %.3f s, %d pieces", frame, at_, count))
+			end)
+		end
+		return table.concat(notes, "; ")
+	end)
+
+	t.test("still: the effect of a blow is as old as was asked, whatever a frame takes, with its rays and its light, as often as one likes", function()
+		local lights = {}
+		for _, frame in FRAMES do
+			studio(frame, function(P)
+				for _, kind in if frame < 0.1 then { "Clash" } else { "Clash", "Sever", "ArmorBreak", "Blocked", "Clash" } do
+					table.clear(here.emitted); expect.equal(P.take(nil, kind), 0.05); expect.equal(here.emitted.rays or 0, if kind == "Blocked" then 0 else 8, kind)
+					local rays, sparks = 0, 0
+					for _, e in P.S.all("ParticleEmitter") do
+						expect.equal(e.TimeScale, 0); if (P.aged[e] or 0) > 0 then expect.truthy(P.aged[e] > 0.03 and P.aged[e] < 0.0525, `{kind}: {e.Parent.Name} is {P.aged[e]} old`); rays += if e.Parent.Name == "rays" then 1 else 0; sparks += 1 end
+					end
+					expect.equal(rays, if kind == "Blocked" then 0 else 1); expect.truthy(sparks > 0)
+					local lamp = P.S.all("PointLight")[1]; local light = if lamp.Enabled then lamp.Brightness else 0; P.play(0.5); expect.equal(if lamp.Enabled then lamp.Brightness else 0, light, "its light stays as well"); expect.equal(light > 0, kind == "Clash", kind)
+					if lights[kind] then expect.near(light, lights[kind], 1e-3, "as bright on a slow computer") end; lights[kind] = light; P.go(); P.play(0.4)
+				end
+				expect.equal(P.take(0.02, "Clash"), 0.02); P.go(); P.play(0.3); table.clear(here.emitted); P.S.blow("Clash", 2, 3); P.play(0.3); expect.truthy(here.emitted.sparks, "and afterwards blows shine as ever")
+			end)
+		end
+	end)
+
+	t.test("still: the wave of the ultimate stands in the air, with what it draws behind it", function()
+		for _, frame in FRAMES do
+			studio(frame, function(P)
+				P.take(0.75, "AirSlash"); local flying = {}; for _, p in P.S.all("Part", "Wave") do if p.CFrame.Position.Y > -1000 then flying[p] = p.CFrame end end
+				expect.truthy(next(flying), "a wave"); expect.truthy(#P.held() > 5, `{#P.held()} pieces`); P.play(1); for p, there in flying do expect.equal(p.CFrame, there) end; P.go(); P.play(0.3); for p, there in flying do expect.truthy(p.CFrame ~= there) end
+			end)
+		end
+	end)
+
+	t.test("still: only in Studio, and who waits for what does not come is told so", function()
+		studio(2, function(P) local ok, why = pcall(P.take, nil, "Nonsense"); P.play(8); expect.equal(ok, false); expect.equal(P.said()[1].why, "it did not come to it"); expect.equal(rawget(P.S.world, "render"), nil, "and the game goes on") end)
+		local Run = game:GetService("RunService"); local inside = Run.IsStudio; Run.IsStudio = function() return false end; local went = pcall(Probe.still, nil, "Slash"); Run.IsStudio = inside; expect.equal(went, false)
 	end)
 
 	t.test("styles: its wave has the size, the way and the time of every other, and keeps its colours when its sender has gone", function()

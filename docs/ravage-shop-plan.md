@@ -92,7 +92,8 @@ and `rays`, each only colours. An entry cannot say how large, how long, how many
 
 - **To look at one:** in the server's window `CombatProbe:Invoke("wear", nil, "Daybreak")`, then `Invoke("still", nil, "Slash")`: every player strikes, and the picture stands at the end of the
   blow, the trail with the colours of its age. `Invoke("still", nil, "Clash")` shows only the effect of such a blow, 0.05 s old (or as old as the first number says); also "Sever", "ArmorBreak"
-  and all other kinds in `Protocol.IMPACTS`. `Invoke("still")` lets it go on. A trail can be held for 15 s, the engine allows no more. It works for every look (`VoxelNet/Still`), in Studio only.
+  and all other kinds in `Protocol.IMPACTS`. `Invoke("still")` lets it go on. A trail can be held for 15 s, the engine allows no more. It works for every look (`VoxelNet/Still`), in Studio only,
+  and as well at eight pictures a second: until the moment comes the world runs in steps of 1/120 s, whatever a frame takes; then the trail is laid down in fixed pieces, each in the colour of its age.
 - `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
   on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
 - PhantomEdge needs `ghost` and Worldbreaker `giant` besides (images of FlashDash, cracks of Titan). They come with those skins, under the same rule.
