@@ -14,7 +14,7 @@ local obstacles: { Schema.Obstacle } = Draw.turned({
 	{ piece = "BarrierBlock", at = CFrame.new(33, 0, 14) * ACROSS },
 } :: { Schema.Obstacle }, 2)
 
-local DOOR, SPIKES, RAM, PRESS = Vector3.new(14, 8, 1.6), Vector3.new(8, 2.6, 8), Vector3.new(8, 6, 9), Vector3.new(9, 9, 9)
+local DOOR, SPIKES, RAM, PRESS = Vector3.new(14, 8, 1.6), Vector3.new(8, 2.6, 8), Vector3.new(8, 6, 9), Vector3.new(9, 18.5, 9)
 local doors: { Schema.Trap } = Draw.turned({
 	{ id = "Door", kind = "Bulkhead", at = CFrame.new(6.6, 0, 14.5), size = DOOR, turn = 0 },
 } :: { Schema.Trap }, 2)
@@ -25,7 +25,7 @@ local beds: { Schema.Trap } = Draw.turned({
 } :: { Schema.Trap }, 2)
 local lane: { Schema.Trap } = Draw.turned({
 	{ id = "Ram", kind = "Crusher", at = CFrame.new(-4, 0, 29), size = RAM, turn = 0.2 },
-	{ id = "Press", kind = "Press", at = CFrame.new(-26, 0, 28), size = PRESS, turn = 0.65 },
+	{ id = "Press", kind = "HighPress", at = CFrame.new(-26, 0, 28), size = PRESS, turn = 0.65 },
 } :: { Schema.Trap }, 2)
 local all = table.clone(doors)
 for _, list in { beds, lane } do

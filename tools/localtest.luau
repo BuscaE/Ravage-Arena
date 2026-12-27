@@ -124,6 +124,8 @@ local instanceLib = setmetatable({
 			i.Position = roblox.Vector3.zero -- here it does not follow CFrame: whoever reads it sees to that
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
+		elseif class == "Attachment" then
+			i.Position = roblox.Vector3.zero
 		end
 		if parent then i.Parent = parent end
 		return i
@@ -321,6 +323,7 @@ local quality = 0
 local userSettings = { GetService = function() return { SavedQualityLevel = { Value = quality } } end }
 local played: { any } = {}
 roblox.implementMethod("Trail", "Clear", function() end)
+roblox.implementMethod("ParticleEmitter", "Clear", function() end)
 roblox.implementMethod("Model", "ScaleTo", function() end)
 roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
 roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)

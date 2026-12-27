@@ -335,6 +335,9 @@ if RunService:IsStudio() then
 		if what == "weaken" then
 			return Probe.weaken(arena, id :: number)
 		end
+		if what == "blows" then
+			return Probe.blows(arena)
+		end
 		if what == "order" then
 			return Probe.order(arena, id, bone)
 		end

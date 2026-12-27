@@ -50,7 +50,7 @@ function Blows.send(trap: Trap.Trap, io: Trap.Io, profile: Profile, boxes: { Wea
 	trap.stop = io.strike({
 		what = name, profile = profile, by = trap.by, boxes = boxes, time = math.max(0.02, ends - starts),
 		at = function(t: number): CFrame
-			return frame * HazardMotion.moved(move, HazardMotion.share(name, times, math.min(starts + t, ends)))
+			return frame * HazardMotion.moved(move, HazardMotion.share(name, times, math.min(starts + t, ends), trap.held))
 		end,
 	})
 end

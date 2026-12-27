@@ -19,12 +19,14 @@ export type Account = {
 	day: { date: number, paid: { [string]: number }, did: { [string]: number } },
 }
 export type Task = { what: string, goal: number, coins: number } -- so much of something in one day
+-- date: the day on which it was earned (days since 1970), however late it is written.
+export type Daily = { source: string, most: number, date: number }
 -- earn: once: a mark that this pays for; daily: of which source this is, and the most that it pays in a day.
 -- did: something done on that date. add: so much more; most: as far as this. Pays the tasks that are fulfilled by it, and `all`
 -- with the last one. receipt: its id is Roblox's. wear: a Body, or a Look on its weapon. bare: that is taken off; what: "Body" or the weapon.
 -- carry: the three weapons; whether each may be used is asked when a fight begins. wheel: the emotes.
 export type Change =
-	{ kind: "earn", id: string, currency: string, coins: number, once: string?, daily: { source: string, most: number }? }
+	{ kind: "earn", id: string, currency: string, coins: number, once: string?, daily: Daily? }
 	| { kind: "did", id: string, currency: string, date: number, add: { [string]: number }, most: { [string]: number }, tasks: { Task }, all: number }
 	| { kind: "buy", id: string, item: Item }
 	| { kind: "receipt", id: string, pack: string, currency: string, coins: number }
@@ -39,7 +41,6 @@ Account.VERSION = 1
 Account.DONE = 60 -- so many ids are remembered; one server's changes come in order, so a repeated one is among the last
 Account.CARRIED, Account.EMOTES = 3, 8
 Account.MOST = 1e9 -- coins of one currency
-local DAY = 86400
 
 -- One step for each version: what makes an account of version n one of n + 1.
 local RAISE: { [number]: (any) -> () } = {}
@@ -145,7 +146,7 @@ end
 -- Each changes `out`, a copy. Gives nil and the coins that were really paid, if it pays any; or why it cannot be.
 local apply: { [string]: (out: Account, c: any, time: number) -> ...any } = {}
 
-function apply.earn(out, c, time)
+function apply.earn(out, c)
 	assert(Catalogue.CURRENCIES[c.currency].earned, "nobody earns these")
 	assert(c.coins >= 0 and c.coins % 1 == 0, "coins are whole")
 	local coins = c.coins
@@ -156,7 +157,7 @@ function apply.earn(out, c, time)
 		out.marks = with(out.marks, c.once, true)
 	end
 	if c.daily then
-		turn(out, time // DAY)
+		turn(out, c.daily.date) -- is that day over already, it counts for the one that it is by now
 		local before = out.day.paid[c.daily.source] or 0
 		coins = math.clamp(c.daily.most - before, 0, coins)
 		out.day = with(out.day, "paid", with(out.day.paid, c.daily.source, before + coins))
