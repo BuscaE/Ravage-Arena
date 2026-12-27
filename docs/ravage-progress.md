@@ -12,6 +12,10 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | iPhone 7: announcement, READY after a won wave | Studio's device simulator | nothing covers the body, READY on the Feint button |
 | walking over the edge in The Core with the camera that leans out | Studio, solo, once | in sight for 1.2 s, 45 studs down, at most 36 studs/s |
 | 60 simulated servers: which layout comes first | local, by modes | 7 of 13 never (arena and layout from one number); since `8513db1` all 13 |
+| every mode with two real clients on `443955e` | Studio | 61 of 61 checks; The Slagworks, The Core, The Fallen Arena came by themselves |
+| the counter from the client's side, over the real remote, without a store | Studio, solo | gift of 150, every wrong ask refused or ignored, 5 answers and one "slow" to 20 asks, an own kill counts for the task of the day. **A paid wave has not been seen yet:** opponents held still by the probe were taken out, and such a wave pays nothing |
+| ArenaVeteran, DuneStrider (`6fb01a8`) | Studio, solo, own body in the Underground | accepted: told apart at a glance, the own blade stays clear |
+| six Chops of the Longsword against a Gladiator held still | Studio, solo, once | 298 of 1377 voxels lost, all limbs on, alive; four Backslashes then took the head. Combat measures blows per opponent |
 | rewards, counter, outfits: 41 deliberate breaks | local, by shop | all noticed. Never run against a real store or a real purchase; no page yet |
 
 Decided: IronVanguard may be sold, Daybreak only when it has its own effect; no cap on Endless's coins for now (somebody who never falls earns all Basic skins in about two hours on Normal: goes into the proposal for the user); The Grid's 23 studs in a duel stay; the direction at the start of a cut is not sent (4 of 48 blows disagree at 80 ms, 6 at 160).
