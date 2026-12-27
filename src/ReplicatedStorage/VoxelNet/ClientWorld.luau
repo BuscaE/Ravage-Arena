@@ -27,7 +27,7 @@ ClientWorld.SAMPLES = 20
 ClientWorld.CATCH_UP = 0.25 -- by how much of its speed the clock of the own body is changed to meet the server's
 ClientWorld.SIGHT = 60 -- studs: nobody puts his weapon down with somebody alive nearer than this
 ClientWorld.PREDICTION_TIMEOUT = 0.6 -- what the server has neither confirmed nor refused is given up after this
-ClientWorld.BUFFER = 0.25 -- seconds a roll that was asked for too early waits for the body to be free, as on the server
+ClientWorld.BUFFER = CombatState.BUFFER -- seconds a roll or a blow that was asked for too early waits, as on the server
 
 export type Options = {
 	parent: Instance,
@@ -82,11 +82,15 @@ type Fighter = {
 	-- server said so; what it does not confirm by untilTime is given up
 	corner: CFrame, poses: any, grips: { [string]: CFrame }?, -- all three from the last solve
 }
+-- A roll or a blow that was asked for while the current action ran, and how long it waits.
+type Wanted = { yaw: number?, move: string?, pitch: number, seq: number?, asked: number, untilTime: number }
 type Fields = {
 	options: Options, fighters: { [number]: Fighter }, yourId: number,
 	offset: number?, motionSeq: number?, now: number?, -- now: this client's estimate of server time, when it last drew
 	impacts: { Protocol.Impact }, -- not shown yet
-	wanted: { yaw: number, seq: number?, untilTime: number }?, -- a roll asked for just before the current action ends
+	wanted: Wanted?,
+	late: number, -- seconds by which the server began your last action later than this screen, on its own clock
+	riposte: number, -- until then your next blow is a riposte: you have parried
 	remains: Remains.Remains, -- what came off, until its pieces are here
 	renders: number, -- calls of render, for diagnosis
 	trip: number, -- seconds from a key to the server's answer, on the average
@@ -94,7 +98,7 @@ type Fields = {
 export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
 
 function ClientWorld.new(options: Options): ClientWorld
-	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, remains = Remains.new(), renders = 0, trip = 0.05 } :: Fields, ClientWorld)
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, late = 0, riposte = 0, remains = Remains.new(), renders = 0, trip = 0.05 } :: Fields, ClientWorld)
 end
 
 local function set(list: { string }): { [string]: boolean }
@@ -395,6 +399,7 @@ end
 -- A blow or a guard of yours that the server refuses is not wiped off the screen but drawn back, like a feint. It exists only
 -- here: id FREE, and nothing has to wait for its end; or ENDING, when what it came out of is not over yet for the server.
 local TAKE_BACK, FREE, ENDING = 0.15, 0, -1 -- seconds; ids that no server gives
+local EARLY, MOST_LATE = -0.1, 0.2 -- seconds
 local function takenBack(a: any): boolean
 	return a ~= nil and a.id <= FREE and a.kind == "Stagger" and a.move == "Feint"
 end
@@ -416,6 +421,15 @@ local function outOf(f: Fighter, a: any, start: number, now: number): (any, numb
 	return a, math.max(start, now)
 end
 
+-- Something your body does on the server, heard of when it is `t` seconds old and shown at `from` of its time until now, does not
+-- jump there: it runs faster until it has caught up, within the windup if it can. hold and shownTime do the rest.
+local CATCH_UP, HURRY = 1.5, 4 -- times its own pace: at least, and at most
+local function catching(f: Fighter, a: any, from: number, t: number, now: number)
+	if t - from > 1e-3 then
+		f.held = { start = f.startTime, at = from, length = t - from, since = now, pace = math.clamp((a.startup - from) / math.max(a.startup - t, 1e-3), CATCH_UP, HURRY) }
+	end
+end
+
 local TRIP = 0.3 -- weight of the newest round trip in their mean
 local function actionChange(self: ClientWorld, m: any)
 	local f = self.fighters[m.id]
@@ -427,7 +441,7 @@ local function actionChange(self: ClientWorld, m: any)
 		return
 	end
 	local p = f.predicted
-	local a = m.action
+	local a: any = m.action
 	local was = f.state.action
 	local swing = if a and a.kind == "Attack" then a elseif a then a.from else nil
 	if was and was.kind == "Attack" and not was.stopAt and swing and swing.stopAt and (swing.id == was.id or (p and p.action.move == swing.move)) then
@@ -437,14 +451,21 @@ local function actionChange(self: ClientWorld, m: any)
 		return -- the previous action ending; the swing just started on screen stays
 	end
 	if p and a and a.kind == p.action.kind and a.move == p.action.move then
-		self.trip = self.trip + TRIP * ((self.now or m.time) - p.startTime - self.trip)
-		-- The swing already on screen keeps its own start, so confirmation does not make it jump.
-		if p.lowered and not a.releasedAt then
-			a = table.clone(a)
-			a.releasedAt, a.duration = p.lowered.at, p.lowered.duration
+		local now = self.now or m.time
+		self.trip = self.trip + TRIP * (now - p.startTime - self.trip)
+		self.late = math.clamp(m.startTime - p.startTime, EARLY, MOST_LATE)
+		local own: any, before: any = table.clone(a), p.action
+		own.from, own.fromT = before.from, before.fromT -- what was on screen, a little older or younger than there
+		if p.lowered and not own.releasedAt then
+			own.releasedAt, own.duration = p.lowered.at, p.lowered.duration
 		end
-		applyAction(f, a, p.startTime)
+		-- The swing already on screen keeps its own start, so confirmation does not make it jump.
+		applyAction(f, own, p.startTime)
 		f.ownClock = true
+		local t = now - p.startTime
+		if own.startup < before.startup and t < before.startup and t > 0 then -- a riposte: it is wound up faster
+			catching(f, own, t * own.startup / before.startup, t, now)
+		end
 	elseif p and a and a.kind == "Guard" and p.action.kind == "Guard" and not p.lowered then
 		-- The server saw another blow coming: from the line shown so far the blade goes over to that one.
 		local over, now = table.clone(a), self.now or m.startTime
@@ -455,8 +476,19 @@ local function actionChange(self: ClientWorld, m: any)
 		local state: any = f.state
 		state.action = a -- the same swing, stopped or released
 	else
+		local now, t = self.now or m.startTime, f.state.actionT
+		local new = a ~= nil and not (was and was.id == a.id)
+		self.late, self.wanted = 0, if new then nil else self.wanted
+		local fresh = new and (a.kind == "Attack" or a.kind == "Guard") and not a.stopAt and not a.releasedAt
+		if fresh and now > m.startTime then
+			a = table.clone(a)
+			a.from, a.fromT = was, if was then t else nil
+		end
 		applyAction(f, a, m.startTime)
 		f.ownClock = false
+		if fresh then
+			catching(f, a, 0, now - m.startTime, now)
+		end
 	end
 	f.predicted = nil
 end
@@ -469,8 +501,9 @@ local function undo(self: ClientWorld, f: Fighter)
 	end
 	f.predicted = nil
 	local now, before, shown = self.now or p.startTime, p.before.action, f.state.action -- nothing shown: a guard that is down again
-	-- a guard out of a windup: the server never gave that blow up, so it is still coming and has to be seen
-	local goesOn = before ~= nil and before.kind == "Attack" and p.startTime - p.before.startTime < before.startup
+	-- a guard out of a windup, a blow out of a guard: the server never gave that up, so it is still there and has to be seen
+	local goesOn = before ~= nil and ((before.kind == "Attack" and p.startTime - p.before.startTime < before.startup)
+		or (before.kind == "Guard" and not before.releasedAt))
 	if shown and p.action.kind ~= "Roll" and not goesOn and now > p.startTime then
 		local left = if free(before) then 0 else before.duration - (now - p.before.startTime)
 		applyAction(f, {
@@ -488,7 +521,7 @@ local function refused(self: ClientWorld, m: any)
 	local f = self.fighters[self.yourId]
 	local wanted = self.wanted
 	if wanted and wanted.seq == m.seq then
-		self.wanted = nil
+		self.wanted = nil -- nothing was shown yet
 	elseif f and f.predicted and f.predicted.seq == m.seq then
 		undo(self, f)
 	else
@@ -505,6 +538,9 @@ function ClientWorld.receive(self: ClientWorld, message: any)
 		self.yourId = message.yourId
 	elseif kind == "impact" then
 		table.insert(self.impacts, message)
+		if message.kind == "Parried" and message.on == self.yourId and self.yourId ~= 0 then
+			self.riposte = Protocol.unstamp(message.stamp, self.now or 0) + CombatState.RIPOSTE
+		end
 	elseif kind == "refused" then
 		refused(self, message)
 	elseif kind == "spawn" then
@@ -598,14 +634,17 @@ function ClientWorld.hung(self: ClientWorld): (CFrame?, number)
 	return nil, 0
 end
 
-local function begin(f: Fighter, action: any, now: number, seq: number?)
+-- start: when it began, if that was a moment before this frame.
+local function begin(self: ClientWorld, f: Fighter, action: any, now: number, seq: number?, start: number?)
+	local since = start or now
+	self.wanted = nil -- on the server too only the last word counts
 	f.predicted = {
-		action = action, startTime = now, expires = now + ClientWorld.PREDICTION_TIMEOUT, seq = seq,
+		action = action, startTime = since, expires = now + ClientWorld.PREDICTION_TIMEOUT, seq = seq,
 		before = { action = f.state.action, startTime = f.startTime, ownClock = f.ownClock },
 	}
-	applyAction(f, action, now)
+	applyAction(f, action, since)
 	f.ownClock = true
-	f.state.actionT = 0
+	f.state.actionT = now - since
 end
 
 -- Whether your own body could roll at all: alive, and on two legs.
@@ -639,10 +678,10 @@ function ClientWorld.roll(self: ClientWorld, yaw: number, now: number, seq: numb
 		if not waits then
 			return false
 		end
-		self.wanted = { yaw = yaw, seq = seq, untilTime = now + ClientWorld.BUFFER }
+		self.wanted = { yaw = yaw, move = nil, pitch = 0, seq = seq, asked = now, untilTime = now + ClientWorld.BUFFER }
 		return true
 	end
-	begin(f, {
+	begin(self, f, {
 		id = 0, kind = "Roll", weapon = f.state.weapon or "", move = nil, limb = f.state.hand or "", pitch = 0, startup = 0,
 		duration = Locomotion.ROLL.time, yaw = yaw, from = a, fromT = if a then t else nil,
 	}, now, seq)
@@ -682,7 +721,7 @@ function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: n
 		end
 	end
 	local line, height = CombatState.guardLine(s.weapon, s.frame, threats, if hand == "LeftArm" then -1 else 1)
-	begin(f, {
+	begin(self, f, {
 		id = 0, kind = "Guard", weapon = s.weapon, move = line or guard.default, limb = hand, pitch = math.clamp(height or pitch, -0.6, 0.6),
 		startup = guard.raise, duration = math.huge, from = a, fromT = if a then t else nil,
 	}, now, seq)
@@ -706,36 +745,68 @@ function ClientWorld.lower(self: ClientWorld, now: number)
 	end
 end
 
--- Starts your own swing on screen before the server has answered. Returns false if one is already showing.
-function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number, now: number, seq: number?): boolean
-	local f = self.fighters[self.yourId]
-	local weapons = self.options.weapons
-	local back = f and f.state.action
-	if not f or not f.alive or not free(back) or not weapons then
-		return false
+-- How long the server keeps a blow that is asked for now, while `a` still runs; nil if it would not take it.
+local function waits(self: ClientWorld, f: Fighter, a: any, now: number): number?
+	local t = now - f.startTime
+	if a.kind == "Attack" then
+		-- the request is there half a round trip later: then the blade may be on its way that is still raised here
+		return if a.stopAt or t + self.trip / 2 >= a.startup then CombatState.BUFFER else nil
+	elseif a.kind == "Roll" then
+		return CombatState.ROLL_BUFFER
 	end
+	return if a.kind == "Stagger" and (a.move == "Feint" or a.move == "Draw") then CombatState.BUFFER else nil
+end
+
+-- Shows your own blow if it may begin now, by the rule of the server; false: not yet, or not at all. asked: when the key went down.
+local function strike(self: ClientWorld, f: Fighter, moveName: string, pitch: number, now: number, seq: number?, asked: number): boolean
+	local back = f.state.action
 	local weaponId = f.state.weapon
 	local limbs: { [string]: boolean }, legs = {}, 0
 	for name, limb in f.kit.limbs or {} do
 		limbs[name] = not f.state.missing[name]
 		legs += if limb.kind == "Leg" and limbs[name] then 1 else 0
 	end
-	-- by the rule of the server; whether the meter is full it will say itself
-	local weapon, move, limb = CombatState.choose(moveName, { alive = true, limbs = limbs, weapon = weaponId, hand = f.state.hand, natural = f.kit.natural, charged = true })
+	local running = not free(back)
+	-- whether the meter is full the server will say itself
+	local weapon, move, limb, chained, at = CombatState.follows(if running then back else nil, if running then now - f.startTime - self.late else 0, moveName,
+		{ alive = true, limbs = limbs, weapon = weaponId, hand = f.state.hand, natural = f.kit.natural, charged = true })
 	if not weapon or not move or (weapon.hands == 0 and legs < 2) then
 		return false -- a kick on the only leg is a leap, and that begins with the server's word
 	end
 	local growth = f.growth -- the server corrects the aim of a grown weapon's blows
 	local held = growth and growth.weapon == weapon.id and weapon.moves[growth.move]
 	local grow = held and held.ultimate
+	-- as on the server: as soon as it may, which was a moment ago, but not before the key; and out of the pose of that moment
+	local start = math.clamp(f.startTime + self.late + at, asked, now)
+	local startup = CombatState.windup(weapon, move, chained)
+	if not chained then
+		startup *= if now + self.trip / 2 <= self.riposte then CombatState.RIPOSTE_WINDUP else 1 -- if it is there in time
+		self.riposte = 0
+	end
 	local action = {
 		id = 0, kind = "Attack", weapon = weapon.id, move = move.id, limb = limb,
 		pitch = math.clamp(pitch + (if grow and grow.kind == "Grow" then grow.aim else 0), move.arc.pitchMin, move.arc.pitchMax),
-		startup = move.startup, duration = move.startup + move.active + move.recovery,
-		from = back, fromT = if back then f.state.actionT else nil,
+		startup = startup, duration = startup + move.active + move.recovery,
+		from = back, fromT = if back then math.max(0, f.state.actionT - (now - start)) else nil,
 	}
-	begin(f, action, now, seq)
+	begin(self, f, action, now, seq, start)
 	return true
+end
+
+-- Starts your own swing on screen before the server has answered: at once, or as soon as what the body does now lets it (render).
+-- Returns false if nothing is shown yet.
+function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number, now: number, seq: number?): boolean
+	local f = self.fighters[self.yourId]
+	if not f or not f.alive or not self.options.weapons then
+		return false
+	elseif free(f.state.action) or f.state.action.kind == "Guard" then
+		return strike(self, f, moveName, pitch, now, seq, now)
+	end
+	local kept = waits(self, f, f.state.action, now)
+	if kept then
+		self.wanted = { yaw = nil, move = moveName, pitch = pitch, seq = seq, asked = now, untilTime = now + kept + self.late }
+	end
+	return false
 end
 
 -- frame: on the ground under your own capsule; air: how far your feet are above it.
@@ -819,7 +890,7 @@ end
 local GIANT = 2 -- times its own size from which on a weapon is larger than what it strikes
 
 -- Lets a fighter's weapon hang where it is for a moment and then catch up. On screen only.
-local CATCH_UP, RECOIL = 1.5, 1.2 -- times its own pace; what was thrown back does not hurry, or it would be thrown harder
+local RECOIL = 1.2 -- times its own pace: what was thrown back does not hurry, or it would be thrown harder
 local function caught(f: Fighter): boolean
 	local h = f.held
 	return h ~= nil and h.start == f.startTime and f.state.actionT <= h.at
@@ -967,6 +1038,7 @@ function ClientWorld.render(self: ClientWorld, now: number)
 				local m = table.remove(f.actions, 1) :: any
 				local action, start = outOf(f, m.action, m.startTime + now - shown, now) -- it lasts as long here as it does there
 				f.predicted, f.ownClock = nil, false
+				self.wanted = nil
 				applyAction(f, action, start)
 			end
 			local p = f.predicted
@@ -976,17 +1048,20 @@ function ClientWorld.render(self: ClientWorld, now: number)
 			s.actionT = math.max(0, now - f.startTime)
 			local a = s.action
 			if a and f.ownClock and s.actionT > a.duration then
-				applyAction(f, nil, now)
+				applyAction(f, nil, f.startTime + a.duration)
 				f.ownClock = false
 			end
 			local wanted = self.wanted
 			if wanted and now > wanted.untilTime then
 				self.wanted = nil
-			elseif wanted and CombatState.rollable(s.action, s.actionT) then
+			elseif wanted and wanted.yaw and CombatState.rollable(s.action, s.actionT) then
 				self.wanted = nil
 				self:roll(wanted.yaw, now, wanted.seq)
 			end
 			s.actionT = shownTime(f, s.actionT)
+			if wanted and wanted.move and self.wanted and f.alive and (s.action or now - f.startTime >= self.late) then
+				strike(self, f, wanted.move, wanted.pitch, now, wanted.seq, wanted.asked)
+			end
 			if s.held then
 				hanging(f, shown, now, passed)
 			elseif freed then
