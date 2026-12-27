@@ -10,6 +10,7 @@
 -- how long the engine's physics runs in that frame, so a ride steers to where it should be by now, and the Humanoid gets the
 -- capsule back only once it is there, at the speed of a walk.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,6 +19,7 @@ local Core = ReplicatedStorage:WaitForChild("VoxelCore")
 local Falling = require(Core.Falling)
 local Locomotion = require(Core.Locomotion)
 local Pose = require(Core.Pose)
+local Breach = require(ReplicatedStorage:WaitForChild("VoxelNet").Breach)
 local MovementFrame = Vector3.new(1, 0, 1)
 
 -- What the client knows about its own fighter.
@@ -40,6 +42,7 @@ type Fields = {
 	hung: boolean, -- in somebody's hand: see hang
 	still: boolean, -- its feet stay where they are, whatever the player asks for; it turns
 	due: Vector3?, late: number, -- a ride: where it should have the capsule by now, and seconds since it ended
+	opened: { [BasePart]: number }, -- what it has gone through before the server said so, and how many seconds ago
 }
 
 local Mover = {}
@@ -56,6 +59,7 @@ local PAST = 0.5 -- studs before an edge at which what the body does by itself s
 local THERE, LATEST = 0.12, 0.25 -- studs from its end at which a ride hands over, and seconds after which it does so anyway
 local FASTEST = 110 -- studs/s
 local PHYSICS = 1 / 240 -- seconds of one step of the engine's physics
+local OPEN = 1 -- seconds after which the server has broken what a dash went through; what still stands then is solid again
 local LONGEST = 0.3 -- seconds of a frame that are made up for; what hung longer than that goes on from where it stands
 local FEET = { Vector3.zero, Vector3.new(0.8, 0, 0), Vector3.new(-0.8, 0, 0), Vector3.new(0, 0, 0.4), Vector3.new(0, 0, -0.4) }
 
@@ -170,6 +174,33 @@ local function beforeWall(self: Mover, root: BasePart, move: Vector3): Vector3
 	return move - into * math.max(0, move:Dot(into) - room) -- along the wall it goes on
 end
 
+-- A dash goes through what the server is about to break for it (Breach).
+local function breach(self: Mover, root: BasePart, info: Self?, move: Vector3, dt: number)
+	if not info or select(2, Breach.coming(info.action, info.actionT, self.state.yaw, dt)) < Breach.FAST then
+		return
+	end
+	local feet = root.Position - Vector3.yAxis * ROOT_HEIGHT
+	for _, part in CollectionService:GetTagged(Breach.TAG) do
+		if part:IsA("BasePart") and part.CanCollide and Breach.meets(part.CFrame, part.Size, feet, move, RADIUS) then
+			part.CanCollide = false
+			self.opened[part] = 0
+		end
+	end
+end
+
+local function close(self: Mover, root: BasePart, dt: number)
+	for part, since in self.opened do
+		if not part.Parent then
+			self.opened[part] = nil
+		elseif since + dt < OPEN or Breach.meets(part.CFrame, part.Size, root.Position - Vector3.yAxis * ROOT_HEIGHT, Vector3.zero, RADIUS) then
+			self.opened[part] = since + dt
+		else
+			part.CanCollide = true
+			self.opened[part] = nil
+		end
+	end
+end
+
 -- The ground under the capsule that its feet at height `feet` could stand on. The middle decides, as it does for the
 -- server; the edges only hold a body that stands half over a drop. reach: how far under the feet.
 local function groundUnder(self: Mover, root: BasePart, feet: number, reach: number): number?
@@ -243,6 +274,7 @@ local function input(self: Mover, dt: number)
 	if not root or not humanoid then
 		return
 	end
+	close(self, root, dt)
 	-- the control scripts have just asked for this frame's walk, relative to the camera
 	self.wish = if self.still then Vector3.zero else humanoid.MoveDirection * MovementFrame
 	local camera = workspace.CurrentCamera
@@ -373,6 +405,7 @@ local function drive(self: Mover, dt: number)
 	if due then
 		move += due - at
 	end
+	breach(self, root, info, move, dt)
 	move = beforeWall(self, root, move)
 	self.due = if due then at + move else nil
 	set(self, root, dt, move, self.footing + self.state.air)
@@ -397,7 +430,7 @@ function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ 
 	local self: Mover = setmetatable({
 		provide = unfallen(provide), ignore = ignore, others = others, born = born, ground = ground, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0,
+		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0, opened = {},
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)

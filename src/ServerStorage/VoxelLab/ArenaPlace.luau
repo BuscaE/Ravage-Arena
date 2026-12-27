@@ -13,6 +13,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.VoxelCore.Config)
 local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
+local Breach = require(ReplicatedStorage.VoxelNet.Breach)
 local GateMotion = require(ReplicatedStorage.VoxelNet.GateMotion)
 local Veil = require(ReplicatedStorage.VoxelNet.Veil)
 local Footprint = require(script.Parent.Arenas.Footprint)
@@ -76,8 +77,7 @@ local PERCH = { wide = 5, low = 6, high = 14 } -- studs: a top that somebody on 
 local HEAVY = 0.75 -- power of a blow that breaks a barricade at once (Impacts.stopped: a weapon of heft 0.65 or more)
 local CHIP = 0.2 -- share of a lighter blow's power that it loses to it; whole it has 1
 local QUAKE = 7 -- studs at which a shaking ground breaks it
-local GIANT, FAST = 2, 16 -- weight, or studs/s, of a body that goes through it. Nobody walks that fast
-local TOUCH = 1.2 -- studs between a body and what it runs into
+local GIANT = 2 -- weight of a body that goes through it at any speed; others need Breach.FAST
 local THROWN = 14 -- studs/s of the splinters
 local LIE, SINK = 5, 1.5 -- seconds they lie there, and take to go
 
@@ -233,7 +233,13 @@ local function tell(b: Barricade)
 end
 
 local function raise(self: Place, b: Barricade)
-	b.model, b.strength, b.wanted = cover(self, b.piece, b.at), 1, false
+	local model = cover(self, b.piece, b.at)
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.CanCollide then
+			d:AddTag(Breach.TAG)
+		end
+	end
+	b.model, b.strength, b.wanted = model, 1, false
 	table.insert(self.solids, b.solid)
 	if b.solid.id then
 		self.named[b.solid.id] = { model = b.model :: Model, solid = b.solid, number = b.number }
@@ -470,9 +476,7 @@ end
 
 -- Studs from a point to the box that stands for a barricade.
 local function gap(b: Barricade, point: Vector3): number
-	local body = b.solid.box
-	local p, half = body.at:PointToObjectSpace(point), body.size / 2
-	return Vector3.new(math.max(0, math.abs(p.X) - half.X), math.max(0, math.abs(p.Y) - half.Y), math.max(0, math.abs(p.Z) - half.Z)).Magnitude
+	return Breach.gap(b.solid.box.at, b.solid.box.size, point)
 end
 
 -- An impact as the arena tells it (Impacts.Impact), of any kind.
@@ -491,29 +495,18 @@ function ArenaPlace.struck(self: Place, impact: { kind: string, point: Vector3, 
 	end
 end
 
--- Where a dash or a throw takes a body within the next dt seconds, and how fast.
-local function coming(now: any, dt: number): (Vector3, number)
-	local action = now.action
-	if not action or action.kind == "Roll" then
-		return Vector3.zero, 0
-	end
-	local reached, speed = Locomotion.carried(action, now.actionT + dt)
-	local way = Locomotion.direction(Locomotion.yawOf(now.frame.LookVector, 0), if action.kind == "Attack" then math.pi else action.yaw or 0)
-	return way * (reached - Locomotion.carried(action, now.actionT)), speed
-end
-
 -- speed, way: of its last step. What it has done is not enough to go by: the first step of a dash can end at the barricade already, and
 -- whoever is held up there has lost the rest of its way.
 local function trample(self: Place, f: any, speed: number, way: Vector3, dt: number)
-	local kit, action = f.character.kit, f.character.now.action
-	local ahead, dash = coming(f.character.now, dt)
-	if (kit.weight or 1) < GIANT and (math.max(speed, dash) < FAST or (action and action.kind == "Roll")) then
+	local kit, now = f.character.kit, f.character.now
+	local at, action = now.frame.Position, now.action
+	local ahead, dash = Breach.coming(action, now.actionT, Locomotion.yawOf(now.frame.LookVector, 0), dt)
+	if (kit.weight or 1) < GIANT and (math.max(speed, dash) < Breach.FAST or (action and action.kind == "Roll")) then
 		return
 	end
 	way = if ahead.Magnitude > 0.05 then ahead else way
-	local at = f.character.now.frame.Position
 	for _, b in self.barricades do
-		if b.model and math.min(gap(b, at + Vector3.yAxis), gap(b, at + ahead + Vector3.yAxis)) < (kit.radius or 1) + TOUCH then
+		if b.model and Breach.meets(b.solid.box.at, b.solid.box.size, at, ahead, kit.radius or 1) then
 			shatter(self, b, at + Vector3.yAxis * 2, if way.Magnitude > 0.05 then way else b.at.Position - at)
 		end
 	end
@@ -532,7 +525,7 @@ end
 
 local function free(self: Place, b: Barricade): boolean
 	for _, f in self.bodies do
-		if f.status.alive and gap(b, f.character.now.frame.Position + Vector3.yAxis) < (f.character.kit.radius or 1) + 2 * TOUCH then
+		if f.status.alive and gap(b, f.character.now.frame.Position + Vector3.yAxis) < (f.character.kit.radius or 1) + 2 * Breach.TOUCH then
 			return false
 		end
 	end
