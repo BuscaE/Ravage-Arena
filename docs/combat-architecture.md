@@ -347,6 +347,10 @@ another line stays up on the way and cannot parry again. An attacker with latenc
   the ordinary kick, and nobody can ask for the other.
 - A blow or a guard that the client showed and the server refuses is drawn back like a feint (0.15 s, only on that screen); a stagger that
   arrives meanwhile starts from the pose shown. Nothing the player does next waits for it (`P_Refused_Test`).
+- A blow asked for while another runs waits on both sides (`CombatState.BUFFER`) and begins by one rule, `CombatState.follows`: as soon as it
+  may, but not before the key went down; the server gives back the way of the request, at most `Config.MaxAdvance`. The client begins it by
+  itself on the server's clock (`late`), so nothing of the windup is skipped. Out of a guard a blow begins with the key, a riposte with
+  its short windup. What the client could not foresee starts from the pose shown and catches up within the windup (`catching`).
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need

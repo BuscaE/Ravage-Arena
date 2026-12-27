@@ -110,6 +110,29 @@ return function(t)
 		end
 	end)
 
+	t.test("series: after a blow that iron has stopped the same one has to wait for its whole time, another one does not, on both sides", function()
+		local slash = Weapons.all.Longsword.moves.Slash
+		for _, next in { "Slash", "Kick" } do
+			local P = player("Longsword", 0.06)
+			P.frame(); P.strike("Slash")
+			local m, pressed, stopped, start, since = P.fighter.machine, false, false, nil, nil
+			local first
+			P.watch(1.1, function(state)
+				first = first or m.action
+				if first and not stopped and P.S.arena.clock - m.since >= slash.startup + 0.05 then
+					stopped = true
+					CombatState.interrupt(m, { kind = "Clash", at = slash.startup + 0.05, duration = 0.3 }, P.S.arena.clock)
+				end
+				if stopped and not pressed and P.S.arena.clock - m.since > slash.startup + 0.2 then pressed = true; P.strike(next) end
+				if first and m.action and m.action.id > first.id then since = m.since end
+				if first and state.action and state.action.id > first.id then start = P.own().startTime end
+			end)
+			expect.equal(#P.refusals, 0, next)
+			expect.near(since - P.S.arena.clock + P.S.clock, start, 0.02, `{next}: the same clock`)
+			P.S.destroy()
+		end
+	end)
+
 	t.test("series: a blow out of a guard begins with the key, a riposte too; what the screen could not foresee catches up within the windup", function()
 		local notes = {}
 		-- unheard: the word of the parry is not there yet, so that the server winds up twice as fast as the screen thought

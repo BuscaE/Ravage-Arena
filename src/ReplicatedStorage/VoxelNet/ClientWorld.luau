@@ -91,6 +91,7 @@ type Fields = {
 	wanted: Wanted?,
 	late: number, -- seconds by which the server began your last action later than this screen, on its own clock
 	riposte: number, -- until then your next blow is a riposte: you have parried
+	ready: { [string]: number }, -- "weapon/move" -> when it may be struck again: after its whole time, even if it was stopped
 	remains: Remains.Remains, -- what came off, until its pieces are here
 	renders: number, -- calls of render, for diagnosis
 	trip: number, -- seconds from a key to the server's answer, on the average
@@ -98,7 +99,7 @@ type Fields = {
 export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
 
 function ClientWorld.new(options: Options): ClientWorld
-	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, late = 0, riposte = 0, remains = Remains.new(), renders = 0, trip = 0.05 } :: Fields, ClientWorld)
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, late = 0, riposte = 0, ready = {}, remains = Remains.new(), renders = 0, trip = 0.05 } :: Fields, ClientWorld)
 end
 
 local function set(list: { string }): { [string]: boolean }
@@ -486,6 +487,9 @@ local function actionChange(self: ClientWorld, m: any)
 		end
 		applyAction(f, a, m.startTime)
 		f.ownClock = false
+		if new and a.move == "Feint" and a.from then
+			self.ready[`{a.weapon}/{a.from.move}`] = m.startTime + a.duration -- given up: it is free again when that is over
+		end
 		if fresh then
 			catching(f, a, 0, now - m.startTime, now)
 		end
@@ -504,6 +508,7 @@ local function undo(self: ClientWorld, f: Fighter)
 	-- a guard out of a windup, a blow out of a guard: the server never gave that up, so it is still there and has to be seen
 	local goesOn = before ~= nil and ((before.kind == "Attack" and p.startTime - p.before.startTime < before.startup)
 		or (before.kind == "Guard" and not before.releasedAt))
+	self.ready[`{p.action.weapon}/{p.action.move}`] = nil -- it never was
 	if shown and p.action.kind ~= "Roll" and not goesOn and now > p.startTime then
 		local left = if free(before) then 0 else before.duration - (now - p.before.startTime)
 		applyAction(f, {
@@ -777,7 +782,12 @@ local function strike(self: ClientWorld, f: Fighter, moveName: string, pitch: nu
 	local held = growth and growth.weapon == weapon.id and weapon.moves[growth.move]
 	local grow = held and held.ultimate
 	-- as on the server: as soon as it may, which was a moment ago, but not before the key; and out of the pose of that moment
-	local start = math.clamp(f.startTime + self.late + at, asked, now)
+	local key = `{weapon.id}/{move.id}`
+	local ready = (self.ready[key] or 0) + self.late
+	if now < ready then
+		return false
+	end
+	local start = math.clamp(math.max(f.startTime + self.late + at, ready), asked, now)
 	local startup = CombatState.windup(weapon, move, chained)
 	if not chained then
 		startup *= if now + self.trip / 2 <= self.riposte then CombatState.RIPOSTE_WINDUP else 1 -- if it is there in time
@@ -790,6 +800,7 @@ local function strike(self: ClientWorld, f: Fighter, moveName: string, pitch: nu
 		from = back, fromT = if back then math.max(0, f.state.actionT - (now - start)) else nil,
 	}
 	begin(self, f, action, now, seq, start)
+	self.ready[key] = start + action.duration + move.cooldown
 	return true
 end
 
