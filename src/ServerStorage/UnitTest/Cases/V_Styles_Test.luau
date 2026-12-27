@@ -291,8 +291,9 @@ return function(t)
 				P.go(); expect.equal(#P.held(), 0); for _, e in S.all("ParticleEmitter") do expect.equal(e.TimeScale, 1) end
 				for i, trail in S.feel.tracks[1].trail do expect.equal(trail.Lifetime, life); expect.equal(trail.Color, stripes[i]) end
 				P.play(0.5); expect.truthy(handle.CFrame ~= there, "it goes on"); expect.truthy(next(here.emitted), "with the blow that was due")
-				expect.near(P.take(0.35, "Slash"), 0.35, 2 * Still.STEP, "a time that is asked for")
-				local begun = 0.35 - a.startup; expect.truthy(begun > 0.02 and begun < life, `{begun}`); local young = #P.held(); expect.truthy(young > 0 and young <= 3 * (math.ceil(begun / Still.STEP) + 2), `{young} pieces: nothing of what the blade did before it`); P.go()
+				expect.near(P.take(0.35, "Slash"), 0.35, 2 * Still.STEP, "a time that is asked for"); P.go(); P.play(0.6)
+				local after = P.take(0.52, "Slash") - (a.startup + move.active + 0.05); expect.truthy(after > 0.03 and after < life, `{after}`); expect.truthy(#P.held() > 5) -- it draws 0.05 s longer than it cuts (LIVE_TAIL)
+				for _, trail in P.held() do local age = (trail.Transparency.Keypoints[1].Value - 0.45) / 0.55; expect.truthy(age * life > after - 2 * Still.STEP, `{age * life} s old: the blade is on its way back and draws nothing`) end; P.go()
 				table.insert(notes, string.format("%.3f s a frame: %.3f s, %d pieces", frame, at_, count))
 			end)
 		end
@@ -313,7 +314,8 @@ return function(t)
 					local lamp = P.S.all("PointLight")[1]; local light = if lamp.Enabled then lamp.Brightness else 0; P.play(0.5); expect.equal(if lamp.Enabled then lamp.Brightness else 0, light, "its light stays as well"); expect.equal(light > 0, kind == "Clash", kind)
 					if lights[kind] then expect.near(light, lights[kind], 1e-3, "as bright on a slow computer") end; lights[kind] = light; P.go(); P.play(0.4)
 				end
-				expect.equal(P.take(0.02, "Clash"), 0.02); P.go(); P.play(0.3); table.clear(here.emitted); P.S.blow("Clash", 2, 3); P.play(0.3); expect.truthy(here.emitted.sparks, "and afterwards blows shine as ever")
+				P.S.world:predict("Slash", 0, P.S.now, 9); P.play(1.5); -- the last blow of one's own, of which the server has said nothing
+				for _ = 1, 2 do table.clear(here.emitted); expect.equal(P.take(0.02, "Clash"), 0.02); expect.equal(here.emitted.rays, 8, "one straight after the other"); P.go() end; P.play(0.3); table.clear(here.emitted); P.S.blow("Clash", 2, 3); P.play(0.3); expect.truthy(here.emitted.sparks, "and afterwards blows shine as ever")
 			end)
 		end
 	end)
