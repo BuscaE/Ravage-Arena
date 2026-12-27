@@ -5,6 +5,7 @@ return function(t)
 	local Lab = game:GetService("ServerStorage").VoxelLab
 	local Arena = require(Lab.Arena)
 	local Director = require(Lab.AI.Director)
+	local World = require(Lab.World)
 	local Bouts = require(script.Parent.Parent.Bouts)
 	local expect = t.expect
 
@@ -108,6 +109,40 @@ return function(t)
 				slowest = math.max(slowest, took :: number)
 			end
 			table.insert(rows, string.format("%s %.1f s", kind, slowest))
+		end
+		return table.concat(rows, ", ")
+	end)
+
+	-- The square warns as soon as it stands before it, and strikes after as many seconds as a high press takes down to a head: how far
+	-- is the head over it then?
+	local MEETS = 1.6
+	t.test("ground: whose head is far before the body gets it out as well", function()
+		local rows = {}
+		for _, kind in { "Ravager", "Stalker" } do
+			for seed = 1, 3 do
+				local due: number? = nil
+				local danger, gap = square(Vector3.new(0, 0, 12), 4.5, function() return due end, true)
+				local deepest, struck = nil :: number?, false
+				scene({ kind = kind, skill = 1, seed = seed, from = Vector3.new(0.4, 0, 30), to = Vector3.zero, seconds = 12, danger = danger }, function(_, foe)
+					local s, at = foe.fighter.character.structure, foe.fighter.character.now.frame.Position
+					if due then
+						due -= DT
+						struck = due <= 0
+					elseif gap(at) < 3.5 then
+						due = MEETS
+					end
+					if struck then
+						for _, idx in s.grid:occupied() do
+							if buffer.readu8(s.grid.region, idx) == 1 then
+								deepest = math.max(deepest or -math.huge, -gap(World.cellPosition(s, idx)))
+							end
+						end
+					end
+					return struck
+				end)
+				expect.truthy(deepest and deepest < 0, `{kind} {seed}: head {deepest} studs over it when it strikes`)
+				table.insert(rows, string.format("%s %.1f", kind, deepest :: number))
+			end
 		end
 		return table.concat(rows, ", ")
 	end)
