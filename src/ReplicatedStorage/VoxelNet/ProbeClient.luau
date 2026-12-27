@@ -368,10 +368,14 @@ return function(probe: RemoteEvent, client: Client)
 			for bone, pose in f.poses do
 				poses[tostring(bone)] = pose
 			end
+			local hung = 0
+			for _ in if f.adorn then f.adorn.hung else {} do
+				hung += 1
+			end
 			fighters[tostring(id)] = {
 				alive = f.alive, occupancy = occupancy, missing = table.concat(missing, ","),
 				weapon = f.state.weapon, hand = f.state.hand, corner = if f.view then f.corner else nil, poses = poses,
-				clock = f.state.time, own = id == world.yourId,
+				clock = f.state.time, own = id == world.yourId, hung = hung,
 			}
 		end
 		local models, blades = {}, 0
@@ -383,8 +387,10 @@ return function(probe: RemoteEvent, client: Client)
 				blades += 1
 			end
 		end
+		local onPieces = world.options.parent:FindFirstChild("Ornaments")
 		probe:FireServer({
 			kind = "snapshot", fighters = fighters, models = models, blades = blades, errors = errors,
+			onPieces = if onPieces then #onPieces:GetChildren() else 0,
 			-- Since the last snapshot.
 			renderStepped = renderStepped, heartbeats = heartbeats, renders = world.renders - renders,
 			frameAge = math.min(os.clock() - lastRender, 1e6),

@@ -1,0 +1,307 @@
+"""Pictures of a skin or a weapon look as the game shows it: read from the generated modules, in the poses of the game's own animation.
+
+  . <toolchain>/env.sh; ./blender.sh dressviews.py -- --out <folder or .jpg> [--views camera,turn,far,line,cut] Player+IronVanguard:Longsword[+Daybreak]
+
+camera  what its owner sees for the whole match: the game's camera behind the left shoulder, standing, running, on guard, striking
+turn    from the front, the side, behind and behind above, standing
+far     as others see it from 40 studs, from the front and from behind, beside the plain body with the plain weapon
+line    beside all opponents, front and back
+cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back
+hilt    a weapon alone: both flats, the edge, hilt and point near by
+hides   no picture: how much of the own blade and of an opponent the ornaments take from the player's view, beyond what the body hides anyway
+
+A .jpg takes all views on one sheet, a folder a .png for each. It needs LUNE, because the poses are played by the game's modules. Always the software
+renderer (charkit/soft.py), with the light of an arena: --arena Colosseum (default), Underground, Nexus, Wasteland.
+"""
+import argparse
+import math
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+sys.path[:0] = [HERE, os.path.normpath(os.path.join(HERE, "..", "Animation", "preview")), os.path.normpath(os.path.join(HERE, "..", "Arena"))]
+os.environ["REVIEW"] = "fast"
+
+import bpy  # noqa: E402
+import numpy as np  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
+from mathutils.bvhtree import BVHTree  # noqa: E402
+import moods  # noqa: E402
+import preview  # noqa: E402
+import render_kit  # noqa: E402
+import scenes  # noqa: E402
+import stance  # noqa: E402
+from charkit import render, soft  # noqa: E402
+
+SWAP4 = stance.SWAP.to_4x4()
+BEHIND, ABOVE, ASIDE, DOWN, FIELD = 11.0, 6.7, -1.75, 20, 70  # VoxelNet/Shoulder: studs behind, up, to the right; degrees
+OPPONENTS = ("Raider:Katana", "Gladiator:Gladius", "Assassin:TwinBlades*2", "Sentinel:Spear", "Champion:Longsword", "Executioner:Cleaver", "Brute:Hammer")
+RUN, GUARD, BLOW = {"z": 12}, "GuardUp", {"Longsword": "Slash", "Katana": "Kesa", "Hammer": "Swing"}
+
+
+def poses(kit, weapon, moments):
+    """[{bone name: matrix, "grip": matrix}] in the axes of the game, one for each (events, seconds)."""
+    out = []
+    for i, (events, at) in enumerate(moments):
+        dump = preview.play(scenes.Scene(f"dress{i}", weapon, events, at - 0.05, at, 2), kit, tempfile.gettempdir(), tag=str(os.getpid()))
+        moment = None
+        for line in open(dump, encoding="utf-8"):
+            kind, *rest = line.split() or ("",)
+            if kind == "S":
+                moment = {"bones": {}}
+            elif kind in "GWB" and kind and moment is not None:
+                bone = int(rest.pop(0)) if kind == "B" else kind
+                x, y, z, *r = (float(v) for v in rest)
+                m = Matrix((r[0:3], r[3:6], r[6:9])).to_4x4()
+                m.translation = (x, y, z)
+                moment["bones"][bone] = m
+        os.remove(dump)
+        ground = moment["bones"].pop("G").inverted()
+        moment["grip"] = ground @ moment["bones"].pop("W")
+        moment["bones"] = {b: ground @ m for b, m in moment["bones"].items()}
+        out.append(moment)
+    return out
+
+
+def dressed(who):
+    """The kit of "Player+IronVanguard", with its ornaments."""
+    name, _, skin = who.partition("+")
+    kit = render_kit.read_kit(os.path.join(stance.CORE, "Kits", name + ".luau"))
+    return stance.wear(kit, skin) if skin else kit
+
+
+def actor(kit, weapon, moment, at=Matrix(), gone=None, blow=()):
+    """Stands it in a moment of the animation. gone: bones that were cut off. blow: cells that were struck out; what lay on them falls."""
+    s, (sx, _, sz) = kit["voxel"], kit["size"]
+    middle = Matrix.Translation((-sx / 2 * s, sz / 2 * s, 0))
+    cells = {c: v for c, v in kit["cells"].items() if kit["bones"][v[0] - 1] not in (gone or ()) and c not in blow}
+    world, made = {}, []
+    for number, name in enumerate(kit["bones"], 1):
+        if name in (gone or ()) or number not in moment["bones"]:
+            continue
+        world[name] = at @ SWAP4 @ moment["bones"][number] @ SWAP4 @ middle
+        ob = body(kit, cells, number, name)
+        ob.matrix_world = world[name]
+        made.append(ob)
+    made += stance.dress_objects(kit, world, set(kit["cells"]) - set(cells))
+    if weapon:
+        made += stance.weapon_objects(weapon, at @ SWAP4 @ moment["grip"] @ SWAP4)
+    return made
+
+
+def body(kit, cells, number, name):
+    """The faces of one bone; where a cell is gone the flesh glows."""
+    mine = {c: v for c, v in cells.items() if v[0] == number}
+    lost = {c for c in kit["cells"] if c not in cells}
+    part = {**kit, "cells": {**mine, **{c: (0, 0) for c in lost}}, "bones": kit["bones"]}
+    # kit_object paints a face Neon where its neighbour is a cell that is hidden: the lost ones carry a bone of their own.
+    part["bones"] = [*kit["bones"], "Lost"]
+    part["cells"] = {**mine, **{c: (len(part["bones"]), 1) for c in lost}}
+    return render_kit.kit_object(part, name, hide=("Lost",), ember=True)
+
+
+def look(eye, way, width, height, path, field=FIELD, scale=None):
+    cam = bpy.context.scene.camera
+    data = cam.data
+    if scale:
+        data.type, data.sensor_fit, data.ortho_scale = "ORTHO", "AUTO", scale
+    else:
+        data.type, data.sensor_fit, data.angle = "PERSP", "VERTICAL", math.radians(field)
+    cam.location = eye
+    cam.rotation_euler = Vector(way).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.view_layer.update()
+    soft.render(path, width, height)
+
+
+def clear(objects):
+    for ob in objects:
+        mesh = ob.data
+        bpy.data.objects.remove(ob)
+        bpy.data.meshes.remove(mesh)
+
+
+def crop(path, x, y, width, height):
+    """Cuts out a window whose middle is at the share x, y of the picture (from the left, from below)."""
+    img = bpy.data.images.load(path)
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    a, b = int(min(max(x * w - width / 2, 0), w - width)), int(min(max(y * h - height / 2, 0), h - height))
+    cut = px.reshape(h, w, 4)[b:b + height, a:a + width]
+    bpy.data.images.remove(img)
+    out = bpy.data.images.new("crop", width, height)
+    out.pixels.foreach_set(cut.ravel())
+    out.filepath_raw, out.file_format = path, "PNG"
+    out.save()
+    bpy.data.images.remove(out)
+
+
+def camera(fighter, weapon, kit, shot):
+    """The game's camera. The middle of the screen, as large as on one 1080 high."""
+    name = weapon.partition("+")[0] if weapon else None
+    blow = BLOW.get(name or "", "Slash")
+    moments = [([], 1.0), ([(0, "Move", None, RUN)], 1.3), ([(0, GUARD, "Left")], 0.6), ([(0.1, "Attack", blow)], 0.4)]
+    for i, moment in enumerate(poses(fighter, name, moments if name else moments[:2])):
+        made = actor(kit, weapon, moment)
+        tilt = math.radians(DOWN)
+        way = Vector((0, -math.cos(tilt), -math.sin(tilt)))  # it looks along -Z of the game: -Y here
+        path = shot(f"camera{i}")
+        look(Vector((-ASIDE, 0, ABOVE)) - way * BEHIND, way, 1080, 1080, path)
+        crop(path, 0.62, 0.36, 700, 640)
+        clear(made)
+
+
+def tree(objects):
+    points, faces = [], []
+    for ob in objects:
+        at = len(points)
+        points += [ob.matrix_world @ v.co for v in ob.data.vertices]
+        faces += [[at + i for i in p.vertices] for p in ob.data.polygons]
+    return BVHTree.FromPolygons(points, faces)
+
+
+def hides(fighter, weapon, kit, shot):
+    name, eye = weapon.partition("+")[0], Vector((-ASIDE, BEHIND * math.cos(math.radians(DOWN)), ABOVE + BEHIND * math.sin(math.radians(DOWN))))
+    blow = BLOW.get(name, "Slash")
+    stages = [("standing", [], 1.0), ("running", [(0, "Move", None, RUN)], 1.3), ("guard left", [(0, GUARD, "Left")], 0.6),
+              ("guard right", [(0, GUARD, "Right")], 0.6), ("guard high", [(0, GUARD, "High")], 0.6)]
+    stages += [(f"{blow} {t:.2f}", [(0, "Attack", blow)], t) for t in (0.1, 0.2, 0.3, 0.4, 0.5)]
+    marks = [Vector((x, 0, -0.8 - 0.1 * i)) for i in range(31) for x in (-0.2, 0, 0.2)]
+    for (label, _, _), moment in zip(stages, poses(fighter, name, [(e, t) for _, e, t in stages]), strict=True):
+        made = actor(kit, None, moment)
+        body, worn = (tree([o for o in made if o.name.startswith("Dress") == w]) for w in (False, True))
+        clouds = {"blade": [stance.SWAP @ (moment["grip"] @ m) for m in marks]}
+        for ahead in (8, 16, 32):  # an opponent straight ahead, as wide and high as a player
+            clouds[f"opponent at {ahead}"] = [Vector((0.2 * i - 1.5, -ahead, 0.25 * j)) for i in range(16) for j in range(1, 24)]
+        line = []
+        for what, points in clouds.items():
+            by = [0, 0]
+            for p in points:
+                way = p - eye
+                hit = [t.ray_cast(eye, way.normalized(), way.length - 0.05)[0] is not None for t in (body, worn)]
+                by[0] += hit[0]
+                by[1] += hit[1] and not hit[0]
+            line.append(f"{what}: body {100 * by[0] / len(points):.0f} %, ornaments {100 * by[1] / len(points):.0f} %")
+        print(f"HIDES {label:12} " + "; ".join(line))
+        clear(made)
+
+
+def turned(fighter, weapon, kit, shot):
+    [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
+    made = actor(kit, weapon, moment)
+    for name, azimuth, up in (("front", 25, 8), ("side", 90, 8), ("behind", 200, 8), ("above", 165, 35)):
+        a, e = math.radians(azimuth), math.radians(up)
+        way = -Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+        look(Vector((0, 0, 3.4)) - way * 40, way, 520, 640, shot("turn_" + name), scale=9.2)
+    clear(made)
+
+
+def far(fighter, weapon, kit, shot):
+    [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
+    plain = dressed(fighter)
+    for name, spin in (("front", math.radians(20)), ("back", math.radians(200))):
+        made = []
+        for k, (dress, arm) in enumerate(((kit, weapon), (plain, weapon and weapon.partition("+")[0]))):
+            made += actor(dress, arm, moment, Matrix.Translation((4 - 8 * k, 0, 0)) @ Matrix.Rotation(spin, 4, "Z"))
+        way = Vector((0, 1, -0.12)).normalized()
+        path = shot("far_" + name)
+        look(Vector((0, 0, 3)) - way * 40, way, 1920, 1080, path)
+        crop(path, 0.5, 0.5, 780, 300)
+        clear(made)
+
+
+def line(fighter, weapon, kit, shot):
+    [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
+    for name, spin in (("front", 25), ("back", 205)):
+        turn, made = Matrix.Rotation(math.radians(spin), 4, "Z"), []
+        made += actor(kit, weapon, moment, turn)
+        for i, other in enumerate(OPPONENTS, 1):
+            who, _, arm = other.partition(":")
+            _, new = stance.stand(os.path.join(stance.CORE, "Kits", who + ".luau"), arm.replace("*2", ""), arm.endswith("*2"))
+            for ob in new:
+                ob.matrix_world = Matrix.Translation((-6.6 * i, 0, 0)) @ turn @ ob.matrix_world
+            made += new
+        way = Vector((0, 1, -0.14)).normalized()
+        look(Vector((-6.6 * len(OPPONENTS) / 2, 0, 3.6)) - way * 60, way, 1560, 330, shot("line_" + name), scale=6.6 * (len(OPPONENTS) + 1) + 1)
+        clear(made)
+
+
+LOSSES = (  # what is off, and where a blow went in: middle in cells, radius
+    ("arm", ("RightForearm", "RightHand"), ()), ("leg", ("LeftShin", "LeftFoot"), (((3, 22.5, 6), 2.1),)), ("crest", (), (((10.5, 30, 3.5), 1.6),)),
+    ("back", ("Head",), (((11.5, 18.5, 7), 2.2), ((7.3, 11, 6.5), 1.4))),
+)
+
+
+def cut(fighter, weapon, kit, shot):
+    [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
+    for name, gone, blows in LOSSES:
+        struck = {c for c in kit["cells"] for m, r in blows if sum((a + 0.5 - b) ** 2 for a, b in zip(c, m)) < r * r}
+        made = actor(kit, None if name == "arm" else weapon, moment, gone=gone, blow=struck)
+        a, e = math.radians(160 if name != "back" else 205), math.radians(20)
+        way = -Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+        look(Vector((0, 0, 3.4)) - way * 40, way, 520, 640, shot("cut_" + name), scale=8.6)
+        clear(made)
+
+
+def hilt(weapon, shot):
+    made = stance.weapon_objects(weapon, Matrix())
+    points = [ob.matrix_world @ v.co for ob in made for v in ob.data.vertices]
+    low, high = (Vector([f(p[i] for p in points) for i in range(3)]) for f in (min, max))
+    middle, long = (low + high) / 2, high.y - low.y
+    turns = Matrix.Rotation(math.radians(90), 4, "Z")  # the point to the right
+    for ob in made:
+        ob.matrix_world = turns @ Matrix.Translation(-middle) @ ob.matrix_world
+    look(Vector((0, 0, 40)), (0, 0.0001, -1), 1560, 560, shot("hilt_flat"), scale=long * 1.06)
+    look(Vector((0, -40, 0)), (0, 1, 0), 1560, 200, shot("hilt_edge"), scale=long * 1.06)
+    grip = turns @ Vector((0, -middle.y - 0.45, -middle.z))
+    for name, at, wide in (("near", grip, 2.6), ("blade", Vector((long * 0.12, 0, 0)), 2.6), ("point", Vector((long / 2 - 0.9, 0, 0)), 2.6)):
+        way = Vector((0.25, 0.5, -0.85)).normalized()
+        look(at - way * 40, way, 520, 460, shot("hilt_" + name), scale=wide)
+    clear(made)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--views", default="camera,turn,far,line,cut")
+    ap.add_argument("--arena", default="Colosseum", choices=moods.MOODS)
+    ap.add_argument("fighter")
+    args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    who, _, weapon = args.fighter.partition(":")
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    col = bpy.data.collections.new("Review")
+    bpy.context.scene.collection.children.link(col)
+    render.setup({"Reference": col}, 60)
+    moods.set(args.arena, fine=True)
+    folder = tempfile.mkdtemp() if args.out.endswith(".jpg") else args.out
+    os.makedirs(folder, exist_ok=True)
+    views, strips = {}, []
+    kit, name = dressed(who), who.partition("+")[0]
+    for view in args.views.split(","):
+        views[view] = []
+
+        def shot(label, view=view):
+            views[view].append(os.path.join(os.path.abspath(folder), label + ".png"))
+            return views[view][-1]
+        if view == "hilt":
+            bpy.data.objects["Review_Floor"].hide_render = True
+            hilt(weapon, shot)
+            bpy.data.objects["Review_Floor"].hide_render = False
+        else:
+            {"camera": camera, "turn": turned, "far": far, "line": line, "cut": cut, "hides": hides}[view](name, weapon or None, kit, shot)
+        if args.out.endswith(".jpg"):
+            wide = [p for p in views[view] if "line_" in p or "hilt_flat" in p or "hilt_edge" in p]
+            strips += wide
+            rest = [p for p in views[view] if p not in wide]
+            if rest:
+                strips.append(os.path.join(folder, "row_" + view + ".png"))
+                render_kit.beside(rest, strips[-1])
+    if strips:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        render_kit.stack(strips, os.path.abspath(args.out))
+    print("VIEWS_OK", args.out)
+
+
+main()

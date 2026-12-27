@@ -185,7 +185,13 @@ return function(t)
 			expect.equal(P.phase(), "Fight"); expect.equal(shown(b), false, "not in the middle of it")
 			P.run(60, function() for _, id in P.opponents(a) do P.game.probe("cut", id, "Neck") end; return P.phase() == "Breath" end)
 			expect.truthy(P.run(4, function() return shown(b) end), "back")
-			expect.truthy(P.run(30, function() return P.phase() == "Fight" end))
+			-- one is ready for the next wave: that changes nothing; both are: it comes
+			local ready = { kind = "ready", yes = true }
+			local function left() return P.course().ends - workspace:GetServerTimeNow() end
+			P.game.fire("Session", a.player, ready); P.run(0.3); expect.equal(P.phase(), "Breath"); expect.truthy(left() > SessionModel.HURRY + 2, `{left()} s left`)
+			expect.equal(SessionModel.person(P.state(), a.player.UserId).ready, true); expect.equal(a.refused, nil)
+			P.game.fire("Session", b.player, ready); P.run(0.2); expect.truthy(left() <= SessionModel.HURRY and left() > SessionModel.HURRY - 0.4, `{left()} s left`)
+			expect.truthy(P.run(SessionModel.HURRY + 0.2, function() return P.phase() == "Fight" end), "sooner")
 			-- both fall: the run is over, and there is a result
 			local reached = P.course().wave
 			P.game.probe("cut", a.world.yourId, "Neck"); P.game.probe("cut", b.world.yourId, "Neck")
