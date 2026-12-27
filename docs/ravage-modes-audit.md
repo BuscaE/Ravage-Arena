@@ -1,7 +1,7 @@
 # The second mission, demand by demand
 
 Arenas, variations, traps, Endless, Free For All, Duel: what the user asked for on 2026-12-26 against what the code does on
-2026-12-27: `443955e`, and what `ra/hazards` (`3ef281b`) and `ra/modes` have repaired since, which is said in the line; read again on `d4284e6`, merged into `ra/modes`. In the mission's order and in our own words; the mission itself is not in the repository.
+2026-12-27: `443955e`, and what `ra/hazards` (`3ef281b`) and `ra/modes` have repaired since, which is said in the line. After the merge of `d4284e6` I have looked again only at the ways of opponents and at the coins. In the mission's order and in our own words; the mission itself is not in the repository.
 
 **How to read it.** `met`: the code does it and a test tries exactly that, or somebody has looked at it in Studio. `partly`: what is
 missing stands there. `missing`. `otherwise`: decided differently, with the place where that is written. A name like `U_Arenas` is a test
@@ -142,7 +142,7 @@ real network and no real store.
 | 7.2 no return in the same wave; the state is kept | met | U_Session "one falls, is back with the next wave" |
 | ... watch the others | met | `Spectate`; Q_Hud "who has no body watches the players who stand"; choose with next and previous |
 | end: wave reached, kills, numbers, again | met | `MenuModel.results`; Q_Menu "a run that is lost ends with its results" |
-| ... **what was earned** | **missing** | the shop pays coins for each wave (`Shop/Rewards`) and tells the client each time (`CounterModel`, `till`), but no screen here shows it, neither after a wave nor in the results. On `ra/systems` there is an `Earned` that is to do so: not merged, not tried by me |
+| ... **what was earned** | **missing** | the shop pays coins for each wave (`Shop/Rewards`) and tells the client each time (`CounterModel`, `reward`), but no screen here shows it, neither after a wave nor in the results. On `ra/systems` there is an `Earned` that is to do so: not merged, not tried by me |
 | lasting rewards | partly | records per difficulty and coins; neither has ever been written to a real store |
 | 7.3 Easy, Normal, Hard, chosen before; all get harder | met | `Difficulty`; T_Waves "each is harder than the one before"; three choices in the menu |
 | ... **harder without an end** | partly | everything stops. On Normal the purse and how many stand at once end at wave 18, the danger at 17, skill at 24, that of great ones at 27, and the share of masters, the last one, at 37; on Easy at 40, on Hard at 26. After that no wave is harder than the one before. The test calls it "everything stops" on purpose (plan, section 6: "each with a limit"), the mission wants limits for single numbers and growth all the same |
