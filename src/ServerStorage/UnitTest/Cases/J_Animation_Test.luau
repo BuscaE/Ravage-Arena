@@ -10,6 +10,7 @@ return function(t)
 	local CombatState = require(Core.CombatState)
 	local Locomotion = require(Core.Locomotion)
 	local Library = require(Core.Anim.Library)
+	local Moves = require(Core.Anim.Moves)
 	local expect = t.expect
 
 	local ARSENAL = { Longsword = { "Slash", "Backslash", "Chop" }, Katana = { "Kesa", "Rise", "Crosscut" }, Hammer = { "Swing", "Smash" }, Cleaver = { "Execute", "Reap", "Cleave" } }
@@ -371,16 +372,16 @@ return function(t)
 						end
 						last = at.Z
 						if a and a.kind == "Guard" and not a.releasedAt and self.state.actionT >= w.guard.raise then
-							local d = (at - Vector3.new(0, 0, w.offhand)).Magnitude
+							local d = (at - Vector3.new(0, 0, math.clamp(at.Z, Moves.HAFT[1], Moves.HAFT[2]))).Magnitude
 							if d > off then off, offWhere = d, `{kit} {line} at {self.now} s` end
 						end
 					end)
 				end
 			end
 		end
-		expect.truthy(off < 0.3, `in a guard the free hand is {off} studs from its grip: {offWhere}`)
+		expect.truthy(off < 0.3, `in a guard the free hand is {off} studs from the haft: {offWhere}`)
 		expect.truthy(most < 0.15, `the free hand jumps {most} studs along the haft: {where}`)
-		return string.format("%d frames, at most %.3f studs along the haft in one (%s), in a guard at most %.2f from its grip", frames, most, where, off)
+		return string.format("%d frames, at most %.3f studs along the haft in one (%s), in a guard at most %.2f from the haft", frames, most, where, off)
 	end)
 	t.test("in its active window a weapon runs where the fights were tuned with it, whatever the body looks like", function()
 		local worst, where, count = 0, "", 0

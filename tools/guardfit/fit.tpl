@@ -33,7 +33,9 @@ local function record(kitName, attack, distance, pitch)
 		local contacts = self.contacts[swing]
 		local hits = contacts and contacts[v.character.structure]
 		if hits then
-			for _, t in hits.at do body = math.min(body, t) end
+			for idx, t in hits.at do
+				if not isArm(v.character.structure, idx) then body = math.min(body, t) end
+			end
 		end
 	end
 	assert(arena:request(v, { kind = "GuardUp" }))
@@ -71,7 +73,9 @@ local function gripFor(kitName, pitch)
 	action.pitch, action.move = pitch, LINE
 	state.action = action
 	d.c.prev, d.c.now, d.c.solvedNow = state, state, false
-	return d.c:gripAt(1, action.limb)
+	local grip = d.c:gripAt(1, action.limb)
+	flesh[grip] = arms(d.c)
+	return grip
 end
 local function score(list)
 	local grips, n = {}, 0
@@ -81,7 +85,7 @@ local function score(list)
 		-- the recorded grip belongs to a defender standing at another distance
 		local o = s.offset
 		if not o then o = Vector3.new(0, 0, defenders[s.kit].distance - s.distance); s.offset = o end
-		if stoppedBy(w.boxes, s, grips[key], o.X, o.Y, o.Z) then n += 1 end
+		if stoppedBy(guard.boxes or w.boxes, s, grips[key], o.X, o.Y, o.Z) then n += 1 end
 	end
 	return n
 end

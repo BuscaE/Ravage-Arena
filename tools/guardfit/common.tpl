@@ -216,6 +216,38 @@ local function guardSegments(boxes, grip)
 	return guard
 end
 
+-- the arms of the body that holds this guard, as thick segments: a blade that finds them first has not been stopped
+local Region = require(Core.VoxelGrid).Region
+local function isArm(structure, idx)
+	local region = buffer.readu8(structure.grid.region, idx)
+	return region == Region.RightArm or region == Region.LeftArm
+end
+local bones = {}
+local function arms(c)
+	local at = c:poseAt(1)
+	local list = {}
+	for name, limb in c.kit.limbs do
+		if (name == "RightArm" or name == "LeftArm") and not at.state.missing[name] then
+			if not bones[c.kit] then
+				bones[c.kit] = {}
+				for _, b in c.structure.grid:boneBounds() do bones[c.kit][b.bone] = b end
+			end
+			local unit = c.structure.grid.voxelSize
+			for _, bone in { limb.lower, limb.tail } do -- where the forearm is one bone, twice the same
+				local b = bones[c.kit][bone]
+				if b then
+					local low, high = Vector3.new(b.x0, b.y0, b.z0) * unit, Vector3.new(b.x1 + 1, b.y1 + 1, b.z1 + 1) * unit
+					local s = { segment(at.corner * at.poses[bone] * CFrame.new((low + high) / 2), high - low) }
+					s[7] *= 0.9
+					table.insert(list, s)
+				end
+			end
+		end
+	end
+	return list
+end
+local flesh = setmetatable({}, { __mode = "k" }) -- by grip: those arms
+
 -- does the guard, moved by (ox, oy, oz) to where this scene's defender stands, meet the swing before the body is touched?
 local function stoppedBy(boxes, scene, grip, ox, oy, oz)
 	local list = scene.samples
@@ -228,13 +260,17 @@ local function stoppedBy(boxes, scene, grip, ox, oy, oz)
 		local reach = list[i + 6] + g[7]
 		return apart(list[i] - ox, list[i + 1] - oy, list[i + 2] - oz, list[i + 3], list[i + 4], list[i + 5], g[1], g[2], g[3], g[4], g[5], g[6]) < reach * reach
 	end
-	local hot = scene.hot
-	if hot and meets(hot[1], guard[hot[2]]) then return true end
-	for i = 1, #list, 7 do
-		for n, g in guard do
-			if meets(i, g) then
-				scene.hot = { i, n }
-				return true
+	local own = flesh[grip] or {}
+	local step = 7 * #scene.boxes -- all that the weapon is at one instant
+	for from = 1, #list, step do
+		for i = from, from + step - 1, 7 do
+			for _, g in guard do
+				if meets(i, g) then return true end
+			end
+		end
+		for i = from, from + step - 1, 7 do
+			for _, a in own do
+				if meets(i, a) then return false end
 			end
 		end
 	end

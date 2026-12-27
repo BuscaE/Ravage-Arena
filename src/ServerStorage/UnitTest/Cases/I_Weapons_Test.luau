@@ -205,6 +205,37 @@ return function(t)
 		end
 	end)
 
+	t.test("arsenal: what a guard holds a blow with is drawn, and is what it strikes with, except on a haft between two fists", function()
+		for id, w in Weapons.all do
+			local g = w.guard
+			for line in if g then g.lines else {} do
+				expect.equal(Weapons.boxes(w, line), g.boxes or w.boxes, `{id} {line}`)
+			end
+			for move, m in w.moves do
+				expect.equal(Weapons.boxes(w, move), m.boxes or w.boxes, `{id} {move}`)
+			end
+			if not (g and g.boxes) then continue end
+			expect.equal(w.hands, 2, id)
+			for n, box in w.boxes do
+				expect.equal(g.boxes[n], box, `{id}: what strikes also guards`)
+			end
+			local parts = require(Core.WeaponModels[id]).parts
+			for n, box in g.boxes do
+				for i = 0, 2 do for j = 0, 2 do for k = 0, 48 do
+					local point = box.offset * (Vector3.new(i / 2 - 0.5, j / 2 - 0.5, k / 48 - 0.5) * box.size * 0.998)
+					local covered = false
+					for _, part in parts do
+						if inside(part, point) then covered = true break end
+					end
+					expect.truthy(covered, `{id} guard box {n}: ({point.X}, {point.Y}, {point.Z}) is outside the model`)
+				end end end
+			end
+		end
+		for _, id in { "Longsword", "Katana" } do
+			expect.equal(Weapons.get(id).guard.boxes, nil, id)
+		end
+	end)
+
 	t.test("arsenal: blades slice a post in two with a thin cut; the hammer crushes and cracks without slicing", function()
 		local function blade(weapon)
 			local g = post(5)
