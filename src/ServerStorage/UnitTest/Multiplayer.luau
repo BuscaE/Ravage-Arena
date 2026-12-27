@@ -1,7 +1,8 @@
 --!strict
 -- Automated multiplayer session, run from the edit datamodel:
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(n, { combat = true, clients = n, seconds = 15 })
--- args.phases = any of "rides", "fight", "join", "leave", "cheat", "traffic" (nil = all); each brings the setup it needs.
+-- args.phases = any of "rides", "fight", "join", "leave", "cheat", "traffic", "leaps" (nil = all); each brings the setup it needs.
+-- "leaps" takes about a minute, and goes on without the dummies and in the Old Ring (Leaps).
 -- args.crowd = n adds phase "crowd" (off otherwise): n server-driven fighters fight while the clients watch. It runs
 -- last and removes the dummies.
 -- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
@@ -18,20 +19,25 @@ local LogService = game:GetService("LogService")
 local StudioTestService: any = game:GetService("StudioTestService")
 
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Colosseum = require(ServerStorage.VoxelLab.Arenas.Colosseum)
+local Configure = require(ServerStorage.VoxelLab.Arenas.Configure)
 local RequestGuard = require(ServerStorage.VoxelLab.Net.RequestGuard)
 local MovementGuard = require(ServerStorage.VoxelLab.Net.MovementGuard)
 local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
 local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local Checks = require(script.Parent.MultiplayerChecks)
+local Leaps = require(script.Parent.Leaps)
 local Support: any = require(script.Parent.Support)
 
 local JOIN_LIMIT = 90 -- seconds a joining Studio client is given to start
-local TIME_LIMIT = 420 -- seconds; the session is ended with whatever has been found
+local TIME_LIMIT = 480 -- seconds; the session is ended with whatever has been found
 local POSE_LIMIT = 0.25 -- studs, a voxel is 0.3
+local CLOCK_LIMIT = 0.35 -- seconds that a body's own time, by which it breathes, may be off on a screen: the line and ClientWorld.DELAY
+local MEETS = 6 -- seconds after which the clocks have met again, however long the server hung
 local FASTEST_ATTACK = 0.4 -- seconds; a chained sword swing is 0.41 from start to the next start
 
-local function scenario(arena: any, binding: any, args: any, run: { [string]: boolean }, lines: { string }, failed: { number })
+local function scenario(arena: any, binding: any, args: any, scene: any, run: { [string]: boolean }, lines: { string }, failed: { number })
 	local seconds: number = args.seconds or 15
 	local clients: number = args.clients or 2
 
@@ -52,9 +58,11 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 	end
 
 	-- Observation --------------------------------------------------------------------------------------------------
-	local errors: { string } = {}
+	local errors: { string }, stored = {}, 0
 	LogService.MessageOut:Connect(function(message, kind)
-		if kind == Enum.MessageType.MessageError then
+		if Checks.storeless(message) then
+			stored += 1
+		elseif kind == Enum.MessageType.MessageError then
 			table.insert(errors, message)
 		end
 	end)
@@ -127,6 +135,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 	local started: { [number]: { number } } = {} -- fighter id -> times its attacks started
 	local lastAction: { [number]: any } = {}
 	local track: { [number]: { Checks.Sample } } = {}
+	local ages: { [number]: { Checks.Frame } } = {} -- the same by the body's own time
 	local travelled: { [Player]: number } = {}
 	-- Movement rejections, per player and per phase of the run. A respawn brings a new guard.
 	local phase = "start"
@@ -164,8 +173,12 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			local t = track[f.id] or {}
 			track[f.id] = t
 			table.insert(t, { t = now, p = f.character.now.frame.Position, clock = workspace:GetServerTimeNow() })
+			local own = ages[f.id] or {}
+			ages[f.id] = own
+			table.insert(own, { t = f.character.now.time, p = t[#t].p, clock = t[#t].clock })
 			if #t > 1200 then
 				table.remove(t, 1)
+				table.remove(own, 1)
 			end
 		end
 		for _, player in Players:GetPlayers() do
@@ -367,6 +380,7 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 			end
 
 			local worst, compared, where = 0, 0, ""
+			local late, clocks, dropped = 0, {}, 0
 			for _, f in arena.fighters do
 				local shown = reply.fighters[tostring(f.id)]
 				local t = track[f.id]
@@ -377,7 +391,15 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 				if (t[#t].p - past).Magnitude > 0.05 then
 					continue -- walking: the client shows it in the past on purpose
 				end
-				local corner, poses = f.character:solve(f.character.now)
+				-- Its own time runs on both sides and is judged by itself, at the moment of the screen's frame; the pose is compared at
+				-- the same one, or whoever breathes would never stand alike.
+				local age = Checks.timeAt(ages[f.id], reply.at or 0)
+				local off = if age then age - (shown.clock or 0) else math.huge
+				late, dropped = math.max(late, math.abs(off)), math.max(dropped, (Checks.lost(ages[f.id], (reply.at or 0) - MEETS)))
+				table.insert(clocks, string.format("%s %.2f s", if shown.own then "own body" else "somebody else", off))
+				local then_ = table.clone(f.character.now)
+				then_.time = shown.clock or then_.time
+				local corner, poses = f.character:solve(then_)
 				local grid = f.character.structure.grid
 				for _, idx in grid:occupied() do
 					local bone, p = buffer.readu8(grid.bone, idx), grid:center(idx)
@@ -386,14 +408,19 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 					local apart = (mine - theirs).Magnitude
 					if apart > worst then
 						worst = apart
-						where = string.format("%s of %s %s, clocks %.2f s apart", f.character.rig.bones[bone].name, if shown.own then "the own body," else "somebody else,",
-							f.character.now.weapon or "unarmed", math.abs(f.character.now.time - (shown.clock or 0)))
+						where = `{f.character.rig.bones[bone].name} of {if shown.own then "the own body" else "somebody else"}, {f.character.now.weapon or "unarmed"}`
 					end
 				end
 				compared += 1
 			end
 			check(`{label}: {player.Name} pose of standing fighters`, compared > 0 and worst <= POSE_LIMIT,
 				string.format("max %.3f studs over %d fighters (limit %.2f): %s", worst, compared, POSE_LIMIT, where))
+			local told = string.format("behind the server's: %s (limit %.2f); the server dropped %.2f s in the last %d s", table.concat(clocks, ", "), CLOCK_LIMIT, dropped, MEETS)
+			if late > CLOCK_LIMIT and dropped > CLOCK_LIMIT / 2 then
+				untested(`{label}: {player.Name} clocks of standing fighters`, `{told}, and they are still on their way together`)
+			else
+				check(`{label}: {player.Name} clocks of standing fighters`, compared > 0 and late <= CLOCK_LIMIT, told)
+			end
 			for _, message in reply.errors do
 				check(`{label}: no error on {player.Name}`, false, message)
 			end
@@ -930,6 +957,107 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		settle("after the cheating", present)
 	end
 
+	-- What a move carries through a barricade: at a player and by one, on the server and on every screen ---------------
+	if run.leaps then
+		presentNow()
+		phase, quiet = "leaps", true
+		for i = #arena.fighters, 1, -1 do
+			if not playerOf(arena.fighters[i]) then
+				arena:remove(arena.fighters[i])
+			end
+		end
+		scene:build(Configure.of(Colosseum, "OldRing"))
+		local place = scene.place
+		local hero, third = present[1], present[2]
+		local function put(player: Player, frame: CFrame)
+			local b = binding.bound[player]
+			local root = b and b.model and b.model.PrimaryPart
+			if root and b.guard then
+				local position = frame.Position + Vector3.yAxis * MovementGuard.ROOT_HEIGHT
+				root.CFrame = CFrame.new(position) * frame.Rotation
+				b.guard:reset(position, workspace:GetServerTimeNow())
+			end
+		end
+		local function aside() -- the third looks on from where nobody comes past
+			if third then
+				put(third, place.center * CFrame.new(-2, 0, -20))
+				tell(third, { cmd = "watch", at = (place.center * CFrame.new(-11, 0, 14)).Position })
+			end
+		end
+		task.wait(3) -- the arena on its way to the clients
+		local function armed(): boolean
+			local f = binding:fighterOf(hero)
+			return f ~= nil and f.character.now.weapon == "Katana"
+		end
+		Leaps.run({
+			arena = arena, place = place, wait = task.wait, check = check, untested = untested,
+			request = function(f: any, intent: any): (boolean, string?)
+				return request(arena, f, intent)
+			end,
+			bound = function(): any
+				return binding.bound[hero]
+			end,
+			put = function(frame: CFrame)
+				put(hero, frame)
+				aside()
+			end,
+			mend = function()
+				waitFor(PlayerBinding.RESPAWN + 3, function()
+					local f = binding:fighterOf(hero)
+					return f ~= nil and f.status.alive
+				end)
+				binding:mend()
+				if not armed() then -- the first time, and after a death
+					tell(hero, { cmd = "draw", place = table.find(binding.options.loadout, "Katana") })
+					waitFor(4, armed)
+				end
+				(ServerStorage:FindFirstChild("CombatProbe") :: BindableFunction):Invoke("charge")
+			end,
+			film = function(length: number, ids: { number }, barricade: any, toward: Vector3, dash: boolean, begin: () -> ()): Leaps.Film
+				local film: Leaps.Film = { server = {}, gone = nil, screens = {}, step = nil }
+				local steps: { number } = {}
+				stepTimes = steps
+				local filming = RunService.Heartbeat:Connect(function()
+					local now = workspace:GetServerTimeNow()
+					for _, f in arena.fighters do
+						if table.find(ids, f.id) then
+							local s = f.character.now
+							film.server[f.id] = film.server[f.id] or {}
+							table.insert(film.server[f.id], { clock = now, t = s.time, p = s.frame.Position + Vector3.yAxis * s.air, move = s.action and s.action.move })
+						end
+					end
+					film.gone = film.gone or if barricade.model then nil else now
+				end)
+				for _, player in { hero, third } do
+					inbox[player] = inbox[player] or {}
+					inbox[player].film = nil
+					tell(player, { cmd = "film", seconds = length, ids = ids, piece = barricade.model, toward = if player == hero then toward else nil, dash = dash and player == hero })
+				end
+				begin()
+				task.wait(length)
+				filming:Disconnect()
+				stepTimes = nil
+				film.step = if #steps > 0 then math.max(table.unpack(steps)) else nil
+				for _, player in { hero, third } do
+					local reply = await(player, "film", 5)
+					if reply then
+						local bodies = {}
+						for id, frames in reply.bodies do
+							bodies[tonumber(id) :: number] = frames
+						end
+						table.insert(film.screens, { name = player.Name, own = reply.own, bodies = bodies, gone = reply.gone, lacked = reply.lacked, drawn = reply.drawn })
+					else
+						check(`{player.Name} sent its film`, false)
+					end
+				end
+				return film
+			end,
+		}, args.rounds or 3, args.leaps)
+		quiet, phase = false, "after"
+		settle("after the leaps", present)
+		scene:clear()
+	end
+
 	-- Crowd: how the game holds up with more fighters than this machine can start clients for --------------------
 	if run.crowd then
 		local size: number = args.crowd or 0
@@ -1092,6 +1220,9 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		check("every client had caught up before the probe", probe ~= nil and not string.find(probe, "NOT CAUGHT UP", 1, true))
 	end
 	check("no errors on the server", #errors == 0, if #errors > 0 then `{#errors}, first: {errors[1]}` else nil)
+	if stored > 0 then
+		note(`the data store was asked {stored} times for nothing; nothing is saved here`)
+	end
 end
 
 -- No game: connect, then five quiet seconds. What the clients receive here is Studio's own.
@@ -1169,7 +1300,7 @@ local function control(args: any)
 	StudioTestService:EndTest(`{if ok then "PASS" else "FAIL"}: CONTROL, no game running, {ready}/{clients} clients\n{measured}`)
 end
 
-return function(arena: any, binding: any, args: any)
+return function(arena: any, binding: any, args: any, scene: any)
 	if args.combat == false then
 		control(args)
 		return
@@ -1202,6 +1333,6 @@ return function(arena: any, binding: any, args: any)
 		StudioTestService:EndTest(table.concat(lines, "\n"))
 	end
 	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)
-	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, run, lines, failed)
+	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, scene, run, lines, failed)
 	finish(if ok then nil else `FAIL the scenario itself broke; checks after the last line did not run: {why}`)
 end

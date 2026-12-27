@@ -1,4 +1,5 @@
 -- Runs UnitTest cases outside Studio: lune run tools/localtest.luau [module filter] [test name filter] [shard k/n]
+-- SEED=n: the game draws other numbers than usual (a failure says with which it was: run it again with those).
 -- Loads src/ into a stand-in DataModel. Vector3, CFrame and Instance come from @lune/roblox.
 -- There is NO physics: bodies never fall and velocities are only stored, so physics tests are skipped, and a pass here
 -- does not replace a run in Studio.
@@ -69,8 +70,9 @@ local services: { [string]: any } = {
 		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
 	},
 	Players = { GetPlayers = function() return {} end },
+	LogService = { MessageOut = { Connect = function() return { Disconnect = function() end } end } },
 	StudioTestService = { GetTestArgs = function() return nil end },
-	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = {},
+	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = { GetTagged = function() return {} end },
 }
 for _, name in SERVICES do
 	services[name] = node(name, nil)
@@ -113,16 +115,14 @@ roblox.implementMethod("BasePart", "ReadAssemblyCenterOfMass", function(p)
 	return if m > 0 then sum / m else p.CFrame.Position
 end)
 -- Lune knows these properties but has no default for them.
-local screenSize
 local instanceLib = setmetatable({
 	new = function(class, parent)
 		local i = roblox.Instance.new(class)
 		if i:IsA("BasePart") then
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
+			i.Position = roblox.Vector3.zero -- here it does not follow CFrame: whoever reads it sees to that
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
-		elseif class == "ScreenGui" then
-			i.AbsoluteSize = screenSize()
 		end
 		if parent then i.Parent = parent end
 		return i
@@ -175,6 +175,7 @@ end)
 -- filter names is no wall, nor is what the group of the ray passes through.
 local walls: { { CFrame: any, Size: any } } = {}
 local scenery: { any } = {} -- { part, solid = whether it is one now, box = its numbers }
+local screen: { lacks: ((part: any) -> boolean)? } = {} -- while a client's frame runs: what of the scenery is not there for it (UnitTest/Game)
 -- A box in plain numbers: most rays miss most boxes, and that has to cost next to nothing.
 local function numbers(cf, size)
 	local x, y, z, xx, yx, zx, xy, yy, zy, xz, yz, zz = cf:GetComponents()
@@ -210,13 +211,15 @@ roblox.implementMethod("Workspace", "Raycast", function(_, from, way, params)
 		local at, axis, s = meets(b, fx, fy, fz, wx, wy, wz, length)
 		if at and at < best then best, box, whose, side, sign = at, b, what, axis, s end
 	end
-	for _, wall in walls do try(numbers(wall.CFrame, wall.Size), wall) end
+	-- boxes a test puts up belong to nothing, so where only some things count they do not
+	local only = params ~= nil and params.FilterType == roblox.Enum.RaycastFilterType.Include
+	for _, wall in if only then {} else walls do try(numbers(wall.CFrame, wall.Size), wall) end
 	local left, group = params and params.FilterDescendantsInstances or {}, params and params.CollisionGroup or "Default"
 	for _, item in scenery do
-		if not item.solid or strangers[`{group} {item.group}`] then continue end
+		if not item.solid or strangers[`{group} {item.group}`] or (screen.lacks and screen.lacks(item.part)) then continue end
 		local out = false
 		for _, instance in left do out = out or item.part == instance or item.within[instance] == true end
-		if not out then try(item.box, item.part) end
+		if out == only then try(item.box, item.part) end
 	end
 	if not box then return nil end
 	return {
@@ -248,8 +251,27 @@ roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, frames) for
 roblox.implementMethod("Workspace", "GetServerTimeNow", function() return 1.7e9 + 1 / 7 + clock end)
 
 -- What the client's own modules touch (tests with t.here).
-roblox.implementMethod("Instance", "GetPropertyChangedSignal", signal)
-function screenSize() return workspaceInstance.CurrentCamera.ViewportSize end
+-- What of the screen a ScreenGui has: Roblox's own bar takes 58 points at the top, and a phone with a notch takes some at both
+-- sides and below. As in the engine all areas are told from the upper left corner of the smallest one.
+local NOTCHED = { [844] = { side = 47, below = 21 }, [932] = { side = 59, below = 21 } }
+local BAR = 58
+services.GuiService.GetInsetArea = function(_, insets)
+	local size = workspaceInstance.CurrentCamera.ViewportSize
+	local notch = NOTCHED[size.X] or { side = 0, below = 0 }
+	local none, core = insets == roblox.Enum.ScreenInsets.None, insets == roblox.Enum.ScreenInsets.CoreUISafeInsets
+	return {
+		Min = roblox.Vector2.new(if none then -notch.side else 0, if core then 0 else -BAR),
+		Max = roblox.Vector2.new(size.X - notch.side * (if none then 1 else 2), size.Y - BAR - (if none then 0 else notch.below)),
+	}
+end
+-- Lune lets nobody reckon a property that it knows itself: whoever wants to hear of its size gets a gui that has one.
+roblox.implementMethod("Instance", "GetPropertyChangedSignal", function(gui, name)
+	if name == "AbsoluteSize" then
+		local area = services.GuiService:GetInsetArea(gui.ScreenInsets)
+		gui.AbsoluteSize = area.Max - area.Min
+	end
+	return signal()
+end)
 if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.ViewportSize = roblox.Vector2.new(1280, 720) end
 -- What happens to a button, for a test to make happen: t.here.touch(button, "Activated").
 local happenings: { [any]: { [string]: { () -> () } } } = setmetatable({}, { __mode = "k" }) :: any
@@ -269,6 +291,9 @@ local function touch(button, name)
 end
 local emitted: { [string]: number } = {}
 roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
+-- What the player has set in the engine's own menu, for a test to set: t.here.quality(3); nil and 0: Automatic.
+local quality = 0
+local userSettings = { GetService = function() return { SavedQualityLevel = { Value = quality } } end }
 local played: { any } = {}
 roblox.implementMethod("Trail", "Clear", function() end)
 roblox.implementMethod("Model", "ScaleTo", function() end)
@@ -278,10 +303,18 @@ roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 local game_ = setmetatable({ BindToClose = function() end, IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
 
+-- In the engine a Random without a seed is another one every time. Here they come from one number, so that whatever fails
+-- fails again, and so that whoever wants another run asks for one (SEED, t.here.seed).
+local chance = { seed = tonumber(process.env.SEED) or 1, taken = 0 }
+local function chances(seed: number?) chance.seed, chance.taken = seed or tonumber(process.env.SEED) or 1, 0 end
 local Random_ = {}
 Random_.__index = Random_
 function Random_.new(seed)
-	local r = setmetatable({ s = (seed or 1) % 2147483647 + 1 }, Random_)
+	if not seed then
+		seed = chance.seed + chance.taken * 7919
+		chance.taken += 1
+	end
+	local r = setmetatable({ s = seed % 2147483647 + 1 }, Random_)
 	for _ = 1, 5 do r:next() end -- up to there neighbouring seeds give nearly the same numbers; those of the engine do not
 	return r
 end
@@ -348,6 +381,7 @@ function load(n, change: ((string) -> string)?)
 	local env = {
 		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, os = os_, Random = Random_,
 		warn = function(...) print("[warn]", ...) end, time = function() return clock end,
+		UserSettings = function() return userSettings end,
 	}
 	for _, t in { "Vector3", "Vector2", "CFrame", "Color3", "Enum", "UDim", "UDim2", "Ray", "Region3", "NumberRange", "NumberSequence", "NumberSequenceKeypoint", "ColorSequence", "ColorSequenceKeypoint", "Font", "BrickColor", "PhysicalProperties" } do env[t] = roblox[t] end
 	env.Enum = Enum_
@@ -431,7 +465,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	local shown = services.StudioTestService
 	G.net, G.arena, G.binding, G.scene, G.host, G.director = shown.net, shown.arena, shown.binding, shown.scene, shown.host, shown.scene.director
 	local seen, stood = 0, nil
-	local function scene() -- what of the arena is solid now: gates and barricades come and go, and so does the whole of it
+	local function scene() -- what of the arena is solid now: gates, barricades and some dangers come and go, and so does the whole of it
 		local place = G.scene.place
 		if place ~= stood then stood, seen = place, -1 end
 		G.place = place
@@ -439,6 +473,9 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		local stamp = 0
 		for i, gate in place.gates do stamp += if gate.bar.CanCollide then 2 ^ i else 0 end
 		for i, b in place.barricades do stamp += if b.model then 2 ^ (i + 8) else 0 end
+		for i, trap in if G.scene.hazards then G.scene.hazards.traps else {} do -- some shut the way, some take the ground away
+			stamp += if trap.kind.solid and #trap.kind.solid(trap) > 0 then 2 ^ (i + 30) else 0
+		end
 		if stamp ~= seen then seen = stamp; look(workspaceInstance.Combat) end
 	end
 	scene()
@@ -523,7 +560,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, steps = steps, serve = serve, look = look, touch = touch }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])
@@ -551,6 +588,7 @@ for _, case in cases do
 				if name:find(pattern) then skipped += 1; return end
 			end
 			local t0 = os.clock()
+			chances()
 			-- What an expectation says is enough; anything else is a crash, and that wants to know where.
 			local ok, result = xpcall(fn, function(e)
 				local said = tostring(e):gsub("\nstack traceback.*", "") -- of the engine: names no function of ours
@@ -559,7 +597,8 @@ for _, case in cases do
 			table.clear(walls)
 			run += 1
 			if ok then passed += 1 else failed += 1 end
-			print(string.format("[%s] %s > %s%s (%.0f ms)", if ok then "PASS" else "FAIL", case.Name, name, if result ~= nil then " | " .. tostring(result):gsub("\nstack traceback.*", "") else "", (os.clock() - t0) * 1000))
+			local drew = if not ok and chance.taken > 0 then ` (seed {chance.seed})` else ""
+			print(string.format("[%s] %s > %s%s%s (%.0f ms)", if ok then "PASS" else "FAIL", case.Name, name, drew, if result ~= nil then " | " .. tostring(result):gsub("\nstack traceback.*", "") else "", (os.clock() - t0) * 1000))
 		end
 		local ok, err = pcall(function() requireNode(case)(t) end)
 		if not ok then failed += 1; print(`[FAIL] {case.Name} could not run: {err}`) end

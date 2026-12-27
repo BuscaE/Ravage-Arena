@@ -72,14 +72,20 @@ function Venue.wish(match: SessionModel.Match, wave: number, source: Encounters.
 	return wish
 end
 
--- arena: the one that was voted for. breathe: may yield; the choice takes up to a third of a second.
-function Venue.pick(self: Venue, match: SessionModel.Match, wave: number, source: Encounters.Source?, arena: string?, breathe: (() -> ())?): Schema.Configuration
+-- The next arena, and the number everything else about it is drawn from. arena: the one that was voted for.
+function Venue.draw(self: Venue, arena: string?): (Schema.Definition, number)
 	local definition: Schema.Definition? = nil
 	for _, d in self.arenas do
 		definition = if d.name == arena then d else definition
 	end
-	local seed = self.random:NextInteger(1, 1e6)
-	local chosen = definition or Rotation.next(self.arenas, seed, self.history)
+	-- Two numbers: with one for both, the arena would have settled its layout as well, and some layouts would hardly ever come.
+	local turn, seed = self.random:NextInteger(1, 1e6), self.random:NextInteger(1, 1e6)
+	return definition or Rotation.next(self.arenas, turn, self.history), seed
+end
+
+-- breathe: may yield; the choice takes up to a third of a second.
+function Venue.pick(self: Venue, match: SessionModel.Match, wave: number, source: Encounters.Source?, arena: string?, breathe: (() -> ())?): Schema.Configuration
+	local chosen, seed = self:draw(arena)
 	local configuration, report = Configure.pick(chosen, seed, self.history, Venue.wish(match, wave, source, self.random), { breathe = breathe })
 	if report.plain then
 		warn(`[Venue] {chosen.name}, seed {seed}: nothing drawn has passed, {configuration.layout} as it was drawn by hand`)

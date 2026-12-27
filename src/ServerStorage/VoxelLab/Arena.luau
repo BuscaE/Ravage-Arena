@@ -60,7 +60,8 @@ export type Intent = {
 }
 export type Listener = {
 	spawned: ((Fighter) -> ())?, removed: ((Fighter) -> ())?,
-	damaged: ((Fighter, cells: { number }, velocity: Vector3, by: number?) -> ())?, -- once per batch; by: whose blow
+	-- Once per batch. by: whose blow, or whom a danger counts for; what: the kind of danger, nil for a blow.
+	damaged: ((Fighter, cells: { number }, velocity: Vector3, by: number?, what: string?) -> ())?,
 	shove: ((Fighter, velocity: Vector3) -> ())?,
 	clash: ((point: Vector3, a: Fighter, b: Fighter?) -> ())?, -- b is nil for a wall
 	impact: ((Impacts.Impact) -> ())?, -- at most one per swing, body and kind; a touch is told in the step it happens
@@ -86,6 +87,7 @@ Arena.__index = Arena
 type Fields = {
 	world: World.World, fighters: { Fighter }, listener: Listener, clock: number, nextId: number, resolution: number,
 	group: string?, walls: { Instance }, -- never treated as walls
+	ground: { Instance }?, -- all that holds bodies up, whatever else lies under them; nil: everything solid but `walls`
 	waves: { { by: Fighter, wave: Ultimates.Wave } }, -- in the air
 	bursts: { Burst }, -- struck by a giant; whoever dies of it bursts
 	-- Solid dangers on their way, and what shapes took since the last step; danger: id of the last one, below 0 as no swing has.
@@ -128,7 +130,7 @@ function Arena.new(folder: Folder, options: (World.Options & { resolution: numbe
 	return setmetatable({
 		world = World.new(folder, "Greedy", o), fighters = {}, listener = {}, clock = 0, nextId = 1, waves = {}, bursts = {},
 		dangers = {}, touches = {}, danger = 0,
-		resolution = o.resolution or Config.Resolution, group = o.collisionGroup, walls = ignore,
+		resolution = o.resolution or Config.Resolution, group = o.collisionGroup, walls = ignore, ground = nil,
 	} :: Fields, Arena)
 end
 
@@ -739,7 +741,7 @@ local function goLive(self: Arena, f: Fighter, attack: Attack.Attack, alpha: num
 	local c, what, growth = f.character, attack.ultimate, f.growth
 	if not what then
 		if growth and growth.weapon == attack.weapon then
-			attack.giant, attack.profile = true, Weapons.TITAN
+			attack.giant, attack.light, attack.profile = true, nil, Weapons.TITAN
 			attack.ultimate = Weapons.get(growth.weapon).moves[growth.move].ultimate -- so it earns nothing either
 		end
 		return
@@ -1001,7 +1003,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					victim.fell = { by = by, what = if first then first.weapon or first.danger else nil }
 				end
 				if damaged and r.destroyed + r.cracked > 0 then
-					damaged(victim, r.cells, r.velocity, if by then by.id else nil)
+					damaged(victim, r.cells, r.velocity, if by then by.id else nil, if striker or not first then nil else first.danger)
 				end
 				if striker and victim.status.alive and breakable(self, victim) then
 					for name, worked in had[victim] do

@@ -320,22 +320,43 @@ local function enter(self: Accounts, id: number, change: Change, hidden: boolean
 	return entry, p
 end
 
+-- What this change puts something on; nil: nothing. The next one for the same place makes it pointless.
+local function place(change: Change): string?
+	if change.kind == "wear" then
+		return change.item.weapon or change.item.kind
+	elseif change.kind == "bare" then
+		return change.what
+	end
+	return if change.kind == "carry" or change.kind == "wheel" then change.kind else nil
+end
+
 -- Something earned or worn. Why it cannot be, if what is known here says so, and the coins that it pays; nil: not known yet.
 -- Returns at once.
 function Accounts.put(self: Accounts, id: number, change: Change): (string?, number?)
 	assert(change.kind ~= "buy" and change.kind ~= "receipt", "somebody must wait for these")
 	local state, known = self:state(id), self:of(id)
-	if state == "closed" or (not known and change.kind ~= "earn") then
+	-- What was done counts also for who has just left, or whose account has not been read yet.
+	if state == "closed" or (not known and change.kind ~= "earn" and change.kind ~= "did") then
 		return state, nil
 	end
 	local paid: number? = nil
 	if known then
+		if change.kind == "earn" and change.once and known.marks[change.once] then
+			return nil, 0 -- paid long ago, and that is for ever: nothing to write
+		end
 		local after, why, coins = Account.apply(known, change, self.io.time())
 		if why then
 			return why, nil
 		end
 		paid = coins
 		person(self, id).known = after
+	end
+	local on = place(change)
+	local queue = person(self, id).queue
+	for i = if on then #queue else 0, 1, -1 do
+		if not queue[i].flying and place(queue[i].change) == on then
+			table.remove(queue, i) -- or somebody who cannot decide fills the queue of a store that is silent
+		end
 	end
 	enter(self, id, change, false)
 	tell(self, id)
@@ -414,13 +435,14 @@ function Accounts.open(): Accounts
 				return (found:GetAsync(key, fresh))
 			end,
 			update = function(key: string, change: (any) -> any)
-				local id = tonumber(string.match(key, "%d+$")) :: number
+				-- Studio's players in a test with several have numbers below zero, and those are nobody's.
+				local id = tonumber(string.match(key, "%-?%d+$")) :: number
 				found:UpdateAsync(key, function(old: any): (any, { number }?)
 					local new = change(old)
 					if new == nil then
 						return nil
 					end
-					return new, { id }
+					return new, if id > 0 then { id } else nil
 				end)
 			end,
 		}

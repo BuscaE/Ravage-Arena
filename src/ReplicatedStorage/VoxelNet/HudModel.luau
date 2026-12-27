@@ -23,11 +23,14 @@ export type Header = { line: string, below: string, hurry: boolean, sides: { Sid
 export type Row = { id: number, name: string, note: string, fighter: number, alive: boolean, own: boolean, first: boolean }
 -- What somebody without a body reads while they watch: whom, and how it goes on for them.
 export type Watch = { title: string, below: string, several: boolean }
+-- One line of the side that says who felled whom. mine: whoever looks did it. own: or it happened to them. strength: 1, less as it goes.
+export type Kill = { line: string, mine: boolean, own: boolean, strength: number }
 type Known = { rev: number, missing: any, alive: boolean, parts: { Part } }
 type Fields = {
 	known: { [number]: Known }, foe: number?,
 	phase: string, since: number, -- of the course, and when this screen saw it begin
 	fell: number?, -- when the own fighter was first seen dead
+	news: { { fell: SessionModel.Fell, at: number } }, -- the last ones who fell, in that order
 }
 
 local HudModel = {}
@@ -48,7 +51,7 @@ HudModel.HINTS = table.freeze({
 local FOE_RANGE, FOE_LEAD = 80, 12 -- studs; how much nearer another must be to take the line over
 
 function HudModel.new(): HudModel
-	return setmetatable({ known = {}, foe = nil, phase = "", since = 0, fell = nil } :: Fields, HudModel)
+	return setmetatable({ known = {}, foe = nil, phase = "", since = 0, fell = nil, news = {} } :: Fields, HudModel)
 end
 
 -- The parts of a fighter as ClientWorld keeps it, worked out again only when its body has changed.
@@ -231,10 +234,10 @@ end
 
 local WORTH = 2 -- seconds that must be won by it: before the first wave it is less, and a button that is there for a moment only confuses
 
--- Under the words of a breath: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
+-- Under the words between two waves: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
 function HudModel.ready(state: State?, me: number, now: number): { offer: boolean, note: string }?
 	local course = state and state.course
-	if not state or not course or course.phase ~= SessionModel.REST then
+	if not state or not course or not SessionModel.rests(course.phase) then
 		return nil
 	end
 	local offer = SessionModel.hurries(state, me, now + WORTH)
@@ -338,6 +341,56 @@ function HudModel.rows(state: State?, me: number): { Row }
 	return rows
 end
 
+HudModel.KILLS = 3
+local STANDS, LEAVES = 4, 0.5 -- seconds a line of these is there, the last of them going
+local LONG = 14 -- letters of a player's name that such a line has room for; the opponents' all have it
+
+local function short(name: string, id: number?): string
+	if not id then
+		return name
+	end
+	local cut = utf8.offset(name, LONG)
+	return if cut and (utf8.len(name) or 0) > LONG then `{string.sub(name, 1, cut - 1)}…` else name
+end
+
+-- Somebody has fallen, as the server says it.
+function HudModel.told(self: HudModel, fell: SessionModel.Fell, now: number)
+	table.insert(self.news, { fell = fell, at = now })
+end
+
+-- The lines that stand there now, the newest first. most: how many there is room for.
+function HudModel.kills(self: HudModel, state: State?, me: number, now: number, most: number): { Kill }
+	if not state or state.stage ~= "Match" then
+		table.clear(self.news)
+		return {}
+	end
+	while self.news[1] and now - self.news[1].at >= STANDS do
+		table.remove(self.news, 1)
+	end
+	local news = table.clone(self.news)
+	while #news > most do
+		-- the oldest makes room, but not what one has done oneself as long as there is another
+		local out = 1
+		for i, n in news do
+			if n.fell.byId ~= me and n.fell.id ~= me then
+				out = i
+				break
+			end
+		end
+		table.remove(news, out)
+	end
+	local kills: { Kill } = {}
+	for i = #news, 1, -1 do
+		local fell = news[i].fell
+		local name, what = short(fell.name, fell.id), if fell.edge then "over the edge" elseif fell.by then "felled" else "fell"
+		table.insert(kills, {
+			line = if fell.by then `{short(fell.by, fell.byId)}  {what}  {name}` else `{name}  {what}`,
+			mine = fell.byId == me, own = fell.byId == me or fell.id == me, strength = math.clamp((STANDS - (now - news[i].at)) / LEAVES, 0, 1),
+		})
+	end
+	return kills
+end
+
 -- What stands under the picture while somebody watches. watched: the fighter the camera follows, nil when nobody is there.
 -- name: what it is called when no player plays it. fell: seconds since the own body fell, if it did.
 function HudModel.watch(state: State?, me: number, watched: number?, name: string?, several: boolean, fell: number?): Watch?
@@ -430,16 +483,21 @@ function HudModel.touchScale(viewport: Vector2): number
 	return math.clamp(math.min(viewport.X, viewport.Y) / 390, 0.9, 1.5)
 end
 
+-- How far they reach into the screen from that corner.
+function HudModel.thumbs(viewport: Vector2): Vector2
+	local x, y = 0, 0
+	for _, b in HudModel.TOUCH do
+		x, y = math.max(x, b.x + b.size / 2), math.max(y, b.y + b.size / 2)
+	end
+	return Vector2.new(x, y) * HudModel.touchScale(viewport)
+end
+
 -- Middle of the bar at the lower edge, in points from the left: the middle of the screen, or as near to it as the touch
--- buttons leave room for. width: of the bar as it is drawn.
-function HudModel.middle(viewport: Vector2, width: number, touch: boolean): number
-	local middle = viewport.X / 2
+-- buttons leave room for. wide: of the part of the screen that is free; width: of the bar as it is drawn.
+function HudModel.middle(viewport: Vector2, wide: number, width: number, touch: boolean): number
+	local middle = wide / 2
 	if touch then
-		local buttons = 0
-		for _, b in HudModel.TOUCH do
-			buttons = math.max(buttons, b.x + b.size / 2)
-		end
-		middle = math.min(middle, viewport.X - buttons * HudModel.touchScale(viewport) - 10 - width / 2)
+		middle = math.min(middle, wide - HudModel.thumbs(viewport).X - 10 - width / 2)
 	end
 	return middle
 end

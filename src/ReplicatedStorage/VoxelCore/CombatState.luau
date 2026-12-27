@@ -39,12 +39,13 @@ export type Event = {
 export type Phase = "Idle" | "Windup" | "Active" | "Recovery" | "Recoil" | "Guard" | "Stagger" | "Roll" | "Dead"
 export type Machine = {
 	action: Pose.Action?, since: number, nextId: number, dead: boolean,
-	advance: number,
-	buffered: { intent: Intent, expires: number }?,
+	advance: number, -- how far the player's view of the action is behind
+	buffered: { intent: Intent, expires: number, asked: number }?, -- asked: when the key went down
 	readyAt: { [string]: number },
 	limbs: { [string]: boolean }, -- what worked at the last update
 	held: string?, -- and the hand that held the weapon then
 	weapon: string?, -- and which weapon that was
+	free: number?, -- when the last action was over
 	riposte: number?, -- until then the next attack is a riposte
 	steady: number?, -- until then it cannot be knocked down (again)
 	firm: number?, -- until then no wound breaks a blow of it (again)
@@ -59,14 +60,11 @@ export type Threat = {
 	side: number, -- 1 when the weapon is in the right arm, -1 in the left
 }
 
-local BUFFER = 0.25
-local ROLL_BUFFER = 0.35 -- an attack asked for from the middle of a roll on follows it
 local ROLL_FROM = 0.55 -- share of a recovery after which a roll may cut it short: whoever struck at nothing is open first
 local ROLL_BLEND = 0.15 -- seconds after which a rolling body no longer shows what it did before
 local FEINT_TIME = 0.15
 local LOST_TIME = 0.3
 local PARRIED_TIME = 0.7
-local RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
 local STEADY = 1 -- seconds on its feet before a body can be knocked down again
 local LANDED = 0.12 -- seconds a leap that was stopped in the air goes on after its feet are down
 local STAGGERS = 0.4 -- what a knockdown is to a body that is steady
@@ -79,7 +77,10 @@ local LOSABLE = { "LeftLeg", "RightLeg", "FrontLeftLeg", "FrontRightLeg", "BackL
 local THREAT_LIMB, THREAT_BODY = 2.5, 1 -- studs added to a weapon's length to tell whether a swing can arrive
 
 local CombatState = {}
+CombatState.BUFFER = 0.25 -- seconds something that was asked for too early waits
+CombatState.ROLL_BUFFER = 0.35 -- an attack asked for from the middle of a roll on follows it
 CombatState.RIPOSTE = 0.6 -- seconds after a parry in which an attack is a riposte
+CombatState.RIPOSTE_WINDUP = 0.5 -- the share of its windup that a riposte needs
 CombatState.STEADY = 0.25 -- cubic studs of wound that break the blow of most bodies (Pose.Kit.steady)
 -- Whoever had a blow broken is spared the next time: seconds after its stagger in which no wound breaks a blow of it, and
 -- seconds it has to begin one that is struck through whatever happens. 0 and 0: every blow can be broken.
@@ -292,9 +293,10 @@ local function set(m: Machine, action: Pose.Action, since: number)
 	m.nextId += 1
 end
 
-local function attack(m: Machine, now: number, w: Weapons.Weapon, move: Weapons.Move, limb: string, pitch: number, startup: number, advance: number, from: Pose.Action?, fromT: number?)
+-- behind: how far the player's view is behind if that is more than the start is moved back.
+local function attack(m: Machine, now: number, w: Weapons.Weapon, move: Weapons.Move, limb: string, pitch: number, startup: number, advance: number, from: Pose.Action?, fromT: number?, behind: number?)
 	local duration = startup + move.active + move.recovery
-	m.advance = advance
+	m.advance = math.max(advance, behind or 0)
 	if m.firm and m.owed then
 		m.firm = if now < m.owed then math.max(m.firm, now - advance + startup + move.active) else m.firm
 		m.owed = nil
@@ -308,12 +310,39 @@ local function attack(m: Machine, now: number, w: Weapons.Weapon, move: Weapons.
 	}, now - advance)
 end
 
+local function opens(w: Weapons.Weapon, move: Weapons.Move): boolean
+	return table.find(w.openers, move.id) ~= nil or move.ultimate ~= nil or move.id == w.armless
+end
+
+-- Which weapon, move and limb a blow is that was asked for while action `a` ran, if it may begin now, t seconds into that;
+-- whether it follows without a pause; and since when in `a` it may begin. The one rule for the server and for the client, which
+-- begins it by itself.
+function CombatState.follows(a: Pose.Action?, t: number, id: string, caps: Caps): (Weapons.Weapon?, Weapons.Move?, string, boolean, number)
+	local w, move, limb = choose(id, caps)
+	if not w or not move then
+		return nil, nil, limb, false, 0
+	end
+	local last = if a and a.kind == "Attack" and not a.stopAt and a.weapon == w.id then w.moves[a.move :: string] else nil
+	if a and last and table.find(last.next, move.id) then
+		local at = a.startup + last.active + last.chainAt
+		if t + 1e-9 >= at then
+			return w, move, limb, true, at
+		end
+	end
+	if a and a.kind ~= "Guard" and t + 1e-9 < a.duration then
+		return nil, nil, "busy", false, 0
+	elseif not opens(w, move) then
+		return nil, nil, "not an opener", false, 0
+	end
+	return w, move, limb, false, if a and a.kind ~= "Guard" then a.duration else 0
+end
+
 -- Starts a move from a standing start (or out of a guard or a feint). Returns why not.
-local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance: number): string?
+local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance: number, behind: number?): string?
 	local w, move, limb = choose(intent.move or "", caps)
 	if not w or not move then
 		return limb
-	elseif not table.find(w.openers, move.id) and not move.ultimate and move.id ~= w.armless then
+	elseif not opens(w, move) then
 		return "not an opener"
 	elseif (m.readyAt[`{w.id}/{move.id}`] or 0) > now + 1e-9 then
 		return "cooldown"
@@ -334,11 +363,11 @@ local function open(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	end
 	local startup = CombatState.windup(w, move, false, caps.tempo, caps.tells)
 	if m.riposte and now <= m.riposte then
-		startup *= RIPOSTE_WINDUP
+		startup *= CombatState.RIPOSTE_WINDUP
 		advance = math.min(advance, startup * 0.5)
 	end
 	m.riposte = nil
-	attack(m, now, w, move, limb, intent.pitch or 0, startup, math.clamp(advance, 0, startup * 0.5), from, fromT)
+	attack(m, now, w, move, limb, intent.pitch or 0, startup, math.clamp(advance, 0, startup * 0.5), from, fromT, behind)
 	if move.rush and move.rush.climb and m.action then
 		m.action.yaw = intent.yaw
 	end
@@ -363,9 +392,22 @@ local function roll(m: Machine, intent: Intent, now: number, caps: Caps, advance
 	return nil
 end
 
--- Starts what was asked for before it could be done.
-local function begin(m: Machine, intent: Intent, now: number, caps: Caps): boolean
-	return (if intent.kind == "Roll" then roll(m, intent, now, caps, 0) else open(m, intent, now, caps, 0)) == nil
+-- Starts what was asked for before it could be done. may: since when it can be done.
+-- A player's request took a while to get here, and their screen has begun the blow by itself: as soon as it could begin, but not
+-- before the key went down. So much is given back, as to a blow from standing.
+local function given(b: { intent: Intent, asked: number }, may: number, now: number): (number, number)
+	local behind = b.intent.advance or 0
+	return if behind > 0 then math.max(0, now - math.max(may, b.asked)) else 0, behind
+end
+local function begin(m: Machine, b: { intent: Intent, expires: number, asked: number }, may: number, now: number, caps: Caps): boolean
+	if b.intent.kind == "Roll" then
+		return roll(m, b.intent, now, caps, 0) == nil
+	end
+	local advance, behind = given(b, may, now)
+	return open(m, b.intent, now, caps, advance, behind) == nil
+end
+local function wait(m: Machine, intent: Intent, now: number, seconds: number)
+	m.buffered = { intent = intent, expires = now + seconds, asked = now - (intent.advance or 0) }
 end
 
 -- weapon, limb: what a pose needs to know when the body no longer shows it (a loss); else they are those of `from`.
@@ -461,22 +503,22 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		buffered, m.buffered = nil, nil
 	end
 	if not a then
-		if buffered and begin(m, buffered.intent, now, caps) then
+		if buffered and begin(m, buffered, now, now, caps) then
 			m.buffered = nil
 		end
 		return
 	end
 	local t = now - m.since
 	if buffered and buffered.intent.kind == "Roll" then
-		if CombatState.rollable(a, t) and begin(m, buffered.intent, now, caps) then
+		if CombatState.rollable(a, t) and begin(m, buffered, now, now, caps) then
 			return
 		end
-	elseif a.kind == "Attack" and buffered and not a.stopAt then
-		local move = Weapons.all[a.weapon].moves[a.move :: string]
-		local w, follow, limb = choose(buffered.intent.move or "", caps)
-		if w and follow and w.id == a.weapon and table.find(move.next, follow.id)
-			and t + 1e-9 >= a.startup + move.active + move.chainAt then
-			attack(m, now, w, follow, limb, buffered.intent.pitch or 0, CombatState.windup(w, follow, true, caps.tempo, caps.tells), 0, frozen(a, t), t)
+	elseif buffered then
+		local w, follow, limb, chained, at = CombatState.follows(a, t, buffered.intent.move or "", caps)
+		if chained and w and follow then
+			local advance, behind = given(buffered, m.since + at, now)
+			local startup = CombatState.windup(w, follow, true, caps.tempo, caps.tells)
+			attack(m, now, w, follow, limb, buffered.intent.pitch or 0, startup, math.min(advance, startup * 0.5), frozen(a, t), t, behind)
 			return
 		end
 	end
@@ -486,11 +528,9 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 			stagger(m, now, CombatState.KNOCKDOWN, "Knockdown", nil, nil, a.yaw)
 			return
 		end
-		m.action = nil
-		if buffered then
-			if begin(m, buffered.intent, now, caps) then
-				m.buffered = nil
-			end
+		m.action, m.free = nil, m.since + a.duration
+		if buffered and begin(m, buffered, m.free :: number, now, caps) then
+			m.buffered = nil
 		end
 	end
 end
@@ -524,23 +564,24 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 			if not move then
 				return false, why
 			end
-			m.buffered = { intent = intent, expires = now + BUFFER }
+			wait(m, intent, now, CombatState.BUFFER)
 			return true, nil
 		elseif a and a.kind == "Stagger" then
 			if a.move ~= "Feint" and a.move ~= "Draw" then
 				return false, "staggered"
 			end
-			m.buffered = { intent = intent, expires = now + BUFFER }
+			wait(m, intent, now, CombatState.BUFFER)
 			return true, nil
 		elseif a and a.kind == "Roll" then
 			local _, move, why = choose(intent.move or "", caps)
 			if not move then
 				return false, why
 			end
-			m.buffered = { intent = intent, expires = now + ROLL_BUFFER }
+			wait(m, intent, now, CombatState.ROLL_BUFFER)
 			return true, nil
 		end
-		local why = open(m, intent, now, caps, advance)
+		-- not before the body was free, however long the request took
+		local why = open(m, intent, now, caps, if a or not m.free then advance else math.min(advance, math.max(0, now - m.free)), advance)
 		return why == nil, why
 	elseif intent.kind == "Roll" then
 		local yaw = intent.yaw or 0
@@ -556,7 +597,7 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 			elseif a.kind == "Stagger" and a.move ~= "Feint" and a.move ~= "Draw" then
 				return false, "staggered"
 			end
-			m.buffered = { intent = intent, expires = now + BUFFER }
+			wait(m, intent, now, CombatState.BUFFER)
 			return true, nil
 		end
 		local why = roll(m, intent, now, caps, advance)

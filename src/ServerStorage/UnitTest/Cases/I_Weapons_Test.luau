@@ -93,7 +93,9 @@ return function(t)
 		local ls, k, h = LONGSWORD.moves.Slash, KATANA.moves.Kesa, HAMMER.moves.Swing
 		expect.truthy(k.startup < ls.startup and ls.startup < h.startup, "startup")
 		expect.truthy(k.recovery < ls.recovery and ls.recovery < h.recovery, "recovery")
-		expect.truthy(KATANA.guard.parryWindow > LONGSWORD.guard.parryWindow and LONGSWORD.guard.parryWindow > HAMMER.guard.parryWindow)
+		-- how long a guard that stands can parry
+		local function parries(w) return w.guard.parryWindow - w.guard.raise end
+		expect.truthy(parries(KATANA) > parries(LONGSWORD) and parries(LONGSWORD) > parries(HAMMER) and parries(HAMMER) >= Weapons.PARRY)
 		expect.truthy(KATANA.guard.parryStagger < LONGSWORD.guard.parryStagger, "the katana punishes a parry less")
 		expect.truthy(h.profile.stagger > 0 and h.profile.shove > 10 * LONGSWORD.moves.Slash.profile.shove, "the hammer throws back")
 		expect.truthy(Weapons.recoil(LONGSWORD, HAMMER) > LONGSWORD.clashRecoil, "a blade is knocked back longer")
