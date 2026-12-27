@@ -92,7 +92,9 @@ type Fields = {
 	wanted: Wanted?,
 	late: number, -- seconds by which the server began your last action later than this screen, on its own clock
 	riposte: number, -- until then your next blow is a riposte: you have parried
-	ready: { [string]: number }, -- "weapon/move" -> when it may be struck again: after its whole time, even if it was stopped
+	-- "weapon/move" -> when it may be struck again: after its whole time, even if it was stopped. By the server's beginning, as
+	-- soon as that is known: late is forgotten with the action, this is not.
+	ready: { [string]: number },
 	remains: Remains.Remains, -- what came off, until its pieces are here
 	renders: number, -- calls of render, for diagnosis
 	trip: number, -- seconds from a key to the server's answer, on the average
@@ -457,6 +459,10 @@ local function actionChange(self: ClientWorld, m: any)
 		local now = self.now or m.time
 		self.trip = self.trip + TRIP * (now - p.startTime - self.trip)
 		self.late = math.clamp(m.startTime - p.startTime, EARLY, MOST_LATE)
+		if a.kind == "Attack" and self.options.weapons then
+			local key, move = `{a.weapon}/{a.move}`, self.options.weapons.all[a.weapon].moves[a.move]
+			self.ready[key] = p.startTime + self.late + a.startup + move.active + move.recovery + move.cooldown
+		end
 		local own: any, before: any = table.clone(a), p.action
 		own.from, own.fromT = before.from, before.fromT -- what was on screen, a little older or younger than there
 		if p.lowered and not own.releasedAt then
@@ -709,8 +715,12 @@ function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: n
 	local weapon = if s.weapon then weapons.all[s.weapon] else nil
 	local guard = weapon and weapon.guard
 	local t = math.max(0, now - f.startTime)
+	if self.wanted and CombatState.heavyKey(s.weapon, self.wanted.move) then
+		self.wanted = nil -- as on the server: a heavy blow that waits is given up for a guard
+	end
+	-- out of a windup as early as a feint, never out of a recovery: the server would take that guard back
 	if not guard or not hand or f.predicted or s.held
-		or (not free(a, t) and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and CombatState.rollable(a, t))) then
+		or (not free(a, t) and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and t < a.startup and CombatState.rollable(a, t))) then
 		return false
 	end
 	local arms = 0
@@ -754,11 +764,11 @@ function ClientWorld.lower(self: ClientWorld, now: number)
 end
 
 -- How long the server keeps a blow that is asked for now, while `a` still runs; nil if it would not take it.
-local function waits(self: ClientWorld, f: Fighter, a: any, now: number): number?
+local function waits(self: ClientWorld, f: Fighter, a: any, now: number, move: string): number?
 	local t = now - f.startTime
 	if a.kind == "Attack" then
 		-- the request is there half a round trip later: then the blade may be on its way that is still raised here
-		return if a.stopAt or t + self.trip / 2 >= a.startup then CombatState.BUFFER else nil
+		return if a.stopAt or t + self.trip / 2 >= a.startup then CombatState.kept(a, t, f.state.weapon, move) else nil
 	elseif a.kind == "Roll" then
 		return CombatState.ROLL_BUFFER
 	end
@@ -790,7 +800,7 @@ local function strike(self: ClientWorld, f: Fighter, moveName: string, pitch: nu
 	local grow = held and held.ultimate
 	-- as on the server: as soon as it may, which was a moment ago, but not before the key; and out of the pose of that moment
 	local key = `{weapon.id}/{move.id}`
-	local ready = (self.ready[key] or 0) + self.late
+	local ready = self.ready[key] or 0
 	if now < ready then
 		return false
 	end
@@ -822,9 +832,9 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 	if free(a, now - f.startTime - self.late) or a.kind == "Guard" then
 		return strike(self, f, moveName, pitch, now, seq, now)
 	end
-	local kept = waits(self, f, a, now)
+	local kept = waits(self, f, a, now, moveName)
 	if kept then
-		self.wanted = { yaw = nil, move = moveName, pitch = pitch, seq = seq, asked = now, untilTime = now + kept + self.late }
+		self.wanted = { yaw = nil, move = moveName, pitch = pitch, seq = seq, asked = now, untilTime = now + kept }
 	end
 	return false
 end
@@ -1072,7 +1082,7 @@ function ClientWorld.render(self: ClientWorld, now: number)
 				f.ownClock = false
 			end
 			local wanted = self.wanted
-			if wanted and now > wanted.untilTime then
+			if wanted and now > wanted.untilTime + (if wanted.move then self.late else 0) then -- as it is known by now
 				self.wanted = nil
 			elseif wanted and wanted.yaw and CombatState.rollable(s.action, s.actionT) then
 				self.wanted = nil
