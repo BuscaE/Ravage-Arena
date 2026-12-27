@@ -398,14 +398,15 @@ local function suffered(a: any): boolean
 end
 
 -- A blow or a guard of yours that the server refuses is not wiped off the screen but drawn back, like a feint. It exists only
--- here: id FREE, and nothing has to wait for its end; or ENDING, when what it came out of is not over yet for the server.
+-- here: id FREE, and nothing has to wait for its end; or ENDING, when what it came out of is not over yet for the server, but
+-- will be `over` seconds after this began.
 local TAKE_BACK, FREE, ENDING = 0.15, 0, -1 -- seconds; ids that no server gives
 local EARLY, MOST_LATE = -0.1, 0.2 -- seconds
 local function takenBack(a: any): boolean
 	return a ~= nil and a.id <= FREE and a.kind == "Stagger" and a.move == "Feint"
 end
-local function free(a: any): boolean
-	return a == nil or (takenBack(a) and a.id == FREE)
+local function free(a: any, t: number): boolean
+	return a == nil or (takenBack(a) and (a.id == FREE or t >= a.over))
 end
 
 -- What the server says your body does since `start`, and from when it is shown. It cannot know of what it never let begin: if
@@ -510,10 +511,11 @@ local function undo(self: ClientWorld, f: Fighter)
 		or (before.kind == "Guard" and not before.releasedAt))
 	self.ready[`{p.action.weapon}/{p.action.move}`] = nil -- it never was
 	if shown and p.action.kind ~= "Roll" and not goesOn and now > p.startTime then
-		local left = if free(before) then 0 else before.duration - (now - p.before.startTime)
+		local since = now - p.before.startTime
+		local left = if free(before, since) then 0 else (before.over or before.duration) - since
 		applyAction(f, {
 			id = if left > 0 then ENDING else FREE, kind = "Stagger", move = "Feint", weapon = p.action.weapon, limb = p.action.limb,
-			pitch = p.action.pitch, startup = 0, duration = math.max(TAKE_BACK, left), from = shown, fromT = now - p.startTime,
+			pitch = p.action.pitch, startup = 0, duration = math.max(TAKE_BACK, left), over = left, from = shown, fromT = now - p.startTime,
 		}, now)
 		f.ownClock, f.state.actionT = true, 0
 	else
@@ -677,7 +679,7 @@ function ClientWorld.roll(self: ClientWorld, yaw: number, now: number, seq: numb
 	end
 	local a = f.state.action
 	local t = math.max(0, now - f.startTime)
-	if not free(a) and not CombatState.rollable(a, t) then
+	if not free(a, t) and not CombatState.rollable(a, t) then
 		local waits = if a.kind == "Attack" then a.stopAt ~= nil or t >= a.startup
 			else a.kind == "Roll" or a.move == "Feint" or a.move == "Draw"
 		if not waits then
@@ -707,7 +709,7 @@ function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: n
 	local guard = weapon and weapon.guard
 	local t = math.max(0, now - f.startTime)
 	if not guard or not hand or f.predicted or s.held
-		or (not free(a) and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and CombatState.rollable(a, t))) then
+		or (not free(a, t) and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and CombatState.rollable(a, t))) then
 		return false
 	end
 	local arms = 0
@@ -771,9 +773,13 @@ local function strike(self: ClientWorld, f: Fighter, moveName: string, pitch: nu
 		limbs[name] = not f.state.missing[name]
 		legs += if limb.kind == "Leg" and limbs[name] then 1 else 0
 	end
-	local running = not free(back)
+	local running = not free(back, 0)
+	local waitedFor = if running and back.over then table.clone(back) else back -- not for the picture, for what the server does
+	if running and back.over then
+		waitedFor.duration = back.over
+	end
 	-- whether the meter is full the server will say itself
-	local weapon, move, limb, chained, at = CombatState.follows(if running then back else nil, if running then now - f.startTime - self.late else 0, moveName,
+	local weapon, move, limb, chained, at = CombatState.follows(if running then waitedFor else nil, if running then now - f.startTime - self.late else 0, moveName,
 		{ alive = true, limbs = limbs, weapon = weaponId, hand = f.state.hand, natural = f.kit.natural, charged = true })
 	if not weapon or not move or (weapon.hands == 0 and legs < 2) then
 		return false -- a kick on the only leg is a leap, and that begins with the server's word
@@ -810,10 +816,12 @@ function ClientWorld.predict(self: ClientWorld, moveName: string, pitch: number,
 	local f = self.fighters[self.yourId]
 	if not f or not f.alive or not self.options.weapons then
 		return false
-	elseif free(f.state.action) or f.state.action.kind == "Guard" then
+	end
+	local a = f.state.action
+	if free(a, now - f.startTime - self.late) or a.kind == "Guard" then
 		return strike(self, f, moveName, pitch, now, seq, now)
 	end
-	local kept = waits(self, f, f.state.action, now)
+	local kept = waits(self, f, a, now)
 	if kept then
 		self.wanted = { yaw = nil, move = moveName, pitch = pitch, seq = seq, asked = now, untilTime = now + kept + self.late }
 	end
