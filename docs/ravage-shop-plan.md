@@ -173,22 +173,23 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
 
-**What an average player gets** (`tools/coins.luau`; the gift of 150 is counted, the tasks are not):
+**What an average player gets** (`tools/coins.luau`; with the gift of 150, without tasks and marks; for each: as measured, and if a run ends where ai wants it to end):
 
 | | Easy | Normal | Hard |
 |---|---|---|---|
-| Endless, an hour | 720 to 800 | 830 to 1080 | 930 to 1030 |
-| the first character, Arena Veteran (500) | 26 to 29 min | 20 to 25 min | 20 to 23 min |
-| Iron Vanguard (900) | 56 to 63 min | 42 to 54 min | 44 to 48 min |
-| all 11 Basic skins (6200) | 7.6 to 8.4 h | 5.6 to 7.3 h | 5.9 to 6.5 h |
+| half of the runs end by wave | 8 (aim 9) | 5 (aim 6) | 3 (aim 4) |
+| Endless, coins an hour | 660, 670 | 710, 740 | 780, 860 |
+| the first character, Arena Veteran (500) | 32, 31 min | 29, 28 min | 27, 24 min |
+| Iron Vanguard (900) | 68, 67 min | 63, 61 min | 57, 52 min |
+| all 11 Basic skins (6200) | 9.2, 9.0 h | 8.5, 8.1 h | 7.7, 7.1 h |
 | one Epic skin | never | never | never |
 
 - **An Epic skin cannot be earned, however long somebody plays.** Epics cost Premium Coins, and those come only for Robux: by the proposal 299 for a weapon skin, 549 for a character.
-- The three tasks of a day bring up to 200 more. With all of them the Veteran is there after 8 to 13 minutes of other play, so it lies well within a first evening.
-- **How rough this is:** ai's stand-in "Average", alone, 9 seeds a wave, each wave fought by itself with a whole body on a ring without walls or traps, 26 December, before the last change of
-  the waves. Each number may be 15 points off, and a stand-in is no player. 60 s from the end of a run to the next first fight are a guess. New numbers go into the table at the top of the script.
-- **It is more than was aimed at:** 12 to 18 coins a minute instead of about 10, because that hand now gets to wave 5 to 7 and not to 3 to 5. Nothing has been changed for that yet. If it stays
-  so and is too much, `Rewards.FIRST` 4 instead of 8 gives 520 to 800 an hour.
+- The three tasks of a day bring up to 200 more. With all of them the Veteran is there after 11 to 14 minutes of play, so it lies well within a first evening.
+- **How rough this is:** ai's stand-in "Average", alone, Longsword, 9 fights a wave, each fought by itself with a whole body on a ring without walls or traps, 27 December, `ra/ai` at 83b5a85.
+  With 9 fights a wave the middle of a run lies anywhere between wave 3 and 9 on Easy, 2 and 5 on Normal, 2 and 4 on Hard; and a stand-in is no player. 60 s from the end of a run to the
+  next first fight are a guess. New numbers go into the table at the top of the script.
+- That is 11 to 14 coins a minute; about 10 were aimed at. Nothing has been changed for it. If it turns out too much, `Rewards.FIRST` 4 instead of 8 gives 480 to 520 an hour.
 
 **The most in an hour** (no cap on Endless yet), for whoever never falls:
 
