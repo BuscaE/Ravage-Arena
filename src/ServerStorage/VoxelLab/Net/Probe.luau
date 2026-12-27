@@ -351,6 +351,9 @@ local function strike(arena: any, f: any, cells: { number })
 		hits.map[idx] = f.character.now.frame.RightVector * 20
 	end
 	local report = arena.world:cut(f.character.structure, hits, 255)
+	if f.character.structure.status.alive then
+		f.character:flinch(0, 1)
+	end
 	local damaged = arena.listener.damaged :: ((any, { number }, Vector3) -> ())?
 	if damaged then
 		damaged(f, report.cells, report.velocity)
