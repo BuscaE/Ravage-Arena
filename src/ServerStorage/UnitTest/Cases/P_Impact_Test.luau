@@ -6,6 +6,7 @@ return function(t)
 	local Kit = require(Core.Kit)
 	local Weapons = require(Core.Weapons)
 	local ClashSweep = require(Core.ClashSweep)
+	local VoxelGrid = require(Core.VoxelGrid)
 	local Arena = require(Lab.Arena)
 	local expect = t.expect
 
@@ -150,6 +151,58 @@ return function(t)
 		s.run(1)
 		expect.equal(#s.of("Clash"), 1); expect.equal(#s.events, 1, "both blades stop there")
 		s.done()
+	end)
+
+	t.test("impact: a haft stops a blow between the fists that hold it, and that costs them nothing", function()
+		local ARMS = { [VoxelGrid.Region.RightArm] = true, [VoxelGrid.Region.LeftArm] = true }
+		-- what a Chop from above does to somebody with a hammer: how it was met, how far behind the front fist, cells of the arms and others
+		local function chop(kit, distance, aside, line)
+			local s = stage({ { "Player", "Longsword", 0 }, { kit, "Hammer", distance, aside } })
+			local a, v = s.fighters[1], s.fighters[2]
+			v.character.now.frame = CFrame.new(v.character.now.frame.Position) * CFrame.Angles(0, math.pi, 0)
+			local arms, others, back = 0, 0, nil
+			s.arena.listener.damaged = function(f, cells)
+				for _, idx in if f == v then cells else {} do
+					if ARMS[buffer.readu8(v.character.structure.grid.region, idx)] then arms += 1 else others += 1 end
+				end
+			end
+			local impact = s.arena.listener.impact
+			s.arena.listener.impact = function(e)
+				impact(e)
+				if e.kind == "Blocked" then
+					back = v.character:gripAt(1, "RightArm"):PointToObjectSpace(e.point).Z
+				end
+			end
+			s.run(0.1)
+			assert(s.arena:request(v, { kind = "GuardUp", move = line, pitch = 0 }))
+			s.run(0.5)
+			assert(s.arena:request(a, { kind = "Attack", move = "Chop", pitch = 0 }))
+			s.run(1)
+			local blocked = #s.of("Blocked") > 0
+			s.done()
+			return blocked, back, arms, others
+		end
+		local between = 0
+		for _, kit in { "Player", "Raider" } do
+			for _, distance in { 2.8, 3.4, 4 } do
+				for _, aside in { -0.3, 0, 0.3 } do
+					local blocked, back, arms, others = chop(kit, distance, aside, "High")
+					if blocked and back > 0.3 and back < 1.3 then
+						between += 1
+						expect.equal(arms + others, 0, `{kit} at {distance}, {aside} aside, {back} studs behind the front fist: {arms} cells of the arms, {others} others`)
+					end
+				end
+			end
+		end
+		expect.truthy(between >= 9, `between the fists: {between}`)
+		-- an arm that is not behind the haft is as good as any other target
+		local hurt = 0
+		for _, line in { "Left", "Right" } do
+			local blocked, _, arms = chop("Player", 3.4, 0.8, line)
+			if not blocked then hurt += arms end
+		end
+		expect.truthy(hurt > 0, "a guard on another line shelters nothing")
+		return `{between} blows stopped between the fists`
 	end)
 
 	t.test("impact: the point where two blades cross", function()

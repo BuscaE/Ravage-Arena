@@ -12,6 +12,7 @@ local Core = game:GetService("ReplicatedStorage").VoxelCore
 local Config = require(Core.Config)
 local Pose = require(Core.Pose)
 local Weapons = require(Core.Weapons)
+local VoxelGrid = require(Core.VoxelGrid)
 local Attack = require(Core.Attack)
 local ClashSweep = require(Core.ClashSweep)
 local CombatState = require(Core.CombatState)
@@ -101,6 +102,7 @@ local SWINGS = 1048576 -- actions a fighter can have before the ids of its swing
 -- Whoever strikes first wins: a wound breaks the blow that the struck fighter is winding up or swinging, for so many seconds,
 -- unless that blow touched the other less than so many seconds later. How large a wound that takes is up to the body.
 local BROKEN, TOGETHER = 0.25, 0.02
+local SHELTERED = 0.025 -- seconds before a haft stops a blow from which on that blow spares the fists on it
 local CLASH_ROOM = 0.4 -- studs between the flanks of two blades that count as met, see ClashSweep
 local BARELY = 0.12 -- seconds; a stagger shorter than that is none
 local GIANT = 2 -- weight of a body that no quake throws to the ground
@@ -640,6 +642,21 @@ local function breakBlow(self: Arena, f: Fighter, by: Fighter): boolean
 		return true
 	end
 	return false
+end
+
+-- A haft is thinner than the fists around it, so whatever it stops has touched them an instant before. That much does not
+-- count: the wood has caught the blow. What reached an arm earlier than that has gone round the haft, and does.
+local function shelter(self: Arena, attack: Attack.Attack, by: Fighter)
+	local action, body = by.character.now.action, by.character.structure
+	local guard = action and action.kind == "Guard" and Weapons.get(action.weapon).guard
+	if not guard or not guard.boxes then
+		return
+	end
+	local since = (attack.stoppedAt or 0) - SHELTERED
+	self.world:forget(attack, body, function(idx: number, at: number): boolean
+		local region = buffer.readu8(body.grid.region, idx)
+		return at >= since and (region == VoxelGrid.Region.RightArm or region == VoxelGrid.Region.LeftArm)
+	end)
 end
 
 local function noteTouches(self: Arena, attack: Attack.Attack)
@@ -1230,6 +1247,9 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 		elseif not what or what.kind == "Dash" then -- the blade that sends a wave or grows harms nobody itself
 			for _, e in world:sweep(s.attack, segments) or {} do
 				tell(self, s.fighter, s.attack, bodies[e.structure], Impacts.missed(e))
+			end
+			if stop and stop.other and (stop.reason == "Blocked" or stop.reason == "Parried") then
+				shelter(self, s.attack, byId[stop.other])
 			end
 		end
 		if s.attack.rush then

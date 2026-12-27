@@ -1355,6 +1355,14 @@ local function drop(hits: BladeSweep.Hits, unwanted: (idx: number, at: number) -
 	hits.order = stay
 end
 
+-- Takes back what a blow that has not been committed yet has touched of a body. at: seconds since the attack began.
+function World.forget(self: World, attack: Attack.Attack, s: Structure, unwanted: (idx: number, at: number) -> boolean)
+	local hits = (self.contacts[attack] or {})[s]
+	if hits then
+		drop(hits, unwanted)
+	end
+end
+
 -- What the edge touched between its first armour and the moment it was held lies partly behind that armour, which is still
 -- there: the edge has not been in those voxels. Followed back along the blade's path from voxel to voxel.
 local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, damage: number): { [number]: boolean }

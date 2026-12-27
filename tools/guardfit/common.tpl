@@ -249,6 +249,7 @@ local function arms(c)
 	return list
 end
 local flesh = setmetatable({}, { __mode = "k" }) -- by grip: those arms
+local SHELTERED = if Weapons.get("@W@").guard.boxes then 0.025 else 0 -- as in Arena: a haft shelters the fists on it
 
 -- Does the guard, moved by (ox, oy, oz) to where this scene's defender stands, meet the swing before the body is touched?
 -- If so, how long before the body would have been touched the blade last goes through it: so much too late may it not come up.
@@ -265,16 +266,18 @@ local function stoppedBy(boxes, scene, grip, ox, oy, oz)
 	end
 	local own = flesh[grip] or {}
 	local step = 7 * #scene.boxes -- all that the weapon is at one instant
-	local last = nil
+	local last, touched = nil, math.huge
 	for from = 1, #list, step do
+		local now = scene.times[(from - 1) / step + 1]
+		if now > touched + SHELTERED then break end
 		for i = from, from + step - 1, 7 do
 			for _, g in guard do
-				if meets(i, g) then last = scene.times[(from - 1) / step + 1] end
+				if meets(i, g) then last = now end
 			end
 		end
 		for i = from, from + step - 1, 7 do
 			for _, a in own do
-				if meets(i, a) then return last ~= nil, if last then scene.body - last else 0 end
+				if touched == math.huge and meets(i, a) then touched = now end
 			end
 		end
 	end
@@ -285,5 +288,5 @@ end
 -- a guard so far out that the blade is through where it stands long before it is at the body: raised a moment late it is useless.
 local function value(scene, lead)
 	local ordinary = scene.distance == 3.5 and math.abs(scene.pitch + 0.08) < 0.2
-	return (if ordinary then 2 else 0.75) * (1 - 0.4 * math.clamp((lead - 0.015) / 0.05, 0, 1))
+	return (if ordinary then 2 else 0.75) * (1 - 0.6 * math.clamp((lead - 0.005) / 0.03, 0, 1))
 end
