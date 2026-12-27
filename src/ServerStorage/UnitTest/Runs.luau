@@ -21,7 +21,8 @@ export type Result = {
 	won: boolean, fell: boolean, -- neither: time was up
 	time: number, limbs: number, most: number, -- seconds; arms and legs lost; opponents that stood at once
 	layout: string?, traps: number, theirs: number, -- times that a trap has hurt the stand-in, and one of those who came
-	cause: string?, -- what it died of
+	cause: string?, blows: number, -- what it died of, and how many blows had reached it by then
+	fallen: number, -- opponents that went over an edge
 	astray: number, gone: number, -- opponents that Encounters would have let in anew, and taken out, because they came near nobody
 }
 export type Options = {
@@ -34,6 +35,7 @@ local Runs = {}
 local DT = 1 / 30 -- half the steps of the game: blows are swept, and it takes half the time
 local FLAT = Vector3.new(1, 0, 1)
 local FROM, RING = 22, 30 -- studs from the middle at which they come in, and at which the ground ends
+local EDGE = -3 -- whoever is so low has gone over an edge
 local ENTRY = 0.9 -- seconds between two who come in
 
 local function folder(): Folder
@@ -123,8 +125,13 @@ function Runs.wave(o: Options): Result
 	end
 	local rng = Random.new(o.seed * 31 + o.wave)
 	local turn = rng:NextNumber(0, 2 * math.pi)
-	local r: Result = { wave = o.wave, theme = fight.theme, count = #fight.comers, won = false, fell = false, time = 0, limbs = 0, most = 0, layout = if stage then stage.name else nil, traps = 0, theirs = 0, astray = 0, gone = 0 }
-	arena.listener.damaged = function(f: any, _, _, by: number?)
+	local r: Result = { wave = o.wave, theme = fight.theme, count = #fight.comers, won = false, fell = false, time = 0, limbs = 0, most = 0, layout = if stage then stage.name else nil, traps = 0, theirs = 0, astray = 0, gone = 0, blows = 0, fallen = 0 }
+	local lastBlow = -1
+	arena.listener.damaged = function(f: any, cells: { number }, _, by: number?)
+		if f == fighter and #cells > 0 and r.time - lastBlow > 0.25 then
+			r.blows += 1
+			lastBlow = r.time
+		end
 		if by == nil and f == fighter then
 			r.traps += 1
 		elseif by == nil then
@@ -156,6 +163,7 @@ function Runs.wave(o: Options): Result
 					enemy, nearest = f, gap
 				end
 			else
+				r.fallen += if f and f.character.now.frame.Position.Y < EDGE then 1 else 0
 				director:remove(table.remove(here, i))
 			end
 		end
