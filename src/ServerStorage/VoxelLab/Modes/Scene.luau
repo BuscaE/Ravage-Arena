@@ -108,13 +108,16 @@ end
 
 -- The arena ----------------------------------------------------------------------------------------------------------
 local function gatesOf(self: Scene, place: ArenaPlace.Place): Gates.Gates
-	local frames: { CFrame } = {}
+	local frames: { CFrame }, large: { boolean } = {}, {}
 	for i, gate in place.gates do
-		frames[i] = gate.frame
+		frames[i], large[i] = gate.frame, false
+		for _, w in gate.entrance.waiting do
+			large[i] = large[i] or w.large
+		end
 	end
 	local net = self.options.net
 	return Gates.new({
-		frames = frames,
+		frames = frames, large = large,
 		open = function(i: number)
 			place:open(i)
 		end,
@@ -360,9 +363,13 @@ local function entranceOf(self: Scene, gate: number, frame: CFrame, large: boole
 	} :: any
 end
 
+local function isLarge(comer: Encounters.Comer): boolean
+	return (Kit.get(Archetypes[comer.kind].kit).radius or 0) > LARGE
+end
+
 function Scene.enter(self: Scene, comer: Encounters.Comer): any
-	local large = (Kit.get(Archetypes[comer.kind].kit).radius or 0) > LARGE
-	local gate = if self.gates then self.gates:next(eyes(self)) else nil
+	local large = isLarge(comer)
+	local gate = if self.gates then self.gates:next(eyes(self), large) else nil
 	local frame = Places.choose(waitingPlaces(self, gate), standing(self, true), standing(self, false), large)
 	local spawn: any = table.clone(comer)
 	spawn.frame = frame
@@ -373,7 +380,11 @@ end
 function Scene.call(self: Scene, fight: Encounters.Fight)
 	self.introduction = self.introduction == nil and fight.wave == 1
 	if self.gates then
-		self.gates:call(math.clamp(fight.entrances, 1, CALLED), eyes(self))
+		local great = false
+		for _, comer in fight.comers do
+			great = great or isLarge(comer)
+		end
+		self.gates:call(math.clamp(fight.entrances, 1, CALLED), eyes(self), great)
 	end
 end
 

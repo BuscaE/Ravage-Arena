@@ -42,6 +42,20 @@ return function(t)
 		expect.equal(venue:pick(match, 1, nil, nil).arena, one.name, "not the same again"); expect.equal(venue:pick(match, 1, nil, "Nowhere").arena, "Other")
 	end)
 
+	t.test("venue: every layout can be asked for by its name, whichever arena it is in; a wrong name says which there are", function()
+		local seen, count = {}, 0
+		for _, definition in Venue.ARENAS do
+			for _, layout in definition.layouts do
+				expect.equal(seen[layout.name], nil, `{layout.name} is there twice`); seen[layout.name] = true; count += 1
+				local c = Venue.drawn(layout.name); expect.equal(c.layout, layout.name); expect.equal(c.arena, definition.name)
+			end
+		end
+		expect.equal(Venue.drawn().layout, Venue.ARENAS[1].layouts[1].name)
+		local ok, why = pcall(Venue.drawn, "Nowhere"); expect.equal(ok, false)
+		for name in seen do expect.truthy(string.find(why, name, 1, true), `{name} in "{why}"`) end
+		return `{count} layouts`
+	end)
+
 	t.test("venue: from the lines in the output the same can be drawn again", function()
 		local Configure, Rotation = require(Modes.Parent.Arenas.Configure), require(Modes.Parent.Arenas.Rotation)
 		local lines, drawn = {}, {}

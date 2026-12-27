@@ -27,6 +27,21 @@ local MAN = 1 -- Kit.radius of a player
 local RISK = { 0.3, 0.9 } -- how dangerous the ground is where players fight each other
 local WARY = 0.4 -- the same for two who want it in their duel
 
+-- A layout by its name, as it was drawn by hand, whichever arena it belongs to; without a name the first of all. For whoever
+-- wants to see that one (attribute Layout of the workspace).
+function Venue.drawn(name: string?): Schema.Configuration
+	local names = {}
+	for _, definition in Venue.ARENAS do
+		for _, layout in definition.layouts do
+			if name == nil or layout.name == name then
+				return Configure.of(definition, layout.name)
+			end
+			table.insert(names, layout.name)
+		end
+	end
+	error(`there is no layout {name}, but {table.concat(names, ", ")}`, 0)
+end
+
 -- say: gets a line about everything that is chosen; nil: the output.
 function Venue.new(seed: number, arenas: { Schema.Definition }?, say: ((string) -> ())?): Venue
 	return setmetatable({ arenas = arenas or Venue.ARENAS, history = {}, random = Random.new(seed), say = say or print } :: Fields, Venue)

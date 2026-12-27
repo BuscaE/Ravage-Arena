@@ -265,6 +265,44 @@ return function(t)
 		end
 	end)
 
+	t.test("scene: in every arena a great opponent stands behind a gate it fits through, wherever the player looks", function()
+		local Modes = Lab.Modes
+		local Scene, Arena, Configure = require(Modes.Scene), require(Lab.Arena), require(Lab.Arenas.Configure)
+		local Venue, Waves = require(Modes.Venue), require(Modes.Waves)
+		local match, great, doors = { mode = "Endless", difficulty = "Normal", format = "", open = true, hazards = true, host = 1 }, 0, 0
+		for _, definition in Venue.ARENAS do
+			for seed = 1, 3 do
+				local folder, net = Instance.new("Folder"), Instance.new("Folder"); folder.Parent, net.Parent = workspace, workspace
+				local arena = Arena.new(folder, { looseCubes = false })
+				local player
+				local scene = Scene.new({ arena = arena, center = CFrame.new(0, 20, 0), folder = folder, net = net, light = false, isPlayer = function(f) return f == player end, awake = function() return true end })
+				local source = Waves.new("Normal", seed)
+				local ok, why = pcall(function()
+					scene:build(Configure.pick(definition, seed, {}, Venue.wish(match, 6, source, Random.new(seed))))
+					player = arena:spawn({ kitName = "Player", frame = scene.place.starts[1] * CFrame.Angles(0, seed * 2, 0), weapon = "Longsword" })
+					for _, gate in scene.place.gates do
+						local large = false
+						for _, w in gate.entrance.waiting do large = large or w.large end
+						doors += if large then 0 else 1
+					end
+					local fight = source(10, 1)
+					scene:call(fight)
+					for _, comer in fight.comers do
+						if not Waves.KINDS[comer.kind].great then continue end
+						local gate, fits = scene.place.gates[scene:enter(comer).entrance.gate], false
+						for _, w in gate.entrance.waiting do fits = fits or w.large end
+						great += 1
+						expect.truthy(fits, `{scene.place.configuration.layout}, seed {seed}: the {comer.kind} stands behind {gate.entrance.id}, a door for men`)
+					end
+				end)
+				scene:clear(); arena:clear(); folder:Destroy(); net:Destroy()
+				if not ok then error(why, 0) end
+			end
+		end
+		expect.truthy(great >= 8 and doors >= 6, `{great} great ones, {doors} doors for men`)
+		return `{great} great ones, {doors} doors for men beside their gates`
+	end)
+
 	t.test("places: far from the players, apart from each other, monsters where they fit", function()
 		local places = Places.ring(CFrame.new(0, 20, 100), 24, 8)
 		for _, p in places do
