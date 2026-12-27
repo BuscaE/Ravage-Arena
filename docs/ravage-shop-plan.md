@@ -196,10 +196,10 @@ session, actions, the own meter.
 | id | home | what it is |
 |---|---|---|
 | IronVanguard | Colosseum | weathered steel, dark leather, off-white cloth. A crest from ear to ear in black and white that is seen from far behind; straps over the thighs. The soldier who came first |
-| ArenaVeteran | Underground | nothing fits: one bandaged eye, a piece of a broken shield as a shoulder, an olive sash, tips of broken blades along the belt, one for every fight. The cheapest, and proud of it |
-| DuneStrider (Desert Raider) | Wasteland | sand cloth and an indigo cowl with goggles, blanket and water skins on the back, wrapped forearms. Tells of a long way |
-| NexusWarden (Royal Guard) | Nexus | white-grey ceramic, a visor in one piece with a thin dark line, two upright fins at the shoulders. Cold and orderly, the guard of a place without a king |
-| Gaoler (Executioner) | Underground | a dark iron cage around the head, a ring of large keys at the hip, chains crossed on the back. Renamed: the Executioner already is an opponent |
+| ArenaVeteran | Underground | nothing fits: one bandaged eye, grey hair tied up, half a round shield on the left shoulder blade, an olive sash, tips of broken blades along the belt, one for every fight. The cheapest, and proud of it |
+| DuneStrider (Desert Raider) | Wasteland | a wide straw hat over an indigo cowl with goggles, a sand coat, blanket and gourd on the back, wrapped forearms. Tells of a long way |
+| NexusWarden (Royal Guard) | Nexus | grey-white ceramic over a dark suit, a visor in one piece with a thin dark line, an empty frame upright above the head, shoulders like walls, one straight pale-blue line down the back. Cold and orderly, the guard of a place without a king |
+| Gaoler (Executioner) | Underground | an iron cage around a head in sackcloth, a plum-coloured coat, and on the back a brass key as long as the back, held by crossed chains. Renamed: the Executioner already is an opponent |
 ### Epic characters (Premium Coins)
 | id | home | what it is | effect |
 |---|---|---|---|

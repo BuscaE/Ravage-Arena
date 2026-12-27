@@ -1,15 +1,18 @@
 --!strict
 -- Matches between real clients, run from the edit datamodel (tools/multiplayer.py match [parts]):
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { combat = true, match = true, clients = 2 })
--- args.parts = any of "run", "duel", "left", "bare", "dressed", "free", "gone" (nil = all, in this order). args.layout pins an arena.
+-- args.parts = any of "run", "duel", "left", "bare", "dressed", "edge", "free", "gone" (nil = all, in this order). args.layout pins an arena.
 --   run: a shared Endless run: one falls and is back with the next wave, both fall and it is over.
 --   duel: one opens a duel, the other joins, both are ready; it is fought to its end.
 --   left: the same two go again, and in the first round one leaves the match, not the server.
 --   dressed: the same two in outfits; one loses an arm, then they fight. Both screens must show what still holds, no more.
+--   edge: a Free For All in the Nexus: one kicks the other over an edge. Both screens must show the fall, the kill is the kicker's and
+--     costs nobody a limb, everybody is told, and whoever fell is back in time.
 --   free: the other one opens a Free For All; it is watched until FALLS have fallen and come back, or for FREE seconds.
 --   gone: in the middle of it one leaves the server.
 -- The clients ask for all of it as a menu would, over the session's remote, and fight with ProbeClient's bot. This side only
--- tells them when, and watches. One thing it does to the game: in "run" it beheads, so that who falls when is no accident.
+-- tells them when, and watches. Two things it does to the game: in "run" it beheads, so that who falls when is no accident, and in "edge" it puts the
+-- two of them where one can kick the other over.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,9 +27,12 @@ local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Duel = require(game:GetService("ServerStorage").VoxelLab.Modes.Duel)
 local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeForAll)
 local Obstacles = require(game:GetService("ServerStorage").VoxelLab.Obstacles)
+local PlayerBinding = require(game:GetService("ServerStorage").VoxelLab.Net.PlayerBinding)
 local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
+local Checks = require(script.Parent.MultiplayerChecks)
 
-local PARTS = { "run", "duel", "left", "bare", "dressed", "free", "gone" }
+local PARTS = { "run", "duel", "left", "bare", "dressed", "edge", "free", "gone" }
+local KICKS, BRINK = 5, 0.7 -- tries to get somebody over an edge, and studs they stand before it: a kick moves them about one
 local OUTFIT, LOOK = "IronVanguard", "Daybreak"
 local BARE = 60 -- seconds in which two without arms should have settled it
 local JOIN_LIMIT, TIME_LIMIT = 90, 540
@@ -52,8 +58,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 
 	local errors: { string }, stored = {}, 0
 	LogService.MessageOut:Connect(function(message, kind)
-		if string.find(message, "StudioAccessToApisNotAllowed", 1, true) then
-			stored += 1 -- the engine's own complaint: this place does not let Studio at its data stores
+		if Checks.storeless(message) then
+			stored += 1
 		elseif kind == Enum.MessageType.MessageError then
 			table.insert(errors, message)
 		end
@@ -66,6 +72,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local ready: { [Player]: boolean } = {}
 	local refused: { [Player]: string } = {}
 	local shots: { [Player]: any } = {}
+	local seen: { [Player]: any } = {} -- how a fall looked there
 	remote.OnServerEvent:Connect(function(player: Player, message: any)
 		if type(message) ~= "table" then
 			return
@@ -75,6 +82,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			refused[player] = message.why
 		elseif message.kind == "snapshot" then
 			shots[player] = message
+		elseif message.kind == "fall" then
+			seen[player] = message
 		end
 	end)
 
@@ -226,7 +235,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local a, b = list[1], list[2]
 
 	-- Two clients into one match: `first` opens it, `second` is refused what only the host may do, both are ready.
-	local function meet(first: Player, second: Player, match: any): boolean
+	-- arena: which one they vote for.
+	local function meet(first: Player, second: Player, match: any, arena_: string?): boolean
 		ask(first, match)
 		if not check(`{first.Name} opens {match.mode}`, wait(8, function() return state().stage == "Gather" end), `stage {state().stage}, refused: {refused[first]}`) then
 			return false
@@ -242,6 +252,18 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		refused[second] = nil :: any
 		ask(second, { kind = "start" })
 		check("only the host can start it", wait(5, function() return refused[second] ~= nil end) and refused[second] == "host" and state().stage == "Gather", `refused: {refused[second]}`)
+		if arena_ then
+			ask(first, { kind = "vote", arena = arena_ })
+			ask(second, { kind = "vote", arena = arena_ })
+			wait(5, function()
+				for _, c in state().choices do
+					if c.arena == arena_ and c.votes == 2 then
+						return true
+					end
+				end
+				return false
+			end)
+		end
 		ask(first, { kind = "ready", yes = true })
 		ask(second, { kind = "ready", yes = true })
 		local s0 = os.clock()
@@ -286,11 +308,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end
 		return ok, why
 	end
-	arena.listener.damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?)
+	arena.listener.damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?, what: string?)
 		if by and by ~= f.id and binding.byId[by] and binding.byId[f.id] then
 			taken += #cells
 		end
-		return damaged(f, cells, velocity, by)
+		return damaged(f, cells, velocity, by, what)
 	end
 
 	local function hall(): boolean
@@ -609,7 +631,130 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return over
 	end
 
-	local parts = { run = run, duel = duel, left = left, bare = bare, dressed = dressed, free = free, gone = gone } :: { [string]: () -> boolean }
+	-- A place on the ground right before an edge with nothing beyond, looking over it; nil: this arena has none.
+	local function brink(): CFrame?
+		local on, solid = RaycastParams.new(), RaycastParams.new()
+		on.FilterType, on.FilterDescendantsInstances, on.RespectCanCollide = Enum.RaycastFilterType.Include, arena.ground or {}, true
+		solid.FilterType, solid.FilterDescendantsInstances, solid.RespectCanCollide = Enum.RaycastFilterType.Exclude, arena.walls, true
+		solid.CollisionGroup = PlayerBinding.RIDE_GROUP
+		local function floor(at: Vector3, deep: number): number?
+			local hit = workspace:Raycast(at + Vector3.yAxis * 2, Vector3.yAxis * -(2 + deep), on)
+			return if hit then hit.Position.Y else nil
+		end
+		for _, part in arena.ground or {} do
+			if not part:IsA("BasePart") or part.CFrame.UpVector.Y < 0.999 then
+				continue
+			end
+			for quarter = 0, 3 do
+				local wide, long = part.Size.X, part.Size.Z
+				if quarter % 2 == 1 then
+					wide, long = long, wide
+				end
+				for share = -0.3, 0.31, 0.15 do
+					local at = part.CFrame * CFrame.Angles(0, quarter * math.pi / 2, 0) * CFrame.new(share * wide, part.Size.Y / 2, BRINK - long / 2)
+					local good = true
+					for back = -8, 0 do
+						local y = floor((at * CFrame.new(0, 0, -back)).Position, 1)
+						good = good and y ~= nil and math.abs(y - at.Position.Y) < 0.1
+					end
+					for far = 2, 14 do
+						good = good and floor((at * CFrame.new(0, 0, -far)).Position, 80) == nil
+					end
+					for _, x in { -1.5, 0, 1.5 } do
+						for _, y in { 2, 4 } do
+							good = good and workspace:Raycast((at * CFrame.new(x, y, 8)).Position, at.LookVector * 22, solid) == nil
+						end
+					end
+					if good then
+						return at
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	local function edge(): boolean
+		if not hall() or not meet(a, b, { kind = "open", mode = "FreeForAll", format = "Kills", open = true, hazards = false }, "Nexus") then
+			return false
+		end
+		wait(15, function() return phase() == "Fight" end)
+		local at = brink()
+		if not at then
+			failed[2] += 1
+			note(`NOT TESTED a kick over an edge: {state().layout} has none`)
+			return false
+		end
+		table.clear(falls)
+		-- They stand up anew, one with the back to the edge, the other before them.
+		local places_ = { [a] = at * CFrame.new(0, 0, 3), [b] = at * CFrame.Angles(0, math.pi, 0) } :: { [Player]: CFrame }
+		local starts_ = binding.options.spawnFrame
+		binding.options.spawnFrame = function(player: Player): CFrame
+			return places_[player] or starts_(player)
+		end
+		for _, player in { a, b } do
+			binding:respawn(player)
+		end
+		binding.options.spawnFrame = starts_
+		task.wait(FreeForAll.SHIELD + 1.5)
+		local fa, fb = binding:fighterOf(a), binding:fighterOf(b)
+		local over = false
+		if fa and fb then
+			table.clear(seen)
+			for _, player in { a, b } do
+				remote:FireClient(player, { cmd = "fall", id = fb.id, seconds = 6 + 1.5 * KICKS })
+			end
+			for _ = 1, KICKS do
+				remote:FireClient(a, { cmd = "act", what = "attack", move = "Kick" })
+				over = wait(1.5, function()
+					local action = fb.character.now.action
+					return action ~= nil and action.move == "Falling"
+				end)
+				if over then
+					break
+				end
+			end
+		end
+		if not check("a kick takes them over the edge", over, `in {state().layout}`) then
+			return false
+		end
+		local fell = os.clock()
+		local dead = wait(4, function() return not fb.status.alive end)
+		check("the abyss has them, and it is the kicker's", dead and fb.fell ~= nil and fb.fell.what == "Abyss" and arena:culprit(fb) == fa,
+			string.format("after %.2f s, by %s", os.clock() - fell, tostring(fb.fell and fb.fell.what)))
+		wait(8, function() return falls[1] ~= nil and falls[1].back ~= nil end)
+		local fall = falls[1]
+		check("they are back in time", #falls == 1 and fall.who == b.Name and fall.back ~= nil and math.abs((fall.back or 0) - fall.at - FreeForAll.RETURN) < 1,
+			if fall and fall.back then string.format("%s after %.1f s", fall.who, fall.back - fall.at) else `{#falls} falls`)
+		local p, q = SessionModel.person(state(), a.UserId), SessionModel.person(state(), b.UserId)
+		check("one kill and one fall are counted", p ~= nil and q ~= nil and p.kills == 1 and p.falls == 0 and q.kills == 0 and q.falls == 1,
+			`{p and p.kills} and {q and q.falls}`)
+		wait(6 + 1.5 * KICKS, function() return seen[a] ~= nil and seen[b] ~= nil end)
+		for _, player in { a, b } do
+			local s = seen[player]
+			if not check(`{player.Name} answers`, s ~= nil) then
+				continue
+			end
+			-- a window in the background may draw 15 frames a second
+			check(`{player.Name} sees the fall`, s.falls and s.deep < -30 and s.up < 0.5,
+				string.format("down to %.0f, %d frames, longest step %.1f, upwards %.2f, the camera between %.1f and %.1f over where they stood", s.deep, s.frames, s.step, s.up, s.low, s.high))
+			check(`{player.Name}'s camera stays up`, s.low > -1.5, nil)
+			local told = s.told[1]
+			check(`{player.Name} is told of it once`, #s.told == 1 and told.edge == true and told.byId == a.UserId and told.id == b.UserId,
+				if told then `{told.by} over the edge {told.name}` else "nothing")
+		end
+		ask(b, { kind = "leave" })
+		local ended = wait(10, function() return state().stage == "Results" end)
+		local r = state().results
+		local mine: any = nil
+		for _, line in if r then r.lines else {} do
+			mine = if line.id == a.UserId then line else mine
+		end
+		check("no limb is counted", mine ~= nil and mine.limbs == 0 and mine.kills == 1, `{mine and mine.limbs} limbs, {mine and mine.kills} kills`)
+		return ended
+	end
+
+	local parts = { run = run, duel = duel, left = left, bare = bare, dressed = dressed, edge = edge, free = free, gone = gone } :: { [string]: () -> boolean }
 	for _, name in PARTS do
 		if want[name] then
 			local s0 = os.clock()
