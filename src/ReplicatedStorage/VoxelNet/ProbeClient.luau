@@ -168,15 +168,20 @@ return function(probe: RemoteEvent, client: Client)
 
 	local frozen = 0 -- counts photographs, so that an old one does not go off in a new one
 	local still: any = nil -- what shines in the one that is being taken (Still)
+	-- What a photograph stops: the bodies, and with them the blows that are due, the trails, the waves, and every new spark.
+	local stages: { { of: any, steps: { string } } } = {
+		{ of = world, steps = { "render" } }, { of = client.feel, steps = { "frame" } }, { of = client.waves, steps = { "frame" } },
+		{ of = client.feel.effects, steps = { "burst", "rays", "ring", "flash" } },
+	}
 	local function thaw()
 		frozen += 1
 		if still then
 			still:release()
 			still = nil
 		end
-		for _, stage in { world, client.feel, client.waves } do
-			for _, step in { "render", "frame", "blow", "told" } do
-				rawset(stage, step, nil)
+		for _, stage in stages do
+			for _, step in stage.steps do
+				rawset(stage.of, step, nil)
 			end
 		end
 	end
@@ -513,12 +518,10 @@ return function(probe: RemoteEvent, client: Client)
 				end
 				if due then
 					shines:hold(now)
-					local function nothing() end
-					rawset(world, "render", nothing)
-					for _, stage in { client.feel, client.waves } do
-						rawset(stage, "frame", nothing)
-						rawset(stage, "blow", nothing)
-						rawset(stage, "told", nothing)
+					for _, stage in stages do
+						for _, step in stage.steps do
+							rawset(stage.of, step, function() end)
+						end
 					end
 					probe:FireServer({ kind = "frozen", at = if command.move then f.state.actionT else now - began })
 				end

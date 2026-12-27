@@ -169,7 +169,7 @@ return function(t)
 		local function colours() local gold, usual = 0, 0; for _, e in S.all("ParticleEmitter", "sparks") do if same(e.Color, Styles.all.Daybreak.sparks) and shine(e) == "own" then gold += 1 elseif same(e.Color, PLAIN.sparks) and shine(e) == "usual" then usual += 1 end end; return gold, usual end
 		local gold, usual = colours(); expect.equal(gold, 0); expect.equal(usual, 6)
 		S.blow("Flesh", 1, 2); S.blow("Flesh", 2, 1); S.step(); gold, usual = colours(); expect.equal(gold, 1); expect.equal(usual, 5)
-		for _ = 1, 6 do S.blow("Blocked", 2, 1) end; S.step(); gold = colours(); expect.equal(gold, 0, "the usual ones are back")
+		for _ = 1, 6 do S.blow("Blocked", 2, 1) end; S.step(); gold, usual = colours(); expect.equal(gold, 0); expect.equal(usual, 6, "the usual ones are back, and shine as they did")
 		for _ = 1, 6 do S.blow("Blocked", 1, 2) end; S.step(); gold = colours(); expect.equal(gold, 6)
 		S.blow("Flesh", nil, 1, { weapon = "Spikes" }); S.step(); gold = colours(); expect.equal(gold, 5, "a danger of the arena has none")
 		for _, kind in Protocol.IMPACTS do
@@ -271,17 +271,17 @@ return function(t)
 			local at_ = taken(nil, "Slash"); local move = Weapons.all.Longsword.moves.Slash; expect.truthy(at_ > move.active and at_ < 1.2, `{at_}`)
 			local held = os.clock(); local handle = S.world.fighters[1].weapon.PrimaryPart; local there = handle.CFrame; expect.equal(trails[1].Enabled, true, "in the middle of it")
 			n = emitters(); expect.equal(n, all, "every emitter")
-			table.clear(here.emitted); S.blow("Sever", 2, 3); play(0.7); expect.equal(next(here.emitted), nil, "nothing new comes into the picture"); expect.equal(handle.CFrame, there)
+			table.clear(here.emitted); S.blow("Sever", 2, 3); play(0.7); S.effects:wound({ Vector3.zero }, Vector3.xAxis, Color3.new(1, 0, 0), 1); S.effects:flash(Vector3.zero, 1); S.effects:ring(Vector3.zero, 3); expect.equal(next(here.emitted), nil, "nothing new comes into the picture"); expect.equal(handle.CFrame, there)
 			for i, trail in trails do
 				expect.near(trail.Lifetime, Still.LONG, 1e-4); local since = trail.Color.Keypoints[2].Time * Still.LONG; expect.near(since, os.clock() - held, 0.4, "it wanders with the time") -- one frame here takes long
 				expect.truthy(far(at(trail.Color, (since + 0.2 * life) / Still.LONG), at(Styles.all.Daybreak.trail[i], 0.2)) < 2, `stripe {i}`); expect.near(value(trail.Transparency, (since + 0.5 * life) / Still.LONG), 0.725, 0.02)
 			end
 			order(Probe.photograph()); play(0.1)
 			for i, trail in trails do expect.equal(trail.Lifetime, life); expect.equal(trail.Color, Styles.all.Daybreak.trail[i]); expect.equal(#trail.Transparency.Keypoints, 2) end
-			expect.truthy(same(plain.Color, PLAIN.trail)); n = emitters(); expect.equal(n, 0); play(0.3); expect.truthy(handle.CFrame ~= there, "it goes on")
+			expect.truthy(same(plain.Color, PLAIN.trail)); n = emitters(); expect.equal(n, 0); play(0.3); expect.truthy(handle.CFrame ~= there, "it goes on"); expect.truthy(next(here.emitted), "with the blow that was due")
 
 			play(1); for _, kind in { "Clash", "Sever", "ArmorBreak", "Blocked", "Clash" } do
-				local rays = if kind == "Blocked" then 0 else 8; table.clear(here.emitted); at_ = taken(nil, kind); expect.truthy(at_ >= 0.05 and at_ < 0.5, `{at_}`); expect.equal(here.emitted.rays or 0, rays, kind); n = emitters(); expect.equal(n, all); order(Probe.photograph())
+				local rays = if kind == "Blocked" then 0 else 8; table.clear(here.emitted); at_ = taken(nil, kind); expect.truthy(at_ >= 0.05 and at_ < 0.5, `{at_}`); expect.equal(here.emitted.rays or 0, rays, kind); local light = S.all("PointLight")[1].Brightness; play(0.15); expect.equal(S.all("PointLight")[1].Brightness, light, "its light stays as well"); expect.truthy(light > 0 or kind == "Blocked", kind); n = emitters(); expect.equal(n, all); order(Probe.photograph())
 			end
 			expect.truthy(taken(0.3, "Clash") >= 0.3); order(Probe.photograph()); n = emitters(); expect.equal(n, 0); expect.equal(sent, 0, "the server hears nothing of it")
 		end)
