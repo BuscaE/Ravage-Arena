@@ -1452,11 +1452,44 @@ local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, dam
 	return covered
 end
 
+-- Until when a blade still cracks the armour that held it at that moment.
+local function bites(profile: Weapons.DamageProfile, at: number): number
+	return at + (if profile.dent then profile.dent.bite else Config.BladeBite)
+end
+
+-- The plates beside those that a heavy edge has met crack with them, so that the next blow need not land exactly there.
+local function dent(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, damage: number, around: number)
+	local reach = math.floor(around / grid.voxelSize + 0.5)
+	local beside: { number } = {}
+	for _, idx in hits.order do
+		if not grid:endures(idx, damage) then
+			continue
+		end
+		local x, y, z = grid:coords(idx)
+		for nx = x - reach, x + reach do
+			for ny = y - reach, y + reach do
+				for nz = z - reach, z + reach do
+					local near = if grid:inBounds(nx, ny, nz) then grid:index(nx, ny, nz) else idx
+					if not hits.map[near] and grid:isOccupied(near) and grid:endures(near, damage) then
+						hits.map[near], hits.at[near] = hits.map[idx], hits.at[idx]
+						table.insert(beside, near)
+					end
+				end
+			end
+		end
+	end
+	table.move(beside, 1, #beside, #hits.order + 1, hits.order)
+end
+
 -- What is left of the contacts with a body whose armour held the edge at that moment. It still bites into that armour until `bite`.
-local function trim(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, at: number, bite: number, damage: number)
+local function trim(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, at: number, bite: number, profile: Weapons.DamageProfile)
+	local damage = profile.damage
 	drop(hits, function(idx, t) return t > at and (t > bite or not grid:endures(idx, damage)) end)
 	local covered = behindArmor(grid, hits, damage)
 	drop(hits, function(idx) return covered[idx] == true end)
+	if profile.dent then
+		dent(grid, hits, damage, profile.dent.around)
+	end
 end
 
 -- A danger of the arena, or a body that rushes on, is not over with the first body and may be in one for a long time. So each has
@@ -1484,9 +1517,9 @@ function World.hold(self: World, attack: Attack.Attack)
 		end
 		local at = jam(s, hits, profile.damage)
 		if at then
-			local bite = at + Config.BladeBite
+			local bite = bites(profile, at)
 			if now >= bite or over then
-				trim(s.grid, hits, at, bite, profile.damage)
+				trim(s.grid, hits, at, bite, profile)
 				left[s] = false
 			end
 		elseif not profile.maxCells and now >= first + Config.DangerCut then
@@ -1527,7 +1560,7 @@ function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "A
 	end
 	-- The edge still bites into the armour that holds it for a moment. Whatever happens first ends the wait; a blade that
 	-- seems to have left the body in that time is held all the same.
-	local bite = at + Config.BladeBite
+	local bite = bites(profile, at)
 	local left = self.left[attack]
 	if attack.elapsed < bite and not attack.stoppedAt and attack.elapsed < attack.startup + attack.active and not (left and left[holder] ~= nil) then
 		return nil, nil
@@ -1536,7 +1569,7 @@ function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "A
 		if s ~= holder then
 			drop(hits, function(_, t) return t > at end)
 		else
-			trim(s.grid, hits, at, bite, profile.damage)
+			trim(s.grid, hits, at, bite, profile)
 		end
 	end
 	return at, "Armor"

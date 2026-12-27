@@ -11,7 +11,7 @@ local EVERY, THROW = 0.4, 17 -- seconds between two burns, studs/s that each of 
 local BURN = { id = "Barrier", kind = "Cut", damage = 60, minSpeed = 0, mass = 0, impulse = 0.1, stagger = 0.3, shove = THROW } :: Weapons.DamageProfile
 
 local Barrier: Trap.Kind = {
-	name = "Barrier", when = "Round", idle = 9, deadly = 0.4, set = { most = 40 },
+	name = "Barrier", when = "Round", idle = 9, deadly = 0.4, passage = true, set = { most = 40 },
 	times = { Warning = 1.3, Activation = 0.15, Active = 6, Deactivation = 0.4, Cooldown = 0.4 },
 	step = function(trap: Trap.Trap, io: Trap.Io)
 		if trap.state ~= "Activation" and trap.state ~= "Active" then

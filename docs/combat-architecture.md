@@ -109,6 +109,13 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 (blunt hits break at most that many, first contacted first) and `shove: number` (studs/s). An `Attack` carries
 `id, boxes, profile, owner, gripAt, rewind, visible?` and still yields 240 Hz segments from `advance(dt)`.
 `Attack.SWINGS` stays for the scripted lab and tests.
+A `Move` says two more things about itself, and its attack carries them: `light`, a quick cut (Slash, Backslash, Kesa, Rise,
+Crosscut, Cut, Cleave of the Gladius, RightCut, LeftCut, Cross; no stab, no heavy blow, nothing of a monster, not while the
+weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
+behind it needs. No weapon has `firm` yet.
+`DamageProfile.dent` is what a heavy blade does to the iron that holds it (only the Longsword's Chop has it): it goes on cracking
+for 0.03 s instead of `Config.BladeBite`, and the plates 0.2 studs around the edge crack too. A helmet is two voxels thick and a
+body breathes, so without it every blow met a new column and the Chop needed four to get in; now the second one does.
 
 ### Order of one step (Arena:step)
 1. `dt` capped at 0.1 s: a hitch slows the fight instead of skipping through it.
@@ -144,6 +151,11 @@ meet it after that. Dangers pass through loose pieces. They push away from their
 as `weapon` and no `by`. A shape is a function from a point in the world to a rank: the lowest ranks are taken first, up to `most`; `skin`
 takes only what lies open. Damage below the toughness of a voxel adds up, so fire of 25 needs four touches for flesh and eight for iron.
 **A voxel that has lost half no longer holds anything together**: fire all around a neck or an ankle severs it after two of the four.
+
+A `HighPress` hangs high enough for a Colossus with his arms up (18.5 studs) and comes to rest on him: `Trap.held` is the share of its
+way at which what stands under it has used up its force (durability, volume, `dense`), looked at from 0.15 s before it falls until it
+rests. Server, blow and view all go through `HazardMotion.share(..., held)`; the view reads the attribute `Held`. `DamageProfile.jars`
+staggers whom it harms whatever they weigh, and `Trap.Kind.giants` tells opponents that a giant has to mind it as a man does.
 
 ### Being held and thrown
 Two moves of a weapon (`VoxelLab/Grabs.luau`): one with `Move.grab` takes hold of the first body its hand meets, on a contact with
@@ -295,7 +307,9 @@ which rule and where. What was refused is drawn again, up to 20 times, then it i
 turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks. With a wall at the back the lens goes up
 along it and looks down more steeply. A new capsule turns the camera to where the body looks, not the body to the camera.
 
-**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
+**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. What
+shines on them (Neon, flames) is gone altogether within 10 studs of the lens and as it is from 13 on, whether it hides anything or not
+(`Veil.glares`): at a start in The Grid the picture over a console was a pale blot in a corner although it was 95 % clear. Dangers keep their light. Of
 a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
 studs of the player does at all. From the lens a part and the window are compared as two rectangles; 27 sight lines
@@ -329,8 +343,8 @@ sent it and works out cards, state (worn, yours, within reach, beyond it, closed
 is not where the first one was. A button that gets no answer is let go after 12 s and the account asked for anew. As long as
 `Catalogue.DECIDED` is false the tab for coins says that they cannot be bought, and has no button; a price in Robux only ever comes from
 `GetProductInfoAsync`. The pictures on the cards are worked out from the data of a skin or a weapon (`Portrait`: front or flat side, on a grid
-of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 3000 studs above the
-arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
+of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 76 studs under the
+middle of the arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
 so kit, skin, ornaments, weapon and poses are those of the game, and its strikes are predictions that nobody confirms. While the page is
 open the camera is `Scriptable`, every frame of the game still goes on from where the player had it (`level`), and the body does not follow
 it (`Mover.away`). The page can be opened by whoever nobody can strike (`MenuModel.idle`): in the hall, while players gather, or without a body.
@@ -340,14 +354,22 @@ leads to the shop. Of what one cannot afford yet the nearest card says how many 
 The light of the stage is there to show colours. In Studio two lamps behind the body coloured its face as well, as if nobody asked which way
 a surface looks (a conclusion from the picture; no reference says so). So nothing relies on it: everything that falls on the body is white, whatever side it comes from, and as much as in an arena; the
 orange behind the gate ends before it. `Q_Shop_Test` adds up all lamps for every cell (the first set of lamps gave five times as much, half of
-it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out, and
-given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
+it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out
+somewhere. It is given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
 (`GuiService.TouchControlsEnabled`).
+Where the stage stands, and when, is a matter of its lamps. Seen in Studio with the stage 3000 studs up: its lamps shone five seconds and more
+after the first picture. Roblox says of `Camera.Focus` that light is worked out first around it and that lamps "may not render at distances far
+from the focus". So the stage is near the focus that the player has in the hall, and in the world, lamps lit, from the moment a page is open
+that leads to the shop (`ShopStage.wait`); in a fight nothing of it is there. Under the ground, because its walls have to be real while it
+waits (without them the place would count as open sky) and above the arena they would throw a shadow into it. No floor, pit or lamp of any arena
+reaches it; `Q_Shop_Test` looks at all layouts. When it opens only the fire behind the gate changes: it flares up, and flickers.
 Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
 
 Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
 phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
-or suffered as long as there is another.
+or suffered as long as there is another. The coins of a wave come in the same moment as its last kill. The kill is the event, so
+the coins have a row of their own below (`HudModel.gain`), never one of the kills'; where there is only one row they wait until the kill has had
+its time, at most 8 s, and then have theirs. They do not move up when a kill goes.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
@@ -396,6 +418,9 @@ at most. The breath hurries the more the farther it is off, up to three quarters
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
 a set of arm and blade poses over aim in `Weapons`, fitted per weapon against recorded swings. Blocking is still blade against blade; nothing is reduced by a number. A raised guard that moves to
 another line stays up on the way and cannot parry again. An attacker with latency meets the guard they saw.
+The parry window counts from the press, but a guard only stands after its `raise`: what is left for a parry is the window less
+the raise. `Weapons.validate` asks for at least 0.05 s of it (`Weapons.PARRY`). Hammer, Spear, Shield and Cleaver had nothing
+left until December 2026 and could never parry.
 - The player holds one key. The server picks the line that meets the nearest swing coming from the front, as far as that
   player can have seen it (half their round trip ago), and moves the guard when a new swing starts. An explicit line wins.
 - A guard counts only against attackers in the defender's front half: nobody braces against a blow from behind, even where

@@ -11,6 +11,7 @@ WIRE = (150, 118, 72)  # the windings of the coils
 TOP, SEAM = (142, 144, 144), (112, 114, 116)  # what lies on the decks; the deck itself is paler and shows as a rim (ArenaLook.Deck)
 GLASS, LAMP, CORE = (132, 150, 146), (238, 240, 232), (206, 234, 212)
 HOLO = (128, 176, 146)  # light in the air over the consoles, dim
+GLIMMER = (0, 120, 70)  # a coil under load: full colour and little of it, because pale Neon is white in the game
 RIM = 0.8  # studs of pale deck that stay free along every drop
 FLAT = dict(shadow=False)
 APOTHEM = 54
@@ -225,6 +226,20 @@ def generator():
     p.finish()
 
 
+def pylon():
+    p = Piece("Pylon", "A coil on its own foot, 5.6 wide and deep, 11.2 high: breaks a line of sight in the middle of a deck, and one goes round it.")
+    p.box("Base", (5.6, 1.1, 5.6), (0, 0, 0), DEEP, "Metal")
+    p.post("Winding", (4.7, 7.4), (0, 1.1, 0), WIRE, "Metal")
+    p.post("Insulator", (5.1, 1.5), (0, 4, 0), TILE2)
+    for k, way in enumerate((45, -45)):  # they reach into the corners of the body, so that nobody runs into air there
+        p.box(f"Fin{k + 1}", (6.7, 7.4 - 0.02 * k, 0.8), (0, 4.8, 0), PLATE, "Metal", rotation=turn("Y", way))
+    p.box("Shoulder", (5.2, 0.8, 5.2), (0, 8.5, 0), PLATE, "Metal")
+    p.post("Coil", (2.7, 1.1), (0, 9.3, 0), GLIMMER, "Neon", group="Coil", **FLAT)
+    p.box("Cap", (3.6, 0.8, 3.6), (0, 10.4, 0), DEEP, "Metal")
+    p.body = ((4.9, 11.2, 4.9), (0, 5.6, 0))
+    p.finish()
+
+
 def glass_screen():
     p = Piece("GlassScreen", "Reinforced glass 11 wide, 6.5 high: one sees through, no blade goes through.")
     p.box("Foot", (11.4, 1, 2.2), (0, 0, 0), PANEL, "Metal")
@@ -283,5 +298,5 @@ def sweep():
     p.finish()
 
 
-PIECES = (shaft_landing, shaft_side, shaft_glass, shaft_ends, blast_door, shaft_door, core_deck, twin_deck, grid_deck, core, generator, glass_screen, console,
+PIECES = (shaft_landing, shaft_side, shaft_glass, shaft_ends, blast_door, shaft_door, core_deck, twin_deck, grid_deck, core, generator, pylon, glass_screen, console,
           electric_floor, barrier, sweep)

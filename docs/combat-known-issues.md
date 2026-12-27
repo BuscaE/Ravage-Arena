@@ -11,8 +11,13 @@ Open
   and legs first and only finish somebody who is nearly helpless, but a player who aims at the waist ends most fights with one unguarded blow. A
   tougher trunk that needs two cuts would be a new rule, so it is the user's decision.
 - **Sounds have not been judged by ear.** They are Roblox's own files, chosen and mixed by data only.
+- **The shop has never met a real data store or a real purchase.** All of it was tested against stand-ins (`docs/ravage-shop-plan.md`, part 3).
 
 Accepted limits
+- **Shop:** if the store fails one server for about ten minutes while the same player is paid sixty times on another, one payment can
+  count twice. Arena Coins only; receipts of purchases are kept for ever.
+- **Shop:** if one server cannot write over midnight and the player has meanwhile earned something of the new day on another, the late
+  deeds count for no day's tasks. They are lost, never paid twice.
 - A connection that freezes for more than about 0.6 s while its player walks puts that player back to where the server last
   saw them (once in 156 s over simulated 4G on a loaded computer, a freeze of 1.1 s). Allowing more would let a cheater fake a
   freeze and appear 18 studs further on. Hopping on one leg survives such freezes.

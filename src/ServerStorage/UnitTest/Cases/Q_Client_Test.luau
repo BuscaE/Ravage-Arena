@@ -529,4 +529,66 @@ return function(t)
 		input.covered = true; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false, "something else fills the screen")
 		input.covered, input.state = false, nil; hud:frame(input, 1 / 60); expect.equal(hud.gui.Enabled, false)
 	end)
+
+	t.test("client: the probe shows the pages of results with made-up numbers, the player's own afterwards, and news in a match", function()
+		local ServerStorage = game:GetService("ServerStorage")
+		local Sessions, Game = require(ServerStorage.UnitTest.Sessions), require(ServerStorage.UnitTest.Game)
+		local find = ReplicatedStorage.FindFirstChild
+		-- what: "waves" for a match. run gets the game and what can be read on the screen.
+		local function with(what, run)
+			local link = { up = 0.03, down = 0.03, jitter = 0, loss = 0, probe = true }
+			if what then link[what] = true end
+			local P = Game.new(here, link)
+			rawset(ReplicatedStorage, "FindFirstChild", function(self, name, ...)
+				return if name == Protocol.FOLDER then P.game.net else find(self, name, ...)
+			end)
+			local function texts()
+				local out = {}
+				for _, d in P.client.gui:GetDescendants() do
+					if d.ClassName == "TextLabel" and d.Text ~= "" then
+						local up, seen = d, true
+						while up and up ~= P.client.gui do
+							if up:IsA("GuiObject") and not up.Visible or up:IsA("ScreenGui") and not up.Enabled then seen = false end
+							up = up.Parent
+						end
+						if seen then table.insert(out, d.Text) end
+					end
+				end
+				return table.concat(out, " | ")
+			end
+			local ok, err = pcall(run, P, texts)
+			rawset(ReplicatedStorage, "FindFirstChild", nil)
+			P.stop()
+			if not ok then error(err, 0) end
+		end
+		with(nil, function(P, texts)
+			expect.equal(texts():find("Arena Coins"), nil, "nothing of it before")
+			for name, page in Sessions.PAGES do
+				local said = P.game.probe("page", 2, name)
+				expect.truthy(said:find(name, 1, true), said)
+				P.run(1.5)
+				local coins = 0
+				for _, reward in page.rewards do coins += reward.coins end
+				local shown = texts()
+				if coins > 0 then
+					local number = tostring(coins):gsub("^(%d)(%d%d%d)$", "%1,%2")
+					expect.truthy(shown:find(`+{number} Arena Coins`, 1, true), `{name}: {number} in {shown}`)
+				else
+					expect.equal(shown:find("Arena Coins"), nil, `{name}: {shown}`)
+				end
+				P.run(1)
+				expect.equal(texts():find("Arena Coins"), nil, `{name} is gone again`)
+			end
+			expect.truthy(P.game.probe("page", 2, "nonsense"):find("run-lost", 1, true), "an unknown name tells the names")
+			expect.truthy(P.game.probe("page", nil, "news"):find("only in a match", 1, true), "and where nothing can be seen it says so")
+		end)
+		with("waves", function(P, texts)
+			expect.truthy(P.run(20, function() return P.game.net:GetAttribute("Stage") == "Match" end), `the match begins: {P.game.net:GetAttribute("Stage")}`)
+			P.run(0.5)
+			local said = P.game.probe("page", nil, "news"); P.run(0.5)
+			local shown = texts()
+			expect.truthy(shown:find("+276  Wave cleared and 3 more", 1, true), `{said}: {shown}`)
+			expect.truthy(shown:find("Elite Raider", 1, true), shown)
+		end)
+	end)
 end

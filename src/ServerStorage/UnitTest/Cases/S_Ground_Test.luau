@@ -12,8 +12,8 @@ return function(t)
 	local FLAT = Vector3.new(1, 0, 1)
 
 	-- A square trap as Hazards describes one. due: seconds until it strikes, or nil while it rests.
-	local function square(middle: Vector3, half: number, due: () -> number?): any
-		local trap = { kind = {} }
+	local function square(middle: Vector3, half: number, due: () -> number?, giants: boolean?): any
+		local trap = { kind = { giants = giants } }
 		local function gap(at: Vector3): (number, Vector3)
 			local off = (at - middle) * FLAT
 			local x, z = math.abs(off.X) - half, math.abs(off.Z) - half
@@ -34,7 +34,7 @@ return function(t)
 		folder.Parent = workspace
 		local arena: any = Arena.new(folder, {})
 		local requests = {}
-		local director: any = Director.new(arena, { seed = o.seed, visible = function() return true end, danger = o.danger, rouse = not o.alone, onRequest = function(_, intent, ok)
+		local director: any = Director.new(arena, { seed = o.seed, visible = function() return true end, danger = o.danger, guide = o.guide, rouse = not o.alone, onRequest = function(_, intent, ok)
 			if ok then requests[intent.move or intent.kind] = (requests[intent.move or intent.kind] or 0) + 1 end
 		end })
 		local foe = director:add({ kind = o.kind, skill = o.skill, personality = o.personality, frame = CFrame.lookAt(o.from, o.to) })
@@ -74,6 +74,62 @@ return function(t)
 			expect.truthy(inside[1] < 0.05 and inside[2] > 0.2, rows[#rows])
 		end
 		return table.concat(rows, "; ")
+	end)
+
+	-- In its way lies a trap that rests, as large as a press; behind it the other. walls: boxes on the ground, for whoever knows them.
+	-- What the map says where the trap fills the only opening: through it.
+	local function opening(fighter: any, wish: Vector3): Vector3
+		local at = fighter.character.now.frame.Position
+		return if at.Z < 20 or math.abs(at.X) < 1 then wish else (Vector3.new(0, 0, 28) - at * FLAT).Unit * wish.Magnitude
+	end
+	local function past(kind: string, seed: number, giants: boolean, walls: { any }?): (number?, number)
+		local danger, gap = square(Vector3.new(0, 0, 24), 4.5, function() return nil end, giants)
+		local inside, took = 0, nil :: number?
+		for _, wall in walls or {} do table.insert(t.here.walls, wall) end
+		scene({ kind = kind, seed = seed, from = Vector3.new(0.4, 0, 42), to = Vector3.zero, seconds = 18, danger = danger, guide = if walls and #walls > 1 then opening else nil }, function(clock, foe)
+			local at = foe.fighter.character.now.frame.Position
+			inside += if gap(at) < 0 then DT else 0
+			took = if at.Z < 15 then clock else nil
+			return took ~= nil
+		end)
+		if walls then table.clear(t.here.walls) end
+		return took, inside
+	end
+
+	t.test("ground: a giant walks over what costs him little, and round what costs him as much as a man, without turning back", function()
+		local rows = {}
+		local took, inside = past("Colossus", 1, false)
+		expect.truthy(took and inside > 0.5, `{took} s, {inside} s in it`)
+		for _, kind in { "Colossus", "Ravager", "Gladiator" } do
+			local slowest = 0
+			for seed = 1, 4 do
+				took, inside = past(kind, seed, true)
+				expect.truthy(took and took < 9 and inside < 0.05, `{kind} {seed}: past it after {took} s, {inside} s in it`)
+				slowest = math.max(slowest, took :: number)
+			end
+			table.insert(rows, string.format("%s %.1f s", kind, slowest))
+		end
+		return table.concat(rows, ", ")
+	end)
+
+	t.test("ground: a wall beside a trap: round it on the other side; walls on both: over it, as long as it rests", function()
+		local rows = {}
+		local function wall(side: number): any -- from the trap outwards
+			return { CFrame = CFrame.new(side * 14, 5, 24), Size = Vector3.new(19, 10, 9) }
+		end
+		for _, kind in { "Colossus", "Gladiator" } do
+			for _, side in { -1, 1 } do
+				local took, inside = past(kind, 1, true, { wall(side) })
+				expect.truthy(took and inside < 0.05, `{kind}, wall at {side}: past it after {took} s, {inside} s in it`)
+				table.insert(rows, string.format("%s %.1f s", kind, took :: number))
+			end
+			for seed = 1, 3 do
+				local took, inside = past(kind, seed, true, { wall(-1), wall(1) })
+				expect.truthy(took and took < 16 and inside > 0.2, `{kind}, walls on both sides: past it after {took} s, {inside} s in it`)
+				table.insert(rows, string.format("%s over it %.1f s", kind, took :: number))
+			end
+		end
+		return table.concat(rows, ", ")
 	end)
 
 	-- A map that says: round by the right. Whom is it asked about, and does the opponent go that way?

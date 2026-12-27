@@ -15,10 +15,10 @@ local obstacles: { Schema.Obstacle } = Draw.turned({
 	{ piece = "ConcretePillar", at = CFrame.new(-34, 0, 22) },
 } :: { Schema.Obstacle }, 2)
 
-local PRESS, RAM, STEAM = Vector3.new(9, 9, 9), Vector3.new(8, 6, 9), Vector3.new(6, 6, 14)
+local PRESS, RAM, STEAM = Vector3.new(9, 18.5, 9), Vector3.new(8, 6, 9), Vector3.new(6, 6, 14)
 local presses: { Schema.Trap } = Draw.turned({
-	{ id = "Gap", kind = "Press", at = CFrame.new(-2.6, 0, -11), size = PRESS, turn = 0 },
-	{ id = "Lane", kind = "Press", at = CFrame.new(-21, 0, 0), size = PRESS, turn = 0.5 },
+	{ id = "Gap", kind = "HighPress", at = CFrame.new(-2.6, 0, -11), size = PRESS, turn = 0 },
+	{ id = "Lane", kind = "HighPress", at = CFrame.new(-21, 0, 0), size = PRESS, turn = 0.5 },
 } :: { Schema.Trap }, 2)
 local rams: { Schema.Trap } = Draw.turned({
 	{ id = "RamNear", kind = "Crusher", at = CFrame.new(0, 0, 29), size = RAM, turn = 0.25 },

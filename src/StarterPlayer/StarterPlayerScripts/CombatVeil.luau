@@ -5,6 +5,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HazardMotion = require(ReplicatedStorage.VoxelNet.HazardMotion)
 local Veil = require(ReplicatedStorage.VoxelNet.Veil)
 
 local LOOK = 0.5 -- seconds between two looks for pieces: barricades break and stand up again
@@ -18,7 +19,9 @@ local STRAIGHT = 0.9999 -- cosine of the angle below which two parts stand in th
 local SPEED = 6 -- per second: how fast a part of a body clears and becomes solid again
 local BESIDE = 0.7 -- studs around something that shines within which the rest of the body has to be solid for it to shine
 
-type Piece = { box: Veil.Box, veil: Veil.Veil, count: number, parts: { BasePart }, glowing: { Instance }, shown: number } -- count: of all that is in the model
+type Piece = { box: Veil.Box, veil: Veil.Veil, count: number, parts: { BasePart }, glowing: { Glow }, shown: number } -- count: of all that is in the model
+-- box: where it shines; nil for what moves, and that is what is dangerous: its light is a warning, however close it is to the lens.
+type Glow = { of: any, box: Veil.Box?, shown: number }
 -- A part of a body, where it is in its bone, and how see-through it is now; -1: nobody has said yet. goal: and is to be.
 -- around: of what shines by itself, the parts beside it.
 type Cell = { part: BasePart, bone: number, at: Vector3, size: Vector3, amount: number, goal: number, around: { Cell }? }
@@ -65,24 +68,45 @@ local function partsOf(model: Instance): { BasePart }
 end
 
 -- What of a piece shines by itself, taken out of its parts.
-local function glowingOf(model: Instance, parts: { BasePart }): { Instance }
-	local glowing: { Instance } = {}
+local function glowingOf(model: Instance, parts: { BasePart }): { Glow }
+	local glowing: { Glow } = {}
+	local moves = model:HasTag(HazardMotion.TAG)
+	local function add(of: Instance, where: Instance?)
+		local box = if where and where:IsA("BasePart") and not moves then { at = where.CFrame, size = where.Size } else nil
+		table.insert(glowing, { of = of, box = box, shown = 0 })
+	end
 	for i = #parts, 1, -1 do
 		if parts[i].Material == Enum.Material.Neon then
-			table.insert(glowing, table.remove(parts, i) :: BasePart)
+			local part = table.remove(parts, i) :: BasePart
+			add(part, part)
 		end
 	end
 	for _, d in model:GetDescendants() do
 		if d:IsA("ParticleEmitter") then
-			table.insert(glowing, d)
+			add(d, d:FindFirstAncestorWhichIsA("BasePart"))
 		end
 	end
 	return glowing
 end
 
-local function clear(piece: Piece, amount: number)
+-- lens: nil when the piece is let go of.
+local function shine(piece: Piece, lens: Vector3?)
+	for _, glow in piece.glowing do
+		local amount = piece.shown * GLOWING
+		if lens and glow.box then
+			amount = math.max(amount, Veil.glares(glow.box, lens))
+		end
+		if amount ~= glow.shown and glow.of.Parent then
+			glow.shown = amount
+			glow.of.LocalTransparencyModifier = amount
+		end
+	end
+end
+
+local function clear(piece: Piece, amount: number, lens: Vector3?)
+	piece.shown = amount
 	show(piece.parts, amount)
-	show(piece.glowing, amount * GLOWING)
+	shine(piece, lens)
 end
 
 -- What stands for the piece: the largest of its parts that bodies meet.
@@ -98,7 +122,7 @@ local function boxOf(parts: { BasePart }): Veil.Box?
 	return if best then { at = best.CFrame, size = best.Size } else nil
 end
 
-local function look(self: CombatVeil)
+local function look(self: CombatVeil, lens: Vector3)
 	local there: { [any]: boolean } = {}
 	table.clear(self.models)
 	for _, model in self.find() do
@@ -114,9 +138,11 @@ local function look(self: CombatVeil)
 			if box then
 				local new: Piece = { box = box, veil = if piece then piece.veil else Veil.new(), count = count, parts = parts, glowing = glowingOf(model, parts), shown = 0 }
 				self.pieces[model] = new
-				if piece and piece.shown > 0 then
-					new.shown = piece.shown
-					clear(new, new.shown)
+				if piece then
+					for _, glow in new.glowing do
+						glow.shown = -1 -- nobody knows: it may have been in the old one
+					end
+					clear(new, piece.shown, lens)
 				end
 			end
 		end
@@ -134,7 +160,7 @@ function CombatVeil.frame(self: CombatVeil, lens: Vector3, body: Vector3?, foe: 
 	self.looked += dt
 	if self.looked >= LOOK then
 		self.looked = 0
-		look(self)
+		look(self, lens)
 	end
 	for model, piece in self.pieces do
 		local amount = Veil.step(piece.veil, body ~= nil and Veil.covers(piece.box, lens, body, foe), dt)
@@ -142,8 +168,9 @@ function CombatVeil.frame(self: CombatVeil, lens: Vector3, body: Vector3?, foe: 
 			clear(piece, 0)
 			self.pieces[model] = nil
 		elseif amount ~= piece.shown then
-			piece.shown = amount
-			clear(piece, amount)
+			clear(piece, amount, lens)
+		else
+			shine(piece, lens)
 		end
 	end
 end
