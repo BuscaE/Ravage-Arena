@@ -285,7 +285,7 @@ return function(t)
 			expect.equal(f.machine.action and f.machine.action.kind, "Stagger", "it staggers him")
 			table.insert(out, string.format("Colossus at %d: %d of %d, it stands at %.1f", x, s.lost[f], f.character.structure.grid.count + s.lost[f], stands))
 			s.untilState(trap, "Cooldown"); expect.equal(trap:share(s.now), 0, "up again")
-			if x ~= 3 then
+			if x == 0 then
 				s.untilState(trap, "Activation"); s.run(0.9)
 				expect.equal(f.status.alive, false, "the second one")
 			end

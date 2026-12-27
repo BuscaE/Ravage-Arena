@@ -76,22 +76,47 @@ return function(t)
 		return table.concat(rows, "; ")
 	end)
 
-	t.test("ground: a giant walks over what costs him little, and round what costs him as much as a man", function()
+	-- In its way lies a trap that rests, as large as a press; behind it the other. walls: boxes on the ground, for whoever knows them.
+	local function past(kind: string, seed: number, giants: boolean, wall: any?): (number?, number)
+		local danger, gap = square(Vector3.new(0, 0, 24), 4.5, function() return nil end, giants)
+		local inside, took = 0, nil :: number?
+		if wall then table.insert(t.here.walls, wall) end
+		scene({ kind = kind, seed = seed, from = Vector3.new(0.4, 0, 42), to = Vector3.zero, seconds = 18, danger = danger }, function(clock, foe)
+			local at = foe.fighter.character.now.frame.Position
+			inside += if gap(at) < 0 then DT else 0
+			took = if at.Z < 15 then clock else nil
+			return took ~= nil
+		end)
+		if wall then table.clear(t.here.walls) end
+		return took, inside
+	end
+
+	t.test("ground: a giant walks over what costs him little, and round what costs him as much as a man, without turning back", function()
 		local rows = {}
-		for i, giants in { false, true } do
-			local danger, gap = square(Vector3.new(0, 0, 24), 4.5, function() return nil end, giants)
-			local inside, arrived = 0, false
-			scene({ kind = "Colossus", seed = 1, from = Vector3.new(0.4, 0, 42), to = Vector3.zero, seconds = 20, danger = danger }, function(_, foe)
-				local at = foe.fighter.character.now.frame.Position
-				inside += if gap(at) < 0 then DT else 0
-				arrived = arrived or at.Z < 15
-				return arrived
-			end)
-			rows[i] = string.format("%.1f s in it", inside)
-			expect.truthy(arrived, "never got to the other")
-			expect.equal(inside > 0.2, not giants, rows[i])
+		local took, inside = past("Colossus", 1, false)
+		expect.truthy(took and inside > 0.5, `{took} s, {inside} s in it`)
+		for _, kind in { "Colossus", "Ravager", "Gladiator" } do
+			local slowest = 0
+			for seed = 1, 4 do
+				took, inside = past(kind, seed, true)
+				expect.truthy(took and took < 9 and inside < 0.05, `{kind} {seed}: past it after {took} s, {inside} s in it`)
+				slowest = math.max(slowest, took :: number)
+			end
+			table.insert(rows, string.format("%s %.1f s", kind, slowest))
 		end
-		return table.concat(rows, "; ")
+		return table.concat(rows, ", ")
+	end)
+
+	t.test("ground: goes round a trap on the other side if a wall is in the way on this one", function()
+		local rows = {}
+		for _, kind in { "Colossus", "Gladiator" } do
+			for _, side in { -1, 1 } do -- from the trap outwards
+				local took, inside = past(kind, 1, true, { CFrame = CFrame.new(side * 14, 5, 24), Size = Vector3.new(19, 10, 9) })
+				expect.truthy(took and inside < 0.05, `{kind}, wall at {side}: past it after {took} s, {inside} s in it`)
+				table.insert(rows, string.format("%s %.1f s", kind, took :: number))
+			end
+		end
+		return table.concat(rows, ", ")
 	end)
 
 	-- A map that says: round by the right. Whom is it asked about, and does the opponent go that way?
