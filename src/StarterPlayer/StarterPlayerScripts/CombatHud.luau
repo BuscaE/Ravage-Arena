@@ -438,8 +438,8 @@ local function showWatch(self: CombatHud, watch: HudModel.Watch?)
 	end
 end
 
--- Points to the gates they come through.
-local function point(self: CombatHud, input: Input)
+-- Points to the gates they come through. under: where what stands at the top ends; a mark for a gate straight ahead would lie on it.
+local function point(self: CombatHud, input: Input, under: number)
 	local beat = if GuiService.ReducedMotionEnabled then 0 else math.abs(math.sin(input.now * 4 % (2 * math.pi)))
 	for i, mark in self.marks do
 		local gate = input.gates[i]
@@ -448,7 +448,7 @@ local function point(self: CombatHud, input: Input)
 			local margin = 56 * self.top
 			local at, angle, over = HudModel.pointer(input.eye, input.fov, self.viewport, gate + Vector3.yAxis * LINTEL, margin)
 			at -= self.from
-			at = Vector2.new(math.clamp(at.X, margin, self.area.X - margin), math.clamp(at.Y, margin, self.area.Y - margin))
+			at = Vector2.new(math.clamp(at.X, margin, self.area.X - margin), math.clamp(at.Y, math.max(margin, under + 30 * self.top), self.area.Y - margin))
 			local push = (if over then -10 else 8) * beat * self.top
 			mark.frame.Position = UDim2.fromOffset(at.X + (if over then 0 elseif angle == 0 then push else -push), at.Y + (if over then push else 0))
 			mark.frame.Rotation = angle
@@ -524,7 +524,6 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	if not self.gui.Enabled then
 		return
 	end
-	point(self, input)
 	tell(self, word)
 	local alive = own ~= nil and own.alive
 	local watched = if input.watched then input.fighters[input.watched] else nil
@@ -542,12 +541,16 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	showFoe(self, foe)
 	-- The own body stands a little below the middle. On a phone there is only just room above it, so what is announced begins
 	-- right under what the top already says, or in its place while a great opponent has a bar there.
-	local crowded = self.small and foe ~= nil and word ~= nil
-	local words = if self.small then (if foe then 72 else 58) * self.top else math.max(self.viewport.Y * 0.2, 118 * self.top)
+	-- What it says already is not said twice there.
+	local header = HudModel.header(state, input.now)
+	local twice = self.small and word ~= nil and header ~= nil and header.line == word.title
+	local crowded = twice or (self.small and foe ~= nil and word ~= nil)
+	local words = if not self.small then math.max(self.viewport.Y * 0.2, 118 * self.top) elseif foe then 72 * self.top elseif twice then 8 else 58 * self.top
 	local below = UDim2.new(0.5, 0, 0, words + 88 * self.top)
 	self.word.Position = UDim2.new(0.5, 0, 0, words)
 	self.ready.frame.Position = if self.touch then UDim2.new(1, -12, 1, -22) else below
-	showHeader(self, if crowded then nil else HudModel.header(state, input.now), foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
+	showHeader(self, if crowded then nil else header, foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
+	point(self, input, if self.small and word then words + 78 * self.top elseif self.header.Visible then self.header.Position.Y.Offset + self.back.Size.Y.Offset * self.top elseif foe then 68 * self.top else 0)
 	showRows(self, input)
 	showWatch(self, if alive or (own ~= nil and not watched) then nil else HudModel.watch(state, input.me, input.watched, if watched then HudModel.names({ watched.kit.name }) else nil, input.several, input.fell))
 	local ready = HudModel.ready(state, input.me, input.now)
