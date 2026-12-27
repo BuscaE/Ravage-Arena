@@ -70,6 +70,46 @@ is raised without naming a line; the server aims it.
 - Feint report (nothing asserted): a Slash feinted into a Chop against a held guard is saved 100 %, with no clash
   counted, at all three distances.
 
+## What one blow may cost (counts, 2026-12-27)
+
+Sessions with two clients in Studio showed server frames of 150 to 680 ms when a giant struck, and most of that was `Arena:step`. Three
+things did it, and none of them was the sweep of the blade:
+
+| in one step | before | now |
+|---|---|---|
+| judging a blow (30 recorded commits, pure modules, interpreter, all together) | 2027 ms | 279 ms |
+| rays for walls between a giant and whom it strikes (Pounce / Ram / Drop) | 193 / 265 / 201 | 44 / 52 / 42 |
+| new instances, a corpse of 227 parts | up to 454 | at most 48 parts, about 100 |
+
+Judging: every link was searched again from the beginning after every blow, and the flood of a blunt blow went through Vector3s. The
+verdicts are the same; where several cells are equally far from a blunt blow, another of them may break.
+
+Times are from a busy computer and the interpreter, so only their ratio means something. `T_Work` therefore holds counts against limits:
+cells looked at, rays, instances. They are the same everywhere. Not known from here: what the engine itself needs when a finished corpse
+enters the world. The scenario `leaps` tells it for every longest frame (`StepClock`).
+
+<!-- light -->
+## Light cuts between players (2026-12-27)
+
+More than half of the rounds between two players of average skill ended with the first blow that landed, mostly a level cut at the neck.
+Since then a player's body holds the first light cut (`docs/combat-architecture.md`, Integrity). Measured by combat: 216 duels, the first
+blow that lands ends 5 % of the rounds instead of 52 %. In a first run of 51 rounds the median round lasted 5.6 s instead of 2.6 s.
+
+Dead of the second light cut into the same place (side and height within 0.2 studs) and into another one (other side, 0.35 to 0.5 studs
+higher or lower); 20 pairs each, body stands still. Nobody died of the first.
+
+| | neck | belly | last leg |
+|---|---|---|---|
+| Longsword | 100 / 95 % | 100 / 80 % | 100 / 100 % |
+| Katana | 100 / 80 % | 100 / 80 % | 100 / 100 % |
+| Gladius | 100 / 75 % | 100 / 75 % | 89 / 67 % |
+
+A second cut that does not kill has met another link that was still unhurt, the belly after the neck for example, or gone past. No link
+holds twice.
+
+`Holding` looks for what is left: at most 1700 cells in a step with a slanted cut through neck and chest (the first version: 23000).
+<!-- /light -->
+
 ## Performance, Studio, e7905b1 (latest)
 
 Run by main: server, Play, resolution 1, melee, 9 s per row, hidden bodies as in the real server, no local runs at the

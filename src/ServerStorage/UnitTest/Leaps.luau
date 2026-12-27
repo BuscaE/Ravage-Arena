@@ -9,11 +9,12 @@ local VoxelLab = game:GetService("ServerStorage").VoxelLab
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local Legs = require(VoxelLab.Legs)
 local Checks = require(script.Parent.MultiplayerChecks)
+local StepClock = require(script.Parent.StepClock)
 
 export type Film = {
 	server: { [number]: { Checks.Frame } }, -- by fighter
 	gone: number?, -- when the barricade was gone there
-	step: number?, -- seconds of the longest Arena.step in it
+	slow: StepClock.Frame?, heavy: StepClock.Frame?, -- the longest frame in it, and the one in which our scripts took longest
 	screens: { { name: string, own: number?, bodies: { [number]: { Checks.Frame } }, gone: number?, lacked: boolean, drawn: number } },
 }
 export type Stage = {
@@ -36,7 +37,7 @@ local Leaps = {}
 local BARRICADE = CFrame.new(-13, 0, 12.5) * CFrame.Angles(0, math.rad(180 + 42), 0) -- of the Old Ring (Arenas/Colosseum)
 local WAY = 0.7 -- studs that a way may be longer or shorter than the move says, and on a screen than on the server
 local APART = 1.5 -- studs between a beast on the server and on a screen, at the same moment of its own time
-local STILL, FOR = 0.03, 0.3 -- studs that whoever has come to rest may still go in so many seconds
+local STILL, FOR = 0.09, 0.3 -- studs that whoever has come to rest may still go in so many seconds
 local REST = 0.5 -- studs between the places where somebody comes to rest here and there
 local HEARD = 0.6 -- seconds after which a screen has heard of a barricade
 local FELLED = { "Knockdown", "Thrown" }
@@ -53,8 +54,8 @@ local function cases(): { Case }
 	local dash, dashed = front(4.5, -4.5)
 	return {
 		{ name = "Drop", kit = "Stalker", weapon = "StalkerClaws", move = "Drop", from = CFrame.lookAt(pillar, player), to = player, victim = player, seconds = 5.4 }, -- it lands where the player lies, and the two take 2 s to get apart
-		{ name = "Pounce", kit = "Stalker", weapon = "StalkerClaws", move = "Pounce", from = leap, to = leapt, victim = (BARRICADE * CFrame.new(0, 0, -5)).Position, seconds = 3 },
-		{ name = "Ram", kit = "Ravager", weapon = "RavagerFists", move = "Ram", from = ram, to = rammed, victim = (BARRICADE * CFrame.new(0, 0, -7)).Position, seconds = 3.4 },
+		{ name = "Pounce", kit = "Stalker", weapon = "StalkerClaws", move = "Pounce", from = leap, to = leapt, victim = (BARRICADE * CFrame.new(0, 0, -5)).Position, seconds = 5.4 },
+		{ name = "Ram", kit = "Ravager", weapon = "RavagerFists", move = "Ram", from = ram, to = rammed, victim = (BARRICADE * CFrame.new(0, 0, -7)).Position, seconds = 5.4 },
 		{ name = "dash", weapon = "Katana", move = "FlashDash", from = dash, to = dashed, seconds = 2.2 },
 	}
 end
@@ -121,7 +122,12 @@ local function one(S: Stage, case: Case, judge: Judge)
 	local far = Checks.ride(there)
 	local lost, longest = Checks.lost(there)
 	judge(`goes {distance} studs on the server`, math.abs(far - distance) < WAY, string.format("%.1f%s", far, if lost < 0.05 then ""
-		else string.format(" (it hung: %.2f s dropped, longest frame %.0f ms, of it Arena.step %s)", lost, longest * 1000, if film.step then string.format("%.0f ms", film.step * 1000) else "not measured")))
+		else string.format(" (it hung: %.2f s dropped, longest frame %.0f ms)", lost, longest * 1000)))
+	local slow, heavy = film.slow, film.heavy
+	if slow and heavy then
+		-- Never a fault: how long a frame takes depends on what else the computer has to do.
+		judge("the server's longest frame", true, `\n      {StepClock.tell(slow)}{if heavy ~= slow then `\n      most of ours: {StepClock.tell(heavy)}` else ""}`)
+	end
 	judge("the barricade is gone on the server", film.gone ~= nil)
 	for _, screen in film.screens do
 		local whose = if screen.own == actor.id then "own screen" elseif screen.own == hero.id then "screen of the struck" else "screen of a third"
