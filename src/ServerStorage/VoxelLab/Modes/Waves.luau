@@ -241,15 +241,15 @@ function Waves.new(difficulty: string, seed: number): Source
 				left -= Waves.KINDS[second].price
 			elseif wave > profile.alone or players > 1 then
 				-- the first one comes alone; later there is somebody beside it, so that it is not only a matter of patience
-				local budget = if wave > EVERY then left * BESIDE else left
+				local budget = left * BESIDE
 				local beside, rest = fill(ESCORT, budget, kinds, players, rng)
 				table.move(beside, 1, #beside, #who + 1, who)
 				left -= budget - rest
 			end
 		elseif t.theme == NEWCOMER then
-			-- alone, or with the smallest there is if the purse is far too big for one
+			-- first of all, and the smallest there is after it, if the purse has something left: a wave of one is soon over
 			who, left = { first }, purse - Waves.KINDS[first].price
-			if left >= Waves.KINDS[first].price then
+			if left >= Waves.KINDS.Gladiator.price then
 				local beside, rest = fill(ESCORT, left, { "Gladiator" }, players, rng)
 				table.move(beside, 1, #beside, #who + 1, who)
 				left = rest

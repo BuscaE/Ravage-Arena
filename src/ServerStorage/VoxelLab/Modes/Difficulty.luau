@@ -57,7 +57,7 @@ Difficulty.all = {
 	Hard = {
 		title = "Hard", about = "Better opponents sooner, more of them at once, hardly a breath.",
 		breath = 7, rotate = 5,
-		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.2, 0.045, 1), alone = 0, elite = rises(-0.04, 0.03, 0.7),
+		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.2, 0.045, 1), alone = 5, elite = rises(-0.04, 0.03, 0.7),
 		together = rises(2, 0.3, 6), attackers = turns(1, 15, 2), danger = rises(0.3, 0.055, 1),
 		unlock = { Gladiator = 1, Raider = 1, Assassin = 3, Brute = 4, Sentinel = 6, Executioner = 7, Champion = 9, Ravager = 5, Stalker = 5, Colossus = 10 },
 		tempers = { Balanced = { 3, 0.5 }, Cowardly = { 0, 0 }, Defensive = { 1, 0.7 }, Aggressive = { 2, 2 }, Tactical = { 1, 3 }, Berserker = { 0.5, 2 } },
