@@ -241,7 +241,7 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 			flow += 1
 		end
 	end
-	local paths: { { number } } = table.create(flow)
+	local paths: { { number } } = {}
 	for i = 1, flow do
 		local path = { ends[i] }
 		local idx = lasts[i]
@@ -292,7 +292,7 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 		local _, _, paths = Integrity.strength(grid, from, to, entry.need)
 		proofs[entry] = { paths = paths }
 	end
-	Connectivity.weakest(grid, Connectivity.label(grid), math.huge, false) -- finds the ways around the thin spots
+	Connectivity.weakest(grid, Connectivity.label(grid), math.huge) -- finds the ways around the thin spots
 	return { plan = plan, bound = bound, proofs = proofs, thin = table.clone(Connectivity.thin(grid)) }
 end
 
