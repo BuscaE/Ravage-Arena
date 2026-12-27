@@ -227,6 +227,72 @@ return function(t)
 		veil:own(near, -3); expect.equal(near:GetChildren()[1].LocalTransparencyModifier, 0)
 	end)
 
+	t.test("camera: what shines goes when it is close to the lens, even where it hides nothing, but not a danger", function()
+		local CombatVeil = require(game:GetService("StarterPlayer").StarterPlayerScripts.CombatVeil)
+		local HazardMotion = require(ReplicatedStorage.VoxelNet.HazardMotion)
+		local ArenaPiece = require(game:GetService("ServerStorage").VoxelLab.ArenaPiece)
+		local folder = Instance.new("Folder")
+		local function lights(model) local out = {}; for _, d in model:GetDescendants() do if d:IsA("BasePart") and d.Material == Enum.Material.Neon then table.insert(out, d) end end; return out end
+		local function strongest(model) local most = 0; for _, d in lights(model) do most = math.max(most, 1 - d.LocalTransparencyModifier) end; return most end
+		local function dullest(model) local most = 0; for _, d in model:GetDescendants() do if d:IsA("BasePart") and d.Material ~= Enum.Material.Neon then most = math.max(most, d.LocalTransparencyModifier) end end; return most end
+		-- a console at the right of the lens; what is looked at is ahead, so nothing of it is in the way
+		local console, danger = ArenaPiece.build("Console", CFrame.new(5, 0, 12)), ArenaPiece.build("Console", CFrame.new(-5, 0, 12))
+		for _, model in { console, danger } do
+			for _, d in model:GetDescendants() do if d:IsA("BasePart") then d.LocalTransparencyModifier = 0 end end
+			model.Parent = folder
+		end
+		danger:AddTag(HazardMotion.TAG)
+		expect.equal(#lights(console), 4)
+		local veil = CombatVeil.new(function() return { console, danger } end)
+		local body = Vector3.new(0, 3, 0)
+		local function at(lens, n) for _ = 1, n or 40 do veil:frame(lens, body, nil, DT) end end
+		at(Vector3.new(0, 8, 13))
+		expect.equal(strongest(console), 0, "gone, not a twentieth of it"); expect.equal(dullest(console), 0, "the desk stays"); expect.equal(strongest(danger), 1, "a danger warns")
+		-- away from it and back: it comes and goes with the distance, never in one leap
+		local last, leap = 0, 0
+		for i = 0, 240 do
+			at(Vector3.new(0, 8, 13 + i * 0.1), 1)
+			local now = strongest(console); leap = math.max(leap, math.abs(now - last)); expect.truthy(now >= last - 1e-6, "only stronger on the way"); last = now
+		end
+		expect.equal(last, 1, "from afar it shines"); expect.truthy(leap < 0.05, `{leap} in a step of a tenth of a stud`)
+		at(Vector3.new(0, 8, 13), 1); expect.equal(strongest(console), 0)
+		-- let go of while it is dark
+		veil.find = function() return { danger } end; at(Vector3.new(0, 8, 13)); expect.equal(strongest(console), 1, "whatever is not looked after is as it was")
+		return string.format("at most %.3f in a tenth of a stud", leap)
+	end)
+
+	t.test("camera: at no start of The Grid does anything that shines stand before the lens", function()
+		local ServerStorage = game:GetService("ServerStorage")
+		local Game, Configure = require(ServerStorage.UnitTest.Game), require(ServerStorage.VoxelLab.Arenas.Configure)
+		local nexus = require(ServerStorage.VoxelLab.Arenas.Nexus)
+		table.clear(here.walls)
+		local P = Game.new(here, { arena = true })
+		local ok, note = pcall(function()
+			local layout; for _, l in nexus.layouts do layout = if l.name == "TheGrid" then l else layout end
+			P.game.scene:build(Configure.of(nexus, "TheGrid"))
+			local nearest, dark = 1e9, 0
+			for i, start in layout.starts do
+				P.place(start.Position, math.atan2(-start.LookVector.X, -start.LookVector.Z)); P.run(0.5)
+				local lens = P.client.camera.CFrame.Position
+				for _, model in P.game.place.model:GetDescendants() do
+					if model:IsA("Model") and model.Name == "Console" and model:HasTag(Veil.TAG) then
+						for _, d in model:GetDescendants() do
+							if d:IsA("BasePart") and d.Material == Enum.Material.Neon then
+								local gap = (d.CFrame:PointToObjectSpace(lens):Abs() - d.Size / 2):Max(Vector3.zero).Magnitude
+								if gap < 10 then nearest = math.min(nearest, gap); dark += 1; expect.equal(d.LocalTransparencyModifier, Veil.GONE, `start {i}: {d.Name}, {gap} studs from the lens`) end
+							end
+						end
+					end
+				end
+			end
+			expect.truthy(dark > 0, "a console is close to the lens somewhere, or this shows nothing")
+			return string.format("%d lights within 10 studs, the nearest %.1f, all of them gone", dark, nearest)
+		end)
+		P.stop()
+		if not ok then error(note, 0) end
+		return note
+	end)
+
 	-- Fighters as ClientWorld draws them. The picture is not: how much of the player comes through is reckoned along sight lines.
 	local function drawn(id, name, at, yaw)
 		local Core = ReplicatedStorage.VoxelCore

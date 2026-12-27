@@ -302,7 +302,9 @@ which rule and where. What was refused is drawn again, up to 20 times, then it i
 turned, so facing and aim do not depend on the offset, and beside a wall the offset shrinks. With a wall at the back the lens goes up
 along it and looks down more steeply. A new capsule turns the camera to where the body looks, not the body to the camera.
 
-**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
+**What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. What
+shines on them (Neon, flames) is gone altogether within 10 studs of the lens and as it is from 13 on, whether it hides anything or not
+(`Veil.glares`): at a start in The Grid the picture over a console was a pale blot in a corner although it was 95 % clear. Dangers keep their light. Of
 a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
 studs of the player does at all. From the lens a part and the window are compared as two rectangles; 27 sight lines
