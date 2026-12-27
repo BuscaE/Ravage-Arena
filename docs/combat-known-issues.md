@@ -40,8 +40,8 @@ Accepted limits
   second. The milliseconds our client code needs per frame are valid.
 - `Players.CharacterAutoLoads` is off in the place: the combat server creates each player's capsule itself.
 - The older ArticulationLab sends about 41 KB/s to every client, all the time: its target walks for ever and its parts are
-  replicated. Measured in Play: 45.0 KB/s received with the lab, 4.1 without. The combat system itself needs 3 to 5. The lab
-  is left as it was; remove or stop it before real players join.
+  replicated. Measured in Play: 45.0 KB/s received with the lab, 4.1 without. The combat system itself needs 3 to 5. Since
+  `d57d282` both labs run only where the workspace's attribute `Labs` is true; the traffic has not been measured again since.
 - A player who leaves over a slow connection can stay listed for up to 60 seconds, and the fighter keeps standing and can be hit. That
   is Roblox's timeout: a control session without any combat code took 60.6 s at 330 to 380 ms ping, with and without packet
   loss. At 1 ms ping the player is gone in under a second. A shorter limit for silent players would be a new rule.

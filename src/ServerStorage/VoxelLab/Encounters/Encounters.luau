@@ -50,7 +50,7 @@ export type Io = {
 }
 type Entered = { it: any, idle: number, brought: number }
 type Fields = {
-	io: Io, rest: number, wave: number, fight: Fight, phase: Phase, clock: number, ends: number?,
+	io: Io, rest: number, wave: number, fight: Fight, phase: Phase, clock: number, since: number, ends: number?, -- since: when the phase began
 	coming: { Comer }, opponents: { Entered }, nextEntry: number, left: number,
 	called: boolean, -- those who come are there already
 	through: boolean, -- in Move: everybody is in the next arena
@@ -76,7 +76,7 @@ Encounters.RETURN = 1.5 -- seconds a fallen player lies there at least, when a b
 -- breath: seconds of rest between two fights.
 function Encounters.new(io: Io, breath: number?): Encounters
 	return setmetatable({
-		io = io, rest = breath or Encounters.BREATH, wave = 1, fight = nil :: any, phase = "Empty", clock = 0, ends = nil,
+		io = io, rest = breath or Encounters.BREATH, wave = 1, fight = nil :: any, phase = "Empty", clock = 0, since = 0, ends = nil,
 		coming = {}, opponents = {}, nextEntry = 0, left = 0, called = false, through = false, given = false, unearned = 0, why = nil,
 	} :: Fields, Encounters)
 end
@@ -86,7 +86,7 @@ local function tell(self: Encounters)
 end
 
 local function enter(self: Encounters, phase: Phase, seconds: number?)
-	self.phase, self.ends = phase, if seconds then self.clock + seconds else nil
+	self.phase, self.since, self.ends = phase, self.clock, if seconds then self.clock + seconds else nil
 	tell(self)
 end
 
@@ -264,10 +264,16 @@ function Encounters.step(self: Encounters, dt: number)
 	end
 end
 
--- Nobody needs the rest of this breath: the fight begins in so many seconds, if it is not nearer already.
+-- Nobody needs the rest: a breath ends in so many seconds, if that is not nearer already, and the end of a great opponent is
+-- looked at no longer than any other.
 function Encounters.hurry(self: Encounters, seconds: number)
-	local soon = self.clock + (if self.called then seconds else math.max(seconds, Encounters.CALL))
-	if self.phase == "Breath" and self.ends and self.ends > soon then
+	local soon = math.huge
+	if self.phase == "Breath" then
+		soon = self.clock + (if self.called then seconds else math.max(seconds, Encounters.CALL))
+	elseif self.phase == "Won" then
+		soon = math.max(self.clock, self.since + Encounters.WON)
+	end
+	if self.ends and self.ends > soon then
 		self.ends = soon
 		tell(self)
 	end

@@ -179,6 +179,33 @@ return function(t)
 		P.S.destroy(); table.clear(here.walls)
 	end)
 
+	t.test("ride: a capsule that is thrown round while the blade cuts does not take it along any faster than an honest one", function()
+		table.clear(here.walls)
+		local P = player(0.05, 0.05, {}, { weapon = "Longsword" })
+		local c = P.fighter.character
+		local function yaw() return Locomotion.yawOf(c.now.frame.LookVector, 0) end
+		P.run(0.3)
+		P.face = 1; P.run(0.2)
+		expect.near(yaw(), 1, 1e-3, "without a blow the body looks where its capsule does")
+		P.press({ kind = "Attack", move = table.find(Protocol.MOVES, "Slash"), pitch = 0 })
+		local fastest, before, there, cut = 0, yaw(), nil, 0
+		for i = 1, 90 do
+			local action, at = c.now.action, c.now.actionT
+			local active = action and action.kind == "Attack" and at >= action.startup and at < action.startup + Weapons.all.Longsword.moves.Slash.active
+			if active then P.face = -1.5; cut += 1 end -- 143 degrees at once
+			P.step()
+			local now = yaw()
+			if active then fastest = math.max(fastest, math.deg(math.abs(now - before)) * 60) end
+			if cut > 0 and not there and math.abs(now + 1.5) < 1e-3 then there = i / 60 end
+			before = now
+		end
+		expect.truthy(cut > 5, "it did cut")
+		expect.truthy(fastest <= 1.25 * Locomotion.CUT_TURN, `{fastest} degrees a second`)
+		expect.truthy(there, "in the end it looks where its capsule does")
+		P.S.destroy(); table.clear(here.walls)
+		return string.format("at most %.0f degrees a second in the cut", fastest)
+	end)
+
 	-- A client that hangs in a dash, or cheats, sends its capsule farther than the dash goes. Blade and body do not go along.
 	t.test("ride: however far the capsule goes, blade and body end where the dash does, and from there the body walks", function()
 		local told = {}

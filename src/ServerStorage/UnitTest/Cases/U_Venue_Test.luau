@@ -41,4 +41,16 @@ return function(t)
 		for _ = 1, 3 do expect.equal(venue:pick(match, 1, nil, "Other").arena, "Other") end
 		expect.equal(venue:pick(match, 1, nil, nil).arena, one.name, "not the same again"); expect.equal(venue:pick(match, 1, nil, "Nowhere").arena, "Other")
 	end)
+
+	t.test("venue: which arena comes says nothing about how it is laid out: on the first server as on any other", function()
+		local seen = {}
+		for server = 1, 400 do
+			local definition, seed = Venue.new(server):draw()
+			local quarters = seen[definition.name] or {}; seen[definition.name] = quarters
+			quarters[Random.new(seed):NextInteger(1, 4)] = true -- the first thing that is drawn from it is the layout
+		end
+		for _, definition in Venue.ARENAS do
+			for quarter = 1, 4 do expect.truthy((seen[definition.name] or {})[quarter], `{definition.name}, {quarter}`) end
+		end
+	end)
 end

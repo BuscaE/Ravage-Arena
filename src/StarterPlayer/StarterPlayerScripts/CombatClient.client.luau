@@ -120,11 +120,14 @@ local world = ClientWorld.new({
 	end,
 })
 
+local veil = CombatVeil.new()
+local remnants: { Instance } = {} -- where what bodies have left lies: the camera goes through it, and the veil clears it
 task.spawn(function()
 	local folder: Instance = workspace
 	for _, name in Protocol.PIECES do
 		folder = folder:WaitForChild(name)
 	end
+	table.insert(remnants, folder)
 	Pieces(folder, {
 		wait = function(stamp: number, of: number?, by: number?): number
 			return world:wait(stamp, of, by, workspace:GetServerTimeNow())
@@ -132,11 +135,14 @@ task.spawn(function()
 		arrived = function(stamp: number, of: number?, weapon: boolean)
 			world.remains:arrived(of, stamp, if weapon then "Weapon" else "Piece", workspace:GetServerTimeNow())
 		end,
+		lies = function(piece: Instance)
+			veil:lies(piece)
+		end,
 		dress = function(piece: Instance)
 			local skin = piece:GetAttribute(Protocol.PIECE.skin)
 			local dress = if type(skin) == "string" then Kit.dress(skin) else nil
 			if dress then
-				Adorn.follow(piece, dress, ornaments)
+				veil:wears(piece, Adorn.follow(piece, dress, ornaments))
 			end
 		end,
 	})
@@ -293,7 +299,6 @@ end
 -- level: where the camera script has it; lens: where the player's eye is, without the jolts; tilted: with them.
 local level, lens, tilted = CFrame.identity, CFrame.identity, CFrame.identity
 local shoulder = Shoulder.new()
-local veil = CombatVeil.new()
 local faced: Model? = nil -- the last own capsule the camera was put behind
 
 -- Who has fallen, or takes no part, watches the others. The camera follows a part that goes where the watched one goes.
@@ -328,10 +333,11 @@ local function watch(turn: number, now: number): BasePart?
 end
 
 -- The share of a way that the camera can go before it stands in something.
-local function free(from: Vector3, way: Vector3, through: { Instance }): number
+local function free(from: Vector3, way: Vector3, through: { Instance }, more: { Instance }): number
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local left: { Instance } = table.clone(through)
+	table.move(more, 1, #more, #left + 1, left)
 	table.insert(left, root)
 	if player.Character then
 		table.insert(left, player.Character)
@@ -342,11 +348,11 @@ local function free(from: Vector3, way: Vector3, through: { Instance }): number
 	return if hit then Shoulder.share(way, hit.Distance, hit.Normal) else 1
 end
 local function open(from: Vector3, way: Vector3): number
-	return free(from, way, {})
+	return free(from, way, {}, {}) -- the camera script knows of no veil
 end
 -- The same for what the player cannot see through: walls.
 local function room(from: Vector3, way: Vector3): number
-	return free(from, way, veil.models)
+	return free(from, way, veil.models, remnants)
 end
 
 -- Where the nearest one stands who still fights.
@@ -411,7 +417,7 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	end
 	if camera then
 		local own = world.fighters[world.yourId]
-		fallEye:frame(camera, player.Character, if own then (own.state.frame * CFrame.new(0, own.state.air + 2.5, 0)).Position else nil,
+		fallEye:frame(camera, lens, room, player.Character, if own then (own.state.frame * CFrame.new(0, own.state.air + 2.5, 0)).Position else nil,
 			mover:plunges(), fell ~= nil and not watched, dt)
 	end
 	feel:frame(dt)
@@ -454,11 +460,16 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
 		end
 		local foe = if seen then nearestTo(seen) else nil
-		veil:frame(lens.Position, if seen then seen.state.frame.Position + Veil.MIDDLE else nil, if foe then foe + Veil.MIDDLE else nil, dt)
+		veil:frame(lens.Position, if seen then Veil.stands(seen.state) + Veil.MIDDLE else nil, if foe then foe + Veil.MIDDLE else nil, dt)
+		for _, left in world.remains.left do
+			for _, model in left.models do
+				veil:lies(model)
+			end
+		end
 		veil:others(lens.Position, seen, world.fighters, striking, dt)
-		if seen and seen.view and not watched and not held then
+		if seen and seen.view and not watched then
 			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y
-			veil:own(seen.view.model, Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
+			veil:own(seen.view.model, if held then 0 else Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
 		end
 		camera.CFrame = lens * feel:view(lens, room)
 		tilted = camera.CFrame
@@ -581,7 +592,7 @@ local actions = {
 	end,
 	feint = function()
 		local own = world.fighters[world.yourId]
-		if canReady and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not (own and own.state.action) then
+		if canReady and UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse and not (own and own.state.action) then
 			sayReady() -- between two waves there is nothing to call off
 		else
 			send("Feint", 0)
