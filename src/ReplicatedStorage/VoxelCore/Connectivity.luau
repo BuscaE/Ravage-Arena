@@ -5,6 +5,7 @@
 -- Always a full-grid pass: this is the correctness baseline.
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
+local Work = require(script.Parent.Work)
 
 export type Component = {
 	label: number,
@@ -22,13 +23,16 @@ function Connectivity.label(grid: VoxelGrid.VoxelGrid, apart: { [number]: boolea
 	local region = grid.region
 	local labels = buffer.create(grid.cells * 2)
 	local components: { Component } = {}
-	local offsets = grid.offsets
+	local o1, o2, o3, o4, o5, o6 = table.unpack(grid.offsets)
 	local px, py, last = grid.px, grid.py, grid.cells - 1
+	local left = grid.count -- without a label yet
 	local todo = buffer.create(grid.cells) -- 1: occupied and without a label yet
 	buffer.copy(todo, 0, grid.state)
 
 	for seed = 0, last do
-		if seed % 4 == 0 and seed + 3 <= last and buffer.readu32(todo, seed) == 0 then
+		if left == 0 then
+			break
+		elseif seed % 4 == 0 and seed + 3 <= last and buffer.readu32(todo, seed) == 0 then
 			continue -- four cells of air
 		end
 		if buffer.readu8(todo, seed) == 1 then
@@ -52,21 +56,55 @@ function Connectivity.label(grid: VoxelGrid.VoxelGrid, apart: { [number]: boolea
 				if not grounded and (idx // px) % py == 1 then
 					grounded = true
 				end
-				for i = 1, 6 do
-					local n = idx + offsets[i]
-					if buffer.readu8(todo, n) == 1 then
-						if apart then
+				if apart then
+					for i = 1, 6 do
+						local n = idx + grid.offsets[i]
+						if buffer.readu8(todo, n) == 1 then
 							local other = buffer.readu8(region, n)
 							if other ~= own and (loose or apart[other]) then
 								continue
 							end
+							buffer.writeu8(todo, n, 0)
+							tail += 1
+							cells[tail] = n
 						end
-						buffer.writeu8(todo, n, 0)
-						tail += 1
-						cells[tail] = n
 					end
+					continue
+				end
+				-- Written out, because every cut goes through here with the whole body.
+				if buffer.readu8(todo, idx + o1) == 1 then
+					buffer.writeu8(todo, idx + o1, 0)
+					tail += 1
+					cells[tail] = idx + o1
+				end
+				if buffer.readu8(todo, idx + o2) == 1 then
+					buffer.writeu8(todo, idx + o2, 0)
+					tail += 1
+					cells[tail] = idx + o2
+				end
+				if buffer.readu8(todo, idx + o3) == 1 then
+					buffer.writeu8(todo, idx + o3, 0)
+					tail += 1
+					cells[tail] = idx + o3
+				end
+				if buffer.readu8(todo, idx + o4) == 1 then
+					buffer.writeu8(todo, idx + o4, 0)
+					tail += 1
+					cells[tail] = idx + o4
+				end
+				if buffer.readu8(todo, idx + o5) == 1 then
+					buffer.writeu8(todo, idx + o5, 0)
+					tail += 1
+					cells[tail] = idx + o5
+				end
+				if buffer.readu8(todo, idx + o6) == 1 then
+					buffer.writeu8(todo, idx + o6, 0)
+					tail += 1
+					cells[tail] = idx + o6
 				end
 			end
+			Work.label += tail
+			left -= tail
 			table.insert(components, { label = label, count = tail, cells = cells, regions = regions, grounded = grounded })
 		end
 	end
@@ -347,6 +385,7 @@ function Connectivity.worstBridge(grid: VoxelGrid.VoxelGrid, component: Componen
 			end
 		end
 	end
+	Work.bridge += work + #(only or component.cells)
 	return best, maxLoad
 end
 

@@ -19,6 +19,7 @@
 local VoxelGrid = require(script.Parent.VoxelGrid)
 local BladeSweep = require(script.Parent.BladeSweep)
 local Weapons = require(script.Parent.Weapons)
+local Work = require(script.Parent.Work)
 
 local Impact = {}
 
@@ -27,6 +28,7 @@ local MAX_CRACK, MIN_CRACK = 75, 10 -- so that one blow never finishes a sound v
 local DEPTH = 1.5 -- how much further the blow reaches along its direction than across it
 local CRUSH_SHARE = 0.55
 local FINE = 0.25 -- studs
+local FINEST = 1e6 -- distances (squared studs) that differ by less than its inverse are the same
 local ARMOR = 2.55 -- what is crushed is gone, be it iron or stone (255); what is only cracked hangs by a thread
 
 export type Blow = {
@@ -66,54 +68,87 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 	local coarse = math.max(1, grid.voxelSize / FINE)
 	local core, reach = spec.core * coarse, spec.reach * coarse
 
-	local function distance(source: number, idx: number): number
-		local d = grid:center(idx) - grid:center(source)
-		local along = d:Dot(direction)
-		if along <= 0 then
-			return d.Magnitude
-		end
-		return math.sqrt(math.max(0, d:Dot(d) - along * along) + (along / DEPTH) ^ 2)
-	end
-
-	-- Flood outwards from the patch. A cell takes the source that is nearest to it.
-	local source: { [number]: number }, away: { [number]: number } = {}, {}
-	local queue = table.clone(patch)
+	-- Flood outwards from the patch. A cell takes the source that is nearest to it. Along the blow a stud counts for less. In plain
+	-- numbers, because this is the longest part of a giant's blow.
+	local state, px, pxy = grid.state, grid.px, grid.px * grid.py
+	local ux, uy, uz = direction.X * grid.voxelSize, direction.Y * grid.voxelSize, direction.Z * grid.voxelSize
+	local square = grid.voxelSize * grid.voxelSize
+	local along2 = 1 / (DEPTH * DEPTH) - 1
+	local limit = reach * reach
+	local source = buffer.create(grid.cells * 4) -- 0: not reached
+	local away = buffer.create(grid.cells * 8) -- squared
+	local queue: { number } = table.clone(patch)
+	local tail = #queue
 	for _, idx in patch do
-		source[idx], away[idx] = idx, 0
+		buffer.writeu32(source, idx * 4, idx)
 	end
+	local found: { number } = table.clone(patch)
 	local head = 1
-	while head <= #queue do
+	while head <= tail do
 		local idx = queue[head]
 		head += 1
-		for _, offset in grid.offsets do
-			local n = idx + offset
-			if not grid:isOccupied(n) then
+		local from = buffer.readu32(source, idx * 4)
+		local dx = idx % px - from % px
+		local dy = idx % pxy // px - from % pxy // px
+		local dz = idx // pxy - from // pxy
+		for i = 1, 6 do
+			local n, x, y, z = idx, dx, dy, dz
+			if i == 1 then
+				n += 1
+				x += 1
+			elseif i == 2 then
+				n -= 1
+				x -= 1
+			elseif i == 3 then
+				n += px
+				y += 1
+			elseif i == 4 then
+				n -= px
+				y -= 1
+			elseif i == 5 then
+				n += pxy
+				z += 1
+			else
+				n -= pxy
+				z -= 1
+			end
+			if buffer.readu8(state, n) ~= 1 then
 				continue
 			end
-			local at = distance(source[idx], n)
-			if at <= reach and (not away[n] or at < away[n] - 1e-9) then
-				away[n], source[n] = at, source[idx]
-				table.insert(queue, n)
+			local other = buffer.readu32(source, n * 4)
+			if other == from then
+				continue
+			end
+			local along = x * ux + y * uy + z * uz
+			local at = (x * x + y * y + z * z) * square + (if along > 0 then along * along * along2 else 0)
+			if at <= limit and (other == 0 or at < buffer.readf64(away, n * 8) - 1e-9) then
+				if other == 0 then
+					table.insert(found, n)
+				end
+				buffer.writef64(away, n * 8, at)
+				buffer.writeu32(source, n * 4, from)
+				tail += 1
+				queue[tail] = n
 			end
 		end
 	end
-
-	local found: { number } = {}
-	for idx in away do
-		table.insert(found, idx)
+	Work.strike += tail
+	-- Nearest first, on a tie the lower index: both in one number, which sorts much faster than a comparison of two.
+	for i, idx in found do
+		found[i] = math.floor(buffer.readf64(away, idx * 8) * FINEST + 0.5) * grid.cells + idx
 	end
-	table.sort(found, function(a: number, b: number): boolean
-		return away[a] < away[b] or (away[a] == away[b] and a < b)
-	end)
+	table.sort(found)
 
 	local worth = coarse ^ 3
 	local budget = math.min(energy / spec.cost, spec.limit or math.huge) * worth -- cubic studs crushed
 	local crush = math.min(budget * CRUSH_SHARE, spec.most * worth)
 	local size = grid.voxelSize ^ 3
-	for _, idx in found do
+	local taken: { number }, amounts = {}, buffer.create(grid.cells)
+	for _, key in found do
+		local idx = key % grid.cells
 		local volume = if dense then size * (dense[buffer.readu8(grid.bone, idx)] or 1) else size
 		local amount = FULL
-		local d = away[idx]
+		local d = math.sqrt(buffer.readf64(away, idx * 8))
 		if d > core or crush < volume - 1e-9 then
 			local fade = 1 - math.max(0, d - core) / math.max(reach - core, 1e-6)
 			amount = math.clamp(math.ceil(MAX_CRACK * fade - 1e-6), MIN_CRACK, MAX_CRACK)
@@ -132,11 +167,13 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 				amount = math.min(amount, buffer.readu8(grid.tough, idx) - 1)
 			end
 		end
-		table.insert(blows, { idx = idx, damage = amount, velocity = hits.map[source[idx]] })
+		table.insert(taken, idx)
+		buffer.writeu8(amounts, idx, amount)
 	end
-	table.sort(blows, function(a: Blow, b: Blow): boolean
-		return a.idx < b.idx
-	end)
+	table.sort(taken)
+	for i, idx in taken do
+		blows[i] = { idx = idx, damage = buffer.readu8(amounts, idx), velocity = hits.map[buffer.readu32(source, idx * 4)] }
+	end
 	return blows
 end
 
