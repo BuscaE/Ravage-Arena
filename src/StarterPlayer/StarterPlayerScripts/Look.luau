@@ -88,6 +88,18 @@ function Look.show(b: Button, text: string, can: boolean, on: boolean, loud: boo
 	b.mark.Visible = on
 end
 
+-- Whether it is on the screen, with everything it is in. A gamepad that has selected something else is lost.
+function Look.seen(object: Instance?): boolean
+	local at: Instance? = object
+	while at and at:IsA("GuiObject") do
+		if not at.Visible then
+			return false
+		end
+		at = at.Parent
+	end
+	return at ~= nil and at:IsA("ScreenGui") and at.Enabled
+end
+
 -- What a gamepad has selected, instead of the engine's blue frame.
 local selection: Frame? = nil
 function Look.selection(): Frame

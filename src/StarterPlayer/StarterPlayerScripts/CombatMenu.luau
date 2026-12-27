@@ -16,6 +16,8 @@ local PRESS = MenuModel.PRESS -- height of what can be pressed; more on a phone,
 local TOP = 52 -- of the part below the title
 local SHUT, GAP = 164, 8 -- width of a gate that is not chosen
 local OPEN = WIDE - 2 * (SHUT + GAP)
+local HALF = (OPEN - 36 - GAP) / 2 -- of what is in it
+local FREE = 3 -- places for others to ask, under the seats
 local BARS, TEETH = 7, 12 -- bars of a gate, and points of them that stay in sight when it is open
 local MOVE, DIM = 12, 10 -- per second: gates, and the dark behind the menu
 local DARK = 0.42 -- transparency of what lies over the arena
@@ -29,7 +31,9 @@ local CROWDS: { [string]: { { number } } } = {
 }
 
 type RowView = { frame: Frame, title: TextLabel, buttons: { Look.Button }, about: TextLabel, row: MenuModel.Row? }
+type AskView = { button: Look.Button, name: TextLabel, note: TextLabel }
 type CardView = {
+	asks: { AskView }, other: Look.Button?, -- Duel: whom to ask for one, and what shows them
 	frame: Frame, bars: Frame, crowd: Frame, inner: Frame, title: TextLabel, about: TextLabel, rows: { RowView }, why: TextLabel, enter: Look.Button,
 	foot: Frame, name: TextLabel, who: TextLabel, whole: TextButton, width: number, up: number,
 }
@@ -46,6 +50,7 @@ type Fields = {
 	press: number, high: number, tall: number, -- see MenuModel.measure; tall: of the part below the title
 	options: Options, gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, title: TextLabel, below: TextLabel, shut: Look.Button, shop: Look.Button,
 	choose: Frame, cards: { CardView }, gather: Frame, rows: { RowView }, rowsTitle: TextLabel, places: { PlaceView }, placesTitle: TextLabel, seats: { SeatView }, clock: TextLabel,
+	asks: { AskView }, asksTitle: TextLabel, -- Gather: under the seats, as long as nobody has come
 	side: Frame, sideTitle: TextLabel, sideBelow: TextLabel, actions: { Look.Button }, why: TextLabel,
 	view: MenuModel.View?, pick: MenuModel.Pick, open: boolean, shown: number, page: string, told: string, toldFor: number,
 }
@@ -95,6 +100,37 @@ local function showRow(view: RowView, row: MenuModel.Row?, down: boolean, press:
 	end
 end
 
+-- Somebody who can be asked for a duel: the whole plate is the button.
+local function askView(self: () -> CombatMenu, parent: Instance, i: number, width: number): AskView
+	local button = Look.button(parent, `Ask{i}`, UDim2.new(), UDim2.fromOffset(width, PRESS), 18, function()
+		local menu = self()
+		local row = menu.view and menu.view.asks[i]
+		if row then
+			menu:sound("Press")
+			menu.options.ask(row.ask)
+		end
+	end)
+	local view: AskView = {
+		button = button, name = Look.text(button.frame, "Name", UDim2.new(0, 10, 0.5, -12), UDim2.fromOffset(width - 82, 24), 18, LEFT),
+		note = Look.text(button.frame, "Note", UDim2.new(1, -70, 0.5, -12), UDim2.fromOffset(60, 24), 16, RIGHT),
+	}
+	view.name.TextTruncate = Enum.TextTruncate.AtEnd
+	return view
+end
+
+local function showAsks(views: { AskView }, rows: { MenuModel.AskRow }): ()
+	for i, view in views do
+		local row = rows[i]
+		view.button.frame.Visible = row ~= nil
+		if row then
+			Look.show(view.button, "", row.can, row.on, false)
+			view.name.Text, view.note.Text = row.name, string.upper(row.note)
+			view.name.TextTransparency = if row.can or row.on then 0 else 0.45
+			view.note.TextColor3, view.note.TextTransparency = if row.can then EMBER else BONE, if row.can or row.on then 0 else 0.45
+		end
+	end
+end
+
 local function cardView(self: () -> CombatMenu, parent: Instance, i: number): CardView
 	local frame = Look.box(parent, `Gate{i}`, UDim2.new(), UDim2.fromOffset(SHUT, 100), NIGHT, 0.12)
 	frame.ClipsDescendants = true
@@ -132,8 +168,18 @@ local function cardView(self: () -> CombatMenu, parent: Instance, i: number): Ca
 			end
 		end),
 		foot = foot, name = Look.text(foot, "Name", UDim2.fromOffset(14, 8), UDim2.new(1, -20, 0, 28), 24, LEFT), who = Look.text(foot, "Who", UDim2.fromOffset(14, 35), UDim2.new(1, -20, 0, 20), 16, LEFT),
-		whole = whole, width = SHUT, up = 0,
+		whole = whole, width = SHUT, up = 0, asks = {}, other = nil,
 	}
+	if SessionModel.MODES[i].id == "Duel" then
+		for k = 1, MenuModel.SEATS - 1 do
+			view.asks[k] = askView(self, inner, k, HALF)
+		end
+		view.other = Look.button(inner, "Other", UDim2.new(), UDim2.fromOffset(HALF, 42), 21, function()
+			local menu = self()
+			menu.pick.asking = not menu.pick.asking
+			menu:sound("Pick")
+		end)
+	end
 	view.why.TextColor3, view.who.TextTransparency, view.about.TextTransparency = EMBER, 0.35, 0.15
 	view.name.ZIndex, view.who.ZIndex = 3, 3
 	for k = 1, 2 do
@@ -175,6 +221,16 @@ local function place(self: CombatMenu)
 			row.about.Position = UDim2.fromOffset(90, press + 2)
 			row.title.Position = UDim2.fromOffset(0, press / 2 - 10)
 		end
+		for k, one in card.asks do -- two and two, from below the title down to what is said over the buttons
+			one.button.frame.Position = UDim2.fromOffset((k - 1) % 2 * (HALF + GAP), 56 + (k - 1) // 2 * (press + 4))
+			one.button.frame.Size = UDim2.fromOffset(HALF, press)
+		end
+		if card.other then
+			card.other.frame.Position, card.other.frame.Size = UDim2.new(0, HALF + GAP, 1, -18 - press), UDim2.fromOffset(HALF, press + 2)
+		end
+	end
+	for k, one in self.asks do
+		one.button.frame.Position, one.button.frame.Size = UDim2.fromOffset(562, 119 + (k - 1) * (press + 4)), UDim2.fromOffset(220, press)
 	end
 	local tile = (self.tall - press - 70) / 2 -- of an arena: two rows of them between the heading and the buttons
 	for i, one in self.places do
@@ -250,6 +306,12 @@ function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 		}
 		seats[i].name.TextTruncate = Enum.TextTruncate.AtEnd
 	end
+	local asks: { AskView } = {}
+	for i = 1, FREE do
+		asks[i] = askView(self, gather, i, 220)
+	end
+	local asksTitle = part("Asks", 562, 220)
+	asksTitle.Position = UDim2.fromOffset(562, 95)
 	local clock = Look.text(gather, "Clock", UDim2.new(0, 18, 1, -54), UDim2.fromOffset(210, 40), 22, LEFT)
 
 	local side = Look.box(canvas, "Side", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(440, 168), NIGHT, 0.12)
@@ -281,7 +343,7 @@ function CombatMenu.new(parent: Instance, options: Options): CombatMenu
 				options.shop()
 			end
 		end),
-		choose = choose, cards = cards, gather = gather, rows = rows, rowsTitle = rowsTitle, places = places, placesTitle = placesTitle, seats = seats, clock = clock,
+		choose = choose, cards = cards, gather = gather, rows = rows, rowsTitle = rowsTitle, places = places, placesTitle = placesTitle, seats = seats, clock = clock, asks = asks, asksTitle = asksTitle,
 		side = side, sideTitle = sideTitle, sideBelow = sideBelow, actions = actions, why = why,
 		view = nil, pick = MenuModel.pick(), open = false, shown = 0, page = "", told = "", toldFor = 0,
 		gift = 0, press = PRESS, high = MenuModel.CANVAS.Y, tall = MenuModel.CANVAS.Y - TOP,
@@ -357,9 +419,16 @@ local function showChoose(self: CombatMenu, view: MenuModel.View, dt: number)
 		card.foot.Visible, card.inner.Visible, card.whole.Visible = card.up < 0.98, card.up > 0.3, not open
 		card.name.Text, card.who.Text = string.upper(says.title), says.who
 		if card.inner.Visible then
-			card.title.Text, card.about.Text = string.upper(says.title), says.about
+			local other, asking = card.other, open and view.asking and card.other ~= nil
+			card.title.Text, card.about.Text = if asking then "ASK FOR A DUEL" else string.upper(says.title), if asking then "" else says.about
 			for k, row in card.rows do
-				showRow(row, says.rows[k], false, self.press)
+				showRow(row, if asking then nil else says.rows[k], false, self.press)
+			end
+			showAsks(card.asks, if asking then view.asks else {})
+			if other then
+				other.frame.Visible = open and #view.asks > 0
+				Look.show(other, if asking then "BACK" else "ASK SOMEBODY", open, false, false)
+				card.enter.frame.Size = UDim2.fromOffset(if other.frame.Visible then HALF else OPEN - 36, self.press + 2)
 			end
 			card.why.Text = if self.toldFor > 0 then self.told else says.action.why
 			Look.show(card.enter, string.upper(says.action.text), says.action.can and open, false, true)
@@ -399,6 +468,8 @@ local function showGather(self: CombatMenu, view: MenuModel.View)
 			seat.note.TextColor3 = if says.ready then EMBER else IRON:Lerp(BONE, 0.4)
 		end
 	end
+	showAsks(self.asks, view.asks)
+	self.asksTitle.Text = if #view.asks > 0 then "OR ASK" else ""
 	self.clock.Text = if view.clock then `Begins in {view.clock}` else ""
 end
 
@@ -460,7 +531,8 @@ function CombatMenu.frame(self: CombatMenu, state: SessionModel.State?, me: numb
 	self.why.Position = if page == "Side" then UDim2.new(0.5, -200, 0.5, -2) else UDim2.fromOffset(WIDE - 18 - #view.actions * 160 - 214, self.high - 14 - self.press / 2 - 11)
 	self.why.Size = UDim2.fromOffset(if page == "Side" then 400 else 210, 22)
 	self.why.TextXAlignment = if page == "Side" then LEFT else RIGHT
-	if self.page ~= page then
+	-- a gamepad always has something selected, also when it is only now in somebody's hands, or what it had is gone
+	if self.page ~= page or (UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and not Look.seen(GuiService.SelectedObject)) then
 		self.page = page
 		select(self)
 	end

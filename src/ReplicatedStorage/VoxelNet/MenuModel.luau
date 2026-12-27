@@ -20,11 +20,18 @@ export type View = {
 	clock: number?, -- whole seconds until it goes on by itself
 	cards: { Card }, picked: number, -- Choose
 	rows: { Row }, seats: { Seat }, places: { Place }, empty: number, -- Gather; empty: seats that are free
+	asks: { AskRow }, -- the others who are here, to ask one of them for a duel; none where that makes no sense
+	asking: boolean, -- Choose: they stand where the terms of the duel stood
 	actions: { Action },
 	shop: boolean, -- whether there is a way into the shop from here
 }
--- What a player has set for the next match, kept as long as they are here.
-export type Pick = { mode: string, difficulty: string, open: boolean, hazards: boolean, formats: { [string]: string } }
+-- Somebody who may be asked for a duel. on: they have been, and it waits.
+export type AskRow = { name: string, note: string, ask: Ask, can: boolean, on: boolean }
+-- A duel that is offered. mine: by this player. yes: what a press on that asks, for whoever has been asked; no: the same of a No, or of
+-- taking it back.
+export type Offer = { who: number, mine: boolean, name: string, says: string, seconds: number, yes: Ask?, can: boolean, no: Ask }
+-- What a player has set for the next match, kept as long as they are here. asking: looks at whom to ask for a duel.
+export type Pick = { mode: string, difficulty: string, open: boolean, hazards: boolean, formats: { [string]: string }, asking: boolean }
 -- Of a ground plan, in shares of a square. round: 0..0.5 of the shorter side. line: only its outline.
 export type Shape = { x: number, y: number, w: number, h: number, turn: number?, round: number?, line: boolean? }
 export type Figure = { title: string, value: string }
@@ -39,7 +46,7 @@ local MenuModel = {}
 MenuModel.SEATS, MenuModel.PLACES = 8, 4 -- most of them there is room for
 
 function MenuModel.pick(): Pick
-	return { mode = "Endless", difficulty = "Normal", open = false, hazards = false, formats = { FreeForAll = "Kills", Duel = "Three" } }
+	return { mode = "Endless", difficulty = "Normal", open = false, hazards = false, formats = { FreeForAll = "Kills", Duel = "Three" }, asking = false }
 end
 
 -- Size of the menu's canvas (CANVAS points) on a screen: a phone is filled, a monitor keeps some of the arena around it.
@@ -170,6 +177,42 @@ function MenuModel.terms(match: SessionModel.Match): string
 	return if mode and mode.id == "Duel" and match.hazards then `{title}, with traps` else title
 end
 
+-- Everybody else who is here and has no fight to go to, in the order in which they came, so that nobody changes places under a thumb.
+-- Why somebody cannot be asked now is their affair: it says the same for a No as for one whom another has asked.
+local function asks(state: State, me: number, now: number, format: string, hazards: boolean): { AskRow }
+	local rows: { AskRow } = {}
+	for _, p in state.people do
+		if p.id ~= me and p.role ~= "In" and p.role ~= "Next" and #rows < MenuModel.SEATS - 1 then
+			local ask: Ask = { kind = "invite", who = p.id, format = format, hazards = hazards }
+			local can = SessionModel.can(state, me, ask, now)
+			local on = SessionModel.invited(state, me, p.id) ~= nil
+			local note = if on then "Waiting" elseif not can then "Not now" elseif SessionModel.invited(state, p.id, me) then "Accept" else "Duel"
+			table.insert(rows, { name = p.name, note = note, ask = ask, can = can, on = on })
+		end
+	end
+	return rows
+end
+
+-- The duels that wait for an answer and have to do with this player: the one to answer first.
+function MenuModel.offers(state: State, me: number, now: number): { Offer }
+	local list: { Offer } = {}
+	for _, mine in { false, true } do
+		for _, i in state.invites do
+			local who = if mine then i.to else i.from
+			local other = SessionModel.person(state, who)
+			if i.open and other and (if mine then i.from else i.to) == me and now < i.ends then
+				local yes: Ask, no: Ask = { kind = "answer", who = who, yes = true }, { kind = "answer", who = who }
+				local terms = MenuModel.terms({ mode = "Duel", format = i.format, hazards = i.hazards, difficulty = "", open = false, host = i.from })
+				table.insert(list, {
+					who = who, mine = mine, name = other.name, says = if mine then "has been asked for a duel" else `wants a duel: {string.lower(terms)}`,
+					seconds = math.ceil(i.ends - now), yes = if mine then nil else yes, can = (SessionModel.can(state, me, yes, now)), no = no,
+				})
+			end
+		end
+	end
+	return list
+end
+
 -- An arena by its title, and with its layout: "The Colosseum: The Old Ring". The server names an arena by its id.
 function MenuModel.titled(arena: string): string
 	local plan = MenuModel.PLANS[arena]
@@ -221,7 +264,7 @@ end
 
 function MenuModel.view(state: State, me: number, now: number, pick: Pick): View
 	local view: View = {
-		page = "None", title = "", below = "", clock = nil, cards = {}, picked = 1, rows = {}, seats = {}, places = {}, empty = 0, actions = {}, shop = MenuModel.idle(state, me),
+		page = "None", title = "", below = "", clock = nil, cards = {}, picked = 1, rows = {}, seats = {}, places = {}, empty = 0, asks = {}, asking = false, actions = {}, shop = MenuModel.idle(state, me),
 	}
 	local own, match = SessionModel.person(state, me), state.match
 	if not own then
@@ -241,6 +284,10 @@ function MenuModel.view(state: State, me: number, now: number, pick: Pick): View
 			if mode.id == pick.mode then
 				view.picked = i
 			end
+		end
+		if pick.mode == "Duel" then
+			view.asks = asks(state, me, now, pick.formats.Duel, pick.hazards)
+			view.asking = pick.asking and #view.asks > 0
 		end
 		return view
 	end
@@ -289,6 +336,9 @@ function MenuModel.view(state: State, me: number, now: number, pick: Pick): View
 		end
 	end
 	view.empty = math.max(0, math.min(mode.most, MenuModel.SEATS) - #view.seats)
+	if mode.id == "Duel" and match.host == me and #view.seats == 1 then -- nobody has come yet
+		view.asks = asks(state, me, now, match.format, match.hazards)
+	end
 	if not inside then
 		view.actions[1] = action(state, me, now, "join", if SessionModel.place(state, me) == "Queue" then "Play the next match" else "Join", { kind = "join" }, true)
 		return view

@@ -59,7 +59,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | N.HudModel, N.MenuModel, N.Spectate [systems] | what HUD, menu and results say, and whom one watches: words and numbers, no instances |
 | N.ShopModel, N.Portrait, N.Earned [systems] | what the shop page says and offers; the small pictures on its cards; what a match has brought |
 | P.CombatShop, ShopStage [systems] | draw the shop page, and the body on the stage behind it |
-| P.CombatHud, CombatMenu, CombatCurtain, CombatResults, Look [systems] | draw that; `Look` has the plates, letters and buttons of all of them |
+| P.CombatHud, CombatMenu, CombatOffer, CombatCurtain, CombatResults, Look [systems] | draw that; `Look` has the plates, letters and buttons of all of them |
 | N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
 | N.InStep [systems] | the own feet at the same step as the server's |
 | UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
@@ -357,6 +357,15 @@ to that.
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
+
+**An offered duel** (`MenuModel.offers`, `CombatOffer`; the rules are `SessionModel`'s). On the page of the duel, "Ask somebody" shows
+everybody who has no fight to go to; so does one's own duel as long as nobody has come, with room for three. Whoever is asked gets one
+line with the name, the terms, the seconds left, Refuse and Accept; whoever asks gets one with Take back. It lies where nothing can be
+pressed: over the title of the menu, in the shop above the figure (`Q_Screens` compares both with every button behind). It cannot be
+pressed in its first 0.6 s, because it may have come under a finger that was after something else. It selects nothing on a gamepad by
+itself: the key of the menu, which it names, leads to Refuse and the answer leads back. A No and no answer read the same for the one who
+asked. While a page of results is open or others have the arena, nothing is drawn.
+**What a gamepad has selected** is chosen by a page only when nothing is selected that can be seen (`Look.seen`).
 
 **The shop page** (`ShopModel`, `CombatShop`, `ShopStage`). Shop and inventory are one page. `ShopModel` holds the account as `Counter` has
 sent it and works out cards, state (worn, yours, within reach, beyond it, closed), actions and sentences; whatever can be pressed is what

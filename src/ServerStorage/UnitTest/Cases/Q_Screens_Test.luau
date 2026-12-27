@@ -91,10 +91,19 @@ return function(t)
 	end
 	local function all(screens, fingers, pad)
 		local list, pages = {}, 0
+		local offers, behind = {}, {} -- the lines of an offered duel, by the size of the screen; the buttons they may lie over
 		Pages.each(here, screens, function() return fingers end, function(name, size, gui)
 			pages += 1
 			local wrong, texts, buttons = faults(name, size, gui, fingers)
 			table.move(wrong, 1, #wrong, #list + 1, list)
+			if name == "offer-both" or name == "offer-shop" then
+				for _, item in Screen.lay(gui) do
+					local which = string.match(item.instance.Name, "^Line(%d)$")
+					if which and item.shown then table.insert(offers, { size = size, item = item, name = name, second = which ~= "1" }) end
+				end
+			elseif string.find(name, "^choose") or string.find(name, "^gather") or string.find(name, "^shop") then
+				table.insert(behind, { size = size, buttons = buttons, name = name })
+			end
 			-- the round buttons of the fight are there as long as the own body is
 			local lower = gui:FindFirstChild("Lower")
 			if lower and lower.Visible then
@@ -114,6 +123,16 @@ return function(t)
 				end
 			end
 		end, pad)
+		-- the second one stands there only while one asks and is asked: over the terms of a match that gathers, for these seconds
+		for _, o in offers do
+			for _, b in behind do
+				if b.size == o.size and (string.find(b.name, "^shop") ~= nil) == (o.name == "offer-shop") and not (o.second and string.find(b.name, "^gather")) then
+					for _, one in b.buttons do
+						if touch(o.item, one, 0.5) then table.insert(list, `{b.name} {b.size.X}x{b.size.Y}: an offered duel lies over {one.instance.Name}`) end
+					end
+				end
+			end
+		end
 		return pages, list
 	end
 

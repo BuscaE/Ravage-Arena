@@ -50,7 +50,17 @@ local CHOICES = {
 
 Sessions.NOW = 1000
 local NOW = Sessions.NOW
-function Sessions.hall(n) return state({ people = people(n or 1) }) end
+function Sessions.hall(n, change)
+	local s = { people = people(n or 1) }
+	for k, v in change or {} do s[k] = v end
+	return state(s)
+end
+-- A duel that one has offered another, 14 s before it runs out. rest: it is over, by a No.
+function Sessions.invite(from, to, change)
+	local i = { from = from, to = to, open = true, ends = NOW + 14, rest = 0, format = "Three", hazards = false }
+	for k, v in change or {} do i[k] = v end
+	return i
+end
 function Sessions.gather(mode, n, change)
 	change = change or {}
 	return state({

@@ -41,14 +41,37 @@ function Pages.each(here, screens, touched, each, pad)
 	menu("choose-together", S.hall(3), function(m) m.pick.open, m.pick.difficulty = true, "Hard" end)
 	menu("choose-ffa", S.hall(3), function(m) m.pick.mode = "FreeForAll" end)
 	menu("choose-duel", S.hall(1), function(m) m.pick.mode, m.pick.hazards = "Duel", true end)
+	-- everybody a server holds, one of them asked, one who asks, one who said no a moment ago
+	local ASKED = { S.invite(1, 3), S.invite(5, 1, { format = "Five", hazards = true, ends = S.NOW + 9 }), S.invite(1, 4, { open = false, ends = S.NOW + 200 }) }
+	local function duel(m) m.pick.mode = "Duel" end
+	local function whom(m) m.pick.mode, m.pick.asking = "Duel", true end
+	menu("choose-duel-others", S.hall(3), duel)
+	menu("choose-ask", S.hall(8), whom)
+	menu("choose-asked", S.hall(8, { invites = ASKED }), whom)
 	menu("choose-refused", S.hall(1), function(m) m:refused("running"); m.gift = 150 end)
 	menu("gather", S.gather("FreeForAll", 8))
 	menu("gather-endless", S.gather("Endless", 3, { me = { role = "In", vote = "Nexus" } }))
 	menu("gather-alone", S.gather("Duel", 1))
+	menu("gather-ask", S.gather("Duel", 8, { others = { role = "Hall" } }))
 	menu("gather-outside", S.gather("Duel", 2, { me = { role = "Hall" } }))
 	menu("side", S.endless(3))
 	menu("side-next", S.endless(3, { me = { role = "Next", fighter = 0 } }))
 	menu("side-join", S.free(6, { me = { role = "Hall", fighter = 0 } }))
+
+	local Offer = require(Client.CombatOffer)
+	-- after: shown before that, for what becomes of an offer
+	local function offer(name, state, after, inShop)
+		on(`offer-{name}`, function(key)
+			local o = Offer.new(Instance.new("Folder"), { ask = function() end, key = function() return key("Menu") end })
+			for _ = 1, 60 do o:frame(state, 1, S.NOW, 1 / 60, inShop) end
+			for _ = 1, if after then 30 else 0 do o:frame(after, 1, S.NOW, 1 / 60) end
+			return o
+		end)
+	end
+	offer("asked", S.hall(8, { invites = { S.invite(5, 1, { format = "Five", hazards = true }) } }))
+	offer("both", S.hall(8, { invites = ASKED }))
+	offer("shop", S.hall(8, { invites = ASKED }), nil, true)
+	offer("no", S.hall(8, { invites = { S.invite(1, 5) } }), S.hall(8, { invites = { S.invite(1, 5, { open = false, ends = S.NOW + 300, rest = S.NOW + 20 }) } }))
 
 	-- Three have fallen a moment ago, with the longest names there can be, and the wave has brought coins for more than one thing.
 	local FELL = {

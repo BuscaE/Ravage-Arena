@@ -31,6 +31,7 @@ local CombatFeel = require(script.Parent.CombatFeel)
 local CombatCurtain = require(script.Parent.CombatCurtain)
 local CombatHud = require(script.Parent.CombatHud)
 local CombatMenu = require(script.Parent.CombatMenu)
+local CombatOffer = require(script.Parent.CombatOffer)
 local CombatResults = require(script.Parent.CombatResults)
 local CombatShop = require(script.Parent.CombatShop)
 local CounterModel = require(ReplicatedStorage.VoxelNet.CounterModel)
@@ -241,7 +242,7 @@ helloRemote:FireServer(Protocol.encodeHello())
 -- The screens over the fight. Nothing on them is the engine's: its player list, bars and backpack would stand between them.
 local SCREEN: { [string]: { { any } } } = { -- voice, volume, speed; heard right before the ear
 	Pick = { { "snap", 0.16, 2.1 } }, Press = { { "draw", 0.3, 1.25 } },
-	Fall = { { "crush", 0.8, 0.55 }, { "clash", 0.5, 0.4 } }, Rise = { { "snap", 0.6, 0.45 }, { "clash", 0.35, 0.35 } },
+	Asked = { { "draw", 0.34, 0.8 }, { "snap", 0.12, 1.4 } }, Fall = { { "crush", 0.8, 0.55 }, { "clash", 0.5, 0.4 } }, Rise = { { "snap", 0.6, 0.45 }, { "clash", 0.35, 0.35 } },
 }
 local function screenSound(name: string)
 	local camera = workspace.CurrentCamera
@@ -275,6 +276,7 @@ menu = CombatMenu.new(screens, { ask = ask, play = screenSound, key = menuKey, s
 	menu.gift = 0
 	shop:set(true)
 end })
+local offer = CombatOffer.new(screens, { ask = ask, play = screenSound, key = menuKey })
 -- The shop has the camera as long as it is open, and stands on a stage of its own; that is built when it is first wanted.
 local stage: ShopStage.ShopStage? = nil
 shop = CombatShop.new(screens, {
@@ -557,6 +559,8 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	if not shop.open then
 		result = MenuModel.results(of, who, when)
 	end
+	-- it waits as long as there is a page to read, and nobody can be asked while others have the arena
+	offer:frame(if curtain:shut() or result then nil else of, who, when, dt, shop.open)
 	results:frame(result, paid, parts, why, dt)
 	menu:frame(of, who, when, dt)
 	if shop.open and not MenuModel.idle(state, me) then
@@ -706,7 +710,7 @@ local actions = {
 	-- An attack button names a move of whatever is in hand (CombatState.meant).
 	strike = function(slot: string)
 		local own = world.fighters[world.yourId]
-		if (own and not own.alive) or (slot == "Primary" and hud and hud:over()) then
+		if (own and not own.alive) or (slot == "Primary" and ((hud and hud:over()) or offer:over())) then
 			return
 		end
 		local weapon = own and own.state.weapon and Weapons.all[own.state.weapon]
@@ -774,7 +778,9 @@ local actions = {
 		end
 	end,
 	menu = function()
-		if shop.open then
+		if offer:take() then
+			return
+		elseif shop.open then
 			shop:back()
 		elseif phase and curtain.at == 0 and not results.open then
 			menu:set(not menu.open)

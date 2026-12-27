@@ -172,6 +172,101 @@ return function(t)
 		P.stop()
 	end)
 
+	-- Somebody else on the server, whose screen is not there: says(ask) is what they press.
+	local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+	local function guest(P, id, name)
+		local player = { Name = name, DisplayName = name, UserId = id, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+		P.game.join(player); P.game.fire("Hello", player, Protocol.encodeHello()); P.run(0.3)
+		return { player = player, says = function(ask) P.game.fire("Session", player, ask); P.run(0.2) end }
+	end
+	local function line(P, i) return P.gui("CombatOffer"):FindFirstChild(`Line{i}`, true) end
+	local function lines(P) -- what stands there
+		local all = {}
+		for i = 1, if P.gui("CombatOffer").Enabled then 3 else 0 do
+			if line(P, i).Visible then table.insert(all, `{line(P, i):FindFirstChild("Name").Text} {line(P, i).Says.Text}`) end
+		end
+		return table.concat(all, "; ")
+	end
+
+	t.test("menu: one asks another for a duel and takes it back, or is told no in the same words as when nobody answers", function()
+		local P = open()
+		P.pick(3)
+		expect.equal(P.find("CombatMenu", "Ask somebody"), nil, "nobody is here to ask")
+		local ilva, bron = guest(P, 2, "Ilva"), guest(P, 3, "Bron")
+		P.press("CombatMenu", "Best of five"); P.press("CombatMenu", "Ask somebody"); P.press("CombatMenu", "Ilva")
+		local one = SessionModel.invited(P.state(), 1, 2)
+		expect.truthy(one, "Ilva is asked"); expect.equal(one.format, "Five", "with what was chosen"); expect.truthy(string.find(lines(P), "^ILVA has been asked"), lines(P)); P.run(0.3)
+		expect.truthy(P.find("CombatMenu", "Bron") and not P.find("CombatMenu", "Bron").Selectable, "one at a time")
+		P.press("CombatOffer", "Take back")
+		expect.equal(SessionModel.invited(P.state(), 1, 2), nil, "taken back"); expect.equal(lines(P), "", "and nothing more is said")
+		P.press("CombatMenu", "Bron"); bron.says({ kind = "answer", who = 1 }); P.run(0.2)
+		local no = lines(P)
+		expect.truthy(string.find(no, "^BRON would rather not"), no); P.run(4.5); expect.equal(lines(P), "", "said, and gone")
+		expect.equal(P.find("CombatMenu", "Bron").Selectable, false, "not again for a while")
+		local gaius = guest(P, 4, "Gaius")
+		P.press("CombatMenu", "Gaius"); P.run(SessionModel.INVITE - 0.2)
+		expect.equal(lines(P), string.gsub(no, "BRON", "GAIUS"), "whoever does not answer is not told on"); P.run(4.5)
+		local edda = guest(P, 5, "Edda")
+		P.press("CombatMenu", "Edda"); P.game.leave(edda.player); P.run(0.5)
+		expect.truthy(string.find(lines(P), "^EDDA has gone"), lines(P))
+		P.press("CombatMenu", "Back"); expect.truthy(P.find("CombatMenu", "Best of three"), "the terms again")
+		P.stop()
+		return no
+	end)
+
+	t.test("menu: whoever is asked for a duel sees one line, has it gone with one press or none, and says yes out of the shop", function()
+		local P = open()
+		local ilva, bron, gaius = guest(P, 2, "Ilva"), guest(P, 3, "Bron"), guest(P, 4, "Gaius")
+		P.press("CombatMenu", "Look around"); expect.equal(P.gui("CombatMenu").Enabled, false)
+		ilva.says({ kind = "invite", who = 1, format = "Five", hazards = true })
+		expect.truthy(string.find(lines(P), "^ILVA wants a duel: best of five"), lines(P))
+		here.touch(line(P, 1).No, "Activated"); P.run(0.2)
+		expect.truthy(SessionModel.invited(P.state(), 2, 1), "a press that was on its way to something else is no answer"); P.run(0.5)
+		P.press("CombatOffer", "Refuse")
+		expect.equal(lines(P), "", "gone without a word"); expect.equal(P.state().stage, "Hall")
+		bron.says({ kind = "invite", who = 1 }); expect.equal(lines(P), "", "a rest after that")
+		P.run(SessionModel.QUIET); ilva.says({ kind = "invite", who = 1 }); expect.equal(lines(P), "", "not the same again")
+		bron.says({ kind = "invite", who = 1 }); expect.truthy(string.find(lines(P), "^BRON"), lines(P))
+		P.run(SessionModel.INVITE); expect.equal(lines(P), "", "and it goes by itself"); P.run(SessionModel.QUIET)
+		P.client.press("Menu"); P.run(0.3); P.press("CombatMenu", "Shop")
+		gaius.says({ kind = "invite", who = 1, format = "Three" }); P.run(0.8)
+		expect.truthy(string.find(lines(P), "^GAIUS"), lines(P)); expect.equal(P.gui("CombatShop").Enabled, true)
+		P.press("CombatOffer", "Accept")
+		until_(P, 25, "the duel", function()
+			expect.truthy(P.state().stage == "Hall" or lines(P) == "", "nothing of it over a fight")
+			return fighting(P)()
+		end)
+		expect.equal(P.state().match.mode, "Duel"); expect.equal(SessionModel.count(P.state(), "In"), 2)
+		until_(P, 5, "nothing before the eyes", function() return not P.gui("CombatShop").Enabled and not P.gui("CombatMenu").Enabled and not P.gui("CombatCurtain").Enabled end)
+		bron.says({ kind = "invite", who = 1 }); P.run(0.5); expect.equal(lines(P), "", "who fights is not asked")
+		P.stop()
+	end)
+
+	t.test("menu: with a gamepad the key of the menu leads to an offer, and an answer back to where one was", function()
+		local P = open()
+		local ilva = guest(P, 2, "Ilva")
+		here.input.PreferredInput = Enum.PreferredInput.Gamepad
+		P.run(0.5)
+		local before = GuiService.SelectedObject
+		expect.truthy(before and before:IsDescendantOf(P.gui("CombatMenu")), "in the menu")
+		ilva.says({ kind = "invite", who = 1 }); P.run(0.8)
+		expect.equal(GuiService.SelectedObject, before, "it takes nothing out of anybody's hand"); expect.truthy(string.find(lines(P), "%("), `says how: {lines(P)}`)
+		P.client.press("Menu"); P.run(0.2)
+		expect.equal(GuiService.SelectedObject, line(P, 1).No, "on what costs nothing"); expect.equal(P.gui("CombatMenu").Enabled, true)
+		here.touch(line(P, 1).No, "Activated"); P.run(0.4)
+		expect.equal(SessionModel.invited(P.state(), 2, 1), nil, "refused"); expect.equal(GuiService.SelectedObject, before, "back")
+		P.client.press("Menu"); P.run(1); expect.equal(P.gui("CombatMenu").Enabled, false, "the key is the menu's again")
+		-- the same in the shop, where the key would lead back
+		P.client.press("Menu"); P.run(0.3); P.press("CombatMenu", "Shop"); P.run(0.5)
+		before = GuiService.SelectedObject; expect.truthy(before and before:IsDescendantOf(P.gui("CombatShop")), "in the shop")
+		guest(P, 3, "Bron").says({ kind = "invite", who = 1 }); expect.equal(lines(P), "", "a rest after the last one")
+		P.run(SessionModel.QUIET); guest(P, 4, "Gaius").says({ kind = "invite", who = 1 }); P.run(0.8)
+		P.client.press("Menu"); P.run(0.3); expect.equal(GuiService.SelectedObject, line(P, 1).No, "the shop does not take it back")
+		here.touch(line(P, 1).No, "Activated"); P.run(0.4); expect.equal(GuiService.SelectedObject, before); expect.equal(P.gui("CombatShop").Enabled, true)
+		here.input.PreferredInput = Enum.PreferredInput.KeyboardAndMouse
+		P.stop()
+	end)
+
 	t.test("menu: with a gamepad something is always chosen, and it goes in and out of a fight without a mouse", function()
 		local P = open()
 		here.input.PreferredInput = Enum.PreferredInput.Gamepad
