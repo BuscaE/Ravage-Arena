@@ -201,8 +201,8 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 
 At least 6 s lie between two fights, and the fights of an average hand take 21 to 27 s, so 30 s a wave is a guess for a good hand, not a limit: a strong group could be faster, and nothing
 but the 6 s stops it. From wave 20 on a wave on Hard pays 45 on average. No run of 120 waves has ever been seen; the first 15 waves on Hard give 409. Matches against players: at most 600 a
-day, not faster than 15 a minute. On top 200 a day (tasks), and once for ever 150 and 650 for each difficulty. All 11 Basic skins cost 6200. **If a cap is wanted later,** it goes where the
-one of matches is (`daily` in `Rewards.take`).
+day, not faster than 15 a minute. On top 200 a day (tasks), and once for ever 150 and 650 for each difficulty. All 11 Basic skins cost 6200, so somebody who
+never falls would have them in about two hours on Normal. There is no cap on Endless for now. **If one is wanted later,** it goes where that of matches is (`daily` in `Rewards.take`).
 
 **Weapons.** Longsword, Katana and Hammer stay free for everybody. So that a bought weapon is another one and not a better one:
 1. Everybody carries exactly three. A bought one takes a place, it never adds one.
