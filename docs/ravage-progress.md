@@ -2,6 +2,21 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Bodies fall over edges (2026-12-27, merged: `d57d282`, refused blows `a68d376`; not accepted yet, no whole suite has run on it)
+| what | where | result |
+|---|---|---|
+| kick over the edge of The Grid, first look (`a23f7ed`) | Studio, solo | **wrong:** the Gladiator stood alive on the place's Baseplate, 20 studs below. The local runner has no Baseplate, so no test saw it |
+| the same without the Baseplate (`d57d282`) | Studio, solo, once | y 20 to -34 in 1.26 s, dead, the wave counts him; 31 frames on the screen, none upwards |
+| own body walked over the edge | Studio, solo, once | the camera stays at the edge and looks after it, largest step between two frames 0.8 studs, then the results |
+| a sharp turn while the blade cuts: blows that only the screen or only the server saw, of 48 | local, by combat; `ra/combat` with systems' `a0b5ce1` | 80 ms: 13 without a limit, 4 with 300 degrees/s; 160 ms: 16 and 6 |
+| a blow that the server refuses | local, by combat (P_Refused 4/4) | the leg is drawn back in 0.15 s, at most 0.50 studs a frame (before: 1.83 in one frame at 120 ms each way). Not seen in Studio |
+
+Changed: the game destroys the template's Baseplate when it starts (the place keeps it). The two labs of the first days run only where the workspace's attribute `Labs` is true; by the old measurement one of them sent about 41 KB/s to every client. The traffic without it has not been measured again.
+
+Decided: turning is limited to 300 degrees/s while a blade cuts (`ra/systems`, not merged yet).
+
+Open: an edge kill counts six limbs in the results, landing only on the arena's own ground, a word and a sound for the edge kill (`ra/hazards`); another player's fall with two real clients; sliding off a deck slowly; a refused guard (`ra/combat`).
+
 ## The first skins are worn, the shop has its books (2026-12-27, accepted: `eaded4b`; merged since: `cbc2046`)
 | what | where | result |
 |---|---|---|
