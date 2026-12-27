@@ -266,8 +266,8 @@ function Hazards.danger(self: Hazards, position: Vector3, radius: number, second
 			continue
 		end
 		local due = trap:due(now)
-		if not due and (trap.began or trap.gone or trap.when == "Struck") then
-			continue -- it is over, or nothing happens unless somebody breaks it
+		if not due and (trap.began or trap.gone or trap.when == "Struck" or trap.kind.passage) then
+			continue -- it is over, nothing happens unless somebody breaks it, or it is an open door
 		end
 		for _, area in trap:areas() do
 			local gap, way = Trap.gap(area, position)

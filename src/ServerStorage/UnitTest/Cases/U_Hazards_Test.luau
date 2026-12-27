@@ -688,6 +688,19 @@ return function(t)
 		s.done()
 	end)
 
+	t.test("danger: an open door is a way like any other until it warns", function()
+		for kind, size in { Bulkhead = Vector3.new(14, 8, 1.6), Barrier = Vector3.new(14, 8, 1.6), RingGate = Vector3.new(16, 8, 1.6) } do
+			local s = stage({ { id = "d", kind = kind, at = CFrame.identity, size = size } })
+			local h, trap = s.hazards, s.hazards.traps[1]
+			expect.equal(h:danger(Vector3.zero, 1, 2), nil, kind)
+			s.untilState(trap, "Warning")
+			expect.near(h:danger(Vector3.zero, 1, 2).level, trap.kind.deadly, 1e-6, kind)
+			s.untilState(trap, "Cooldown")
+			expect.equal(h:danger(Vector3.zero, 1, 2), nil, `{kind} is open again`)
+			s.done()
+		end
+	end)
+
 	t.test("rest: between two waves nothing begins", function()
 		local s = stage({ spikes(), spikes(CFrame.new(20, 0, 0), { turn = 0.5 }), pillar(CFrame.new(-30, 0, 0)) })
 		s.hazards:sleep()

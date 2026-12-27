@@ -12,7 +12,7 @@ TIPS.id, TIPS.shove, TIPS.stagger = "RingGate", THROW, 0.35
 local MOST = 70 -- voxels at most: it is a gate and no blade
 
 local RingGate: Trap.Kind = {
-	name = "RingGate", when = "Round", idle = 9, deadly = 0.45, set = {},
+	name = "RingGate", when = "Round", idle = 9, deadly = 0.45, passage = true, set = {},
 	times = { Warning = 1.3, Activation = 0.4, Active = 7, Deactivation = 1.4, Cooldown = 0.5 },
 	step = function(trap: Trap.Trap, io: Trap.Io)
 		if trap.state ~= "Activation" then

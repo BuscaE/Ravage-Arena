@@ -34,6 +34,7 @@ export type Kind = {
 	set: { [string]: any }, -- its other numbers; a place may have its own (Schema.Trap.set), times and idle as well
 	deadly: number, -- 0..1, what it costs a man who stands in it
 	giants: boolean?, -- it costs a giant as much, so that he has to mind it as a man does
+	passage: boolean?, -- it is a door: a way like any other as long as it rests
 	rolled: boolean?, -- there is no getting out of its way, but a roll or a jump goes past it
 	stays: boolean?, -- what is left of it is part of the arena from then on: Trap.mend leaves it alone
 	once: boolean?, -- it happens once and stays in Deactivation (HazardMotion.EVER) until Trap.mend takes away what is left of it
