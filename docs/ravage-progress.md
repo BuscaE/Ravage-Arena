@@ -2,6 +2,28 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Paused at the user's wish (2026-12-27, `ra/integration`; accepted is still `8e733db`, where `ravage-arena` stands)
+| what | where | result |
+|---|---|---|
+| whole suite 20 on `a0afbc8` | local | **stopped before its end**: 13 of 94 modules through, 143 of 144; red: cost of ten spike fields (measures time on a busy computer). Everything merged since `8e733db` has had its own modules, not the whole suite |
+| heavy key twice (`11ed870`) | Studio, solo | Longsword: four Chops, no Slash, the second one 294 voxels; Katana: two Crosscuts |
+| first light cut on a player's body (`726e402`) | Studio, solo, once | Slash stops in the trunk, 48 voxels, alive; the second takes the head |
+| the same, 120 chains, and 36 thrusts of each kind | local, by combat | nobody dead before he could answer; Dart 0 instead of 20 of 36, Stab 0 instead of 2 |
+| leaps with two clients, our own tests below normal priority | Studio, two clients | all passed, no hang; longest server frame 47 ms (before 681), at most 36 ms of it ours. **Code and load changed together: the share of each is not known; the 8 ms aimed at are not reached** |
+| an empty game while the agents test | Studio, solo, 40 s each | frames over 100 ms: 29 at equal priority, 0 with the tests below normal (`backups/toolchain/lune/lune-behind.exe`) |
+| Old Ring, twice (`b23d3b4`) | Studio, solo | set up differently each time |
+| PhantomEdge, Worldbreaker | Studio, solo | on sale; the growing hammer draws no trail; plates open in the giant Smash |
+| BrimstoneTyrant, new front (`a44fc3a`) | Studio, solo, Assembly Line | glow breathes in 4 s, a severed arm is dark at once. Not seen: straight from the front, on the stage. Not on sale |
+
+Ready or nearly, not merged:
+- `ra/animation-swords` `e334646`: sword guards, whole suite 1190 of 1193. Open: S_Groups "take turns that can be read" red once (0.35 s instead of 0.55): chance or the new guard?
+- `ra/combat` `f275d5e`: the Hammer's blow goes to its end without the other arm. 42 and 43 % against the swords at average skill, 30 of 30 rolls save. Open: good and poor skill (bounds 35 to 55 %), ai's Brute, modules.
+- `ra/modes-sets` `850ae0b`: obstacles that vary in all thirteen layouts, lids in The Grid. Open: Q_Tour, Q_Arena, a look in Studio. `ra/modes-events`: the old engine without its line, sound and place.
+- `ra/systems` `50d39f0`: menu for the invitation to a duel, hangs repaired in steps 1 to 3, results over an open menu. `ra/ai` `77aef8d`: no silence over 6 s, the Sentinel's parry.
+- `ra/hazards` `1b675ca`: bulkhead in two leaves (WIP, 9 files not committed in its worktree). `ra/skins`: SiegeEngine (4 files not committed). `ra/destruction-wounds`: 2 files not committed.
+
+First steps when it goes on: finish suite 20 on the newest commit; then merge in the order above, one at a time.
+
 ## Heavy blows, open gates, two Epic weapons (2026-12-27, accepted: `8e733db`; merged since: `a369ceb`, `1b8ed36`, `b6b8677`, `f837690`, `6c28492`)
 | what | where | result |
 |---|---|---|
