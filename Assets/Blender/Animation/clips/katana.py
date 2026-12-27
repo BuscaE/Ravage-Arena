@@ -85,6 +85,36 @@ CROSSCUT = [
     (0.67, IDLE),
 ]
 
+# The dash: the blade goes to the hip as if into its sheath, he sinks behind it and looks up; then he is somewhere else, stretched
+# out, the blade open like a wing, and stays there for a moment with his back to what he has done.
+FLASH_DASH = [
+    (0.00, IDLE),
+    (0.06, dict(hips=(0.0, -0.20, 0.0), hips_r=(8, 8, -1), R=(-0.34, 0.0, 0.52), RE=48, RB=(35, 60, "F"), both=1)),
+    (0.08, dict(both=0)),
+    (0.10, dict(chest=(8, 12, 0), LF=(0.08, -0.34, 22, 30, 0.03))),
+    (0.12, dict(R=(-0.58, -0.32, 0.42), RE=46, RB=(98, 16, "F"), L=(-0.02, -0.52, 0.34), LE=52)),
+    (0.15, dict(LF=(0.09, -0.48, 28, 34, 0))),
+    (0.18, dict(hips=(0.02, -0.36, -0.05), hips_r=(28, 18, -3), chest=(30, 20, -6), head=(6, 0, 0), arc=0)),
+    (0.19, dict(R=(-0.64, -0.54, 0.16), RE=50, RB=(156, -8, "L"), L=(0.02, -0.62, 0.26), LE=56)),
+    (0.29, dict(hips=(0.02, -0.40, -0.08), hips_r=(31, 20, -3), chest=(33, 22, -6), head=(7, -2, 0), R=(-0.64, -0.56, 0.14), RB=(158, -9, "L"), L=(0.02, -0.62, 0.26), both=0, arc=0)),
+    (0.31, dict(RF=(0.05, 0.28, 2, 0, 0))),
+    (0.36, dict(hips=(0.01, -0.36, 0.10), hips_r=(8, 24, -1), RF=(0.05, 0.56, -4, -14, 0.06), LF=(0.08, -0.56, 26, 62, 0.02))),
+    (0.37, dict(chest=(18, 20, -3), R=(-0.40, -0.22, 0.72), RE=34, RB=(96, -2, "F"))),
+    (0.41, dict(hips=(0.0, -0.36, 0.16), hips_r=(-14, 25, 2), chest=(-8, 16, 3), R=(0.12, -0.06, 0.95), RE=22, RB=(20, 0, "R"), head=(0, 0, 0))),
+    (0.46, dict(hips=(0.0, -0.37, 0.18), hips_r=(-28, 24, 3), chest=(-24, 12, 6), R=(0.80, -0.04, 0.52), RE=18, RB=(-72, 1, "B"))),
+    (0.51, dict(RF=(0.05, 0.60, 0, 0, 0), LF=(0.08, -0.52, 24, 56, 0))),
+    (0.53, dict(chest=(-32, 10, 8), R=(0.96, 0.02, -0.06), RE=14, RB=(-124, 4, "B"), L=(0.06, -0.62, 0.22), LE=58, head=(-6, 2, 0), both=0)),
+    # the slide ends in the knees, nothing else moves
+    (0.58, dict(hips=(0.0, -0.44, 0.20), hips_r=(-32, 24, 4), chest=(-33, 12, 8))),
+    (0.74, dict(hips=(0.0, -0.42, 0.19), hips_r=(-31, 22, 4), chest=(-32, 11, 8), R=(0.96, -0.01, -0.07), RB=(-127, 1, "B"), L=(0.06, -0.62, 0.22), RF=(0.05, 0.60, 0, 0, 0), LF=(0.08, -0.52, 24, 50, 0))),
+    (0.79, dict(LF=(0.08, -0.42, 22, 32, 0.04))),
+    (0.84, dict(LF=IDLE["LF"], hips=(0.0, -0.28, 0.12), hips_r=(-18, 14, 2), chest=(-24, 8, 5), R=(0.72, -0.04, 0.12), RE=34, RB=(-142, 28, "B"), head=(0, 3, 0))),
+    (0.88, dict(RF=(0.05, 0.44, 2, 0, 0.035))),
+    (0.91, dict(R=(0.16, 0.06, 0.36), RE=50, RB=(-160, 58), L=(-0.20, -0.30, 0.44), LE=38, both=0.4)),
+    (0.94, dict(RF=IDLE["RF"], both=1)),
+    (0.98, IDLE),
+]
+
 GUARD = merged(IDLE, dict(hips=(0.0, -0.22, -0.02), hips_r=(4, 6, 0), chest=(-4, 9, 0), head=(0, 5, 0),
                           RF=(0.06, 0.26, 4), LF=(0.09, -0.36, 20, 14)))
 
@@ -107,5 +137,6 @@ CLIPS = [
     Clip("Katana_Guard", (2.4,), breathing(GUARD, 2.4, 1.4, 0.008), loop=True),
     Clip("Katana_Kesa", (0.20, 0.32, 0.60), KESA, lunge=1.2, right=(0.09, 0.19), left=(0.37, 0.475)),
     Clip("Katana_Rise", (0.20, 0.32, 0.62), RISE, lunge=1.1, left=(0.10, 0.19), right=(0.38, 0.485)),
+    Clip("Katana_FlashDash", (0.34, 0.52, 0.98), FLASH_DASH),
     Clip("Katana_Crosscut", (0.18, 0.29, 0.67), CROSSCUT, lunge=1.5, right=(0.08, 0.17), left=(0.44, 0.55)),
 ]

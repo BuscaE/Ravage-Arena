@@ -27,6 +27,7 @@ export type Animator = {
 
 local MOVED = 0.55 -- leg lengths the pelvis is moved at most, in all
 local FALL = 0.6
+local FREE, HEAVE = 0.14, 0.35 -- seconds before a blow in which a giant weapon may dip into the ground, and after it until it is out again
 
 local base, now = Posture.new(), Posture.new()
 local strain: { number } = table.create(12, 0)
@@ -47,6 +48,29 @@ local function heldOf(id: string): Skeleton.Held
 		held[id] = h
 	end
 	return h
+end
+
+-- The same weapon while it is larger than itself, and how much of its way has to clear the ground: all of it but the blow.
+local grownHeld = {} :: Skeleton.Held
+local function giantOf(s: State): (Skeleton.Held?, number)
+	local grown = s.grown or 0
+	local w = if grown > 0 and s.weapon then Weapons.get(s.weapon) else nil
+	local move = w and w.ultimate and w.moves[w.ultimate]
+	if not w or not move then
+		return nil, 0
+	end
+	local own, scale = heldOf(w.id), Weapons.scale(move.ultimate, grown)
+	grownHeld.reach, grownHeld.edge, grownHeld.back = own.reach * scale, own.edge * scale, own.back * scale
+	grownHeld.across, grownHeld.heavy = own.across * scale, true
+	local a = s.action
+	local blow = if a and a.kind == "Attack" and a.weapon == w.id then w.moves[a.move :: string] else nil
+	if not a or not blow then
+		return grownHeld, 1
+	end
+	local over = math.min(a.startup + blow.active, a.stopAt or math.huge)
+	local u = if s.actionT < a.startup then (a.startup - s.actionT) / FREE else (s.actionT - over) / HEAVE
+	u = math.clamp(u, 0, 1)
+	return grownHeld, u * u * (3 - 2 * u)
 end
 
 local Biped = {}
@@ -80,7 +104,8 @@ function Biped.new(spec: Spec): Animator
 			p = now
 			Moves.pose({ k = k, state = s, base = base, strain = strain, vel = vel, pace = pace, legs = legs, carried = carried }, action, s.actionT, p)
 		end
-		local locals, grips, low = Skeleton.pose(k, p, s.hand, s.weapon and heldOf(s.weapon), s.missing)
+		local giant, clear = giantOf(s)
+		local locals, grips, low = Skeleton.pose(k, p, s.hand, s.weapon and heldOf(s.weapon), s.missing, giant, clear)
 		-- Pose.solve lowers the body onto its lowest foot. Feet are placed over the ground here already.
 		return locals, if #s.supports > 0 then low else 0, grips
 	end

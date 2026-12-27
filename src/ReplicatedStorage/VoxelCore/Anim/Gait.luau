@@ -322,6 +322,20 @@ local function ease(s: State, mirror: boolean, p: Posture.Posture)
 	end
 end
 
+-- The weapon has grown to a giant's: it is carried upright, standing or going, and presses the body down.
+local function bear(s: State, mirror: boolean, p: Posture.Posture)
+	local grown = s.grown or 0
+	if grown <= 0 or not s.weapon or not Library.own(`{s.weapon}_Grown`) then
+		return
+	end
+	local clip, u = Library.get(`{s.weapon}_Grown`, mirror), smooth(grown)
+	Clip.sample(clip, s.time / clip.length, walk)
+	p[2] += 0.5 * (walk[2] - p[2]) * u
+	Posture.blend(p, walk, 0.6 * u, p, 7, 12)
+	Posture.blend(p, walk, u, p, 13, 26)
+	Posture.blend(p, walk, u, p, 37, 38)
+end
+
 -- Fills in the posture of a body that only stands or goes; vel: what its legs have to walk. Returns the share of it that the legs need for that and
 -- that an action must leave alone. tuned: hips and feet of the body that decides where a blow goes, see Library.tuned.
 function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: Posture.Posture, tuned: boolean?): number
@@ -335,7 +349,11 @@ function Gait.base(k: Skeleton.Skeleton, s: State, vel: Vector3, pace: Pace, p: 
 	if (s.missing.LeftLeg or s.missing.RightLeg) and not k.limps then
 		return hop(k, s, s.missing.RightLeg == true, p)
 	end
-	return steps(k, s, vel, mirror, pace, p, tuned)
+	local legs = steps(k, s, vel, mirror, pace, p, tuned)
+	if not tuned then
+		bear(s, mirror, p)
+	end
+	return legs
 end
 
 return Gait

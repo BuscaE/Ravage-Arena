@@ -454,7 +454,7 @@ end
 
 -- Bone rotations against their parents, how each limb holds something, and the height of the lowest standing foot.
 -- main: the hand with the weapon.
-function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: Held?, missing: { [string]: boolean }): (Rig.Poses, { [string]: CFrame }, number)
+function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: Held?, missing: { [string]: boolean }, giant: Held?, clear: number?): (Rig.Poses, { [string]: CFrame }, number)
 	local out: Rig.Poses = table.create(k.count, CFrame.identity)
 	local grips: { [string]: CFrame } = {}
 	local trunk = Skeleton.trunk(k, p)
@@ -557,6 +557,14 @@ function Skeleton.pose(k: Skeleton, p: Posture.Posture, main: string?, weapon: H
 				else lifted(weapon, hand, at, arm.side, 0)
 			if lift then
 				at = if over then over.Rotation:Inverse() * lift * over.Rotation * at else lift * at
+			end
+			local clears = if giant and (clear or 0) > 0
+				then lifted(giant, if over then over * hand else hand, if over then over.Rotation * at else at, arm.side, 0) else nil
+			if clears then
+				clears = CFrame.identity:Lerp(clears, clear :: number)
+				at = if over then over.Rotation:Inverse() * clears * over.Rotation * at else clears * at
+			end
+			if lift or clears then
 				bend = fore:Inverse() * at
 			end
 			if weapon.behind and not missing.LeftArm and not missing.RightArm then

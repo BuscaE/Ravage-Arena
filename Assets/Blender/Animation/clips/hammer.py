@@ -3,6 +3,7 @@ from . import Clip, merged
 from .move import RUN, RUN_KEYS, WALK, WALK_KEYS, carried
 from .stances import HAMMER as IDLE
 from .stances import HAMMER_AT_REST as AT_REST
+from .stances import HAMMER_GROWN as GROWN
 from .stances import breathing
 
 SWING = [
@@ -67,12 +68,34 @@ SMASH = [
     (1.58, IDLE),
 ]
 
+# The ground is struck with the foot: up goes the hammer, up goes the knee, there he stands like a tower, and comes down. What is
+# in his hands by then is ten times as heavy: it nearly buries him before it leans on the shoulder.
+TITAN = [
+    (0.00, IDLE),
+    (0.13, dict(hips=(0.03, -0.30, -0.02), hips_r=(-22, 17, 0), chest=(-8, 24, 0), R=(0.02, -0.72, 0.14), RE=38, RB=(-138, -34, "L"), head=(0, 6, 0))),
+    (0.23, dict(R=(-0.18, -0.20, 0.52), RE=38, RB=(-100, 16, "F"))),
+    (0.26, dict(hips=(0.05, -0.08, -0.02), hips_r=(-12, 2, 0), LF=(0.13, 0.30, 8, 20, 0.0), RF=(0.12, -0.18, 34))),
+    (0.32, dict(chest=(-6, -4, 0), R=(-0.46, 0.42, 0.50), RE=34, RB=(-84, 66, "F"), arc=0, head=(0, 0, 0))),
+    (0.42, dict(hips=(0.12, 0.0, -0.05), hips_r=(-6, -6, -3), chest=(-2, -14, -3), R=(-0.50, 0.82, 0.16), RE=26, RB=(-120, 80, "R"), LF=(0.12, 0.30, 8, -8, 0.44))),
+    (0.53, dict(hips=(0.13, 0.015, -0.06), hips_r=(-5, -8, -3), chest=(-1, -17, -3), R=(-0.50, 0.86, 0.12), RB=(-140, 80, "R"), LF=(0.12, 0.32, 8, -10, 0.54), RF=(0.12, -0.18, 34), head=(0, -4, 0))),
+    # the foot comes down
+    (0.62, dict(LF=(0.19, 0.38, 16, 0, 0), hips=(0.0, -0.32, 0.07), hips_r=(-4, 18, 0))),
+    (0.64, dict(chest=(-2, 4, 0), R=(-0.48, 0.80, 0.22), RE=26, RB=(-150, 84, "R"), head=(0, 6, 0))),
+    # the weight arrives
+    (0.75, dict(hips=(0.0, -0.45, 0.06), hips_r=(-8, 20, 0), chest=(-4, 14, 0), R=(-0.36, 0.34, 0.30), RE=52, RB=(-160, 82, "R"), head=(0, 8, 0), RF=(0.18, -0.30, 42))),
+    (0.86, dict(hips=(0.03, -0.34, 0.05), hips_r=(-18, 13, 0), chest=(-8, 8, 2), R=(-0.12, 0.02, 0.42), RE=58, RB=(-166, 77, "R"), head=(0, 3, 0), LF=(0.19, 0.38, 16, 0, 0))),
+    (0.93, dict(LF=(0.18, 0.34, 14, 0, 0.035))),
+    (1.00, GROWN),
+]
+
 GUARD = merged(IDLE, dict(hips=(0.02, -0.21, -0.04), hips_r=(-22, 8, 0), chest=(-4, 11, 0), head=(0, 7, 0),
                           RF=(0.19, -0.32, 46), LF=(0.16, 0.29, 12)))
 
 CLIPS = [
     Clip("Hammer_Idle", (4.0,), breathing(IDLE, 4.0, 5.0, 0.022, shift=0.018, sway=0.02), loop=True, Trails=1),
     Clip("Hammer_Rest", (4.0,), breathing(AT_REST, 4.0, 4.0, 0.012), loop=True),
+    Clip("Hammer_Grown", (3.0,), breathing(GROWN, 3.0, 2.0, 0.03, sway=0.025), loop=True, Trails=1),
+    Clip("Hammer_Titan", (0.55, 0.65, 1.00), TITAN),
     # every step takes the weight of two: the body drops onto the foot, the head of the hammer nods after it
     carried("Hammer_Walk", WALK, WALK_KEYS, IDLE, [
         (0.00, dict(hips=(-0.02, -0.115, 0.03), hips_r=(-14, 8, 3), chest=(-18, 12, 2), head=(0, 6, 0))),

@@ -99,6 +99,35 @@ CHOP = [
     (0.90, IDLE),
 ]
 
+# The wave: a salute, tall and quite still, the blade upright before the face and the other palm on it. Then the body drops and
+# winds up over the far hip, comes up out of the knees with everything it has, and stands wide open while the wave flies.
+AIR_SLASH = [
+    (0.00, IDLE),
+    (0.10, dict(hips=(0.0, -0.05, -0.03), hips_r=(-16, 0, 1), chest=(-4, -2, 1))),
+    (0.14, dict(LF=(0.06, 0.24, 6), R=(-0.32, -0.02, 0.58), RE=62, RB=(-10, 82, "L"), L=(-0.34, 0.16, 0.52), LE=44, arc=0)),
+    (0.16, dict(hips=(0.0, -0.02, -0.04), hips_r=(-10, -4, 0), chest=(2, -8, 0), head=(0, 5, 0))),
+    (0.27, dict(hips=(0.0, -0.015, -0.045), hips_r=(-9, -5, 0), chest=(3, -9, 0), R=(-0.32, 0.01, 0.57), RB=(-8, 85, "L"), L=(-0.34, 0.26, 0.50), LE=46, arc=0)),
+    (0.35, dict(hips=(-0.04, -0.26, -0.05), hips_r=(26, 10, -5), RF=(0.12, -0.32, 38, 20))),
+    (0.37, dict(chest=(38, 18, -8), head=(9, 0, 0), R=(-0.62, -0.16, 0.42), RE=58, RB=(118, 22, "L"), L=(0.24, -0.30, 0.22), LE=44)),
+    (0.40, dict(hips=(-0.05, -0.34, -0.04), hips_r=(34, 13, -7), LF=(0.06, 0.24, 6))),
+    (0.41, dict(chest=(48, 21, -10), R=(-0.64, -0.30, 0.38), RB=(148, -6, "L"), RF=(0.09, 0.10, 14, 0, 0.09))),
+    (0.465, dict(RF=(0.08, 0.44, 4, 0, 0), hips=(0.0, -0.27, 0.07), hips_r=(6, 10, -1), arc=1)),
+    (0.47, dict(chest=(34, 11, -3), R=(-0.62, 0.0, 0.66), RE=48)),
+    (0.53, dict(hips=(0.03, -0.16, 0.17), hips_r=(-28, 7, 5), R=(0.02, 0.0, 0.97), RE=22, chest=(-6, 9, 4), head=(-4, 3, 0), L=(0.40, -0.60, 0.0), LE=34)),
+    (0.60, dict(hips=(0.05, -0.07, 0.23), hips_r=(-50, 1, 8), R=(0.78, 0.08, 0.54), RE=20, chest=(-30, 0, 9), LF=(0.06, 0.18, 12, 48), arc=1)),
+    # wide open: one line from the blade through the chest to the other hand
+    (0.665, dict(chest=(-44, -10, 11), R=(0.95, 0.18, -0.10), RE=16, RB=(-112, 14, "B"), L=(0.88, 0.02, -0.34), LE=18, head=(-12, 0, 0), arc=0)),
+    (0.67, dict(hips=(0.06, -0.055, 0.24), hips_r=(-56, -2, 9), LF=(0.06, 0.18, 12, 52))),
+    (0.84, dict(hips=(0.06, -0.07, 0.23), hips_r=(-55, 0, 9), chest=(-43, -8, 10), R=(0.94, 0.12, -0.10), RB=(-116, 9, "B"), L=(0.87, -0.05, -0.32), LF=(0.06, 0.18, 12, 48))),
+    (0.90, dict(LF=(0.065, 0.24, 9, 14, 0.05))),
+    (0.92, dict(hips=(0.045, -0.13, 0.14), hips_r=(-46, 5, 6), chest=(-33, 2, 8), R=(0.82, -0.12, 0.06), RE=18, RB=(-104, -4), RF=(0.08, 0.44, 4, 0, 0), head=(-6, 2, 0))),
+    (0.96, dict(LF=IDLE["LF"])),
+    (0.985, dict(RF=(0.11, 0.08, 24, 6, 0.07))),
+    (1.01, dict(hips=(0.0, -0.13, 0.03), hips_r=(-35, 6, 2), chest=(-20, 7, 4), R=(0.62, -0.46, 0.18), RE=20, RB=(-86, -18), L=(0.18, -0.40, 0.32), LE=32)),
+    (1.05, dict(RF=IDLE["RF"], head=(0, 3, 0))),
+    (1.10, IDLE),
+]
+
 GUARD = merged(IDLE, dict(hips=(-0.01, -0.13, -0.03), hips_r=(-28, 5, 0), chest=(-4, 7, 0), head=(0, 5, 0),
                           L=(0.02, -0.40, 0.42), LE=20, RF=(0.13, -0.34, 46, 6), LF=(0.08, 0.29, 6)))
 COMBAT = dict(hips=(0, -0.045, 0.01), hips_r=(-12, 3, 0), chest=(-6, 6, 1), head=(0, 2, 0))
@@ -122,5 +151,6 @@ CLIPS = [
     Clip("Longsword_Guard", (2.4,), breathing(GUARD, 2.4), loop=True),
     Clip("Longsword_Slash", (0.26, 0.42, 0.76), SLASH, lunge=0.8, left=(0.13, 0.25), right=(0.53, 0.66)),
     Clip("Longsword_Backslash", (0.26, 0.42, 0.76), BACKSLASH, lunge=0.8, right=(0.13, 0.25), left=(0.55, 0.655)),
+    Clip("Longsword_AirSlash", (0.46, 0.60, 1.10), AIR_SLASH),
     Clip("Longsword_Chop", (0.32, 0.48, 0.90), CHOP, lunge=1.1, left=(0.17, 0.39), right=(0.17, 0.39)),
 ]
