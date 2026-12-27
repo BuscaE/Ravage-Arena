@@ -11,11 +11,15 @@ export type World = {
 	-- seconds until something that happened then, to that fighter, through that one's blow, is shown
 	wait: (stamp: number, of: number?, by: number?) -> number,
 	arrived: (stamp: number, of: number?, weapon: boolean) -> (), -- it is complete, and in sight from now on
+	lies: ((piece: Instance) -> ())?, -- the same, for those too that nobody waited for
 	dress: ((piece: Instance) -> ())?, -- it is in sight, so what its body wore can be hung on it
 }
 
 return function(folder: Instance, world: World)
-	local function dress(piece: Instance)
+	local function inSight(piece: Instance)
+		if world.lies then
+			world.lies(piece)
+		end
 		if world.dress then
 			world.dress(piece)
 		end
@@ -39,7 +43,7 @@ return function(folder: Instance, world: World)
 		local seconds = world.wait(stamp, of, told(Protocol.PIECE.by))
 		if seconds <= 0 and complete() then
 			world.arrived(stamp, of, parts == nil)
-			dress(piece)
+			inSight(piece)
 			return
 		end
 		local hidden: { BasePart } = {}
@@ -62,7 +66,7 @@ return function(folder: Instance, world: World)
 					part.LocalTransparencyModifier = 0
 				end
 				world.arrived(stamp, of, parts == nil)
-				dress(piece)
+				inSight(piece)
 			end
 		end
 		more = piece.DescendantAdded:Connect(function(d: Instance)
@@ -82,6 +86,6 @@ return function(folder: Instance, world: World)
 	end
 	folder.ChildAdded:Connect(added)
 	for _, piece in folder:GetChildren() do -- what lies there already fell long ago
-		dress(piece)
+		inSight(piece)
 	end
 end

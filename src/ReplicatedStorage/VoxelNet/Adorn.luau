@@ -172,7 +172,7 @@ local function alike(a: Color3, b: Color3): boolean
 	return math.abs(a.R - b.R) < SAME and math.abs(a.G - b.G) < SAME and math.abs(a.B - b.B) < SAME
 end
 
-export type Piece = { look: () -> (), clear: () -> () }
+export type Piece = { look: () -> (), clear: () -> (), hung: { [number]: BasePart } }
 
 -- On a piece the engine brought. parent: where they are kept; not in the piece, whose parts are counted. look: once more, after
 -- it has lost some of its boxes or got new ones.
@@ -202,7 +202,7 @@ function Adorn.piece(piece: Instance, dress: Dress.Dress, parent: Instance): Pie
 	end
 	look()
 	return {
-		look = look,
+		look = look, hung = hung,
 		clear = function()
 			for _, part in hung do
 				part:Destroy()
@@ -212,8 +212,8 @@ function Adorn.piece(piece: Instance, dress: Dress.Dress, parent: Instance): Pie
 	}
 end
 
--- The same for as long as the piece is there.
-function Adorn.follow(piece: Instance, dress: Dress.Dress, parent: Instance)
+-- The same for as long as the piece is there. Returns what hangs on it, which changes with it.
+function Adorn.follow(piece: Instance, dress: Dress.Dress, parent: Instance): { [number]: BasePart }
 	local drawn, waiting = Adorn.piece(piece, dress, parent), false
 	local function changed()
 		if waiting then
@@ -234,6 +234,7 @@ function Adorn.follow(piece: Instance, dress: Dress.Dress, parent: Instance)
 			drawn.clear()
 		end
 	end)
+	return drawn.hung
 end
 
 return Adorn

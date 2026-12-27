@@ -7,6 +7,11 @@
 --   workspace.VoxelLab.Command:Invoke("stats")
 --   workspace.VoxelLab.Command:Invoke("voxel", x, y, z)   -- original-model coordinates
 
+-- Not in the game: only where the workspace's attribute Labs is true.
+if workspace:GetAttribute("Labs") ~= true then
+	return
+end
+
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 

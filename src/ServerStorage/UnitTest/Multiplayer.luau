@@ -1,7 +1,8 @@
 --!strict
 -- Automated multiplayer session, run from the edit datamodel:
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(n, { combat = true, clients = n, seconds = 15 })
--- args.phases = any of "rides", "fight", "join", "leave", "cheat", "traffic" (nil = all); each brings the setup it needs.
+-- args.phases = any of "rides", "fight", "join", "leave", "cheat", "traffic", "leaps" (nil = all); each brings the setup it needs.
+-- "leaps" takes about a minute, and goes on without the dummies and in the Old Ring (Leaps).
 -- args.crowd = n adds phase "crowd" (off otherwise): n server-driven fighters fight while the clients watch. It runs
 -- last and removes the dummies.
 -- Returns the report. Clients act through ProbeClient's bot, which uses the same input handlers, camera, capsule and
@@ -18,20 +19,23 @@ local LogService = game:GetService("LogService")
 local StudioTestService: any = game:GetService("StudioTestService")
 
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Colosseum = require(ServerStorage.VoxelLab.Arenas.Colosseum)
+local Configure = require(ServerStorage.VoxelLab.Arenas.Configure)
 local RequestGuard = require(ServerStorage.VoxelLab.Net.RequestGuard)
 local MovementGuard = require(ServerStorage.VoxelLab.Net.MovementGuard)
 local PlayerBinding = require(ServerStorage.VoxelLab.Net.PlayerBinding)
 local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local Checks = require(script.Parent.MultiplayerChecks)
+local Leaps = require(script.Parent.Leaps)
 local Support: any = require(script.Parent.Support)
 
 local JOIN_LIMIT = 90 -- seconds a joining Studio client is given to start
-local TIME_LIMIT = 420 -- seconds; the session is ended with whatever has been found
+local TIME_LIMIT = 480 -- seconds; the session is ended with whatever has been found
 local POSE_LIMIT = 0.25 -- studs, a voxel is 0.3
 local FASTEST_ATTACK = 0.4 -- seconds; a chained sword swing is 0.41 from start to the next start
 
-local function scenario(arena: any, binding: any, args: any, run: { [string]: boolean }, lines: { string }, failed: { number })
+local function scenario(arena: any, binding: any, args: any, scene: any, run: { [string]: boolean }, lines: { string }, failed: { number })
 	local seconds: number = args.seconds or 15
 	local clients: number = args.clients or 2
 
@@ -930,6 +934,103 @@ local function scenario(arena: any, binding: any, args: any, run: { [string]: bo
 		settle("after the cheating", present)
 	end
 
+	-- What a move carries through a barricade: at a player and by one, on the server and on every screen ---------------
+	if run.leaps then
+		presentNow()
+		phase, quiet = "leaps", true
+		for i = #arena.fighters, 1, -1 do
+			if not playerOf(arena.fighters[i]) then
+				arena:remove(arena.fighters[i])
+			end
+		end
+		scene:build(Configure.of(Colosseum, "OldRing"))
+		local place = scene.place
+		local hero, third = present[1], present[2]
+		local function put(player: Player, frame: CFrame)
+			local b = binding.bound[player]
+			local root = b and b.model and b.model.PrimaryPart
+			if root and b.guard then
+				local position = frame.Position + Vector3.yAxis * MovementGuard.ROOT_HEIGHT
+				root.CFrame = CFrame.new(position) * frame.Rotation
+				b.guard:reset(position, workspace:GetServerTimeNow())
+			end
+		end
+		local function aside() -- the third looks on from where nobody comes past
+			if third then
+				put(third, place.center * CFrame.new(-2, 0, -20))
+				tell(third, { cmd = "watch", at = (place.center * CFrame.new(-11, 0, 14)).Position })
+			end
+		end
+		task.wait(3) -- the arena on its way to the clients
+		local function armed(): boolean
+			local f = binding:fighterOf(hero)
+			return f ~= nil and f.character.now.weapon == "Katana"
+		end
+		Leaps.run({
+			arena = arena, place = place, wait = task.wait, check = check, untested = untested,
+			request = function(f: any, intent: any): (boolean, string?)
+				return request(arena, f, intent)
+			end,
+			bound = function(): any
+				return binding.bound[hero]
+			end,
+			put = function(frame: CFrame)
+				put(hero, frame)
+				aside()
+			end,
+			mend = function()
+				waitFor(PlayerBinding.RESPAWN + 3, function()
+					local f = binding:fighterOf(hero)
+					return f ~= nil and f.status.alive
+				end)
+				binding:mend()
+				if not armed() then -- the first time, and after a death
+					tell(hero, { cmd = "draw", place = table.find(binding.options.loadout, "Katana") })
+					waitFor(4, armed)
+				end
+				(ServerStorage:FindFirstChild("CombatProbe") :: BindableFunction):Invoke("charge")
+			end,
+			film = function(length: number, ids: { number }, barricade: any, toward: Vector3, dash: boolean, begin: () -> ()): Leaps.Film
+				local film: Leaps.Film = { server = {}, gone = nil, screens = {} }
+				local filming = RunService.Heartbeat:Connect(function()
+					local now = workspace:GetServerTimeNow()
+					for _, f in arena.fighters do
+						if table.find(ids, f.id) then
+							local s = f.character.now
+							film.server[f.id] = film.server[f.id] or {}
+							table.insert(film.server[f.id], { clock = now, t = s.time, p = s.frame.Position + Vector3.yAxis * s.air, move = s.action and s.action.move })
+						end
+					end
+					film.gone = film.gone or if barricade.model then nil else now
+				end)
+				for _, player in { hero, third } do
+					inbox[player] = inbox[player] or {}
+					inbox[player].film = nil
+					tell(player, { cmd = "film", seconds = length, ids = ids, piece = barricade.model, toward = if player == hero then toward else nil, dash = dash and player == hero })
+				end
+				begin()
+				task.wait(length)
+				filming:Disconnect()
+				for _, player in { hero, third } do
+					local reply = await(player, "film", 5)
+					if reply then
+						local bodies = {}
+						for id, frames in reply.bodies do
+							bodies[tonumber(id) :: number] = frames
+						end
+						table.insert(film.screens, { name = player.Name, own = reply.own, bodies = bodies, gone = reply.gone, lacked = reply.lacked, drawn = reply.drawn })
+					else
+						check(`{player.Name} sent its film`, false)
+					end
+				end
+				return film
+			end,
+		}, args.rounds or 3, args.leaps)
+		quiet, phase = false, "after"
+		settle("after the leaps", present)
+		scene:clear()
+	end
+
 	-- Crowd: how the game holds up with more fighters than this machine can start clients for --------------------
 	if run.crowd then
 		local size: number = args.crowd or 0
@@ -1169,7 +1270,7 @@ local function control(args: any)
 	StudioTestService:EndTest(`{if ok then "PASS" else "FAIL"}: CONTROL, no game running, {ready}/{clients} clients\n{measured}`)
 end
 
-return function(arena: any, binding: any, args: any)
+return function(arena: any, binding: any, args: any, scene: any)
 	if args.combat == false then
 		control(args)
 		return
@@ -1202,6 +1303,6 @@ return function(arena: any, binding: any, args: any)
 		StudioTestService:EndTest(table.concat(lines, "\n"))
 	end
 	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)
-	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, run, lines, failed)
+	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, scene, run, lines, failed)
 	finish(if ok then nil else `FAIL the scenario itself broke; checks after the last line did not run: {why}`)
 end

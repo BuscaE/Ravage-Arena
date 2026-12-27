@@ -48,6 +48,19 @@ function MenuModel.scale(screen: Vector2): number
 	return math.min(screen.X / room.X, screen.Y / room.Y, 2.4)
 end
 
+-- How high, in points of the canvas, that is and what can be pressed on it. A phone is wide for its height, so the width says how
+-- large everything is and some height is left: that goes to the buttons until a finger hits them.
+MenuModel.PRESS, MenuModel.FINGER = 40, 40
+local ROWS, EDGE = 4, 8 -- so many times on a page what can be pressed stands over other such things; and what stays free
+function MenuModel.measure(screen: Vector2, touch: boolean): (number, number)
+	local press, high, scale = MenuModel.PRESS, MenuModel.CANVAS.Y, MenuModel.scale(screen)
+	if touch then
+		local free = screen.Y / scale - EDGE - high
+		press += math.clamp(MenuModel.FINGER / scale - press, 0, math.max(0, free / ROWS))
+	end
+	return press, high + ROWS * (press - MenuModel.PRESS)
+end
+
 -- "3:07".
 function MenuModel.time(seconds: number): string
 	local whole = math.max(0, math.floor(seconds))

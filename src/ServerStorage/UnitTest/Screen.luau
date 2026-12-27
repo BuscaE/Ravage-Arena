@@ -24,10 +24,18 @@ local function overlap(a, b)
 	return { x0 = math.max(a.x0, b.x0), y0 = math.max(a.y0, b.y0), x1 = math.min(a.x1, b.x1), y1 = math.min(a.y1, b.y1) }
 end
 
+-- What of the screen the gui has: its upper left corner and its size.
+function Screen.area(gui)
+	local GuiService = game:GetService("GuiService")
+	local area = GuiService:GetInsetArea(gui.ScreenInsets)
+	return area.Min - GuiService:GetInsetArea(Enum.ScreenInsets.None).Min, area.Max - area.Min
+end
+
 -- Every GuiObject in the order in which it is drawn: { instance, name (path), x0, y0, x1, y1 (before it is turned), scale,
 -- clip = the rectangle it is seen through, shown = whether any of it is }.
-function Screen.lay(gui, screen)
+function Screen.lay(gui)
 	local out = {}
+	local from, size = Screen.area(gui)
 	local function visit(parent, x, y, w, h, scale, clip, path, visible)
 		local list = {}
 		local flow
@@ -61,7 +69,7 @@ function Screen.lay(gui, screen)
 			visit(c, cx, cy, cw, ch, s, if c.ClipsDescendants then seen else clip, item.name, item.shown)
 		end
 	end
-	visit(gui, 0, 0, screen.X, screen.Y, 1, { x0 = 0, y0 = 0, x1 = screen.X, y1 = screen.Y }, gui.Name, gui.Enabled)
+	visit(gui, from.X, from.Y, size.X, size.Y, 1, { x0 = from.X, y0 = from.Y, x1 = from.X + size.X, y1 = from.Y + size.Y }, gui.Name, gui.Enabled)
 	return out
 end
 

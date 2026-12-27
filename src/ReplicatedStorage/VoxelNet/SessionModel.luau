@@ -27,7 +27,7 @@ export type Person = {
 	id: number, name: string, -- UserId, DisplayName
 	role: Role,
 	loaded: boolean, -- its game shows something; before that it counts for nothing
-	ready: boolean, -- in Gather, and in the breath of a run
+	ready: boolean, -- in Gather, and between two waves of a run
 	vote: string, -- id of an arena, "" for none
 	fighter: number, -- id in ClientWorld.fighters, for what is left of the body and for watching; 0: it has none
 	alive: boolean,
@@ -83,7 +83,7 @@ export type Ask = {
 	kind: "open" | "change" | "start" | "ready" | "vote" | "join" | "leave" | "again",
 	-- open, change (what is left out stays): the match. Endless alone and closed begins at once.
 	mode: string?, difficulty: string?, format: string?, open: boolean?, hazards: boolean?,
-	yes: boolean?, -- ready: in Gather for the match, in the breath of a run (REST) for the next wave, see hurries
+	yes: boolean?, -- ready: in Gather for the match, between two waves of a run for the next one, see hurries
 	arena: string?, -- vote
 }
 
@@ -93,8 +93,8 @@ SessionModel.REMOTE = "Session"
 SessionModel.GATHER = 30 -- seconds after the second one has joined at which a match begins by itself
 SessionModel.TURN = 10 -- seconds in the hall that belong to those who were queued
 SessionModel.STILL = "Ready" -- the phase in which nobody leaves their place, see still
-SessionModel.REST = "Breath" -- the phase that is cut short when everybody in the run is ready
-SessionModel.HURRY = 3 -- seconds that are left of it then
+SessionModel.REST, SessionModel.WON = "Breath", "Won" -- the phases of a run that are cut short when everybody in it is ready
+SessionModel.HURRY = 3 -- seconds that are left of the breath then
 SessionModel.RESULTS = 25 -- seconds the results stay; those who asked for another go then have it
 
 export type Format = { id: string, title: string, goal: number, seconds: number } -- seconds: of a match, or of a duel's round
@@ -122,9 +122,9 @@ SessionModel.MODES = {
 	},
 } :: { ModeInfo }
 SessionModel.DIFFICULTIES = {
-	{ id = "Easy", title = "Easy", about = "Small groups, long breaths, monsters late. It still gets hard." },
+	{ id = "Easy", title = "Easy", about = "Few at a time, long breaths, and a monster every fifth wave. It still gets hard." },
 	{ id = "Normal", title = "Normal", about = "The arena as it is meant to be." },
-	{ id = "Hard", title = "Hard", about = "Skilled opponents from the first wave, monsters early, hardly a breath." },
+	{ id = "Hard", title = "Hard", about = "Better opponents sooner, more of them at once, hardly a breath." },
 } :: { { id: string, title: string, about: string } }
 
 -- Why an ask was refused, as a sentence to show.
@@ -184,11 +184,19 @@ function SessionModel.still(state: State, id: number): boolean
 	return state.stage == "Match" and state.course ~= nil and state.course.phase == SessionModel.STILL and me ~= nil and me.role == "In"
 end
 
+-- From the end of a wave to the next one everybody can say once to be ready for it.
+function SessionModel.rests(phase: string): boolean
+	return phase == SessionModel.REST or phase == SessionModel.WON
+end
+
 -- Whether it is of use that this one says { kind = "ready" } now, for the next wave to come sooner: whether to show the key.
 function SessionModel.hurries(state: State, id: number, now: number): boolean
 	local me, course = SessionModel.person(state, id), state.course
-	return state.stage == "Match" and course ~= nil and course.phase == SessionModel.REST and course.ends - now > SessionModel.HURRY
-		and me ~= nil and me.role == "In" and me.alive and not me.ready
+	if state.stage ~= "Match" or not course or not me or me.role ~= "In" or me.ready then
+		return false
+	end
+	-- the end of a wave is short, but the breath is still to come; and whoever has fallen in it is back by then
+	return course.phase == SessionModel.WON or (course.phase == SessionModel.REST and me.alive and course.ends - now > SessionModel.HURRY)
 end
 
 -- What somebody would become who joins now.
@@ -267,8 +275,8 @@ function SessionModel.can(state: State, id: number, ask: Ask, now: number): (boo
 			return false, "outside"
 		end
 		return SessionModel.count(state, "Queue") == 0, "turn"
-	elseif kind == "ready" and stage == "Match" and state.course and state.course.phase == SessionModel.REST then
-		return me.role == "In" and me.alive, "outside"
+	elseif kind == "ready" and stage == "Match" and state.course and SessionModel.rests(state.course.phase) then
+		return me.role == "In" and (me.alive or state.course.phase == SessionModel.WON), "outside"
 	elseif stage ~= "Gather" or not match then
 		return false, if stage == "Hall" then "nothing" else "begun"
 	elseif me.role ~= "In" then

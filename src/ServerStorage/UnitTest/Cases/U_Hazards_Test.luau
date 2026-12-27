@@ -421,7 +421,7 @@ return function(t)
 		local s = stage({}, { { "Player", CFrame.new(0, 0, 0) }, { "Player", CFrame.new(5, 0, 0) } })
 		local f = s.bodies[1]
 		local y = 0
-		f.character.drive = function(dt) y -= 30 * dt; return CFrame.new(0, y, 0), 0 end
+		f.character.drive = function(dt) y -= 100 * dt; return CFrame.new(0, y, 0), 0 end
 		s.run(0.5); expect.equal(f.status.alive, true)
 		s.run(0.2); expect.equal(f.status.alive, false); expect.equal(s.died[f].what, "Abyss"); expect.equal(s.bodies[2].status.alive, true)
 		s.done()
