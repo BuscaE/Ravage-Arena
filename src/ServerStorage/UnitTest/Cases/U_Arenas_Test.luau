@@ -513,7 +513,19 @@ return function(t)
 					for _, name in c.props do
 						local plot, side, set = name:match("^(%a+)(%d+)=(%a+)")
 						if all[`{plot}={set}`].closes then expect.truthy(not closed or closed == side, table.concat(c.props, " ")); closed = side end
-						if #all[`{plot}={set}`].of == 0 then free[plot] = (free[plot] or 0) + 1 end
+						if #all[`{plot}={set}`].of == 0 then
+							-- it counts if something else could have stood there without a trap striking it
+							local could = false
+							for _, one in layout.plots do
+								for _, props in if one.name == plot then one.of else {} do
+									local there, struck = {}, #props.of == 0 or props.closes
+									for i, item in props.of do there[i] = { piece = item.piece, at = CFrame.Angles(0, (tonumber(side) - 1) * 2 * math.pi / (one.sides or 1), 0) * one.at * item.at } end
+									for _, trap in c.traps do struck = struck or Check.covers(there, trap) end
+									could = could or not struck
+								end
+							end
+							free[plot] = (free[plot] or 0) + if could then 1 else 0
+						end
 					end
 					for _, plot in layout.plots do expect.truthy((free[plot.name] or 0) <= math.max((plot.sides or 1) / 2, 1), table.concat(c.props, " ")) end
 					for i, name in c.props do
@@ -533,6 +545,58 @@ return function(t)
 		end
 		expect.truthy(layouts > 0)
 		return `{plots} plots in {layouts} layouts`
+	end)
+
+	t.test("plots: whatever is drawn, no two things stand in each other", function()
+		local Footprint = require(Lab.Arenas.Footprint)
+		local pairs_, wrong = 0, {}
+		-- how far two boxes that stand upright lie into each other
+		local function into(a, b)
+			local least = math.min((a.at.Y + a.size.Y / 2) - (b.at.Y - b.size.Y / 2), (b.at.Y + b.size.Y / 2) - (a.at.Y - a.size.Y / 2))
+			local away = b.at.Position - a.at.Position
+			for _, axis in { a.at.RightVector, a.at.LookVector, b.at.RightVector, b.at.LookVector } do
+				local function half(c) return math.abs(c.at.RightVector:Dot(axis)) * c.size.X / 2 + math.abs(c.at.LookVector:Dot(axis)) * c.size.Z / 2 end
+				least = math.min(least, half(a) + half(b) - math.abs(away:Dot(axis)))
+			end
+			return least
+		end
+		for _, d in DEFINITIONS do
+			for _, layout in d.layouts do
+				local groups = {} -- what may stand there: plot and side, name, its boxes
+				local function add(place, name, list, turn)
+					local boxes = {}
+					for _, item in list do for _, b in Footprint.of(item.piece) do table.insert(boxes, { at = turn * item.at * b.at, size = b.size }) end end
+					table.insert(groups, { place = place, name = name, boxes = boxes })
+				end
+				for _, plot in layout.plots or {} do
+					for side = 1, plot.sides or 1 do
+						local turn = CFrame.Angles(0, (side - 1) * 2 * math.pi / (plot.sides or 1), 0) * plot.at
+						for _, props in plot.of do
+							add(plot.name .. side, props.name, props.of, turn)
+							if props.mirror then
+								local other = {}
+								for i, item in props.of do local _, yaw = item.at:ToOrientation(); other[i] = { piece = item.piece, at = CFrame.new(-item.at.X, item.at.Y, item.at.Z) * CFrame.Angles(0, -yaw, 0) } end
+								add(plot.name .. side, props.name .. "*", other, turn)
+							end
+						end
+					end
+				end
+				if #groups > 0 then for _, item in layout.obstacles do add(item, item.piece, { item }, CFrame.identity) end end
+				for i, a in groups do
+					for k = i + 1, #groups do
+						local b = groups[k]
+						if a.place == b.place or (type(a.place) ~= "string" and type(b.place) ~= "string") then continue end
+						pairs_ += 1
+						for _, p in a.boxes do for _, q in b.boxes do
+							local deep = into(p, q)
+							if deep >= 0.5 then table.insert(wrong, string.format("%s: %s=%s lies %.1f studs in %s%s", layout.name, a.place, a.name, deep, if type(b.place) == "string" then b.place .. "=" else "", b.name)) end
+						end end
+					end
+				end
+			end
+		end
+		expect.equal(table.concat(wrong, "\n"), "")
+		return `{pairs_} pairs`
 	end)
 
 	t.test("plots: where one can fall, nothing that comes and goes stands within 5 studs of an edge", function()

@@ -263,7 +263,7 @@ end
 
 -- Something for every plot. played: the times this layout was, newest last; what stood on that plot lately stands there again last of all.
 -- For two duellists every side gets the same. No room comes out bare, and nobody is shut in: at most half of the sides of a plot stay
--- free, and what closes a way does so on one side of the arena only.
+-- free, if not more of them lie under a trap, and what closes a way does so on one side of the arena only.
 local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.Trap }, wish: Schema.Wish, played: { Schema.Played }): Stands
 	local out: Stands = { props = {}, obstacles = {} }
 	local closed: number? = nil
@@ -290,7 +290,11 @@ local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.
 				end
 			end
 			local own = `{plot.name}{from}=`
-			local one = if #list == 0 then { props = plot.of[1], mirrored = false } else drawn(random, list, function(c: { props: Schema.Props, mirrored: boolean }): number
+			local nothing = plot.of[1] -- traps strike wherever something could stand: they are what is there this time
+			for _, props in plot.of do
+				nothing = if #props.of == 0 then props else nothing
+			end
+			local one = if #list == 0 then { props = nothing, mirrored = false } else drawn(random, list, function(c: { props: Schema.Props, mirrored: boolean }): number
 				local name = own .. c.props.name
 				-- mirrored it is something else, but not something new
 				local either = since(played, function(p) return table.find(p.props, name) ~= nil or table.find(p.props, name .. "*") ~= nil end)

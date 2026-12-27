@@ -33,10 +33,10 @@ local plots: { Schema.Plot } = {
 		{ name = "Generator", of = { { piece = "Generator", at = at(0, 0, 35) } }, mirror = true },
 	} },
 	-- beside the way onto it
-	{ name = "Mouth", at = CFrame.new(-18.5, 0, -8), sides = 2, of = {
+	{ name = "Mouth", at = CFrame.new(-16.5, 0, -8), sides = 2, of = {
 		{ name = "Free", of = {} },
 		{ name = "Console", of = { { piece = "Console", at = at(0, 0, 25) } }, mirror = true },
-		{ name = "Glass", of = { { piece = "GlassScreen", at = at(-1, -0.5, 0) } } },
+		{ name = "Glass", of = { { piece = "GlassScreen", at = at(-3, 0, 0) } } },
 	} },
 }
 

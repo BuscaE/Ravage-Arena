@@ -60,10 +60,10 @@ local PLOTS: { Schema.Plot } = {
 		{ name = "Free", of = {} },
 	} },
 	-- Out by the wall, on the other side of the gate.
-	{ name = "Wall", at = CFrame.new(36, 0, 15), sides = 4, of = {
+	{ name = "Wall", at = CFrame.new(17, 0, 38.5), sides = 4, of = {
 		{ name = "Free", of = {} },
-		{ name = "Rubble", of = { { piece = "Rubble", at = Draw.at(1, 0, 60) } }, mirror = true },
-		{ name = "Barricade", of = { { piece = "Barricade", at = Draw.at(0, 0, 75), breaks = true } } },
+		{ name = "Rubble", of = { { piece = "Rubble", at = Draw.at(0, 0, -20) } }, mirror = true },
+		{ name = "Barricade", of = { { piece = "Barricade", at = Draw.at(0, 0, 160), breaks = true } } },
 	} },
 }
 -- Beds of spikes on the ways from the gates to the middle and beside them; around every one there is room to go.

@@ -36,7 +36,7 @@ local plots: { Schema.Plot } = {
 	-- before the long wall, where the pipes ended
 	{ name = "Flank", at = CFrame.new(-30, 0, 21), sides = 2, of = {
 		{ name = "Pipes", of = { { piece = "PipeRun", at = CFrame.identity } } },
-		{ name = "Container", of = { { piece = "ContainerWorn", at = at(0, -3, 8) } }, mirror = true },
+		{ name = "Container", of = { { piece = "ContainerWorn", at = at(-3, -3, 8) } } },
 		{ name = "Blocks", of = { { piece = "BarrierBlock", at = at(-6, 0, 60) }, { piece = "BarrierBlock", at = at(6, 0, -60) } } },
 	} },
 	-- in the corner of the dock
