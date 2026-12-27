@@ -526,8 +526,8 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	-- the curtain rises on a body that stands; who has none sees the others
 	curtain:frame(state, not role or role.role ~= "In" or (own ~= nil and own.alive and own.view ~= nil), dt)
 	tellSeen(if humanoid and not curtain.changing then camera else nil)
-	local paid, reason = earned:lines()
-	results:frame(MenuModel.results(state, me, now), paid, reason, dt)
+	local paid, parts, why = earned:lines()
+	results:frame(MenuModel.results(state, me, now), paid, parts, why, dt)
 	menu:frame(state, me, now, dt)
 	if shop.open and not MenuModel.idle(state, me) then
 		shop:set(false) -- they stand in the arena again

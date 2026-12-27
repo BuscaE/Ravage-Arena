@@ -118,6 +118,7 @@ function Pages.each(here, screens, touched, each, pad)
 	shop("bodies", "Body", nil, nil, true)
 	shop("body-dear", "Body", function(s) s.model:choose("BrimstoneTyrant") end, { coins = { Arena = 120, Premium = 40 } }, true)
 	shop("body-sure", "Body", function(s) s.model:choose("EclipseRegent"); s.model:press(s.model:view(true, os.clock()).actions[1].press, os.clock()) end, nil, true)
+	shop("body-next", "Body", function(s) s.model:choose("ArenaVeteran") end, { coins = { Arena = 350, Premium = 0 }, owned = {}, body = "" })
 	shop("body-now", "Body", function(s) s.model:choose("IronVanguard") end)
 	shop("looks", "Look", function(s) s.model:choose("Daybreak") end, nil, true)
 	shop("looks-held", "Look", function(s) s.held = true end, { state = "unsaved" }, true)
@@ -133,17 +134,21 @@ function Pages.each(here, screens, touched, each, pad)
 		s:receive({ answer = { kind = ask.kind, item = ask.item, why = "price" } })
 	end, nil, true)
 
-	local function result(name, state, earned, reason)
+	local function result(name, state, earned, parts, why)
 		on(`results-{name}`, function()
 			local r = Results.new(Instance.new("Folder"), { ask = function() end })
-			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), earned or "", reason or "", 1 / 60) end
+			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), earned or "", parts or "", why or "", 1 / 60) end
 			return r
 		end)
 	end
 	result("alone", S.results("Endless", 1), "+1,284 Arena Coins", "Wave cleared 940, Great opponent 144, Further than ever 100, Task of the day 100")
 	result("run", S.results("Endless", 4), "+184 Arena Coins", "Wave cleared 184")
-	result("free", S.results("FreeForAll", 8), "", "That is all a day pays for matches against players.")
-	result("nothing", S.results("Endless", 1), "", "Nothing done, nothing earned.")
+	local NOTHING = require(VoxelNet.CounterModel).NOTHING
+	result("free", S.results("FreeForAll", 8), "", "", NOTHING.day)
+	result("nothing", S.results("Endless", 1), "", "", NOTHING.idle)
+	-- the longest of both, for one alone and beside a table
+	result("lost", S.results("Endless", 1), "+1,284 Arena Coins", "Wave cleared 1,284", NOTHING.lost)
+	result("run-lost", S.results("Endless", 4), "+1,284 Arena Coins", "Wave cleared 1,284", NOTHING.lost)
 	result("free-outside", S.results("FreeForAll", 5, { me = { role = "Hall" }, winner = 2 }))
 	result("duel", S.results("Duel", 2, { winner = 2 }))
 

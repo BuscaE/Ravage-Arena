@@ -192,6 +192,16 @@ local function noteOf(item: Item, state: State): string
 	return if price then `{ShopModel.number(price)} {SHORT[item.currency :: string] or item.currency}` else "Free"
 end
 
+-- How many coins are missing for it, if they are of the kind one earns: then it is a matter of playing on.
+local function toGo(account: CounterModel.View?, item: Item): number?
+	local currency = Catalogue.CURRENCIES[item.currency or ""]
+	if not account or not account.coins or not item.price or not (currency and currency.earned) then
+		return nil
+	end
+	local short = item.price - (account.coins[item.currency :: string] or 0)
+	return if short > 0 then short else nil
+end
+
 -- What everybody has without buying anything, first in the lists of skins.
 local function plainCard(account: CounterModel.View?, tab: string, weapon: string, on: boolean): Card
 	local worn = account ~= nil and (if tab == "Body" then account.body else account.looks[weapon] or PLAIN) == PLAIN
@@ -251,14 +261,24 @@ local function cardsOf(self: ShopModel): { Card }
 		return packCards(account, self.prices)
 	end
 	local cards: { Card } = {}
+	local next_: Card?, least: number? = nil, nil
 	if tab == "Body" or tab == "Look" then
 		table.insert(cards, plainCard(account, tab, self.weapon, false))
 	end
 	for _, item in ready(tab, if tab == "Look" then self.weapon else nil) do
 		if #cards < ShopModel.CARDS then
 			local state = stateOf(account, item)
-			table.insert(cards, { id = item.id, title = item.title, note = noteOf(item, state), state = state :: State, epic = item.tier == "Epic", on = false } :: Card)
+			local card: Card = { id = item.id, title = item.title, note = noteOf(item, state), state = state, epic = item.tier == "Epic", on = false }
+			table.insert(cards, card)
+			local short = if state == "Beyond" then toGo(account, item) else nil
+			if short and (not least or short < least) then
+				next_, least = card, short
+			end
 		end
+	end
+	-- What comes next says how far it is; its price is on the panel. All the others say what they cost.
+	if next_ and least then
+		next_.note = `{ShopModel.number(least)} more to go`
 	end
 	return cards
 end
@@ -306,7 +326,9 @@ local function actionsOf(self: ShopModel, card: Card, resting: boolean): ({ Acti
 		local price, currency = item.price :: number, item.currency :: string
 		local no = offer(`Buy for {ShopModel.number(price)}`, { kind = "buy", item = item.id, seen = price }, true)
 		if no == "coins" then
-			why = `{ShopModel.number(price - (if account.coins then account.coins[currency] or 0 else 0))} {coinsOf(currency)} short.`
+			local short = toGo(account, item)
+			why = if short then `{ShopModel.number(short)} more {coinsOf(currency)} to go.`
+				else `{ShopModel.number(price - (if account.coins then account.coins[currency] or 0 else 0))} {coinsOf(currency)} short.`
 		elseif no then
 			why = CounterModel.REASONS[no] or ""
 		end

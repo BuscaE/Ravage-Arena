@@ -37,7 +37,7 @@ function Earned.take(self: Earned, reward: CounterModel.Reward): string?
 		return nil
 	end
 	self.coins += reward.coins
-	self.why = reward.why
+	self.why = reward.why or self.why -- one wave that paid less is still to be explained at the end of the run
 	for _, line in reward.lines do
 		local known = nil
 		for _, part in self.parts do
@@ -52,13 +52,13 @@ function Earned.take(self: Earned, reward: CounterModel.Reward): string?
 	return if reward.kind == "Wave" and reward.coins > 0 then `+{ShopModel.number(reward.coins)}  {saysOf(reward.lines)}` else nil
 end
 
--- For the results: how many, and for what, or why none. "" where there is nothing to say.
-function Earned.lines(self: Earned): (string, string)
+-- For the results: how many, for what, and why not more. "" where there is nothing to say.
+function Earned.lines(self: Earned): (string, string, string)
 	local why = if self.why then CounterModel.NOTHING[self.why] or "" else ""
 	if self.coins == 0 then
-		return "", why
+		return "", "", why
 	end
-	return `+{ShopModel.number(self.coins)} {Catalogue.CURRENCIES.Arena.title}`, if why ~= "" then why else saysOf(self.parts)
+	return `+{ShopModel.number(self.coins)} {Catalogue.CURRENCIES.Arena.title}`, saysOf(self.parts), why
 end
 
 return Earned

@@ -12,6 +12,7 @@ local Look = require(script.Parent.Look)
 local BONE, EMBER, IRON, NIGHT = Look.BONE, Look.EMBER, Look.IRON, Look.NIGHT
 local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
 local WIDE, HIGH = MenuModel.CANVAS.X, MenuModel.CANVAS.Y
+local LINE = 520 -- the one about coins, beside a table
 local FIGURES, COLUMNS = 6, 5
 local ROW, FIRST = 24.5, 122 -- height of a line of the table, and where the first one stands
 local COLUMN = 80 -- width of one
@@ -111,8 +112,8 @@ local function appear(self: CombatResults, order: number): number
 	return if GuiService.ReducedMotionEnabled then 1 else math.clamp((self.since - 0.25 - order * STEP) / 0.2, 0, 1)
 end
 
--- Each frame. result: nil as long as there is none to show. earned, reason: Earned.lines.
-function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, earned: string, reason: string, dt: number)
+-- Each frame. result: nil as long as there is none to show. earned, parts, less: Earned.lines.
+function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, earned: string, parts: string, less: string, dt: number)
 	self.result = result
 	if (result ~= nil) ~= self.open then
 		self.open = result ~= nil
@@ -154,12 +155,13 @@ function CombatResults.frame(self: CombatResults, result: MenuModel.Result?, ear
 	end
 	self.record.Position = if alone then UDim2.fromOffset(2, 278) else UDim2.fromOffset(240, 62)
 
-	-- Beside a table there is one line for it: how much, or why nothing.
-	self.coins.Text, self.for_.Text = if alone then earned else "", if alone or earned == "" then reason else earned
+	-- Beside a table there is one line for all of it: how much, and why not more; for what is said to those who stood alone.
+	local both = if earned ~= "" and less ~= "" then `{earned}. {less}` else earned .. less
+	self.coins.Text, self.for_.Text = if alone then earned else "", if not alone then both elseif less ~= "" then less else parts
 	local wide = if earned == "" then 0 else 130
 	self.coins.Position, self.coins.Size = UDim2.fromOffset(2, 302), UDim2.fromOffset(wide, 24)
-	self.for_.Position = if alone then UDim2.fromOffset(2 + wide, 302) else UDim2.fromOffset(WIDE - 14 - 300, 70)
-	self.for_.Size, self.for_.TextXAlignment = UDim2.fromOffset(if alone then WIDE - wide - 16 else 300, 24), if alone then LEFT else RIGHT
+	self.for_.Position = if alone then UDim2.fromOffset(2 + wide, 302) else UDim2.fromOffset(WIDE - 14 - LINE, 70)
+	self.for_.Size, self.for_.TextXAlignment = UDim2.fromOffset(if alone then WIDE - wide - 16 else LINE, 24), if alone then LEFT else RIGHT
 
 	self.plate.Visible = not alone
 	for k, head in self.heads do
