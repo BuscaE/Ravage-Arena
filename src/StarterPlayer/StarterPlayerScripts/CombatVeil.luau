@@ -241,7 +241,7 @@ function CombatVeil.others(self: CombatVeil, lens: Vector3, seen: any?, fighters
 			self.bodies[f] = nil
 		end
 	end
-	local window = if seen and seen.alive then Veil.window(lens, seen.state.frame.Position) else nil
+	local window = if seen and seen.alive then Veil.window(lens, Veil.stands(seen.state)) else nil
 	for _, f in fighters do
 		if not f.view or f == seen then
 			continue

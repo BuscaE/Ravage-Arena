@@ -79,7 +79,12 @@ function Veil.covers(box: Box, lens: Vector3, body: Vector3, foe: Vector3?): boo
 	return foe ~= nil and (foe - body).Magnitude < Veil.FAR and Veil.between(box, lens, foe) and not Veil.between(box, body, foe)
 end
 
--- stands: the ground under the player.
+-- Where the feet of a body are (Pose.State): it may fly or fall, and its frame is on the ground then, or somewhere under it.
+function Veil.stands(state: { frame: CFrame, air: number }): Vector3
+	return state.frame.Position + Vector3.yAxis * math.max(0, state.air)
+end
+
+-- stands: the feet of the player.
 function Veil.window(eye: Vector3, stands: Vector3): Window?
 	local way = stands + Veil.MIDDLE - eye
 	local side = way:Cross(Vector3.yAxis)

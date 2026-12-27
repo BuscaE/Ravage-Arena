@@ -460,16 +460,16 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 			lens, camera.FieldOfView = Shoulder.lens(shoulder, level, camera.Focus.Position, room, open, dt)
 		end
 		local foe = if seen then nearestTo(seen) else nil
-		veil:frame(lens.Position, if seen then seen.state.frame.Position + Veil.MIDDLE else nil, if foe then foe + Veil.MIDDLE else nil, dt)
+		veil:frame(lens.Position, if seen then Veil.stands(seen.state) + Veil.MIDDLE else nil, if foe then foe + Veil.MIDDLE else nil, dt)
 		for _, left in world.remains.left do
 			for _, model in left.models do
 				veil:lies(model)
 			end
 		end
 		veil:others(lens.Position, seen, world.fighters, striking, dt)
-		if seen and seen.view and not watched and not held then
+		if seen and seen.view and not watched then
 			local head = camera.Focus.Position - Vector3.yAxis * Shoulder.OFFSET.Y
-			veil:own(seen.view.model, Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
+			veil:own(seen.view.model, if held then 0 else Shoulder.NEAR + 0.5 - (lens.Position - head).Magnitude)
 		end
 		camera.CFrame = lens * feel:view(lens, room)
 		tilted = camera.CFrame
