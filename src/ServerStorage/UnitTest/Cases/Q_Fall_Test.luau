@@ -131,6 +131,31 @@ return function(t)
 		end)
 	end
 
+	t.test("fall: the camera leans out over the edge, so whoever falls sees themselves fall, whichever way they go", function()
+		local told = {}
+		for _, case in { { "walks", FROM, YAW }, { "backwards", Vector3.new(29, 0, 20), -YAW } } do
+			nexus(LINES[1], function(P)
+				P.place(case[2], case[3]); P.wish = WAY
+				local camera, sight = P.client.camera, RaycastParams.new()
+				sight.FilterDescendantsInstances = { P.client.character, workspace.CombatView }
+				expect.truthy(P.run(4, function() return feet(P.own().state) < -0.5 end), "over it")
+				local began, seen, n, fastest, last = P.now(), 0, 0, 0, camera.CFrame.Position
+				P.run(1.2, function()
+					local s, eye = P.own().state, camera.CFrame.Position
+					local body = s.frame.Position + Vector3.yAxis * (s.air + 2.5)
+					n += 1; seen += if workspace:Raycast(eye, body - eye, sight) then 0 else 1
+					fastest = math.max(fastest, (eye - last).Magnitude * 60); last = eye
+				end)
+				expect.truthy(P.now() - began > 1.1)
+				expect.truthy(seen >= 0.95 * n, `{case[1]}: in sight in {seen} of {n} frames`)
+				expect.truthy(fastest < 60, `{case[1]}: the eye goes at {fastest} studs/s`)
+				P.wish = Vector3.zero
+				table.insert(told, string.format("%s: in sight in %d of %d frames, the eye at most %.0f studs/s", case[1], seen, n, fastest))
+			end)
+		end
+		return table.concat(told, "; ")
+	end)
+
 	t.test("fall: a capsule that stays up in the air holds nobody up", function()
 		return nexus(LINES[1], function(P, f)
 			P.wish = WAY

@@ -189,6 +189,14 @@ return function(t)
 		G.game:hurry(1); expect.equal(G.state.phase, "Breath"); expect.equal(G.state.seconds, Encounters.CALL, "the gate is called before they come, whatever is asked for")
 		G.game:hurry(3); G.run(Encounters.CALL - 0.2); expect.equal(G.state.phase, "Breath"); expect.truthy(called ~= nil); G.game:hurry(3); G.run(0.4); expect.equal(G.state.phase, "Fight")
 		G.game:hurry(3); G.run(0.1); expect.equal(G.state.phase, "Fight"); G.strike(); G.run(0.1); G.game:hurry(0.5); expect.equal(G.state.phase, "Won"); G.run(1); expect.equal(G.state.phase, "Won", "an end is not cut short")
+		-- but that of a great one is no longer than any other, if nobody wants to look at it
+		for _, waits in { 0.5, Encounters.WON + 1 } do
+			G = paper({ { "Brute", boss = true } }); G.players, G.alive = 1, 1
+			G.untilPhase("Fight"); G.run(0.1); G.strike(); G.run(waits); G.game:hurry(3); G.game:hurry(3); expect.equal(G.state.phase, "Won")
+			local more = math.max(0, Encounters.WON - waits); expect.near(G.state.seconds, more, 2 * DT + 0.01)
+			if more > 0 then G.run(more - 0.2); expect.equal(G.state.phase, "Won") end
+			G.run(0.3); expect.equal(G.state.phase, "Breath")
+		end
 	end)
 
 	t.test("gates: one in view and not far, never behind a lone player as long as there is another, two or three later on", function()

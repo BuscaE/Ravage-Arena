@@ -266,15 +266,16 @@ local function toResults(self: Session, outcome: Course.Outcome)
 	go(self, "Results", self.io.now() + (if self.auto then Session.AUTO elseif #those(self, "Queue") > 0 then Session.HURRIED else SessionModel.RESULTS))
 end
 
--- Whoever is ready says so once for every breath; when all have, it is cut short.
+-- Whoever is ready for the next wave says so once, from the moment the last one is won; when all have, the rest is cut short.
 local function hurry(self: Session, course: Course.Course)
-	if course.state.phase ~= self.phase then
+	local before = self.phase
+	if course.state.phase ~= before then
 		self.phase = course.state.phase
 		for _, s in self.seats do
-			s.ready = false
+			s.ready = s.ready and (before == SessionModel.WON or before == "Move") -- it holds until the fight, also in another arena
 		end
 	end
-	if self.phase ~= SessionModel.REST or not course.hurry then
+	if not SessionModel.rests(self.phase) or not course.hurry then
 		return
 	end
 	local list = those(self, "In")

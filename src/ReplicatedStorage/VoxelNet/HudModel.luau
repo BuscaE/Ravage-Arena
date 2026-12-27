@@ -231,10 +231,10 @@ end
 
 local WORTH = 2 -- seconds that must be won by it: before the first wave it is less, and a button that is there for a moment only confuses
 
--- Under the words of a breath: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
+-- Under the words between two waves: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
 function HudModel.ready(state: State?, me: number, now: number): { offer: boolean, note: string }?
 	local course = state and state.course
-	if not state or not course or course.phase ~= SessionModel.REST then
+	if not state or not course or not SessionModel.rests(course.phase) then
 		return nil
 	end
 	local offer = SessionModel.hurries(state, me, now + WORTH)
@@ -431,15 +431,15 @@ function HudModel.touchScale(viewport: Vector2): number
 end
 
 -- Middle of the bar at the lower edge, in points from the left: the middle of the screen, or as near to it as the touch
--- buttons leave room for. width: of the bar as it is drawn.
-function HudModel.middle(viewport: Vector2, width: number, touch: boolean): number
-	local middle = viewport.X / 2
+-- buttons leave room for. wide: of the part of the screen that is free; width: of the bar as it is drawn.
+function HudModel.middle(viewport: Vector2, wide: number, width: number, touch: boolean): number
+	local middle = wide / 2
 	if touch then
 		local buttons = 0
 		for _, b in HudModel.TOUCH do
 			buttons = math.max(buttons, b.x + b.size / 2)
 		end
-		middle = math.min(middle, viewport.X - buttons * HudModel.touchScale(viewport) - 10 - width / 2)
+		middle = math.min(middle, wide - buttons * HudModel.touchScale(viewport) - 10 - width / 2)
 	end
 	return middle
 end

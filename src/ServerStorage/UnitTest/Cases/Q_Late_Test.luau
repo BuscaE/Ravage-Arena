@@ -7,6 +7,7 @@ return function(t)
 	end
 	local ServerStorage = game:GetService("ServerStorage")
 	local Game = require(ServerStorage.UnitTest.Game)
+	local Locomotion = require(game:GetService("ReplicatedStorage").VoxelCore.Locomotion)
 	local expect = t.expect
 	local FLAT = Vector3.new(1, 0, 1)
 	local FAIR = { up = 0.03, down = 0.03, jitter = 0.01, loss = 0.01 }
@@ -19,8 +20,8 @@ return function(t)
 	end
 
 	-- Presses a blow on the way along a path; the largest and the mean distance between the tip the player sees and the one that
-	-- cuts, at the same moment of the blow.
-	local function blade(P, path)
+	-- cuts, at the same moment of the blow. cutting: only as long as it does cut, without what comes after it.
+	local function blade(P, path, cutting)
 		P.place(Vector3.new(0, 0, 8))
 		local began, pressed = P.now() + 0.6, false
 		local seen, cuts = {}, {}
@@ -28,7 +29,7 @@ return function(t)
 		P.each = function()
 			local own, c = P.own().state, f.character
 			if own.action and own.action.kind == "Attack" then table.insert(seen, { t = own.actionT, frame = own.frame }) end
-			if c.attack and c.attack.live and c.now.action then table.insert(cuts, { t = c.now.actionT, frame = c:led(1, c.now.frame) }) end
+			if c.attack and c.attack.live and c.now.action and (not cutting or c.attack:phase() == "Active") then table.insert(cuts, { t = c.now.actionT, frame = c:led(1, c.now.frame) }) end
 		end
 		for _ = 1, 90 do
 			local at = P.now() - began
@@ -69,6 +70,29 @@ return function(t)
 			P.stop()
 		end
 		return table.concat(told, ", ") .. " studs off"
+	end)
+
+	t.test("late: whoever throws the camera round while the blade cuts still sees it about where it cuts", function()
+		local told = {}
+		local limit = Locomotion.CUT_TURN
+		for i, line in { FAIR, BAD } do
+			for _, rate in { math.huge, limit } do
+				Locomotion.CUT_TURN = rate
+				local P = Game.new(t.here, line)
+				local far = 0
+				for _, from in { 0.27, 0.32 } do -- a quarter turn within a tenth of a second
+					local _, worst = blade(P, function(at) return Vector3.zero, math.rad(90) * math.clamp((at - from) / 0.1, 0, 1) end, true)
+					far = math.max(far, worst)
+				end
+				Locomotion.CUT_TURN = limit
+				local own = P.own().state.frame.LookVector
+				expect.near(math.deg(math.atan2(-own.X, -own.Z)), 90, 1, "in the end it looks where the camera does")
+				P.stop()
+				table.insert(told, string.format("%.1f %s", far, if rate == limit then "with the limit" else "without"))
+				if rate == limit then expect.truthy(far < (if i == 1 then 2.4 else 3.2), `{far} studs off`) end
+			end
+		end
+		return table.concat(told, ", ") .. " (studs, good line, then bad)"
 	end)
 
 	t.test("late: a dash and a roll out of a run are the same on both sides", function()
