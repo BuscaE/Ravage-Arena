@@ -7,6 +7,9 @@
 -- cuts a fighter through the middle of a bone and answers with everybody's condition; without a bone it only answers.
 --     return game.ServerStorage.CombatProbe:Invoke("fell", <fighter id>)
 -- fells a fighter for certain, whatever it is: by what it cannot live without. (A Colossus survives a cut through the neck.)
+--     return game.ServerStorage.CombatProbe:Invoke("weaken", <fighter id>)
+-- takes its armour, and as much off the front of its trunk and head that it lives, and the next blow or two there end it. Nobody is said to
+-- have done it, so it counts for nobody.
 --     return game.ServerStorage.CombatProbe:Invoke("charge", <fighter id>)
 -- fills the ultimate meters of a fighter, or of everybody without an id, so that ultimates can be looked at.
 --     return game.ServerStorage.CombatProbe:Invoke("bring", 8, "Ravager")
@@ -24,6 +27,8 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Census = require(ReplicatedStorage.VoxelNet.Census)
+local Integrity = require(ReplicatedStorage.VoxelCore.Integrity)
+local VoxelGrid = require(ReplicatedStorage.VoxelCore.VoxelGrid)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 
 local Probe = {}
@@ -290,6 +295,57 @@ function Probe.fell(arena: any, id: number): string
 				end
 			end
 			strike(arena, f, assert(least, `nothing of {f.kitName} is vital`))
+		end
+	end
+	return Probe.cut(arena)
+end
+
+-- All armour, and the cells in front of what each vital part needs, but for this share of it.
+local function surplus(c: any, left: number): { number }
+	local grid, lying = c.structure.grid, lies(c.rig, "Neck")
+	local cells: { number } = {}
+	for _, idx in grid:occupied() do
+		if buffer.readu8(grid.region, idx) >= VoxelGrid.PLATE then
+			table.insert(cells, idx)
+		end
+	end
+	for _, b in c.structure.body.bound do
+		if b.part.kind == "Vital" then
+			local own: { { idx: number, depth: number } } = {}
+			for _, idx in grid:occupied() do
+				if buffer.readu8(grid.region, idx) == b.part.region then
+					local _, y, z = grid:coords(idx)
+					table.insert(own, { idx = idx, depth = if lying then -y else z }) -- a beast is opened from above
+				end
+			end
+			table.sort(own, function(x, y) return if x.depth ~= y.depth then x.depth < y.depth else x.idx < y.idx end)
+			for i = 1, #own - math.ceil((b.part.keep + left) * b.total) do
+				table.insert(cells, own[i].idx)
+			end
+		end
+	end
+	return cells
+end
+
+local LEFT = { 0.01, 0.05, 0.1, 0.2, 0.3 } -- as little as it can live with: not every trunk still holds the legs when it is that thin
+function Probe.weaken(arena: any, id: number): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	for _, f in arena.fighters do
+		if f.id == id and f.status.alive then
+			local s = f.character.structure
+			for _, left in LEFT do
+				local cells, trial = surplus(f.character, left), table.clone(s.grid)
+				trial.state = buffer.create(buffer.len(s.grid.state))
+				buffer.copy(trial.state, 0, s.grid.state)
+				for _, idx in cells do
+					buffer.writeu8(trial.state, idx, 2)
+				end
+				local status = Integrity.evaluate(s.body, trial)
+				if status.alive and status.arms == f.status.arms and status.legs == f.status.legs then
+					strike(arena, f, cells)
+					break
+				end
+			end
 		end
 	end
 	return Probe.cut(arena)
