@@ -30,7 +30,7 @@ function Wire.session(count, options)
 	local folder = Instance.new("Folder")
 	folder.Parent = workspace
 	-- options.pieces: as in the game, only what came off lies in the folder, and is marked
-	local arena = Arena.new(folder, { looseCubes = false, hidden = if options.pieces then Instance.new("Camera") else nil })
+	local arena = Arena.new(folder, { looseCubes = false, hidden = if options.pieces then Instance.new("Camera") else nil, spread = options.spread })
 	local S = { arena = arena, clock = 100, clients = {}, fighters = {}, history = {}, steps = 0 }
 	local function deliver(client, payload, motionPacket)
 		local c = S.clients[client]

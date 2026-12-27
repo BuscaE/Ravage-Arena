@@ -74,6 +74,7 @@ return function(t)
 			expect.equal(again.layout, layout)
 			local function ids(of) local out = {}; for k, one in of do out[k] = one.id end; return table.concat(out, " ") end
 			expect.equal(ids(again.traps), ids(c.traps), lines[i]); expect.equal(ids(again.entrances), ids(c.entrances), lines[i])
+			expect.equal(table.concat(again.props, " "), table.concat(c.props, " "), lines[i]); expect.truthy(lines[i]:find(table.concat(c.props, " "), 1, true))
 			expect.truthy(lines[i]:find(ids(c.traps), 1, true) and lines[i]:find(ids(c.entrances), 1, true), "and one can read what they are")
 			history = Rotation.note(history, again)
 		end

@@ -81,7 +81,7 @@ export type Move = {
 	limb: string?, -- struck with this limb only (one of a pair of blades, a claw); nil: the hand that holds the weapon
 	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
-	light: boolean?, -- a quick cut that nobody can answer once it has begun: what holds against the first of these is up to the body
+	light: boolean?, -- a quick cut or thrust that nobody can answer once it has begun: what holds against the first of these is up to the body
 	firm: number?, -- cubic studs of wound that it takes to break this blow, if that is more than the body behind it needs
 	thrust: Thrust?, quake: Quake?, grab: Grab?, throws: Throws?, rush: Rush?, ultimate: Ultimate?,
 }
@@ -656,9 +656,10 @@ Weapons.all.Cleaver = {
 }
 
 -- What is live 0.13 to 0.3 seconds after a player has asked for it: nobody sees that and has a guard up in time. An opponent
--- winds the same cut up more slowly (Tells); it is the cut that is light, not the hand.
+-- winds the same cut up more slowly (Tells); it is the cut that is light, not the hand. A thrust that comes as fast is no
+-- different: a Dart killed twenty of 36 who had just begun a blow of their own.
 for id, moves in {
-	Longsword = { "Slash", "Backslash" }, Katana = { "Kesa", "Rise", "Crosscut" }, Gladius = { "Cut", "Cleave" }, TwinBlades = { "RightCut", "LeftCut", "Cross" },
+	Longsword = { "Slash", "Backslash" }, Katana = { "Kesa", "Rise", "Crosscut" }, Gladius = { "Cut", "Cleave", "Stab" }, TwinBlades = { "RightCut", "LeftCut", "Cross", "Dart" },
 } :: { [string]: { string } } do
 	for _, name in moves do
 		Weapons.all[id].moves[name].light = true

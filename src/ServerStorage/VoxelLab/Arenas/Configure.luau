@@ -1,6 +1,6 @@
 --!strict
--- From an arena to what is played in it: one of its layouts, some of the traps of one of its sets, one of its groups of entrances. The
--- same seed, history and wish always give the same one. Pure.
+-- From an arena to what is played in it: one of its layouts, some of the traps of one of its sets, one of its groups of entrances, and
+-- something on each of its plots. The same seed, history and wish always give the same one. Pure.
 
 local Check = require(script.Parent.Check)
 local Grid = require(script.Parent.Grid)
@@ -14,13 +14,17 @@ export type Report = { attempts: number, plain: boolean, faults: { Check.Fault }
 local Configure = {}
 
 Configure.NONE = "None" -- name of the set where there is no trap, because none is as harmless as wished or none can be played
+local NOTHING: Schema.TrapSet = { name = Configure.NONE, of = {}, least = 0, most = 0, danger = 0 }
 local TRIES = 20
 local MIRROR = 0.5 -- studs, as in Check
--- What can be walked on is the same for every choice of a layout, so it is reckoned once. Only to be read.
-local grids: { [Schema.Layout]: Grid.Grid } = {}
+-- What can be walked on is the dear part of a check, and only pits change it from one choice of a layout to the next: so it is reckoned
+-- once for each choice of pits. Only to be read, and only for its ground.
+local grounds: { [Schema.Layout]: { [string]: Grid.Grid } } = {}
 local BIG = 2 -- radius from which a body needs a waiting place for the large
 
-type Choice = { seed: number, danger: number, traps: { Schema.Trap }, trapSet: string, entrances: { string } }
+type Choice = { seed: number, danger: number, traps: { Schema.Trap }, trapSet: string, entrances: { string }, stands: Stands }
+-- What stands on the plots: names as in Schema.Configuration.props.
+type Stands = { props: { string }, obstacles: { Schema.Obstacle } }
 
 local function joined(a: { any }, b: { any }?): { any }
 	local out = table.clone(a)
@@ -56,10 +60,52 @@ local function made(definition: Schema.Definition, layout: Schema.Layout, choice
 	end
 	return {
 		arena = definition.name, layout = layout.name, title = layout.title, seed = choice.seed, danger = choice.danger, light = definition.light,
-		items = joined(definition.items, layout.items), obstacles = layout.obstacles, ground = groundOf(definition, layout, choice.traps),
-		traps = choice.traps, trapSet = choice.trapSet, entrances = open, closed = closed,
+		items = joined(definition.items, layout.items), obstacles = joined(layout.obstacles, choice.stands.obstacles), ground = groundOf(definition, layout, choice.traps),
+		traps = choice.traps, trapSet = choice.trapSet, props = choice.stands.props, entrances = open, closed = closed,
 		starts = layout.starts, duel = layout.duel, within = definition.within, edge = definition.edge or "Fence",
 	}
+end
+
+local function ground(c: Schema.Configuration, layout: Schema.Layout, breathe: (() -> ())?): Grid.Grid
+	local pits = {}
+	for _, trap in c.traps do
+		if trap.plug then
+			table.insert(pits, trap.id)
+		end
+	end
+	table.sort(pits)
+	local key, known = table.concat(pits, " "), grounds[layout] or {}
+	grounds[layout] = known
+	local grid = known[key] or Grid.new(c, breathe)
+	known[key] = grid
+	return grid
+end
+
+-- Seen in a mirror that stands along the way through the middle of a plot.
+local function mirror(at: CFrame): CFrame
+	local _, yaw = at:ToOrientation()
+	return CFrame.new(-at.X, at.Y, at.Z) * CFrame.Angles(0, -yaw, 0)
+end
+
+local function put(out: Stands, plot: Schema.Plot, side: number, props: Schema.Props, mirrored: boolean)
+	local at = CFrame.Angles(0, (side - 1) * 2 * math.pi / (plot.sides or 1), 0) * plot.at
+	table.insert(out.props, `{plot.name}{side}={props.name}{if mirrored then "*" else ""}`)
+	for _, item in props.of do
+		local copy = table.clone(item)
+		copy.at = at * (if mirrored then mirror(item.at) else item.at)
+		table.insert(out.obstacles, copy)
+	end
+end
+
+-- As the layout was drawn by hand: the first set on every plot.
+local function first(layout: Schema.Layout): Stands
+	local out: Stands = { props = {}, obstacles = {} }
+	for _, plot in layout.plots or {} do
+		for side = 1, plot.sides or 1 do
+			put(out, plot, side, plot.of[1], false)
+		end
+	end
+	return out
 end
 
 local function layoutOf(definition: Schema.Definition, name: string?): Schema.Layout
@@ -75,7 +121,7 @@ end
 function Configure.of(definition: Schema.Definition, name: string?): Schema.Configuration
 	local layout = layoutOf(definition, name)
 	local set = layout.traps[1]
-	return made(definition, layout, { seed = 0, danger = set.danger, traps = set.of, trapSet = set.name, entrances = layout.entrances[1] })
+	return made(definition, layout, { seed = 0, danger = set.danger, traps = set.of, trapSet = set.name, entrances = layout.entrances[1], stands = first(layout) })
 end
 
 -- How many choices ago something was last taken: 0: the last time; more than all: never.
@@ -215,6 +261,63 @@ local function same(a: { string }, b: { string }): boolean
 	return true
 end
 
+-- Something for every plot. played: the times this layout was, newest last; what stood on that plot lately stands there again last of all.
+-- For two duellists every side gets the same. No room comes out bare, and nobody is shut in: at most half of the sides of a plot stay
+-- free, if not more of them lie under a trap, and what closes a way does so on one side of the arena only.
+local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.Trap }, wish: Schema.Wish, played: { Schema.Played }): Stands
+	local out: Stands = { props = {}, obstacles = {} }
+	local closed: number? = nil
+	for _, plot in layout.plots or {} do
+		local sides, bare = plot.sides or 1, 0
+		local function choose(from: number, to: number)
+			local list: { { props: Schema.Props, mirrored: boolean } } = {}
+			for _, props in plot.of do
+				if (props.closes and (to > from or (closed ~= nil and closed ~= from))) or (#props.of == 0 and bare + to - from + 1 > math.max(sides / 2, 1)) then
+					continue
+				end
+				for _, mirrored in if props.mirror then { false, true } else { false } do
+					local try: Stands = { props = {}, obstacles = {} }
+					for side = from, to do
+						put(try, plot, side, props, mirrored)
+					end
+					local free = true
+					for _, trap in traps do
+						free = free and not Check.covers(try.obstacles, trap)
+					end
+					if free then
+						table.insert(list, { props = props, mirrored = mirrored })
+					end
+				end
+			end
+			local own = `{plot.name}{from}=`
+			local nothing = plot.of[1] -- traps strike wherever something could stand: they are what is there this time
+			for _, props in plot.of do
+				nothing = if #props.of == 0 then props else nothing
+			end
+			local one = if #list == 0 then { props = nothing, mirrored = false } else drawn(random, list, function(c: { props: Schema.Props, mirrored: boolean }): number
+				local name = own .. c.props.name
+				-- mirrored it is something else, but not something new
+				local either = since(played, function(p) return table.find(p.props, name) ~= nil or table.find(p.props, name .. "*") ~= nil end)
+				local same = since(played, function(p) return table.find(p.props, name .. (if c.mirrored then "*" else "")) ~= nil end)
+				return either * either * (1 + same) / (if c.props.mirror then 2 else 1)
+			end)
+			for side = from, to do
+				put(out, plot, side, one.props, one.mirrored)
+			end
+			closed = if one.props.closes then from else closed
+			bare += if #one.props.of == 0 then to - from + 1 else 0
+		end
+		if wish.duel then
+			choose(1, sides)
+		else
+			for side = 1, sides do
+				choose(side, side)
+			end
+		end
+	end
+	return out
+end
+
 -- history: newest last (Rotation.note). options: as in Check; with breathe (ArenaPlace.pacer) it has to run in a thread of its own.
 function Configure.pick(definition: Schema.Definition, seed: number, history: { Schema.Played }, wish: Schema.Wish, options: Check.Options?): (Schema.Configuration, Report)
 	local random = Random.new(seed)
@@ -246,8 +349,15 @@ function Configure.pick(definition: Schema.Definition, seed: number, history: { 
 	end)
 
 	local o: Check.Options = options or {}
-	local grid = grids[layout] or Grid.new(Configure.of(definition, layout.name), o.breathe)
-	grids[layout] = grid
+	local played: { Schema.Played } = {}
+	for _, p in here do
+		if p.layout == layout.name then
+			table.insert(played, p)
+		end
+	end
+	local function faultsOf(c: Schema.Configuration): { Check.Fault }
+		return Check.faults(c, wish, { like = ground(c, layout, o.breathe), kind = o.kind, breathe = o.breathe })
+	end
 	local report: Report = { attempts = 0, plain = false, faults = {} }
 	local groups = groupsFor(definition, layout, wish)
 	local sets: { Schema.TrapSet }, quiet: { Schema.TrapSet } = {}, {} -- those of which some traps are as wished; those without any
@@ -260,7 +370,11 @@ function Configure.pick(definition: Schema.Definition, seed: number, history: { 
 	if #sets == 0 then -- an arena without traps is for those who wish for so little danger
 		sets = quiet
 	end
-	for _ = 1, if #sets > 0 then TRIES else 0 do
+	local wished = #sets > 0
+	if not wished then
+		sets = { NOTHING }
+	end
+	for _ = 1, TRIES do
 		report.attempts += 1
 		local set = drawn(random, sets, function(s: Schema.TrapSet)
 			local near = 1 - math.abs(wish.danger - s.danger) -- as dangerous as it may be, more often than not
@@ -275,25 +389,25 @@ function Configure.pick(definition: Schema.Definition, seed: number, history: { 
 		end
 		local configuration = made(definition, layout, {
 			seed = seed, danger = dangerOf(set, #traps), traps = traps, trapSet = set.name, entrances = group,
+			stands = standsFor(random, layout, traps, wish, played),
 		})
-		local faults = Check.faults(configuration, wish, { grid = grid, kind = o.kind, breathe = o.breathe })
+		local faults = faultsOf(configuration)
 		if #faults == 0 then
 			return configuration, report
 		end
 		table.move(faults, 1, #faults, #report.faults + 1, report.faults)
 	end
 	-- As it was made by hand, if that is wanted and right, else without any trap.
-	local first = layout.traps[1]
-	local plain = made(definition, layout, { seed = seed, danger = first.danger, traps = first.of, trapSet = first.name, entrances = layout.entrances[1] })
+	local set = layout.traps[1]
+	local plain = made(definition, layout, { seed = seed, danger = set.danger, traps = set.of, trapSet = set.name, entrances = layout.entrances[1], stands = first(layout) })
 	report.plain = true
-	if #sets > 0 and #Check.faults(plain, wish, { grid = grid, kind = o.kind, breathe = o.breathe }) == 0 then
+	if wished and #faultsOf(plain) == 0 then
 		return plain, report
 	end
-	report.plain = #sets > 0
 	local group = drawn(random, groups, function(g: { string })
 		return age(function(p) return p.layout == layout.name and same(p.entrances, g) end) ^ 2
 	end)
-	return made(definition, layout, { seed = seed, danger = 0, traps = {}, trapSet = Configure.NONE, entrances = group }), report
+	return made(definition, layout, { seed = seed, danger = 0, traps = {}, trapSet = Configure.NONE, entrances = group, stands = first(layout) }), report
 end
 
 return Configure

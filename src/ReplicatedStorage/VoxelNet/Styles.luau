@@ -110,6 +110,24 @@ Styles.all = table.freeze({
 	}),
 }) :: { [string]: Style }
 
+-- What an Epic character has besides its shape. Colours and names only: how it breathes, how high its smoke rises and how soon it is
+-- dark is the same for all (Adorn, CombatGlow).
+export type Smoke = { read on: string, read color: Color3 } -- on: the ornament from which it rises
+export type Body = {
+	read cold: Color3, -- of what shone, once it has left the living body
+	read low: Color3?, -- of what shines where its breath is lowest; without it nothing breathes. Not the same colour times a share: on
+	-- the screen the strongest channel of Neon burns out and stays full while the others sink, so a gold would turn to the orange of wounds
+	read smoke: Smoke?,
+}
+Styles.COLD = rgb(46, 44, 48) -- of a skin without an entry
+Styles.bodies = table.freeze({
+	BrimstoneTyrant = table.freeze({
+		cold = rgb(52, 48, 50),
+		low = rgb(133, 123, 0), -- on the screen nine tenths of its gold (200, 130, 0)
+		smoke = table.freeze({ on = "Pool", color = rgb(196, 186, 140) }),
+	}),
+}) :: { [string]: Body }
+
 -- That of a weapon in somebody's hand: of its look, if this is the weapon that the blow was struck with.
 function Styles.of(look: string?, held: string?, weapon: string?): Style?
 	return if look and held == weapon then Styles.all[look] else nil

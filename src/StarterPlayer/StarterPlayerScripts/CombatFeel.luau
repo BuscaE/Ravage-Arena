@@ -15,6 +15,7 @@ local Falling = require(ReplicatedStorage.VoxelCore.Falling)
 local Pose = require(ReplicatedStorage.VoxelCore.Pose)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local CombatEffects = require(script.Parent.CombatEffects)
+local CombatGlow = require(script.Parent.CombatGlow)
 local CombatSound = require(script.Parent.CombatSound)
 
 local LIVE_LEAD, LIVE_TAIL = 0.03, 0.05 -- seconds the trail shows around the active window
@@ -37,7 +38,7 @@ type Track = { -- what has already been shown of a fighter's current action
 }
 type Fields = {
 	world: ClientWorld.ClientWorld, effects: CombatEffects.CombatEffects, sound: CombatSound.CombatSound,
-	tracks: { [number]: Track }, seen: Feedback.Seen,
+	tracks: { [number]: Track }, seen: Feedback.Seen, glow: CombatGlow.CombatGlow,
 	tilt: Vector3, rate: Vector3, shaking: number, time: number, wide: number, -- of the camera
 }
 
@@ -47,7 +48,7 @@ export type CombatFeel = typeof(setmetatable({} :: Fields, CombatFeel))
 
 function CombatFeel.new(world: ClientWorld.ClientWorld, effects: CombatEffects.CombatEffects, sound: CombatSound.CombatSound): CombatFeel
 	return setmetatable({
-		world = world, effects = effects, sound = sound, tracks = {}, seen = Feedback.seen(),
+		world = world, effects = effects, sound = sound, tracks = {}, seen = Feedback.seen(), glow = CombatGlow.new(),
 		tilt = Vector3.zero, rate = Vector3.zero, shaking = 0, time = 0, wide = 0,
 	} :: Fields, CombatFeel)
 end
@@ -365,8 +366,11 @@ local function follow(self: CombatFeel, id: number, f: any)
 			end
 		end
 	end
+	-- A weapon that grows is only held up: what strikes is the ground. The trail would show it falling once that is over, and go
+	-- out halfway.
+	local rises = move ~= nil and move.ultimate ~= nil and move.ultimate.kind == "Grow"
 	for _, trail in t.trail do
-		trail.Enabled = live
+		trail.Enabled = live and not rises
 	end
 end
 
@@ -383,6 +387,7 @@ function CombatFeel.frame(self: CombatFeel, dt: number)
 		end
 	end
 	self.effects:frame(dt)
+	self.glow:frame(self.world, self.effects, dt)
 	local own = self.world.fighters[self.world.yourId]
 	local grown = if own and own.view then own.state.grown or 0 else 0
 	self.wide += (grown - self.wide) * (1 - math.exp(-WIDEN * dt))

@@ -144,6 +144,38 @@ function CombatState.heavy(w: Weapons.Weapon, move: Weapons.Move): boolean
 		or (slots ~= nil and slots.Heavy == move.id and move.startup > w.moves[slots.Primary].startup * HEAVY_WINDUP)
 end
 
+-- The attack keys of a weapon that names no moves for them.
+local KEYS = table.freeze({ Primary = "Slash", Secondary = "Backslash", Heavy = "Chop" })
+-- What an attack key asks for while action `a` runs. A quick key goes on with whatever can follow, so that the same key makes a
+-- series. The heavy key always means the heavy blow: if that cannot follow, it waits until it can be begun anew (kept).
+function CombatState.meant(w: Weapons.Weapon, key: string, a: Pose.Action?): string
+	local id = ((w.slots or KEYS) :: { [string]: string })[key]
+	local running = if a and a.kind == "Attack" and a.weapon == w.id then w.moves[a.move :: string] else nil
+	if key ~= "Heavy" and running and #running.next > 0 and not table.find(running.next, id) then
+		return running.next[1]
+	end
+	return id
+end
+
+-- Whether this is the blow of the heavy key with that weapon in the hand.
+function CombatState.heavyKey(weapon: string?, id: string?): boolean
+	local w = if weapon then Weapons.all[weapon] else nil
+	return w ~= nil and (w.slots or KEYS).Heavy == id
+end
+
+local SLACK = 0.05 -- seconds a step may come late
+-- Seconds an attack is kept that is asked for `t` seconds into the blow `a`: the heavy one of the weapon in the hand until that
+-- blow is over, however it ends, and until the same one may be struck again; every other only BUFFER seconds. The one rule for
+-- the server and for the client.
+function CombatState.kept(a: Pose.Action, t: number, weapon: string?, id: string): number
+	local w = Weapons.all[a.weapon]
+	local move = if a.kind == "Attack" and w then w.moves[a.move :: string] else nil
+	if not w or not move or not CombatState.heavyKey(weapon, id) then
+		return CombatState.BUFFER
+	end
+	return math.max(CombatState.BUFFER, a.startup + move.active + math.max(move.recovery, w.clashRecoil) + SLACK - t)
+end
+
 -- What a body guards with, and the limb that does it: with a shield as long as it has one and the arm to raise it, else with
 -- the weapon in its hand. nil: with nothing.
 function CombatState.guards(caps: Caps): (Weapons.Weapon?, string?)
@@ -568,7 +600,7 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 			if not move then
 				return false, why
 			end
-			wait(m, intent, now, CombatState.BUFFER)
+			wait(m, intent, now, CombatState.kept(a, t, caps.weapon, move.id))
 			return true, nil
 		elseif a and a.kind == "Stagger" then
 			if a.move ~= "Feint" and a.move ~= "Draw" then
@@ -674,6 +706,9 @@ function CombatState.request(m: Machine, intent: Intent, now: number, caps: Caps
 	local moved = up and a ~= nil and now - m.since >= a.startup
 		and ((line ~= nil and line ~= a.move) or math.abs(aimed - a.pitch) > 0.02)
 	if a and not feintable and not moved and not (a.kind == "Guard" and a.releasedAt) then
+		if m.buffered and CombatState.heavyKey(caps.weapon, m.buffered.intent.move) then
+			m.buffered = nil -- the last word counts: whoever wants to guard by now does not want to be bound by a heavy blow
+		end
 		return false, "busy"
 	end
 	local from, fromT = nil :: Pose.Action?, nil :: number?

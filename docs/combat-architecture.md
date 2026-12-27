@@ -49,6 +49,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
 | S.Grabs [destruction] | taking hold of a body, carrying it, letting go of it: every way in which it ends |
 | S.Harm [main] | shapes and attacks without a hand: what hazards hand to the arena |
+| R.Work [destruction] | counts what one step had to look at: the same on every computer, so tests can hold it to a limit (T_Work) |
 | S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
 | S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
 | N.Protocol [netcode] | byte layouts, encode/decode, ids |
@@ -62,6 +63,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
 | N.InStep [systems] | the own feet at the same step as the server's |
 | UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
+| UnitTest.StepClock [destruction] | where the time of one long server frame went, by function; used by the scenario `leaps` |
 
 ## Contracts
 
@@ -109,9 +111,9 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 (blunt hits break at most that many, first contacted first) and `shove: number` (studs/s). An `Attack` carries
 `id, boxes, profile, owner, gripAt, rewind, visible?` and still yields 240 Hz segments from `advance(dt)`.
 `Attack.SWINGS` stays for the scripted lab and tests.
-A `Move` says two more things about itself, and its attack carries them: `light`, a quick cut (Slash, Backslash, Kesa, Rise,
-Crosscut, Cut, Cleave of the Gladius, RightCut, LeftCut, Cross; no stab, no heavy blow, nothing of a monster, not while the
-weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
+A `Move` says two more things about itself, and its attack carries them: `light`, whatever cuts or stabs within 0.3 s of the key
+(Slash, Backslash, Kesa, Rise, Crosscut, the Gladius' Cut, Cleave and Stab, RightCut, LeftCut, Cross, Dart; not the Chop and the
+Spear's Thrust, which are seen coming, no blunt blow, nothing of a monster, not while the weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
 behind it needs. No weapon has `firm` yet.
 `DamageProfile.dent` is what a heavy blade does to the iron that holds it (only the Longsword's Chop has it): it goes on cracking
 for 0.03 s instead of `Config.BladeBite`, and the plates 0.2 studs around the edge crack too. A helmet is two voxels thick and a
@@ -157,6 +159,16 @@ way at which what stands under it has used up its force (durability, volume, `de
 rests. Server, blow and view all go through `HazardMotion.share(..., held)`; the view reads the attribute `Held`. `DamageProfile.jars`
 staggers whom it harms whatever they weigh, and `Trap.Kind.giants` tells opponents that a giant has to mind it as a man does.
 
+`Hazards:cast(spot)` puts a danger at a place that is known only now: its one round begins at once with the whole warning, and then the
+trap, its model and its marks are gone (attribute `Cast`, so that the view plays the warning of something it has never seen before).
+nil while the dangers sleep. `HurledStone` is made for it: it comes over from the front of its place on a quarter of a circle and
+lands from straight above, because on a straight slant it would meet people beside its sign.
+
+Opponents (`AI/Ground.heed`) go round a trap that rests and stay on the side they began with; if that leads nowhere they try the
+other, and after both they walk over it for a few seconds as long as it rests. From the warning on they get out, those who can run at
+a run, and whoever carries the head far before the body gets that out as well. A kind with `passage` is a door: it is a way like any
+other until it warns.
+
 ### Being held and thrown
 Two moves of a weapon (`VoxelLab/Grabs.luau`): one with `Move.grab` takes hold of the first body its hand meets, on a contact with
 the volume of the body and not its voxels, and turns by itself into the one with `Move.throws`, which carries the body through its windup
@@ -197,8 +209,25 @@ A plan lists parts. Each has a region, the fraction of it that must remain, a wo
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
 its fraction of the intact strength breaks at that weakest place, wherever the damage put it, and connectivity then sees a
 real separation. A search that finds a link strong enough also finds separate voxel paths that prove it. Each structure
-remembers those cells per link; while all of them exist the proof holds and the search is skipped. This is exact, not an
-approximation, and tested against the full search. `Integrity.evaluate` returns one `Status` per mutation batch:
+remembers those paths per link; while all of them exist the proof holds and the search is skipped. When some are cut, only for
+those another way is looked for, and a link that is severed is never searched again. This is exact, not an approximation, and
+tested against the full search.
+
+**A head cut in two is a dead head.** A part can name flesh that must also hang together by itself (`whole`): what counts is its
+largest piece, which has to be `keep` of all of it. Two halves that only the neck or a helmet joins are two halves; the cause is
+then `HeadSplit`, and the halves are pushed apart. A skull that is still whole holds the first cutting blow that would part it side
+by side (`Integrity.sticks`): the blade stops in it and leaves a cleft, the second one kills. So it is for everybody on two legs,
+the player too, for the Ravager and for the Stalker; the Colossus lives in its chest.
+
+**A player's body holds the first light cut** (`Plan.holds`, given in `Kit`; a skin does not change it). Light is a property of the
+cut (`Weapons.Move.light`), whoever strikes it. Its edge stops when half of a way that the body cannot live without is left: head to
+hips, chest to hips, and the last leg that carries (`Integrity.holds`). A cut that takes one leg leaves the other unhurt: whoever
+has just lost a leg cannot answer for a moment. A way counts as unhurt while three quarters of it stand (of a leg 0.6) and
+nothing has gone into the skull, so what was cut halfway protects nobody a second time, and neck and skull are one wound. There is
+no counter: all of it is read from the voxels. Heavy blows go through at once, arms and the first leg come off as ever, opponents
+hold nothing. Whatever holds a blade, neck, skull or the flesh of something large, is told to everybody as `Stuck`.
+
+`Integrity.evaluate` returns one `Status` per mutation batch:
 ```lua
 export type Status = {
 	revision: number, alive: boolean, cause: string?,
@@ -386,6 +415,12 @@ One connected component = one assembly: parts are greedy boxes of equal colour w
 (`docs/presentation-results.md` has the comparison). `Config.MaxFragments` pieces at most, for `FragmentLifetime`
 seconds; pieces of up to `CrumbVoxels` cells go first and after `CrumbLifetime`.
 
+What is cut is cut in the step of the blow. Only the parts of a piece or a corpse may come later: with `Arena.new(…, spread = true)`,
+as the game's server has it, one step builds `Config.BuildParts` of them, `BuildMore` more in every further step that has work left, at
+most `BuildMost`. A corpse of 227 parts is there after about nine steps. Until then clients show the piece that they cut out of their own
+copy of the body. Velocity, impulse and network owner are given when it enters the world. Without `spread`, as in tests, all is built
+at once.
+
 ### Replication
 Live bodies exist as parts on the server only (container: a server-created `Camera`; verified not to replicate in this
 engine build, and guarded at run time). Clients build their own body from kit + occupancy bitmap and pose it with
@@ -439,6 +474,10 @@ left until December 2026 and could never parry.
   may, but not before the key went down; the server gives back the way of the request, at most `Config.MaxAdvance`. The client begins it by
   itself on the server's clock (`late`), so nothing of the windup is skipped. Out of a guard a blow begins with the key, a riposte with
   its short windup. What the client could not foresee starts from the pose shown and catches up within the windup (`catching`).
+- **Heavy stays heavy.** A quick key asks for whatever can follow the running blow, so that the same key makes a series; the heavy key
+  always asks for the heavy blow (`CombatState.meant`). Where that cannot follow (a Chop after a Chop, a Crosscut out of a Kesa) it
+  waits for the whole rest of the running blow instead of `BUFFER` seconds, and begins with its full windup (`CombatState.kept`). A guard,
+  a roll or a quick blow asked for meanwhile takes its place.
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need

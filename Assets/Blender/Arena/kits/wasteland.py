@@ -256,5 +256,20 @@ def ruin():
     p.finish()
 
 
+def hurled_stone():
+    p = Piece("HurledStone", "A block of the fortress that an engine beyond the rim has thrown: out of the front, over a quarter of a circle, down on its place from above. Shards lie there afterwards.")
+    kw = dict(group="Stone")
+    far, mid = 45, 2.4  # the circle: its middle so far before the place, and as high as the middle of the block when it lies
+    p.box("Block", (4.6, 4, 4.2), (0, far + mid, -far), STONE, "Slate", rotation=turn("Y", 20) @ turn("X", 24), **kw)
+    p.box("Face", (4.7, 1, 4.3), (0, far + mid + 1.2, -far), PALE, "Slate", rotation=turn("Y", 20) @ turn("X", 24), **kw)
+    p.box("Corner", (3.2, 3.4, 4.8), (0.3, far + mid - 0.1, -far + 0.2), SOOT, "Slate", rotation=turn("Y", -28) @ turn("Z", 31), **kw)
+    p.box("Crater", (5.2, 0.2, 4.4), (0.1, -0.03, 0.1), SOOT, rotation=turn("Y", 18), group="Shards", **FLAT)
+    for k, (x, z, w, h, a) in enumerate(((-1.7, -1.3, 2.4, 1.3, 15), (1.5, -1.6, 1.9, 1, 62), (1.8, 1.4, 2.5, 1.3, -25), (-1.5, 1.8, 1.8, 0.9, 40), (0, 0.1, 2.2, 1.2, 80))):
+        p.slope(f"Shard{k + 1}", (w, h, w * 1.2), (x, h / 2 - 0.1, z), (STONE, SEAM, PALE)[k % 3], "Slate", rotation=turn("Y", a), group="Shards")
+    p.hidden = ("Stone", "Shards")
+    p.moves["Stone"] = {"about": (0, mid, -far), "axis": (1, 0, 0), "turn": 90}
+    p.finish()
+
+
 PIECES = (cliff, fort_wall, fort_gate, cleft, ash_floor, skyline, slag_fall, crater_rim, broken_wall, boulder, wreck, furnace, tower_lying, tower_foot, fire_vent,
-          crumbling_ground, drum, ruin)
+          crumbling_ground, drum, ruin, hurled_stone)

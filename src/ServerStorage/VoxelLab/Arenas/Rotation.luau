@@ -6,7 +6,7 @@ local Schema = require(script.Parent.Schema)
 local Rotation = {}
 
 Rotation.EVERY = 5 -- waves in one arena
-local KEPT = 12 -- entries of the history
+local KEPT = 40 -- entries of the history: each of the layouts three times, or what stood in it would be forgotten before it comes again
 
 -- Does a new arena come after this wave?
 function Rotation.due(wave: number, every: number?): boolean
@@ -20,7 +20,7 @@ function Rotation.note(history: { Schema.Played }, c: Schema.Configuration): { S
 		ids[i] = e.id
 	end
 	local out = table.clone(history)
-	table.insert(out, { arena = c.arena, layout = c.layout, trapSet = c.trapSet, entrances = ids })
+	table.insert(out, { arena = c.arena, layout = c.layout, trapSet = c.trapSet, entrances = ids, props = c.props })
 	while #out > KEPT do
 		table.remove(out, 1)
 	end
