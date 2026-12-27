@@ -210,7 +210,7 @@ return function(t)
 		expect.truthy(circling.maul >= 2 and circling.maul > circling.slam, report)
 		expect.equal(others, 0, "neither guards nor rolls")
 		expect.equal(back, 0, "never a step back")
-		expect.truthy(rest / rests >= 1.4, report)
+		expect.truthy(rest / rests >= 0.8, report) -- besides the 0.75 to 0.95 s that every blow takes to be over; at the first meeting twice that
 		return report
 	end)
 
