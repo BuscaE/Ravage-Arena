@@ -100,7 +100,9 @@ higher or lower); 20 pairs each, body stands still. Nobody died of the first.
 
 | | neck | belly | last leg |
 |---|---|---|---|
-@TABLE@
+| Longsword | 100 / 95 % | 100 / 80 % | 100 / 100 % |
+| Katana | 100 / 80 % | 100 / 80 % | 100 / 100 % |
+| Gladius | 100 / 75 % | 100 / 75 % | 89 / 67 % |
 
 A second cut that does not kill has met another link that was still unhurt, the belly after the neck for example, or gone past. No link
 holds twice.
