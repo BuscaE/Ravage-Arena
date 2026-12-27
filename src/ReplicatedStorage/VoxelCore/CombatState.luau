@@ -4,6 +4,7 @@
 
 local Weapons = require(script.Parent.Weapons)
 local Pose = require(script.Parent.Pose)
+local Falling = require(script.Parent.Falling)
 local Locomotion = require(script.Parent.Locomotion)
 
 -- The least seconds from the first motion of a blow until it is live: the first of an exchange, a heavy one, one that follows
@@ -29,7 +30,8 @@ export type Intent = {
 export type Event = {
 	-- Broken: a wound has broken its blow.
 	-- Thrown, Dropped: somebody who held it has let go of it in the air (Locomotion.lifted).
-	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown" | "Broken" | "Thrown" | "Dropped",
+	-- Falling: no ground under it any more. Landed: there is again; duration: how long that staggers it.
+	kind: "Clash" | "Blocked" | "Wall" | "Parried" | "Hit" | "WeaponLost" | "Knockdown" | "Broken" | "Thrown" | "Dropped" | "Falling" | "Landed",
 	at: number?, -- action time of the stop (Attack.stoppedAt)
 	duration: number?, -- recoil or stagger length
 	yaw: number?, -- Hit, Knockdown, Thrown: where the blow pushes, as Action.yaw
@@ -660,6 +662,23 @@ function CombatState.breakable(m: Machine, now: number): boolean
 end
 
 -- Something done to the fighter. Call between steps.
+-- The ground again after a fall. Who was knocked off their feet lies there; a stagger that the fall cut short goes on; and else it
+-- is only the landing.
+local function land(m: Machine, fall: Pose.Action, given: number, now: number)
+	local from = fall.from
+	if from and (from.move == "Knockdown" or from.move == "Thrown") then
+		m.steady = now + CombatState.KNOCKDOWN + STEADY
+		stagger(m, now, CombatState.KNOCKDOWN, "Knockdown", nil, nil, from.yaw)
+		return
+	end
+	local rest = if from and from.kind == "Stagger" then from.duration - (fall.fromT or 0) - (now - m.since) else 0
+	if math.max(given, rest) > 0 then
+		stagger(m, now, math.max(given, rest), "Landing", nil, nil, fall.yaw)
+	else
+		m.action = nil
+	end
+end
+
 function CombatState.interrupt(m: Machine, event: Event, now: number)
 	local a = m.action
 	if m.dead then
@@ -669,6 +688,16 @@ function CombatState.interrupt(m: Machine, event: Event, now: number)
 	local given = event.duration
 	if kind == "Thrown" or kind == "Dropped" then
 		stagger(m, now, if kind == "Thrown" then Locomotion.THROW.time else given or 0, kind, nil, nil, event.yaw)
+		return
+	elseif kind == "Falling" then
+		if not (a and a.move == "Falling") then
+			stagger(m, now, Falling.LASTS, "Falling", nil, nil, if a and a.kind == "Stagger" then a.yaw else nil)
+		end
+		return
+	elseif kind == "Landed" then
+		if a and a.move == "Falling" then
+			land(m, a, given or 0, now)
+		end
 		return
 	elseif a and Locomotion.airborne(a) and now - m.since < a.duration then
 		-- Only a wall changes the way of a body in the air: it falls down there.
