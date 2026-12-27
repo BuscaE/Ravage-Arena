@@ -113,6 +113,7 @@ return function(t)
 				end
 				return phase() ~= "Fight"
 			end)
+			P.run(0.3); expect.equal(phase(), "Won"); expect.equal(flash.Visible, true, "from the end of the wave on")
 			P.client.device(if how == "pad" then Enum.PreferredInput.Gamepad else Enum.PreferredInput.KeyboardAndMouse)
 			until_(P, 10, "a breath", function() return phase() == "Breath" end)
 			P.run(0.5)

@@ -231,10 +231,10 @@ end
 
 local WORTH = 2 -- seconds that must be won by it: before the first wave it is less, and a button that is there for a moment only confuses
 
--- Under the words of a breath: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
+-- Under the words between two waves: whether one can say to be ready for the next wave, and who has. nil: nothing to say.
 function HudModel.ready(state: State?, me: number, now: number): { offer: boolean, note: string }?
 	local course = state and state.course
-	if not state or not course or course.phase ~= SessionModel.REST then
+	if not state or not course or not SessionModel.rests(course.phase) then
 		return nil
 	end
 	local offer = SessionModel.hurries(state, me, now + WORTH)
