@@ -284,6 +284,7 @@ local function stoppedBy(boxes, scene, grip, ox, oy, oz)
 	return last ~= nil, if last then scene.body - last else 0
 end
 
+local ASIDE = { 0, -0.2, 0.2 }
 -- What stopping this blow is worth: most for the ordinary ones, from the usual distance and with a usual aim, and less for
 -- a guard so far out that the blade is through where it stands long before it is at the body: raised a moment late it is useless.
 local function value(scene, lead)

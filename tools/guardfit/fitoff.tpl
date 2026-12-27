@@ -92,21 +92,29 @@ local function gripFor(key, pitch)
 	return grip
 end
 local function judge(list)
-	local grips, worth, n, late = {}, 0, 0, 0
+	local grips, worth, n, late, missed = {}, 0, 0, 0, 0
 	for _, s in list do
-		local key = s.key .. s.pitch
-		grips[key] = grips[key] or gripFor(s.key, s.pitch)
 		-- the recorded grip belongs to a defender standing at another distance
 		local o = s.offset
 		if not o then o = s.at - defenders[s.key].at; s.offset = o end
-		local good, lead = stoppedBy(guard.boxes or w.boxes, s, grips[key], o.X, o.Y, o.Z)
-		if good then
-			worth += value(s, lead)
-			n += 1
-			late += lead
+		-- nobody aims a guard exactly: from the usual distance it is also tried held too low and too high
+		for _, aside in if s.distance == 3.5 then ASIDE else { 0 } do
+			local pitch = math.clamp(s.pitch + aside, -0.6, 0.5)
+			local key = s.key .. pitch
+			grips[key] = grips[key] or gripFor(s.key, pitch)
+			local good, lead = stoppedBy(guard.boxes or w.boxes, s, grips[key], o.X, o.Y, o.Z)
+			if good and aside == 0 then
+				worth += value(s, lead)
+				n += 1
+				late += lead
+			elseif good then
+				worth += 0.4 * value(s, lead)
+			elseif aside ~= 0 then
+				missed += 1
+			end
 		end
 	end
-	return worth, n, late
+	return worth, n, late, missed
 end
 local function score(list)
 	return (judge(list))
@@ -135,7 +143,7 @@ local affected = {}
 for i = 1, 5 do
 	affected[i] = {}
 	for _, s in scenes do
-		if s.pitch > (KNOTS[i - 1] or -9) and s.pitch < (KNOTS[i + 1] or 9) then table.insert(affected[i], s) end
+		if s.pitch > (KNOTS[i - 1] or -9) - (if s.distance == 3.5 then 0.2 else 0) and s.pitch < (KNOTS[i + 1] or 9) + (if s.distance == 3.5 then 0.2 else 0) then table.insert(affected[i], s) end
 	end
 end
 optimize(knots, affected, score, rough, clearance(WEAPON, LINE), tonumber("@T@"), { @S@ })
@@ -152,8 +160,11 @@ end
 for _, name in order do
 	local n = 0
 	local late, usual, all = 0, 0, 0
+	local wrong, tried = 0, 0
 	for _, s in by[name] do
-		local _, one, lead = judge({ s })
+		local _, one, lead, missed = judge({ s })
+		wrong += missed
+		tried += if s.distance == 3.5 then 2 else 0
 		n += one
 		late += lead
 		if s.distance == 3.5 and math.abs(s.pitch + 0.08) < 0.2 then
@@ -161,7 +172,7 @@ for _, name in order do
 			all += 1
 		end
 	end
-	print("ATTACK", name, n, #by[name], "ordinary", usual, all, string.format("%.0f ms before the body", 1000 * late / math.max(n, 1)))
+	print("ATTACK", name, n, #by[name], "ordinary", usual, all, string.format("aimed 0.2 off %d %d, %.0f ms before the body", tried - wrong, tried, 1000 * late / math.max(n, 1)))
 end
 print("KNOTS " .. WEAPON .. " " .. LINE)
 print(table.concat(out, "\n"))
