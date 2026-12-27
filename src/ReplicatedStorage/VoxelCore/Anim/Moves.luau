@@ -189,7 +189,7 @@ local function pass(scene: Scene, a: Posture.Posture, b: Posture.Posture, k: num
 		local short = 0.4 * (math.sqrt(ax * ax + ay * ay + az * az) + math.sqrt(bx * bx + by * by + bz * bz)) - math.sqrt(x * x + y * y + z * z)
 		Posture.blend(a, b, v, out, c, c + 6)
 		if short > 0 then
-			out[c + 2] -= (short + math.max(0, z)) * 4 * v * (1 - v)
+			out[c + 2] -= (short + math.max(0, z) * math.min(1, short / 0.1)) * 4 * v * (1 - v)
 		end
 	end
 	for _, leg in scene.k.legs do

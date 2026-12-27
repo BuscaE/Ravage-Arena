@@ -50,7 +50,9 @@ for _, vel in { Vector3.new(0, 0, -PACE), Vector3.new(PACE, 0, 0), Vector3.new(-
 end
 local function clearance(weapon, line)
 	local probes = {}
-	for _, name in { "Player", "Raider", "Brute" } do
+	local bodies = { "Player", "Raider", "Brute" }
+	if weapon == "TwinBlades" then table.insert(bodies, "Assassin") end
+	for _, name in bodies do
 		table.insert(probes, Clear.new(name, weapon))
 	end
 	-- a line is read as it is by the right hand, and mirrored under its partner's name by the left

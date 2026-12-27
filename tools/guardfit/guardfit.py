@@ -1,5 +1,5 @@
 # Fits the guard poses in Weapons.luau to the strikes of the kit characters. Run from anywhere; LUNE=path to lune.
-#   guardfit.py fit <Longsword|Katana|Hammer> <line> [seconds]   search one line (line: Left Right High Diagonal
+#   guardfit.py fit <Longsword|TwinBlades|Katana|Hammer> <line> [seconds]   search one line (line: Left Right High Diagonal
 #                                                                DiagonalOff LeftOff RightOff HighOff)
 #   guardfit.py arena <weapon> <line> [seconds]                  second pass: its middle knots in real duels, from the fit
 #   guardfit.py judge <weapon> <kit>                             real duels at aims that neither of the two has seen
@@ -40,6 +40,10 @@ SHAPES = {
     "Katana": {
         "Left": (-1.25, -0.75, -1.60, 1.15, 0.30, 0.4), "Right": (0.35, 0.80, 1.30, -1.50, 0.90, 0.4),
         "High": (0.35, 0.95, -1.45, -0.10, 0.47, 0.3), "Diagonal": (-0.80, 0.90, -2.10, -0.15, 0.33, 0.3),
+    },
+    "TwinBlades": {
+        "Left": (-1.25, -0.75, -1.60, 1.15, 0.30, 0.4), "Right": (0.35, 0.80, 1.30, -1.50, 0.90, 0.4),
+        "High": (0.30, 0.95, -1.42, 0.30, 0.47, 0.2), "Diagonal": (-0.80, 0.90, -2.10, -0.15, 0.33, 0.3),
     },
     "Hammer": {
         "Left": (-1.65, 0.00, -0.50, 1.25, 0.40, 0.4), "Right": (0.50, 0.00, 1.00, 1.20, 0.60, 0.3),
@@ -100,7 +104,7 @@ def arena(weapon, line, seconds):
 def apply():
     crlf = b"\r\n" in open(WEAPONS_LUAU, "rb").read()
     text = read(WEAPONS_LUAU)
-    for weapon in ["Longsword", "Katana", "Hammer"]:
+    for weapon in ["Longsword", "TwinBlades", "Katana", "Hammer"]:
         start = text.index("local %s_LINES = {" % weapon.upper())
         end = text.index("\n}\n", start)
         table = text[start:end]

@@ -13,8 +13,9 @@ return function(t)
 	local Clip = require(Core.Anim.Clip)
 	local expect = t.expect
 
-	local ARSENAL = { Longsword = { "Slash", "Backslash", "Chop" }, Katana = { "Kesa", "Rise", "Crosscut" }, Hammer = { "Swing", "Smash" }, Cleaver = { "Execute", "Reap", "Cleave" } }
-	local WEAPONS = { "Longsword", "Katana", "Hammer", "Cleaver" }
+	local ARSENAL = { Longsword = { "Slash", "Backslash", "Chop" }, Katana = { "Kesa", "Rise", "Crosscut" }, Hammer = { "Swing", "Smash" }, Cleaver = { "Execute", "Reap", "Cleave" },
+		Gladius = { "Cut", "Cleave", "Stab" }, TwinBlades = { "RightCut", "LeftCut", "Cross", "Dart" } }
+	local WEAPONS = { "Longsword", "Katana", "Hammer", "Cleaver", "Gladius", "TwinBlades" }
 	local DT = 1 / 120
 
 	local bodies = {}
@@ -134,6 +135,12 @@ return function(t)
 		if s.weapon and s.hand then
 			local l = b.kit.limbs[s.hand]
 			grip = base * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips[s.hand]
+			-- the blade in the other hand may no more jump than the one that strikes
+			local other = if s.hand == "RightArm" then "LeftArm" else "RightArm"
+			if Weapons.get(s.weapon).dual and not s.missing[other] then
+				local o = b.kit.limbs[other]
+				out.off = base * poses[o.tail] * CFrame.new(o.tip * b.kit.unit) * grips[other] * Vector3.new(0, 0, -FAR[s.weapon] / 2)
+			end
 		end
 		return out, grip, poses, base
 	end
@@ -159,7 +166,7 @@ return function(t)
 			if last then
 				for k, p in now do
 					-- another weapon has its middle somewhere else on the same grip
-					if last[k] and (k ~= "tip" or held == self.state.weapon) then steps[k] = (p - last[k]).Magnitude end
+					if last[k] and ((k ~= "tip" and k ~= "off") or held == self.state.weapon) then steps[k] = (p - last[k]).Magnitude end
 				end
 			end
 			held = self.state.weapon
@@ -167,7 +174,7 @@ return function(t)
 				for k, d in before do
 					local jump = d - math.max(older[k] or d, steps[k] or d)
 					if jump > worst then
-						local name = if k == "tip" then "weapon" else self.body.rig.bones[(k + 1) // 2].name
+						local name = if k == "tip" then "weapon" elseif k == "off" then "other weapon" else self.body.rig.bones[(k + 1) // 2].name
 						worst, where = jump, string.format("%s at %.3f s in %s", tostring(name), self.now - self.dt, label or "-")
 					end
 				end
