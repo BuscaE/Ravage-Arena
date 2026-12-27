@@ -9,7 +9,7 @@ from curve import BODY, TIP, segment  # noqa: E402
 from weaponkit import AXIS_Z, Weapon, axes, flare_along_blade, point_along_blade, turn, v  # noqa: E402
 
 GLASS, SMOKE, HAZE = (186, 190, 216), (46, 42, 66), (92, 88, 122)
-VIOLET = (168, 110, 255)
+VIOLET = (100, 30, 200)
 CLOAK, FOLD, GRIP = (38, 34, 54), (62, 56, 86), (28, 26, 38)
 PARTS = 3
 
