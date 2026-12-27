@@ -1,6 +1,7 @@
 """TwinBlades: whoever carries them is never done. Every cut leaves the other blade already drawn back, so that the next one
 only has to be let go. The left hand plays RightCut's twin mirrored (LeftCut), and so do the feet: he walks with his cuts."""
-from . import Clip
+from . import Clip, merged
+from .katana import GUARD as BEHIND_ONE
 from .move import RUN, RUN_KEYS, WALK, WALK_KEYS, carried
 from .stances import TWINS as IDLE
 from .stances import breathing
@@ -77,10 +78,14 @@ DART = [
     (0.80, IDLE),
 ]
 
+# One blade meets the blow, the other waits below it with its point on the opponent. The trunk is the Katana's to the number:
+# the guard table was fitted on it.
+GUARD = merged(BEHIND_ONE, dict(L=(0.12, -0.36, 0.54), LE=36, LB=(-20, 26, "U"), RF=(0.11, -0.25, 32, 14), LF=(0.09, 0.25, 7, 2), both=0))
 PROWL = dict(hips=(0, -0.14, 0.03), hips_r=(-6, 9, 0), chest=(-3, 13, 0), head=(0, 4, 0))
 
 CLIPS = [
     Clip("TwinBlades_Idle", (2.4,), breathing(IDLE, 2.4, 3.0, 0.012, shift=0.026, sway=0.016, point=4), loop=True),
+    Clip("TwinBlades_Guard", (2.4,), breathing(GUARD, 2.4, 1.4, 0.008), loop=True),
     # he prowls: the trunk level and low, the blades take turns in front
     carried("TwinBlades_Walk", WALK, WALK_KEYS, IDLE, [
         (0.05, dict(R=(0.30, -0.54, 0.38), RE=36, RB=(20, 16, "D"), L=(0.02, -0.12, 0.66), LE=36, LB=(-32, 43, "U"))),

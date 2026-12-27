@@ -108,7 +108,7 @@ scene("rest_smash", "Hammer", [(0, "Alone"), (3.2, "Attack", "Smash")], 3.0, 4.2
 scene("run_katana", "Katana", [(0, "Move", None, {"z": 12})], 1.0, 1.62, 7)
 scene("run_hammer", "Hammer", [(0, "Move", None, {"z": 12})], 1.0, 1.62, 7)
 scene("walk_hammer", "Hammer", [(0, "Move", None, {"z": 5})], 1.0, 1.9, 7)
-for weapon in ("Longsword", "Katana", "Hammer"):
+for weapon in ("Longsword", "Katana", "Hammer", "Gladius", "TwinBlades"):
     scene("guard_" + weapon.lower(), weapon, [(0.1, "GuardUp", "Left"), (0.6, "GuardUp", "High"), (1.1, "GuardUp", "Right"), (1.6, "GuardDown")],
           0.1, 1.9, 14)
     scene("lines_" + weapon.lower(), weapon, [(0.1, "GuardUp", "Left"), (0.6, "GuardUp", "Diagonal"), (1.1, "GuardUp", "High"), (1.6, "GuardUp", "Right")],
