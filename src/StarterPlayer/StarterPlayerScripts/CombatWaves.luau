@@ -6,11 +6,12 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Styles = require(ReplicatedStorage.VoxelNet.Styles)
 local Waves = require(ReplicatedStorage.VoxelNet.Waves)
 local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 
-local BONE, EMBER = Color3.fromRGB(255, 244, 222), Color3.fromRGB(255, 122, 40)
+local PLAIN: Styles.Wave = Styles.PLAIN.wave
 local AWAY = CFrame.new(0, -5000, 0)
 local WAVES, SEGMENTS = 3, 7 -- waves drawn at a time; parts that make the bow of one
 local SWEEP = 1.5 -- studs its ends trail behind its middle
@@ -18,13 +19,14 @@ local GHOSTS, LIMBS = 5, 12 -- images of a dash at a time; boxes of one, a man h
 local GHOST_LIFE = 0.32
 local GHOST_EVERY = 1.9 -- studs between two images
 
-type Blade = { parts: { Part }, trail: Trail, used: boolean }
+type Blade = { parts: { Part }, trail: Trail, used: boolean, colors: Styles.Wave? }
 type Ghost = { parts: { Part }, born: number }
 type Box = { bone: number, size: Vector3, middle: Vector3 }
 type Boxes = { Box }
 type Fields = {
 	world: ClientWorld.ClientWorld, waves: Waves.Waves, blades: { Blade }, ghosts: { Ghost }, nextGhost: number,
 	dashes: { [number]: { start: number, last: Vector3, boxes: Boxes } }, sent: number, -- startTime of your last wave
+	colors: { [Waves.Wave]: Styles.Wave }, -- of the waves in the air, by the look of whoever sent them
 }
 
 local CombatWaves = {}
@@ -41,11 +43,22 @@ local function glowing(parent: Instance, name: string, color: Color3): Part
 	return p
 end
 
+local function paint(blade: Blade, colors: Styles.Wave)
+	if blade.colors == colors then
+		return
+	end
+	blade.colors = colors
+	for i, part in blade.parts do
+		local side = math.abs(i - (SEGMENTS + 1) / 2) / (SEGMENTS / 2)
+		part.Color = colors.middle:Lerp(colors.ends, side ^ 1.5)
+	end
+	blade.trail.Color = ColorSequence.new(colors.middle, colors.ends)
+end
+
 local function bladeOf(parent: Instance): Blade
 	local parts = {}
 	for i = 1, SEGMENTS do
-		local middle = math.abs(i - (SEGMENTS + 1) / 2) / (SEGMENTS / 2)
-		parts[i] = glowing(parent, "Wave", BONE:Lerp(EMBER, middle ^ 1.5))
+		parts[i] = glowing(parent, "Wave", PLAIN.middle)
 	end
 	local ends = {}
 	for i, part in { parts[1], parts[SEGMENTS] } do
@@ -57,11 +70,24 @@ local function bladeOf(parent: Instance): Blade
 	trail.Attachment0, trail.Attachment1 = ends[1], ends[2]
 	trail.Lifetime, trail.MinLength = 0.16, 0.1
 	trail.LightEmission, trail.LightInfluence = 0.8, 0
-	trail.Color = ColorSequence.new(BONE, EMBER)
 	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 1) })
 	trail.Enabled = false
 	trail.Parent = parts[1]
-	return { parts = parts, trail = trail, used = false }
+	local blade: Blade = { parts = parts, trail = trail, used = false, colors = nil }
+	paint(blade, PLAIN)
+	return blade
+end
+
+-- Of a wave: settled when it is first drawn, because whoever sent it may lie there without a weapon before it has gone its way.
+local function colorsOf(self: CombatWaves, wave: Waves.Wave): Styles.Wave
+	local colors = self.colors[wave]
+	if not colors then
+		local f = self.world.fighters[wave.by]
+		local style = f and Styles.of(f.look, f.state.weapon, f.state.weapon)
+		colors = style and style.wave or PLAIN
+		self.colors[wave] = colors
+	end
+	return colors
 end
 
 function CombatWaves.new(world: ClientWorld.ClientWorld, parent: Instance): CombatWaves
@@ -72,11 +98,11 @@ function CombatWaves.new(world: ClientWorld.ClientWorld, parent: Instance): Comb
 	for i = 1, GHOSTS do
 		local parts = {}
 		for n = 1, LIMBS do
-			parts[n] = glowing(parent, "Image", EMBER)
+			parts[n] = glowing(parent, "Image", PLAIN.ends)
 		end
 		ghosts[i] = { parts = parts, born = -math.huge }
 	end
-	return setmetatable({ world = world, waves = Waves.new(), blades = blades, ghosts = ghosts, nextGhost = 1, dashes = {}, sent = -1 } :: Fields, CombatWaves)
+	return setmetatable({ world = world, waves = Waves.new(), blades = blades, ghosts = ghosts, nextGhost = 1, dashes = {}, sent = -1, colors = setmetatable({}, { __mode = "k" }) :: any } :: Fields, CombatWaves)
 end
 
 local function ultimateOf(weapon: string?, move: string?): Weapons.Ultimate?
@@ -181,6 +207,7 @@ function CombatWaves.frame(self: CombatWaves, now: number)
 			return
 		end
 		n += 1
+		paint(blade, colorsOf(self, wave))
 		local size = wave.shape.size
 		local width = size.X / SEGMENTS
 		for i, part in blade.parts do
