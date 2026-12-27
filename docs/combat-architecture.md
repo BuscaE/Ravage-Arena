@@ -449,7 +449,9 @@ the shield one sees and 0.1 studs more on every side, so that a blade is stopped
 - It leaves open the side of the weapon hand, also from straight ahead (`Weapons.open`), and the back. That is geometry, not a rule: the
   lines are fitted so that such blades meet the body first (`tools/guardfit/shield.luau`).
 - It does not hold heavy blows (`CombatState.holds`). They go into its voxels, which crack and break as any iron, and push it aside: for
-  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready.
+  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready. Unless the shield is raised into the
+  blow in time: that is a parry, as with a blade. Raised `High` 0.12 to 0.2 s before Smash and Swing are live (Chop: 0.16 to 0.2) it
+  costs him nothing; a frame later the blow is in the iron already. A kick and an ultimate go through even then.
 
 Four blows of a longsword at a Sentinel, voxels lost without his guard and with it: Slash 59 and 0, Backslash 72 and 35, Chops with a
 Slash among them 47 and 160 (the shield is gone).

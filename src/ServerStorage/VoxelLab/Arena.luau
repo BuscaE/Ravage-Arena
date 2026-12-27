@@ -511,6 +511,11 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 		end
 		local up = math.clamp((ready - started) / dt, 0, 1)
 		local lowered = action.releasedAt ~= nil
+		local function holds(attacker: number, timed: boolean): boolean
+			local blow = byId[attacker].character.now.action
+			local by = if blow then Weapons.get(blow.weapon) else nil
+			return not blow or not by or CombatState.holds(weapon, by, by.moves[blow.move :: string], timed)
+		end
 		table.insert(list, {
 			id = f.id, kind = "Guard" :: "Guard", owner = f, boxes = weapon.boxes,
 			pose = function(alpha: number): CFrame
@@ -523,13 +528,12 @@ local function participants(self: Arena, swings: { Swing }, dt: number): { Clash
 			end,
 			-- Nobody braces against a blow from behind, even where the raised weapon sticks out into its path.
 			against = function(attacker: number): boolean
-				local blow = byId[attacker].character.now.action
-				local by = if blow then Weapons.get(blow.weapon) else nil
-				if blow and by and not CombatState.holds(weapon, by, by.moves[blow.move :: string]) then
-					return false
-				end
 				local frame = c.now.frame
-				return ((byId[attacker].character.now.frame.Position - frame.Position) * FLAT):Dot(frame.LookVector) > 0
+				return holds(attacker, true)
+					and ((byId[attacker].character.now.frame.Position - frame.Position) * FLAT):Dot(frame.LookVector) > 0
+			end,
+			timed = function(attacker: number): boolean
+				return not holds(attacker, false)
 			end,
 		})
 	end
