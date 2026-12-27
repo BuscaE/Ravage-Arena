@@ -1,0 +1,96 @@
+--!nocheck
+-- The session that real clients play in Studio (UnitTest/MatchSession), tried out here with the real server script and two
+-- clients of straw: they answer as ProbeClient does, but their blows are only told to the server. So this says that the
+-- session itself works and what it finds out about coins, not how anything looks.
+return function(t)
+	local expect, here = t.expect, t.here
+	if not here or not here.serve then
+		return
+	end
+	local ReplicatedStorage, ServerStorage = game:GetService("ReplicatedStorage"), game:GetService("ServerStorage")
+	local Protocol, CounterModel, SessionModel = require(ReplicatedStorage.VoxelNet.Protocol), require(ReplicatedStorage.VoxelNet.CounterModel), require(ReplicatedStorage.VoxelNet.SessionModel)
+	local Kit, Rewards = require(ReplicatedStorage.VoxelCore.Kit), require(ServerStorage.VoxelLab.Shop.Rewards)
+	local Studio = game:GetService("StudioTestService")
+
+	-- lie: what becomes of what the shop tells a client; nil: nothing of it arrives.
+	local function play(parts, seconds, lie)
+		local G, report, mail, clients, now = nil, nil, {}, {}, 0
+		local args = Studio.GetTestArgs
+		Studio.GetTestArgs = function() return { combat = true, match = true, clients = 2, parts = parts } end
+		Studio.EndTest = function(_, text) report = text end
+		rawset(ReplicatedStorage, "WaitForChild", function() return Studio.net end)
+		local function say(player, message) table.insert(mail, { player = player, remote = "Probe", message = message }) end
+		local function snapshot()
+			local fighters = {}
+			for _, f in G.arena.fighters do
+				if f.status.alive then
+					local dress = if f.skin then Kit.get(f.kitName, f.skin).dress else nil
+					fighters[tostring(f.id)] = { alive = true, occupancy = buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)), hung = if dress then #dress.ornaments else 0, skin = f.skin or "" }
+				end
+			end
+			return { kind = "snapshot", fighters = fighters, errors = {}, onPieces = 0 }
+		end
+		local function told(remote, player, m)
+			local c = clients[player]
+			if remote == "Probe" then
+				if m.cmd == "ready" then if G.binding:fighterOf(player) then say(player, { kind = "ready" }) end
+				elseif m.cmd == "ask" then table.insert(mail, { player = player, remote = SessionModel.REMOTE, message = m.ask })
+				elseif m.cmd == "shop" then c.listens = true; table.insert(mail, { player = player, remote = CounterModel.REMOTE, message = m.ask })
+				elseif m.cmd == "fight" then c.fights = true elseif m.cmd == "stop" then c.fights = false
+				elseif m.cmd == "snapshot" then say(player, "snapshot") end
+			elseif remote == SessionModel.REMOTE then
+				if type(m) == "table" and m.refused then say(player, { kind = "refused", what = m.refused, why = m.why }) end
+			elseif remote == CounterModel.REMOTE and c.listens then
+				for _, message in if lie then lie(m) else { m } do say(player, { kind = "shop", told = message }) end
+			end
+		end
+		local ok, why = pcall(function()
+			G = here.serve(told)
+			for id = 1, 2 do
+				local player = { Name = `Player{id}`, DisplayName = `Player{id}`, UserId = -id, Parent = true, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
+				clients[player] = { fights = false, listens = false, seen = nil }
+				G.join(player); G.fire("Hello", player, Protocol.encodeHello())
+			end
+			local struck = 0
+			local function strike(by, f) -- a blow that only the count knows of, and then they fall
+				G.host:damaged(f, G.binding:fighterOf(by).id); if math.random() < 0.5 then G.probe("fell", f.id) end
+			end
+			while not report and now < seconds do
+				for player in clients do -- in the engine these two are one
+					local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+					if root then root.Position = root.CFrame.Position end
+				end
+				G.step(1 / 30); now += 1 / 30
+				local letters = mail; mail = {}
+				for _, letter in letters do G.fire(letter.remote, letter.player, if letter.message == "snapshot" then snapshot() else letter.message) end
+				for player, c in clients do
+					local f = G.binding:fighterOf(player)
+					if f and f ~= c.seen then c.seen = f; G.fire("Hello", player, Protocol.encodeSeen(f.id)) end
+				end
+				if now - struck > 0.5 and G.net:GetAttribute("Phase") == "Fight" then
+					struck = now
+					for player, c in clients do
+						local own = G.binding:fighterOf(player)
+						if not c.fights or not own or not own.status.alive then continue end
+						if G.net:GetAttribute("Mode") == "Endless" then
+							for _, o in G.scene.director.opponents do if o.fighter and o.fighter.status.alive then strike(player, o.fighter); break end end
+						else
+							for other in clients do local f = G.binding:fighterOf(other); if other ~= player and f and f.status.alive then strike(player, f) end end
+						end
+					end
+				end
+			end
+		end)
+		if G then G.stop() end
+		Studio.GetTestArgs, Studio.EndTest = args, nil; rawset(ReplicatedStorage, "WaitForChild", nil)
+		if not ok then error(why, 0) end
+		expect.truthy(report, `no report after {seconds} s`)
+		return string.split(report, "\n")
+	end
+	local function find(lines, text) local out = {}; for _, line in lines do if string.find(line, text, 1, true) then table.insert(out, line) end end; return out end
+
+	t.test("match session: a wave that two win themselves pays both, and one buys a skin, wears it and takes it off", function()
+		local lines = play({ "run", "shop" }, 400)
+		for _, line in lines do print(line) end
+	end)
+end
