@@ -7,6 +7,7 @@ turn    from the front, the side, behind and behind above, standing
 far     as others see it from 40 studs, from the front and from behind, beside the plain body with the plain weapon
 line    beside all opponents, front and back
 cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back
+kick    a kick from behind and from the side, begun, at its longest and drawn back: what hangs on a leg moves most there
 outline every skin and every opponent in black from behind, as from 30 studs, and how far apart the outlines of the closest ones are
 hilt    a weapon alone: both flats, the edge, hilt and point near by
 hides   no picture: how much of the own blade and of an opponent the ornaments take from the player's view, beyond what the body hides anyway
@@ -161,18 +162,24 @@ def hides(fighter, weapon, kit, shot):
     for (label, _, _), moment in zip(stages, poses(fighter, name, [(e, t) for _, e, t in stages]), strict=True):
         made = actor(kit, None, moment)
         body, worn = (tree([o for o in made if o.name.startswith("Dress") == w]) for w in (False, True))
+        single = [(o.name[5:].partition(".")[0], tree([o])) for o in made if o.name.startswith("Dress")]
         clouds = {"blade": [stance.SWAP @ (moment["grip"] @ m) for m in marks]}
         for ahead in (8, 16, 32):  # an opponent straight ahead, as wide and high as a player
             clouds[f"opponent at {ahead}"] = [Vector((0.2 * i - 1.5, -ahead, 0.25 * j)) for i in range(16) for j in range(1, 24)]
         line = []
         for what, points in clouds.items():
-            by = [0, 0]
+            by, whose = [0, 0], {}
             for p in points:
                 way = p - eye
                 hit = [t.ray_cast(eye, way.normalized(), way.length - 0.05)[0] is not None for t in (body, worn)]
                 by[0] += hit[0]
                 by[1] += hit[1] and not hit[0]
-            line.append(f"{what}: body {100 * by[0] / len(points):.0f} %, ornaments {100 * by[1] / len(points):.0f} %")
+                if hit[1] and not hit[0] and ("blade" in what or what.endswith(" 8")):
+                    for one, t in single:
+                        if t.ray_cast(eye, way.normalized(), way.length - 0.05)[0] is not None:
+                            whose[one] = whose.get(one, 0) + 1
+            most = ", ".join(f"{one} {100 * n / len(points):.0f}" for one, n in sorted(whose.items(), key=lambda w: -w[1])[:4])
+            line.append(f"{what}: body {100 * by[0] / len(points):.0f} %, ornaments {100 * by[1] / len(points):.0f} %" + (f" ({most})" if most else ""))
         print(f"HIDES {label:12} " + "; ".join(line))
         clear(made)
 
@@ -238,6 +245,16 @@ def turned(fighter, weapon, kit, shot):
         way = -Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
         look(Vector((0, 0, 3.4)) - way * 40, way, 520, 640, shot("turn_" + name), scale=9.2)
     clear(made)
+
+
+def kick(fighter, weapon, kit, shot):
+    for i, moment in enumerate(poses(fighter, weapon.partition("+")[0] if weapon else None, [([(0.1, "Attack", "Kick")], t) for t in (0.3, 0.45, 0.7)])):
+        made = actor(kit, weapon, moment)
+        for name, azimuth, up in (("behind", 195, 20), ("side", 270, 8)):
+            a, e = math.radians(azimuth), math.radians(up)
+            way = -Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+            look(Vector((0, 0, 3.2)) - way * 40, way, 400, 480, shot(f"kick_{name}{i}"), scale=9.2)
+        clear(made)
 
 
 def far(fighter, weapon, kit, shot):
@@ -333,7 +350,7 @@ def main():
             hilt(weapon, shot)
             bpy.data.objects["Review_Floor"].hide_render = False
         else:
-            {"camera": camera, "turn": turned, "far": far, "line": line, "cut": cut, "hides": hides, "outline": outline}[view](name, weapon or None, kit, shot)
+            {"camera": camera, "turn": turned, "kick": kick, "far": far, "line": line, "cut": cut, "hides": hides, "outline": outline}[view](name, weapon or None, kit, shot)
         if args.out.endswith(".jpg"):
             wide = [p for p in views[view] if "line_" in p or "hilt_flat" in p or "hilt_edge" in p]
             strips += wide
