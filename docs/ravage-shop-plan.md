@@ -82,14 +82,14 @@ Since PhantomEdge and Worldbreaker an entry may also share out differently what 
 | field | what it is | bound |
 |---|---|---|
 | `lines` | one for each stripe of `trail`: its share of the width, and how clear it is by age | together as wide as the usual trail, never covering more, gone when that is gone; the tip, which shows how far the weapon cuts, as easy to see |
-| `flash` | colour of the flash where two weapons clash and where an ultimate begins | as large and as short as ever. A parry keeps the usual one: both must know it at once |
+| `flash` | colour of the flash where two weapons clash and where an ultimate begins | as large and as short as ever; its light reaches 7 studs instead of 14, or the whole ground turns violet. A parry keeps the usual one: both must know it at once |
 | `ghost` | colours of the images of FlashDash. They wear a pointed hood and go out from the feet upwards | no part is ever less clear than in a usual image, and all are gone after the same 0.32 s |
 | `ground` | light in the cracks of the ground, where the weapon comes down | 0.38 s, as long as the flat ring of Titan; 3.8 studs of the 8 that the quake reaches, 1.2 at an ordinary blow, 4.2 at one of the giant hammer; under 10 % of that circle; none in the air, beyond 60 studs, on low graphics or a slow computer |
 | `giant` | which parts of the head move outwards while the weapon is a giant's | 0.06 studs in its own size, sideways only; worked out when the size changes, not per frame; the boxes that hit know nothing of it |
 
 - **PhantomEdge** is quiet: a violet line at either edge of the trail, next to nothing between them. The lines stay as they are for 60 % of their life and then go out. No warm light where it meets iron.
 - **Worldbreaker** is heavy: its trail covers less than two thirds of the usual one, and only the rim shines. Where Smash comes down the ground cracks in green for a moment, with Titan farther.
-  Swing goes over the ground and leaves nothing. Titan's ring keeps its usual colour: it shows how far the quake reaches, which has to look the same with every hammer.
+  Swing goes over the ground and leaves nothing. While a hammer grows it draws no trail, whatever its look: it is only held up then, and what strikes is the ground. Titan's ring keeps its usual colour: it shows how far the quake reaches, which has to look the same with every hammer.
 - **Left out:** small stones that circle the head of a giant Worldbreaker. They would have to be moved in every frame, and they would look as if they hit.
 - **From 15 studs one knows at once which look it is.** The first Daybreak was pale gold and could not be told from bluish white. What tells a look is a full colour, not a bright one.
 - `trail` is one to three stripes side by side, from the hand to the tip. Together they are exactly as wide as the usual trail. Daybreak: nearly white, gold, deep amber.
@@ -112,7 +112,7 @@ Since PhantomEdge and Worldbreaker an entry may also share out differently what 
 - `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
   on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
 - An effect is shown beside the head and above the right shoulder, so that nobody's own body covers it; "Quake" on the ground beside the feet. An ultimate needs a full meter: `Invoke("charge")` first.
-  `Invoke("still", 0.3, "FlashDash")` shows images, `Invoke("still", nil, "Smash")` the cracks of an ordinary blow.
+  The open plates of a giant Worldbreaker: Titan, then within 3 s `Invoke("still", 0.72, "Smash")`. `Invoke("still", 0.3, "FlashDash")` shows images, `Invoke("still", nil, "Smash")` the cracks of an ordinary blow.
 - `V_Epics_Test` holds each of these fields to its bound, beside the same weapon as it always is.
 - An Epic weapon look without an entry cannot become `ready` (`V_Catalogue_Test`).
 
@@ -301,7 +301,7 @@ session, actions, the own meter.
 | HollowReaper (Void Reaper) | Nexus | a bone mask broken into shards that float before a dark head, strips of cloth down the back, violet light from inside | the shards close up while guarding; the strips leave short violet wisps in a roll |
 | BloodSovereign | Colosseum | a fan of sword blades behind the neck like a peacock's tail, dark garnet and gunmetal, seven empty settings across the back | with every kill of the match a stone lights up in pale rose: everybody sees who is dangerous |
 | Stormforged | Underground | white ceramic insulators rising from the shoulders, dark coils, green copper on the edges | every few seconds a cyan arc jumps between them; at a parry at once |
-### The pattern of an Epic character: BrimstoneTyrant (plan, not built in the game yet)
+### The pattern of an Epic character: BrimstoneTyrant
 **Shape.** A crater that walks. The head is the vent: seven basalt stones round it, open towards the front. Behind the neck stands the rim, four stones with a notch where the head
 is, on over the shoulders and closed low at the collar. Each stone is cracked across, so a blow takes half of one. Out of the tops stands pale ash, because the owner sees it from
 above and because dark stone is lost in a dark arena. Ash-grey skin, burnt to stone at forearms and shins; torn cloth with sulphur at the hem.
@@ -309,20 +309,28 @@ above and because dark stone is lost in a dark arena. Ash-grey skin, burnt to st
 **What glows**, twelve parts, `glow` rgb(180,160,0), 38 from a wound: the vent (what its owner has before the eyes all match), two eyes, three seams between the stones of the back, one
 spot on each shoulder, one crack on each forearm and shin. Never on skin, only between or on stone, and yellow without red: a wound is orange-red and lies in flesh.
 
-**What the code must learn**, once for all five Epics: a named ornament can change its colour while it is worn.
+**What it has besides its shape. Built** (`Adorn`, `CombatGlow`, `Styles.bodies`, `V_Glow_Test`), not yet seen in Studio. All five Epics use the same.
 
-| | what | who |
+| | what | bound |
 |---|---|---|
-| 1 | **Going dark.** Whatever glows on a skin and leaves the body cools in 0.6 s to `cold` and is Slate then, not Neon. Three ways out of `Adorn`: `fly` (struck off), `struck` with `limbs` (the drawing of a severed limb), `piece` (the engine's piece, also a corpse). The piece replaces the drawing in the middle of it: it must not light up again, so a new piece is dark at once | shop |
-| 2 | **Breathing.** All glow of one body between full and 60 % brightness and back in 2.6 s, colour only. It says nothing about health or stamina and is the same for all; each body starts elsewhere in it. Not beyond 60 studs, on graphics level 1 to 3 or below 35 frames a second: then it is simply full | shop |
-| 3 | **Smoke.** One emitter on the ornament `Pool`, 8 particles a second, pale sulphur, at least 0.75 transparent, no higher than 1.5 studs: it stands between its owner's camera and the opponent. It ends with `Pool`, is not on pieces, and is off where the breathing is | shop |
-| 4 | **Data.** `Styles.bodies.BrimstoneTyrant = { cold, breath, smoke = { on = "Pool", colour } }`: colours and names only, all sizes and times are the same for every skin. A test as for weapon looks: an Epic body without an entry cannot become `ready`, every colour far enough from a wound, `on` is an ornament of the skin | shop |
-| 5 | `CombatVeil` sorts parts into those that shine and those that do not by their material when it first sees them. One that has gone dark has to be sorted again | systems |
-| 6 | Shades of the glow side by side in Studio, vent and seams, in the brightest and the darkest arena | lead |
+| 1 | **Going dark.** What shines on a skin and leaves the living body cools to `cold` and is Slate then, not Neon: struck off, on the drawing of a severed limb, on a body that dies. A body without its head goes dark as it begins to fold up. The engine's piece takes the place of the drawing in the middle of that, so its ornaments are dark from the first frame. This holds for every skin, with an entry or without | within 0.6 s, never brighter again: an arm that goes on shining looks alive, and somebody would strike at it |
+| 2 | **Breathing.** What shines sinks to `low` and comes back, colour only. It says nothing about anybody: all bodies on a screen breathe together, by a clock that nothing else goes by | one breath in 4 s (never under 3), at most a fifth less light, no step over a fiftieth |
+| 3 | **Smoke.** One emitter on the ornament that `smoke.on` names. Gone when that is gone, on no piece, not out of a head that this lens does not see | 8 thin flakes a second, 1.1 studs high (never over 1.5), at least 0.78 transparent |
+| 4 | **Data.** `Styles.bodies.BrimstoneTyrant = { cold, low, smoke = { on = "Pool", color } }`: colours and names. A test refuses anything else, colours too near to a wound, and an `on` that the skin has not got. An Epic body without an entry cannot become `ready` (`V_Catalogue_Test`) | |
+| 5 | `CombatVeil` clears what has gone dark like the rest of the body. **Built** by systems (1c1c414) | |
+
+Beyond 60 studs, on graphics level 1 to 3 and below 35 frames a second nothing breathes and nothing smokes; what shines keeps its full light. The stage of the shop shows both, it uses the same code.
+
+- **Why `low` is a colour and not a share.** Neon does not show the number in the file: the strongest channel burns out and stays full while the others sink. Four fifths of the gold (200, 130, 0) are
+  orange on the screen, (255, 153, 0), 18 from a wound. `low` (133, 123, 0) is nine tenths of the gold *on the screen*, and on the whole way there no nearer than 51 to a wound, 16 to a trap sign.
+  If the colour of a glow changes, its `low` has to change too; the test says so (at least 40 and 10, the numbers of `Arena/measure_wounds.py`).
+- **Cost of six such bodies at once**, all near: no part more than without effects, 72 that shine; 612 colours set a second, in ten bursts of at most 72; six emitters with at most 48 particles
+  together. Script: 0.11 ms a frame on average in the local runner, where setting a property costs far more than in the engine; a phone's frame has 16.7 ms at 60 frames a second. **Not measured:** a real
+  phone, and what the particles cost its graphics chip. That needs a device.
+- **To look at it:** `CombatProbe:Invoke("wear", "BrimstoneTyrant")`, or `Invoke("model", 6, "BrimstoneTyrant")` for one that stands there; then `Invoke("cut", id, "LeftUpperArm")` and watch the arm.
 
 Destruction, combat and animation have nothing to do: cells, bones and hit boxes are those of every player. The other four need the same door: moons and shards that move (`place` of a
-named ornament besides its colour), a stone that lights up with a kill, an arc between two of them. So `Adorn` had better get `tint(name, colour)` now and `place(name, offset)` with the
-next one, instead of something for each skin.
+named ornament besides its colour), a stone that lights up with a kill, an arc between two of them. `Adorn` gets a `place(name, offset)` with the next one, instead of something for each skin.
 
 ### Weapon skins, first the player's three
 | weapon | Basic | Basic | Epic and its effect |

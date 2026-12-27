@@ -71,8 +71,9 @@ return function(t)
 		each(function(_, y) low, high = math.min(low, y), math.max(high, y) end); local at = math.round(low + (high - low) * share); each(function(idx, y) if y == at then table.insert(list, idx) end end); return list
 	end
 	-- Goes dark: never brighter again, and dark within 0.6 s of real time, which is what a client's effects go by.
+	local most = 0; for _, o in dress.ornaments do if o.spec.material == "Neon" then most = math.max(most, bright(Color3.fromRGB(table.unpack(o.spec.color)))) end end
 	local function darkens(parts, step)
-		local began, last = os.clock(), {}; for _, p in parts do last[p] = bright(p.Color) end; local waits = 0
+		local began, last = os.clock(), {}; for _, p in parts do last[p] = math.min(bright(p.Color), most) end; local waits = 0
 		while os.clock() - began < 2 do
 			local before = os.clock(); task.wait(0.02); if step then step() end; waits = math.max(waits, os.clock() - before); local left = 0
 			for _, p in parts do if p.Material == NEON then left += 1 end; expect.truthy(bright(p.Color) <= last[p] + 1e-4, "it never lights up again"); last[p] = bright(p.Color) end

@@ -14,7 +14,6 @@ type Fields = { time: number, since: number }
 local CombatGlow = {}
 CombatGlow.__index = CombatGlow
 export type CombatGlow = typeof(setmetatable({} :: Fields, CombatGlow))
-CombatGlow.BREATH = BREATH
 
 function CombatGlow.new(): CombatGlow
 	return setmetatable({ time = 0, since = TICK } :: Fields, CombatGlow)
