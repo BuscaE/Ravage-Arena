@@ -280,7 +280,11 @@ find the way out of a maze: obstacles must bulge towards whoever comes. Giants g
 `Legs` slides along whatever it touches and keeps the speed that goes along it. Where walls, pits or platforms lie between, the wish
 is turned before that by a map: `Arenas/Grid` (cells of 2 studs, one node for every ground in them, room to the next wall for men and for
 giants) reckons once for each target which node is next from everywhere, `ArenaPlace.way` asks it in the world, `Arenas/Guide` does so every
-0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`).
+0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`)
+and what of it is solid at this moment (`bar`). Of a danger only what always stands is a wall of the map, its posts and frames, from the
+same data that makes them solid (`Footprint`). What is active costs a detour of about 14 studs. What is shut, a bulkhead, a barrier, a grille, a
+press that is down, is a wall for everybody who has any other way, however long; who has none goes up to it and on when it opens. It is
+told when the part itself comes and goes, so never while somebody stands in it.
 
 **Which arena, and how it is laid out** (`VoxelLab/Arenas`). `Schema` is the contract; an arena is data. `Rotation` says which one comes,
 `Configure.pick` draws layout, traps and entrances from a seed and from what was played lately, `Check` refuses what is unfair and says
