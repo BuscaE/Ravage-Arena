@@ -46,7 +46,7 @@ Catalogue.PACKS = table.freeze({
 local EPIC_BODY, EPIC_LOOK, WEAPON = 600, 300, 1000
 
 -- What has been made and seen in the game, besides the three weapons that everybody has.
-local READY: { [string]: boolean } = { IronVanguard = true }
+local READY: { [string]: boolean } = { ArenaVeteran = true, DuneStrider = true, IronVanguard = true }
 
 local items: { [string]: Item }, order: { Item } = {}, {}
 local function add(item: Item)

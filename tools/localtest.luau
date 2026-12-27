@@ -120,6 +120,7 @@ local instanceLib = setmetatable({
 		local i = roblox.Instance.new(class)
 		if i:IsA("BasePart") then
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
+			i.Position = roblox.Vector3.zero -- here it does not follow CFrame: whoever reads it sees to that
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
 		end

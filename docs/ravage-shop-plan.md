@@ -75,9 +75,15 @@ Repainted whole body at most 160 boxes. Ornaments: Basic 30, Epic 60. So 190 and
 studs, as are ornaments if it is needed. Eight Epics in Free For All are 1760 parts instead of 1070. Frame times of clients have never been measured on a quiet machine: that is done with the
 first skin eight times, **before** the others are made.
 ### Epic effects
-One table `VoxelNet/Styles`, by look: `trail` (two colours, life), `hit` (one extra burst for a heavy contact, from the pools), `wave`, `ghost`, `giant` (colours and small extras for
-AirSlash, FlashDash, Titan), read by `CombatFeel`, `CombatEffects`, `CombatWaves` instead of their constants. Path, size, duration and moment stay as `Waves` and `Weapons` give them: who is
-attacked must see the same wave, as wide as it is. A weapon look keeps the outline of blade or head to 0.1 studs; it is free at guard, grip, pommel and haft.
+One table `VoxelNet/Styles`, by look, read by `CombatFeel`, `CombatEffects` and `CombatWaves` instead of their constants. **Built with Daybreak, the pattern for the others:** `trail`, `sparks`, `wave`
+and `rays`, each only colours. An entry cannot say how large, how long, how many or where: that is the same for every look, so who is attacked sees the same trail and the same wave.
+- `V_Styles_Test` measures every entry: 0.85 to 1.35 times as bright as the usual colour (no lamp, nothing hard to see), and at least 30 away from the colour of a wound.
+- `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
+  on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
+- PhantomEdge needs `ghost` and Worldbreaker `giant` besides (images of FlashDash, cracks of Titan). They come with those skins, under the same rule.
+- An Epic weapon look without an entry cannot become `ready` (`V_Catalogue_Test`).
+
+ A weapon look keeps the outline of blade or head to 0.1 studs; it is free at guard, grip, pommel and haft.
 
 ## 3. The data
 **Catalogue** `VoxelNet/Catalogue.luau`, shared, the only place with items and prices: `IronVanguard = { kind = "Body", tier = "Basic", currency = "Arena", price = 900, title = ..., about =
@@ -165,8 +171,22 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
 
-An hour gives about 600, with the day's tasks 800: the first weapon skin in the first half hour, the first character soon after the first hour, all 11 Basic skins after about 10 hours, the
-four weapons 7 more.
+**What an average player gets** (`tools/coins.luau`; the gift of 150 is counted, the tasks are not):
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| Endless, an hour | 720 to 800 | 830 to 1080 | 930 to 1030 |
+| the first character, Arena Veteran (500) | 26 to 29 min | 20 to 25 min | 20 to 23 min |
+| Iron Vanguard (900) | 56 to 63 min | 42 to 54 min | 44 to 48 min |
+| all 11 Basic skins (6200) | 7.6 to 8.4 h | 5.6 to 7.3 h | 5.9 to 6.5 h |
+| one Epic skin | never | never | never |
+
+- **An Epic skin cannot be earned, however long somebody plays.** Epics cost Premium Coins, and those come only for Robux: by the proposal 299 for a weapon skin, 549 for a character.
+- The three tasks of a day bring up to 200 more. With all of them the Veteran is there after 8 to 13 minutes of other play, so it lies well within a first evening.
+- **How rough this is:** ai's stand-in "Average", alone, 9 seeds a wave, each wave fought by itself with a whole body on a ring without walls or traps, 26 December, before the last change of
+  the waves. Each number may be 15 points off, and a stand-in is no player. 60 s from the end of a run to the next first fight are a guess. New numbers go into the table at the top of the script.
+- **It is more than was aimed at:** 12 to 18 coins a minute instead of about 10, because that hand now gets to wave 5 to 7 and not to 3 to 5. Nothing has been changed for that yet. If it stays
+  so and is too much, `Rewards.FIRST` 4 instead of 8 gives 540 to 570 an hour.
 
 **The most in an hour** (no cap on Endless yet), for whoever never falls:
 
@@ -245,10 +265,10 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 |---|---|---|
 | 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests. **Built**: `Looks/Sample`, `WeaponLooks/SampleSword`, `V_Dress`, `V_Adorn`, `V_Wear`. To look at it in Studio: `CombatProbe:Invoke("wear", "Sample", "SampleSword")` and `Invoke("model", 6, "Sample")`, then `Invoke("cut", id, bone)`. The sample goes with 1b | shop |
 | 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
-| 1c | **Daybreak** for the Longsword; `Styles` with trail, hit and AirSlash | modeller; shop |
+| 1c | **Daybreak** for the Longsword; `Styles` with trail, sparks, rays and AirSlash. **Built**: `V_Styles`. Not `ready` before it has been seen in Studio | modeller; shop |
 | **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
 | 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts` | shop |
-| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), `CounterModel` (what the page needs), `Shop` (joins them to `CombatServer`; `Shop.open` is the first thing the server does). **Built**: `V_Rewards`, `V_Counter`, `V_Shop` | shop, modes |
+| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), `CounterModel` (what the page needs), `Shop` (joins them to `CombatServer`; `Shop.open` is the first thing the server does). **Built**: `V_Rewards`, `V_Counter`, `V_Shop`; with real clients: `MatchSession`, parts `run`, `shop`, `duel` | shop, modes |
 | 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
 | 4 | the other 4 Basic characters and 6 Basic weapon skins | modeller |
 | 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |
@@ -281,12 +301,26 @@ pictures from the front, from behind, from 40 studs, and beside all opponents.
 3. Robux buys coins only, no single skins directly, at the start. Agreed?
 4. May names of the brief change where they clash (Executioner to Gaoler, Solar Executioner to Daybreak)?
 
-**What only the user can do, and not before step 7**
-1. Publish the place with the till in it, then make the seven products (Creator Hub, or give us a key for it), unlisted, and tell us their numbers. Decide on regional prices: new products
-   have them switched on [5].
-2. Allow data stores in Studio, for a **separate test copy** of the game, not for the real one [2].
-3. Buy one pack with real Robux in the published game, once: Studio only plays purchases.
-4. Enter `User_{UserId}` of `Records` and `Accounts` for automatic deletion (Creator Hub, Data Stores Manager) [8].
+**What only the user can do, in this order.** Nothing of it before the shop page stands. Menus as the documentation named them on 27 December 2026; none of it has been tried by us.
+
+| | what you do | how you see that it worked |
+|---|---|---|
+| 1 | **Decide the prices** in part 7: what an item costs in coins, and above all what a pack costs in Robux. Change any number you like | you have said yes to the table |
+| 2 | **Publish the game.** Studio: File > Publish, name, icon, Save. It stays private: only you and those with edit rights can join until you release it | the game is listed at create.roblox.com under Creations |
+| 3 | **Make a test copy** and let Studio save there. Studio: File > Publish As, as a new game with "Test" in its name. In that copy: File > Experience Settings > Security > Enable Studio Access to API Services, Save. Not in the real game: Roblox advises against it | press Play in the copy: the Output no longer says "[Accounts] nothing is saved here". Stop, press Play again: your coins are still the same |
+| 4 | **Make the seven products** in the real game. Creations > the game > Monetization > Developer Products > Create developer product: icon (512 x 512 at most), name, description, category, price, Save Changes. Names and prices are in the table below. Leave them unlisted, and leave Managed Pricing off for now | seven products in that list, with the prices you decided |
+| 5 | **Send us the seven numbers.** For each product: the "..." on its picture > Copy Asset ID. We enter them; you publish once more (File > Publish) | the shop shows a price at each pack and no longer "Not available yet" |
+| 6 | **Buy a pack in Studio**, in the test copy, with Play (not Team Test: there the coins are said not to come). The window should say that it is a test and costs nothing. **If it does not say so, cancel** | the coins are there within seconds, and still there after Stop and Play |
+| 7 | **Buy one pack for real,** the smallest (600 Arena, 99 Robux by the proposal), in the published game in the Roblox app. This costs real Robux | the coins are there; leave, join again: still there, and only once. In Creations > the game > Configurations > Data stores manager > `Accounts` your key `User_<your number>` has one entry under `receipts`. If no coins come: do not buy again, tell us. Roblox asks the game again when you join |
+| 8 | **Set up deletion,** so that Roblox carries out requests to delete a player's data by itself. Same place, tab RTBF Deletion > Create Template: Standard Key, Data Store `Accounts`, Key Pattern `User_{UserId}`, Scope `global`. The same again for `Records` | the sample in that window reads `Accounts` and `User_` with a number |
+
+| product | coins | Robux (proposal) |
+|---|---|---|
+| Premium300, Premium600, Premium1300, Premium2800 | 300, 600, 1300, 2800 Premium | 299, 549, 1099, 2199 |
+| Arena600, Arena1500, Arena4000 | 600, 1500, 4000 Arena | 99, 229, 549 |
+
+Not certain: that Studio's purchase is free and reaches our till is what developers report in the forum; Roblox's own pages only call it "mocked". That is why step 7 exists. To release the
+game to everybody is another matter, with its own questions (age rating, verified account), and not part of this list.
 
 ## Sources (create.roblox.com/docs unless named otherwise)
 [1] reference/engine/classes/MarketplaceService (ProcessReceipt, BindReceiptHandler), production/monetization/developer-products. [2] cloud-services/data-stores, and there

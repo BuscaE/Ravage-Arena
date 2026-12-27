@@ -11,12 +11,13 @@ return function(t)
 	local Protocol, CounterModel, SessionModel = require(ReplicatedStorage.VoxelNet.Protocol), require(ReplicatedStorage.VoxelNet.CounterModel), require(ReplicatedStorage.VoxelNet.SessionModel)
 	local Kit, Rewards = require(ReplicatedStorage.VoxelCore.Kit), require(ServerStorage.VoxelLab.Shop.Rewards)
 	local Studio = game:GetService("StudioTestService")
+	local DT = 1 / 15
 
 	-- lie: what becomes of what the shop tells a client; nil: nothing of it arrives.
 	local function play(parts, seconds, lie)
 		local G, report, mail, clients, now = nil, nil, {}, {}, 0
 		local args = Studio.GetTestArgs
-		Studio.GetTestArgs = function() return { combat = true, match = true, clients = 2, parts = parts } end
+		Studio.GetTestArgs = function() return { combat = true, match = true, clients = 2, parts = parts, layout = "OldRing" } end
 		Studio.EndTest = function(_, text) report = text end
 		rawset(ReplicatedStorage, "WaitForChild", function() return Studio.net end)
 		local function say(player, message) table.insert(mail, { player = player, remote = "Probe", message = message }) end
@@ -51,7 +52,7 @@ return function(t)
 				clients[player] = { fights = false, listens = false, seen = nil }
 				G.join(player); G.fire("Hello", player, Protocol.encodeHello())
 			end
-			local struck = 0
+			local struck, hurried = 0, ""
 			local function strike(by, f) -- a blow that only the count knows of, and then they fall
 				G.host:damaged(f, G.binding:fighterOf(by).id); if math.random() < 0.5 then G.probe("fell", f.id) end
 			end
@@ -60,12 +61,18 @@ return function(t)
 					local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 					if root then root.Position = root.CFrame.Position end
 				end
-				G.step(1 / 30); now += 1 / 30
+				G.step(DT); now += DT
 				local letters = mail; mail = {}
 				for _, letter in letters do G.fire(letter.remote, letter.player, if letter.message == "snapshot" then snapshot() else letter.message) end
 				for player, c in clients do
 					local f = G.binding:fighterOf(player)
 					if f and f ~= c.seen then c.seen = f; G.fire("Hello", player, Protocol.encodeSeen(f.id)) end
+				end
+				local phase = `{G.net:GetAttribute("Phase")} {G.net:GetAttribute("Wave")}`
+				if phase ~= hurried then -- they need no rest
+					hurried = phase
+					struck = now + (if G.net:GetAttribute("Mode") == "Endless" then 0 else 5) -- a match pays by the minute
+					if string.find(phase, "Breath") then for player in clients do G.fire(SessionModel.REMOTE, player, { kind = "ready", yes = true }) end end
 				end
 				if now - struck > 0.5 and G.net:GetAttribute("Phase") == "Fight" then
 					struck = now
@@ -89,8 +96,24 @@ return function(t)
 	end
 	local function find(lines, text) local out = {}; for _, line in lines do if string.find(line, text, 1, true) then table.insert(out, line) end end; return out end
 
+	-- Everything went well but what clients of straw cannot do. more: other lines that may fail.
+	local function clean(lines, more)
+		for _, line in find(lines, "FAIL ") do
+			expect.truthy(string.find(line, "do not harm each other", 1, true) or (more and string.find(line, more, 1, true)), line)
+		end
+	end
+
 	t.test("match session: a wave that two win themselves pays both, and one buys a skin, wears it and takes it off", function()
-		local lines = play({ "run", "shop" }, 400)
-		for _, line in lines do print(line) end
+		local lines = play({ "run", "shop" }, 200); clean(lines)
+		expect.equal(#find(lines, "PASS a wave that was fought pays"), 1); expect.equal(#find(lines, "PASS Player1 buys IronVanguard: done"), 1); expect.equal(#find(lines, "PASS nobody pays twice"), 1)
+		expect.equal(#find(lines, "PASS it is worn in the hall"), 1); expect.equal(#find(lines, "PASS worn in the hall: Player2 sees every ornament that still holds: 28"), 1); expect.equal(#find(lines, "PASS it is taken off again"), 1)
+		expect.equal(#find(lines, "is paid what is due, once"), 8)
+		return find(lines, "paid for waves")[1]
+	end)
+
+	t.test("match session: a duel pays both what is due, and a payment that a client hears of twice is found out", function()
+		local lines = play({ "duel" }, 200, function(m) return if m.reward and m.reward.kind == "Match" then { m, m } else { m } end); clean(lines, "duel: Player")
+		expect.equal(#find(lines, "FAIL duel: Player"), 2, "twice"); expect.equal(#find(lines, "PASS the duel ends with a winner"), 1)
+		return find(lines, "paid for waves")[1]
 	end)
 end

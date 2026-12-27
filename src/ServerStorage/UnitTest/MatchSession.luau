@@ -413,7 +413,7 @@ local function scenario(arena: any, binding: any, args: any, shop: any, lines: {
 			return phase() ~= "Fight"
 		end)
 		check("the wave is won", won and phase() ~= "Results" and phase() ~= "Lost", `wave {first}, now {phase()}`)
-		settle(`wave {first}, which nobody fought to its end`, "Wave")
+		settle(`wave {first}, which the test ended`, "Wave")
 		local again = wait(40, function() return phase() == "Fight" and wave() > first end)
 		p = person(b)
 		check("with the next wave the fallen one is back, whole", again and p ~= nil and p.alive and binding:whole(b) == 1,
