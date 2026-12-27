@@ -241,7 +241,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	local struck = if seen.action == "Attack" and seen.move then Weapons.get(seen.actionWeapon :: string).moves[seen.move] else nil
 	local rush = struck and struck.rush -- comes from far off, and all the way
 	local coming = seen.action == "Attack" and not seen.stopped and not recovering(seen) and distance < (if rush then rush.distance + 3 else theirs + 1.8)
-		and seen.look:Dot(-direction) > 0.2
+		and (seen.look:Dot(-direction) > 0.2 or (struck ~= nil and struck.quake ~= nil)) -- the ground shakes behind it as well
 	local open = recovering(seen)
 	if open and self.used ~= seen.actionId then
 		self.used = seen.actionId
@@ -266,7 +266,8 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 			if self.answer == "Roll" then
 				-- aside, away, or past the other; and not at once if the blow is slow
 				local way = rng:NextNumber()
-				self.rollWay = if way < 0.4 or rush then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
+				self.rollWay = if move.quake then (-direction + across * way).Unit
+					elseif way < 0.4 or rush then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
 				local remaining = seen.startup - seen.t - (now - seen.at)
 				if rush and struck then
 					remaining += math.max(distance - 3.5, 0) / rush.distance * struck.active - RUSHED
@@ -283,6 +284,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 			self.riposte = now + 0.9
 		end
 		self.answer = nil
+	end
+	if self.answer == "Roll" and struck and seen.actionId == self.judged and seen.t + now - seen.at < seen.startup + struck.active then
+		self.answerUntil = math.max(self.answerUntil, now + 0.6) -- nobody walks back into it before it is over
 	end
 	if self.rollAt and now >= self.rollAt then
 		local yaw = Locomotion.bearing(Locomotion.yawOf(fighter.character.now.frame.LookVector, 0), self.rollWay)

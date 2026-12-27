@@ -31,7 +31,7 @@ local function move(id: string, startup: number, active: number, recovery: numbe
 end
 
 -- impact.most is the volume one blow can crush, in cubic studs; a man is 12, his arm 0.9, his leg 1.5.
--- With a limit it throws whoever is whole, and may take an arm, but does not kill them (measured with tools/ai/strikes): Maul,
+-- With a limit it throws whoever is whole, and may take an arm, but does not kill them (measured with tools/ai/strikes): Maul, Bite,
 -- Sweep and Strike. What comes straight down after a long warning kills: Slam, Crush and Stomp.
 local MAUL = {
 	id = "Maul", kind = "Blunt", damage = 100, minSpeed = 9, mass = 14, impulse = 1, stagger = 0.6, shove = 24, stops = true,
@@ -62,7 +62,7 @@ local DROP = {
 local CLAW = { id = "Claw", kind = "Cut", damage = 130, minSpeed = 9, mass = 3, impulse = 0.7, stagger = 0.2, shove = 4, maxCells = 90 }
 local BITE = {
 	id = "Bite", kind = "Blunt", damage = 100, minSpeed = 4, mass = 40, impulse = 0.6, stagger = 0.5, shove = 0, stops = true, unblockable = true,
-	impact = { window = 0.025, core = 0.45, reach = 0.8, cost = 4000, most = 0.9 }, -- what is between the teeth first
+	impact = { window = 0.025, core = 0.45, reach = 0.8, cost = 4000, most = 0.9, limit = 0.5 }, -- what is between the teeth first: a leg, seldom more
 }
 local SWEEP = {
 	id = "GiantSweep", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 34, stops = true, unblockable = true,

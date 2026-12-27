@@ -239,9 +239,9 @@ function Waves.new(difficulty: string, seed: number): Source
 			if second and second ~= first and Waves.KINDS[second].price <= left then
 				table.insert(who, second)
 				left -= Waves.KINDS[second].price
-			elseif wave > EVERY or players > 1 then
+			elseif wave > profile.alone or players > 1 then
 				-- the first one comes alone; later there is somebody beside it, so that it is not only a matter of patience
-				local budget = left * BESIDE
+				local budget = if wave > EVERY then left * BESIDE else left
 				local beside, rest = fill(ESCORT, budget, kinds, players, rng)
 				table.move(beside, 1, #beside, #who + 1, who)
 				left -= budget - rest

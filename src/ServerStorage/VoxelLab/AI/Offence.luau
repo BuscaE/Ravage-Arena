@@ -108,6 +108,7 @@ local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: numb
 	if not ok or not action or action.kind ~= "Attack" then
 		return false
 	end
+	move = Weapons.get(weapon).moves[action.move or plan[1]] or move -- without arms a Kick becomes something else
 	local flinch = target.character.now.flinch
 	-- a feint is for somebody who is known to answer
 	local feints = Adaptation.towards(self.temper.feint, math.max(
