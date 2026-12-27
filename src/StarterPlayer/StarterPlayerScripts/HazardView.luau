@@ -8,7 +8,7 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HazardMotion = require(ReplicatedStorage.VoxelNet.HazardMotion)
 
-local LOOK = 1 -- seconds between two looks for dangers; they come with the arena
+local LOOK = 0.1 -- seconds between two looks for dangers: they come with the arena, but what is cast in the middle of a fight warns already
 local FRESH = 0.5 -- seconds after which something is over: whoever joins later neither sees nor hears it
 local SINK, DEPTH = 1.5, 2 -- seconds in which rubble goes into the ground when the arena is cleaned, and studs
 local VEIL = 0.35 -- transparency of the plates while they fill: the ground, and what lies on it, stay visible
@@ -185,17 +185,11 @@ export type HazardView = typeof(setmetatable({} :: Fields, HazardView))
 
 -- effects: CombatEffects, sound: CombatSound; without them it is still and clean.
 function HazardView.new(effects: any?, sound: any?, find: Find?): HazardView
-	local self: HazardView = setmetatable({
+	return setmetatable({
 		effects = effects, sound = sound, find = find or function(tag: string): { any }
 			return CollectionService:GetTagged(tag)
 		end, looked = -math.huge, models = {}, known = setmetatable({}, { __mode = "k" }) :: any,
 	} :: Fields, HazardView)
-	if not find then
-		CollectionService:GetInstanceAddedSignal(HazardMotion.TAG):Connect(function()
-			self.looked = -math.huge -- what is cast in the middle of a fight warns already
-		end)
-	end
-	return self
 end
 
 -- What does not change about it. nil: not all of it has arrived.
