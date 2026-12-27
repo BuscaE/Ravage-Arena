@@ -167,8 +167,8 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - **A barricade does not**: `ArenaPlace.step`, before the bodies move, breaks what a dash or a throw is about to run into, from its first step on.
   The rule is `VoxelNet/Breach`, because the client needs it too: a player's own dash opens the barricade on their screen at once (`Mover`),
   where it stands until word of it arrives. What the server has not broken after a second is solid again there.
-- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. A wall or an edge
-  then ends the dash up to one such step (2 to 3 studs) early, never late.
+- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. `Legs.travel` goes a
+  long way in pieces of half a stud, so walls and edges end a dash where they would have ended it without the hitch.
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
