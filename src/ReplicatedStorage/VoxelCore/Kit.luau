@@ -162,7 +162,7 @@ function Kit.load(data: Data): Pose.Kit
 		live = math.min(live, legs)
 		walk = if gait == "Normal" then math.min(walk, legs) else walk
 	end
-	local plan: Integrity.Plan = { parts = parts, legsToWalk = walk, legsToLive = live, gaits = anatomy.gaits }
+	local plan: Integrity.Plan = { parts = parts, legsToWalk = walk, legsToLive = live, gaits = anatomy.gaits, holds = HOLDS[data.name] }
 
 	local bones: { Rig.Bone } = {}
 	for i, b in data.bones do
@@ -233,7 +233,7 @@ function Kit.load(data: Data): Pose.Kit
 		beats = animator.beats, crash = animator.crash,
 		limbs = limbs, body = plan, CORE_REGION = anatomy.core,
 		radius = anatomy.radius, weight = anatomy.weight, eye = (head.y0 + head.y1 + 1) / 2 * data.voxel, natural = anatomy.natural,
-		holds = HOLDS[data.name], clings = anatomy.clings, firm = byBone(anatomy.firm), dense = byBone(anatomy.dense),
+		clings = anatomy.clings, firm = byBone(anatomy.firm), dense = byBone(anatomy.dense),
 	}
 end
 

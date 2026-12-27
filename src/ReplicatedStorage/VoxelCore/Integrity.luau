@@ -33,12 +33,15 @@ export type Plan = {
 	legsToWalk: number, -- working legs needed for normal movement; fewer = hop
 	legsToLive: number,
 	gaits: { [number]: Gait }?, -- by the number of working legs, for a body that does not hop
+	holds: boolean?, -- what it cannot live without holds the first light cut (Integrity.holds)
 }
 -- Limp: slower. Crawl: it drags itself. Kneel: it cannot leave its place.
 export type Gait = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel"
 type Bound = {
 	part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number, whole: { number },
-	intact: number, all: { { number } }, -- strength of the undamaged link, and as many separate paths through it
+	-- For a body that holds light cuts: what the part hangs on in the end, the strength of the undamaged way there, and as many separate
+	-- paths. The head hangs on the hips: a slanted cut leaves it on one half of the chest, and the other half on the hips.
+	stem: { number }, intact: number, all: { { number } },
 }
 -- Separate paths through a link, each from a cell of its one end to a cell of the other. While all of them are there, it is as strong
 -- as they are many; when some are cut, only for those another way has to be found. Never changed once made: bodies share them.
@@ -286,22 +289,30 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 		local link = part.link
 		local from = if link then cellsIn(grid, link.from, resolution) else {}
 		local to = if link then cellsIn(grid, link.to, resolution) else {}
-		local intact, _, all = 0, nil, {} :: { { number } }
-		if link then
-			intact, _, all = Integrity.strength(grid, from, to, #from + #to + 1)
-		end
+		local intact = if link then (Integrity.strength(grid, from, to, #from + #to + 1)) else 0
 		assert(not link or (intact > 0 and intact <= #from + #to), `{part.name}: link ends must be connected and must not touch`)
 		local entry: Bound = {
 			part = part, total = totals[part.region] or 0,
 			tip = if part.tip then cellsIn(grid, part.tip, resolution) else {},
 			whole = if part.whole then cellsIn(grid, part.whole, resolution) else {},
 			from = from, to = to, need = if link then math.max(1, math.ceil(link.keep * intact - 1e-6)) else 0,
-			intact = intact, all = all,
+			stem = to, intact = 0, all = {},
 		}
 		guarded[part.region] = guarded[part.region] or (part.kind == "Vital" and #entry.whole > 0)
 		table.insert(bound, entry)
 		local _, _, paths = Integrity.strength(grid, from, to, entry.need)
 		proofs[entry] = { paths = paths }
+	end
+	for _, b in if plan.holds then bound else {} do
+		if b.part.link and (b.part.kind == "Vital" or b.part.kind == "Leg") then
+			for _, below in bound do -- vital ones that hang on one another: down to the last
+				if below.part.kind == "Vital" and below ~= b and #below.from == #b.stem and below.from[1] == b.stem[1] then
+					b.stem = below.to
+				end
+			end
+			local whole, _, all = Integrity.strength(grid, b.from, b.stem, #b.from + #b.stem + 1)
+			b.intact, b.all = whole, all
+		end
 	end
 	Connectivity.weakest(grid, Connectivity.label(grid), math.huge) -- finds the ways around the thin spots
 	return { plan = plan, bound = bound, proofs = proofs, thin = table.clone(Connectivity.thin(grid)), guarded = guarded }
@@ -473,7 +484,7 @@ local function stands(grid: VoxelGrid.VoxelGrid, b: Bound, share: number): boole
 		return false
 	end
 	local most = math.max(b.need, math.ceil(share * b.intact - 1e-6))
-	return (Integrity.strength(grid, b.from, b.to, most, b.all)) >= most
+	return (Integrity.strength(grid, b.from, b.stem, most, b.all)) >= most
 end
 
 -- Nothing yet has gone deep into it: neither into what holds it nor into the flesh that has to hang together. Neck and skull are one

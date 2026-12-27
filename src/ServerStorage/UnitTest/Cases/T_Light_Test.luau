@@ -27,13 +27,20 @@ return function(t)
 			for _ = 1, 240 do arena:step(1 / 60); if not a.machine.action then break end end
 			local left = {}
 			for _, bound in s.body.bound do
-				left[bound.part.name] = if bound.intact > 0 then (Integrity.strength(s.grid, bound.from, bound.to, bound.intact)) / bound.intact else 1
+				left[bound.part.name] = if bound.intact > 0 then (Integrity.strength(s.grid, bound.from, bound.stem, bound.intact)) / bound.intact else 1
 			end
 			table.insert(out, { taken = before - s.grid.count, alive = v.status.alive, cause = v.status.cause, legs = v.status.legs, left = left })
 			if not v.status.alive then break end
 		end
 		arena:clear(); folder:Destroy()
 		return out
+	end
+
+	-- A body that holds nothing, like everybody's before.
+	local function bare(s)
+		local plan = table.clone(s.body.plan)
+		plan.holds = nil
+		s.body = table.clone(s.body); s.body.plan = plan
 	end
 
 	-- Two cuts each: the second from the other side, or a little higher or lower than the first.
@@ -76,7 +83,7 @@ return function(t)
 	t.test("light: the same cuts go through at once when they are heavy, and into every opponent", function()
 		for _, zone in { "neck", "belly" } do
 			local b = PAIRS[zone][1][1]
-			local open = blows("Player", "Longsword", { { "Slash", b[1], b[2] } }, function(s) s.holds = nil end)
+			local open = blows("Player", "Longsword", { { "Slash", b[1], b[2] } }, bare)
 			expect.equal(open[1].alive, false, `{zone}: without it`)
 			local slash = Weapons.all.Longsword.moves.Slash
 			slash.light = nil
@@ -86,14 +93,14 @@ return function(t)
 			expect.equal(heavy[1].alive, false, `{zone}: heavy`)
 			expect.equal(heavy[1].taken, open[1].taken, `{zone}: heavy, voxels`)
 			local raider = blows("Raider", "Longsword", { { "Slash", b[1], b[2] } })
-			local bare = blows("Raider", "Longsword", { { "Slash", b[1], b[2] } }, function(s) s.holds = nil end)
-			expect.equal(raider[1].taken, bare[1].taken, `{zone}: Raider`)
+			local same = blows("Raider", "Longsword", { { "Slash", b[1], b[2] } }, bare)
+			expect.equal(raider[1].taken, same[1].taken, `{zone}: Raider`)
 		end
 		for _, name in { "Raider", "Assassin", "Gladiator", "Sentinel", "Champion", "Executioner", "Brute", "Ravager", "Stalker", "Colossus" } do
-			expect.equal(Kit.get(name).holds, nil, name)
+			expect.equal(Kit.get(name).body.holds, nil, name)
 		end
 		for _, look in game:GetService("ReplicatedStorage").VoxelCore.Looks:GetChildren() do
-			if require(look).kit == "Player" then expect.equal(Kit.get("Player", look.Name).holds, true, look.Name) end
+			if require(look).kit == "Player" then expect.equal(Kit.get("Player", look.Name).body.holds, true, look.Name) end
 		end
 	end)
 end

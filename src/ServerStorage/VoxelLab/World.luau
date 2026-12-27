@@ -46,7 +46,6 @@ export type Structure = {
 	-- With sample: whether nothing can hit it at that instant or, with rewind, that long before (it rolls out of the way). A weapon that would have touched it
 	-- then has missed it for good.
 	evades: ((alpha: number, rewind: number?) -> boolean)?,
-	holds: boolean?, -- what it cannot live without holds the first light cut (Kit.holds)
 	clings: number?, -- how firmly its flesh holds a blade (BodyPlan.Anatomy); nil: a blade passes through
 	firm: { [number]: number }?, -- by bone, how many times as firmly (BodyPlan.Anatomy); nil: 1
 	dense: { [number]: number }?, -- by bone, how much harder than a man it is to crush (BodyPlan.Anatomy); nil: 1
@@ -1470,7 +1469,7 @@ local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number, light
 			head = head or s.body.guarded[buffer.readu8(grid.region, idx)] == true
 		end
 	end
-	light = light and s.holds == true
+	light = light and s.body.plan.holds == true
 	if not head and not light then
 		return nil
 	end
@@ -1479,9 +1478,24 @@ local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number, light
 		return ta < tb or (ta == tb and a < b)
 	end)
 	local last = if head then Integrity.sticks(s.body, grid, met, light) else nil
-	local held = if light then Integrity.holds(s.body, grid, met) else nil
+	if not light then
+		return if last then (hits.at[met[last]] or 0) - 1e-6 else nil
+	end
+	local held = Integrity.holds(s.body, grid, met)
 	last = if held then math.min(last or math.huge, held) else last
-	return if last then (hits.at[met[last]] or 0) - 1e-6 else nil
+	if not last then
+		return nil
+	end
+	-- To the very voxel, also among those it touched at the same moment: stopped earlier it would leave more than half, and the link would
+	-- pass for unhurt once more.
+	local stop = hits.at[met[last]] or 0
+	for n = last, #met do
+		if (hits.at[met[n]] or 0) > stop then
+			break
+		end
+		hits.at[met[n]] = stop + 2e-6
+	end
+	return stop + 1e-6
 end
 
 -- When flesh held a blade: the moment its edge had gone through as much of one standing body that clings to it as it is good
