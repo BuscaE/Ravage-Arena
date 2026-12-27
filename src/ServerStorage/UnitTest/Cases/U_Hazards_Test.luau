@@ -271,7 +271,7 @@ return function(t)
 			local r = under("HighPress", HIGH, kit, Vector3.new(0.5, 0, 0.4), Vector3.new(6.7, 0, 0), 0.9)
 			expect.equal(r.alive, false, r.says); expect.truthy(r.lost > 0.9 * r.of, r.says)
 		end
-		for _, x in { 0, 2, 4 } do -- from the middle to half of him beside it
+		for _, x in { 0, 3, 5.5 } do -- from the middle until more than half of him is beside it
 			local s = stage({ { id = "u", kind = "HighPress", at = CFrame.identity, size = HIGH } }, { { "Colossus", CFrame.new(x, 0, 0.4) }, { "Player", CFrame.new(-3.5, 0, 3.5) } })
 			local f, small, trap = s.bodies[1], s.bodies[2], s.hazards.traps[1]
 			small.character.drive = function() return CFrame.new(if trap.state == "Activation" then -3.5 else -30, 0, 3.5), 0 end
@@ -279,14 +279,14 @@ return function(t)
 			s.untilState(trap, "Activation"); expect.equal(trap.round, 1, "it comes down on him")
 			s.run(0.33, function() low_ = math.min(low_, HIGH.Y * (1 - trap:share(s.now))) end)
 			local stands = HIGH.Y * (1 - trap.held)
-			expect.truthy(stands > 9.5 and stands < 13, `it stands at {stands}`); expect.near(low_, stands, 0.05, "and goes no deeper")
+			expect.truthy(stands > 10.5 and stands < 13, `it stands at {stands}`); expect.near(low_, stands, 0.05, "and goes no deeper")
 			expect.equal(#trap.kind.solid(trap), 0); expect.equal(s.lost[small], 0, "whoever stands beside him under it")
 			expect.truthy(f.status.alive and f.status.legs == 2 and s.lost[f] > 100, `{x}: {s.lost[f]}, {f.status.cause}`)
 			expect.equal(f.machine.action and f.machine.action.kind, "Stagger", "it staggers him")
 			table.insert(out, string.format("Colossus at %d: %d of %d, it stands at %.1f", x, s.lost[f], f.character.structure.grid.count + s.lost[f], stands))
 			s.untilState(trap, "Cooldown"); expect.equal(trap:share(s.now), 0, "up again")
-			if x == 0 then
-				s.untilState(trap, "Activation"); expect.equal(trap.held == nil or trap.held > 0, true); s.run(0.9)
+			if x ~= 3 then
+				s.untilState(trap, "Activation"); s.run(0.9)
 				expect.equal(f.status.alive, false, "the second one")
 			end
 			s.done()

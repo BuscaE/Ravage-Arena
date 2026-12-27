@@ -12,8 +12,8 @@ local Trap = require(script.Parent.Parent.Trap)
 local HEAD = 1.8 -- studs, thickness of the plate that comes down
 local DOWN = 4 -- studs above the ground that it and what it hangs on are in the way
 -- What it breaks until it stands still, from above: durability times cubic studs times how dense that is. A whole Ravager has 20800. Of a
--- Colossus it takes the head and the shoulders; the second one kills him.
-local FORCE = 21500
+-- Colossus it takes the head and the shoulders, and rests above his heart; the second one reaches that.
+local FORCE = 27000
 local SLICE, EVERY = 0.25, 3 -- studs, height of a layer; one voxel of so many is looked at
 local HARDEST = 255 -- durability of a plate
 local EARLY = 0.15 -- seconds before it falls at which it is known who holds it up, so that every screen knows it in time
@@ -24,26 +24,28 @@ WEIGHT.jars = 1 -- a giant staggers as well
 
 -- The share of its way at which what stands on the plate now would hold it up; nil: nothing does.
 local function holds(trap: Trap.Trap, io: Trap.Io): number?
-	local size, layers, most = trap.size, {} :: { [number]: number }, 0
+	local size, layers, most, force = trap.size, {} :: { [number]: number }, 0, trap.set.force
 	for _, body in io.bodies do
 		local s, kit = body.character.structure, body.character.kit
 		local grid = s.grid
 		local volume = grid.voxelSize ^ 3
-		if grid.count * volume * HARDEST < FORCE / 2 or Trap.gap(trap:areas()[1], body.character.now.frame.Position) > 2 * (kit.radius or 1) then
+		local gap, radius = Trap.gap(trap:areas()[1], body.character.now.frame.Position), kit.radius or 1
+		if grid.count * volume * HARDEST < force / 2 or gap > 2 * radius then
 			continue -- a man does not count
 		end
+		-- With his trunk under it all of him bears it, or it would go deepest into whoever has nearly got away.
+		local whole = gap < radius
 		local cells, dense = grid:occupied(), s.dense or {}
 		for i = 1, #cells, EVERY do
 			local idx = cells[i]
 			local p = trap.at:PointToObjectSpace(World.cellPosition(s, idx))
-			if math.abs(p.X) < size.X / 2 and math.abs(p.Z) < size.Z / 2 and p.Y > 0 then
+			if p.Y > 0 and (whole or (math.abs(p.X) < size.X / 2 and math.abs(p.Z) < size.Z / 2)) then
 				local layer = math.floor(p.Y / SLICE)
 				layers[layer] = (layers[layer] or 0) + buffer.readu8(grid.durability, idx) * volume * EVERY * (dense[buffer.readu8(grid.bone, idx)] or 1)
 				most = math.max(most, layer)
 			end
 		end
 	end
-	local force = FORCE
 	for layer = most, 0, -1 do
 		force -= layers[layer] or 0
 		if force < 0 then
@@ -54,7 +56,7 @@ local function holds(trap: Trap.Trap, io: Trap.Io): number?
 end
 
 local HighPress: Trap.Kind = {
-	name = "HighPress", when = "Round", idle = 5, deadly = 1, giants = true, set = {},
+	name = "HighPress", when = "Round", idle = 5, deadly = 1, giants = true, set = { force = FORCE },
 	times = { Warning = 1.4, Activation = 0.33, Active = 0.9, Deactivation = 2.2, Cooldown = 0.5 },
 	enter = function(trap: Trap.Trap, state: Trap.State, io: Trap.Io)
 		if state == "Activation" then
