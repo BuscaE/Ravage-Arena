@@ -88,6 +88,28 @@ Times are from a busy computer and the interpreter, so only their ratio means so
 cells looked at, rays, instances. They are the same everywhere. Not known from here: what the engine itself needs when a finished corpse
 enters the world. The scenario `leaps` tells it for every longest frame (`StepClock`).
 
+<!-- light -->
+## Light cuts between players (2026-12-27)
+
+More than half of the rounds between two players of average skill ended with the first blow that landed, mostly a level cut at the neck.
+Since then a player's body holds the first light cut (`docs/combat-architecture.md`, Integrity). Measured by combat: 216 duels, the first
+blow that lands ends 5 % of the rounds instead of 52 %. In a first run of 51 rounds the median round lasted 5.6 s instead of 2.6 s.
+
+Dead of the second light cut into the same place (side and height within 0.2 studs) and into another one (other side, 0.35 to 0.5 studs
+higher or lower); 20 pairs each, body stands still. Nobody died of the first.
+
+| | neck | belly | last leg |
+|---|---|---|---|
+| Longsword | 100 / 95 % | 100 / 80 % | 100 / 100 % |
+| Katana | 100 / 80 % | 100 / 80 % | 100 / 100 % |
+| Gladius | 100 / 75 % | 100 / 75 % | 89 / 67 % |
+
+A second cut that does not kill has met another link that was still unhurt, the belly after the neck for example, or gone past. No link
+holds twice.
+
+`Holding` looks for what is left: at most 1700 cells in a step with a slanted cut through neck and chest (the first version: 23000).
+<!-- /light -->
+
 ## Performance, Studio, e7905b1 (latest)
 
 Run by main: server, Play, resolution 1, melee, 9 s per row, hidden bodies as in the real server, no local runs at the

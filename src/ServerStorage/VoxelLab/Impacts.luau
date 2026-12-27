@@ -71,7 +71,7 @@ end
 -- Where flesh of this body holds a blade: the last it cut; nil if another body holds it.
 function Impacts.stuck(s: World.Structure, hits: BladeSweep.Hits, profile: Weapons.DamageProfile): Touch?
 	local best, at = nil :: number?, -math.huge
-	for _, idx in if s.clings then hits.order else {} do
+	for _, idx in if hits.held then hits.order else {} do
 		local t = hits.at[idx] or 0
 		if t > at then
 			best, at = idx, t

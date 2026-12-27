@@ -12,6 +12,7 @@
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 local Connectivity = require(script.Parent.Connectivity)
+local Holding = require(script.Parent.Holding)
 local Work = require(script.Parent.Work)
 
 -- Cells at resolution 1, max exclusive; with `bone`, only the cells that bone carries.
@@ -33,18 +34,31 @@ export type Plan = {
 	legsToWalk: number, -- working legs needed for normal movement; fewer = hop
 	legsToLive: number,
 	gaits: { [number]: Gait }?, -- by the number of working legs, for a body that does not hop
+	holds: boolean?, -- what it cannot live without holds the first light cut (Integrity.holds)
 }
 -- Limp: slower. Crawl: it drags itself. Kneel: it cannot leave its place.
 export type Gait = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel"
-type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number, whole: { number } }
+type Bound = {
+	part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number, whole: { number },
+	-- For a body that holds light cuts: what the part hangs on in the end, the strength of the undamaged way there, and as many separate
+	-- paths. The head hangs on the hips: a slanted cut leaves it on one half of the chest, and the other half on the hips.
+	stem: { number }, way: Holding.Way?,
+}
 -- Separate paths through a link, each from a cell of its one end to a cell of the other. While all of them are there, it is as strong
 -- as they are many; when some are cut, only for those another way has to be found. Never changed once made: bodies share them.
 -- cut: cells that every path goes through; once they are gone no path is left. apart: nor does anything else join the two ends any more.
 export type Proof = { paths: { { number } }, cut: { number }?, apart: boolean? }
 export type Proofs = { [Bound]: Proof }
+-- What Integrity.holds has found out about a body so far. hurt: a way that is no longer whole, and no voxel grows back. paths: through
+-- what is left of it, to go on from.
+type Known = { hurt: boolean?, whole: number?, paths: { Holding.Path } } -- whole: the revision of the grid in which it was unhurt
+export type Ways = { [Bound]: Known }
 -- A plan applied to one grid. proofs and thin (see Connectivity.thin) are those of the undamaged grid; each structure keeps
 -- its own copy.
-export type Body = { plan: Plan, bound: { Bound }, proofs: Proofs, thin: { [number]: { number } } }
+export type Body = {
+	plan: Plan, bound: { Bound }, proofs: Proofs, thin: { [number]: { number } },
+	guarded: { [number]: boolean }, -- regions with flesh that has to hang together by itself (Part.whole)
+}
 export type Status = {
 	revision: number,
 	alive: boolean, cause: string?,
@@ -279,7 +293,7 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 		local r = buffer.readu8(grid.region, idx)
 		totals[r] = (totals[r] or 0) + 1
 	end
-	local bound: { Bound }, proofs: Proofs = {}, {}
+	local bound: { Bound }, proofs: Proofs, guarded: { [number]: boolean } = {}, {}, {}
 	for _, part in plan.parts do
 		local link = part.link
 		local from = if link then cellsIn(grid, link.from, resolution) else {}
@@ -291,13 +305,25 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 			tip = if part.tip then cellsIn(grid, part.tip, resolution) else {},
 			whole = if part.whole then cellsIn(grid, part.whole, resolution) else {},
 			from = from, to = to, need = if link then math.max(1, math.ceil(link.keep * intact - 1e-6)) else 0,
+			stem = to,
 		}
+		guarded[part.region] = guarded[part.region] or (part.kind == "Vital" and #entry.whole > 0)
 		table.insert(bound, entry)
 		local _, _, paths = Integrity.strength(grid, from, to, entry.need)
 		proofs[entry] = { paths = paths }
 	end
+	for _, b in if plan.holds then bound else {} do
+		if b.part.link and (b.part.kind == "Vital" or b.part.kind == "Leg") then
+			for _, below in bound do -- vital ones that hang on one another: down to the last
+				if below.part.kind == "Vital" and below ~= b and #below.from == #b.stem and below.from[1] == b.stem[1] then
+					b.stem = below.to
+				end
+			end
+			b.way = Holding.new(grid, b.from, b.stem)
+		end
+	end
 	Connectivity.weakest(grid, Connectivity.label(grid), math.huge) -- finds the ways around the thin spots
-	return { plan = plan, bound = bound, proofs = proofs, thin = table.clone(Connectivity.thin(grid)) }
+	return { plan = plan, bound = bound, proofs = proofs, thin = table.clone(Connectivity.thin(grid)), guarded = guarded }
 end
 
 local function remaining(grid: VoxelGrid.VoxelGrid, list: { number }): number
@@ -446,16 +472,6 @@ local function cloven(grid: VoxelGrid.VoxelGrid, b: Bound): { { number } }?
 	return if left >= b.part.keep * #b.whole then pieces else nil
 end
 
--- Whether cells of this region belong to something vital that has to hang together.
-function Integrity.guards(body: Body, region: number): boolean
-	for _, b in body.bound do
-		if b.part.region == region and b.part.kind == "Vital" and #b.whole > 0 then
-			return true
-		end
-	end
-	return false
-end
-
 local SOUND = 0.95 -- of such flesh that must be there for it to count as unhurt
 local SPARED = 0.25 -- of a cut through it that is left standing when it holds the blade
 
@@ -467,12 +483,41 @@ local function middle(grid: VoxelGrid.VoxelGrid, cells: { number }): Vector3
 	return sum / #cells
 end
 
+local HALF = 0.5 -- of a link that is left standing when it holds a light cut
+local WHOLE = 0.75 -- of a link that must stand for it to count as unhurt
+local WHOLE_LEG = 0.6 -- of a leg: the cut that takes the one mostly scratches the other
+
+-- So many paths are that share of it, and never fewer than it needs to carry at all.
+local function pathsOf(b: Bound, share: number): number
+	return math.max(b.need, math.ceil(share * #(b.way :: Holding.Way).paths - 1e-6))
+end
+
+local function wholeOf(b: Bound): number
+	return if b.part.kind == "Leg" then WHOLE_LEG else WHOLE
+end
+
+-- Nothing yet has gone deep into it: neither into what holds it nor into the flesh that has to hang together. Neck and skull are one
+-- wound: who has been cut in the one is not spared once more in the other.
+local function unhurt(grid: VoxelGrid.VoxelGrid, b: Bound, ways: Ways): boolean
+	local known: Known = ways[b] or { paths = (b.way :: Holding.Way).paths }
+	ways[b] = known
+	if not known.hurt and known.whole ~= grid.revision then
+		local good = remaining(grid, b.whole) >= SOUND * #b.whole and remaining(grid, b.tip) >= #b.tip * math.max(b.part.tipKeep or 0, wholeOf(b))
+		if good then
+			good, known.paths = Holding.stands(b.way :: Holding.Way, grid, known.paths, pathsOf(b, wholeOf(b)))
+		end
+		known.hurt, known.whole = not good, grid.revision
+	end
+	return not known.hurt
+end
+
 -- Bone that is still whole holds a blade once. met: the cells it cuts, in the order of its way. The number of the one at which it would
 -- have made two pieces of something vital that lie side by side: it goes no further, and leaves a cleft. nil: it goes on, also when it
--- takes the top off, one piece above the other.
-function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }): number?
+-- takes the top off, one piece above the other. light: a cut that a body of that kind holds (Integrity.holds): then too, unless its neck
+-- has held one already.
+function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }, light: Ways?): number?
 	for _, b in body.bound do
-		if b.part.kind ~= "Vital" or #b.whole == 0 or remaining(grid, b.whole) < SOUND * #b.whole then
+		if b.part.kind ~= "Vital" or #b.whole == 0 or remaining(grid, b.whole) < SOUND * #b.whole or (light and not unhurt(grid, b, light)) then
 			continue
 		end
 		local function parted(count: number): boolean
@@ -483,6 +528,9 @@ function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }
 			local pieces = piecesOf(grid, b, gone)
 			if not pieces or #pieces < 2 or #pieces[1] >= b.part.keep * #b.whole then
 				return false
+			end
+			if light then
+				return true
 			end
 			local between = middle(grid, pieces[2]) - middle(grid, pieces[1])
 			return (between * Vector3.new(1, 0, 1)).Magnitude > math.abs(between.Y)
@@ -515,6 +563,92 @@ function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }
 		end
 	end
 	return nil
+end
+
+-- A body whose links hold a light cut: neck, belly and the last leg, everything it cannot live without. met: the cells that the edge cuts,
+-- in the order of its way. How many of them it cuts before it stops, with half of such a link still standing, if that was unhurt until now;
+-- nil: it goes on. ways: what earlier calls have found out about this body. All of it is read from the voxels, so the next cut finds a link that is half gone, and goes through wherever it comes from.
+function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }, ways: Ways): number?
+	local turn = buffer.create(grid.cells * 2) -- of every cell the edge cuts, the how-manieth it is
+	for n, idx in met do
+		buffer.writeu16(turn, idx * 2, n)
+	end
+	-- Does it carry at all?
+	local function bears(b: Bound): boolean
+		local known: Known = ways[b] or { paths = (b.way :: Holding.Way).paths }
+		ways[b] = known
+		local good = remaining(grid, b.tip) >= #b.tip * (b.part.tipKeep or 0)
+		if good then
+			good, known.paths = Holding.stands(b.way :: Holding.Way, grid, known.paths, pathsOf(b, 0))
+		end
+		return good
+	end
+	-- With which cell less than that share of it is left (share 0: less than it needs); nil: with none of them.
+	local function until_(b: Bound, share: number): number?
+		local known: Known = ways[b] or { paths = (b.way :: Holding.Way).paths }
+		ways[b] = known
+		local at: number?
+		at, known.paths = Holding.falls(b.way :: Holding.Way, grid, known.paths, met, turn, pathsOf(b, share))
+		if #b.tip > 0 then -- the foot at its end counts by its voxels
+			local turns: { number } = {}
+			for _, idx in b.tip do
+				local cut = buffer.readu16(turn, idx * 2)
+				if buffer.readu8(grid.state, idx) ~= 1 or cut > 0 then
+					table.insert(turns, cut)
+				end
+			end
+			table.sort(turns)
+			local last = turns[#b.tip - math.ceil(#b.tip * math.max(b.part.tipKeep or 0, share) - 1e-6) + 1]
+			at = if last then math.min(at or math.huge, math.max(last, 1)) else at
+		end
+		return at
+	end
+
+	local first: number? = nil
+	local spare = -body.plan.legsToLive -- legs it could do without
+	local legs: { { b: Bound, at: number } } = {}
+	for _, b in body.bound do
+		local leg = b.part.kind == "Leg"
+		if not b.way then
+			continue
+		elseif leg then
+			if bears(b) then
+				spare += 1
+				local at = until_(b, 0)
+				if at then
+					table.insert(legs, { b = b, at = at })
+				end
+			end
+		elseif unhurt(grid, b, ways) then
+			local at = until_(b, HALF)
+			first = if at then math.min(first or math.huge, at) else first
+		end
+	end
+	-- Legs go one after the other, down to the last that carries. A cut that takes one leg does not go into the last one after that, and
+	-- leaves it unhurt also when it meets both at once: else it would use up what the last one holds while its owner, just crippled, can
+	-- neither guard nor roll.
+	table.sort(legs, function(x: { b: Bound, at: number }, y: { b: Bound, at: number }): boolean
+		return x.at < y.at
+	end)
+	local taken = legs[spare]
+	for _, b in if spare == 0 or taken then body.bound else {} do
+		local off = false
+		for n = 1, spare do
+			off = off or (legs[n] ~= nil and legs[n].b == b)
+		end
+		if off or b.part.kind ~= "Leg" or not b.way or not unhurt(grid, b, ways) then
+			continue
+		end
+		local at = until_(b, if taken then WHOLE_LEG else HALF)
+		for n = if taken then taken.at + 1 else math.huge, #met do
+			if buffer.readu8(grid.region, met[n]) == b.part.region then
+				at = math.min(at or math.huge, n)
+				break
+			end
+		end
+		first = if at then math.min(first or math.huge, at) else first
+	end
+	return first
 end
 
 -- Has a cut just divided something vital that is still all there? The cause of death, the voxels by which all pieces but the largest

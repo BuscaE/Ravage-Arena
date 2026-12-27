@@ -209,6 +209,14 @@ then `HeadSplit`, and the halves are pushed apart. A skull that is still whole h
 by side (`Integrity.sticks`): the blade stops in it and leaves a cleft, the second one kills. So it is for everybody on two legs,
 the player too, for the Ravager and for the Stalker; the Colossus lives in its chest.
 
+**A player's body holds the first light cut** (`Plan.holds`, given in `Kit`; a skin does not change it). Light is a property of the
+cut (`Weapons.Move.light`), whoever strikes it. Its edge stops when half of a way that the body cannot live without is left: head to
+hips, chest to hips, and the last leg that carries (`Integrity.holds`). A cut that takes one leg leaves the other unhurt: whoever
+has just lost a leg cannot answer for a moment. A way counts as unhurt while three quarters of it stand (of a leg 0.6) and
+nothing has gone into the skull, so what was cut halfway protects nobody a second time, and neck and skull are one wound. There is
+no counter: all of it is read from the voxels. Heavy blows go through at once, arms and the first leg come off as ever, opponents
+hold nothing. Whatever holds a blade, neck, skull or the flesh of something large, is told to everybody as `Stuck`.
+
 `Integrity.evaluate` returns one `Status` per mutation batch:
 ```lua
 export type Status = {
