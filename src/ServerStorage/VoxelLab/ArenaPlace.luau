@@ -386,17 +386,26 @@ function ArenaPlace.way(self: Place, from: Vector3, to: Vector3, radius: number,
 	return if at then self.center:PointToWorldSpace(at) else nil, there
 end
 
+-- Boxes of the world as the map has them.
+local function mapped(self: Place, boxes: { { at: CFrame, size: Vector3 } }?): { { at: CFrame, size: Vector3 } }?
+	if not boxes then
+		return nil
+	end
+	local out = {}
+	for i, box in boxes do
+		out[i] = { at = self.center:ToObjectSpace(box.at), size = box.size }
+	end
+	return out
+end
+
 -- A danger warns or strikes at these places of the world: ways lead round it while there is a way round. nil: it is over.
 function ArenaPlace.danger(self: Place, id: string, areas: { { at: CFrame, size: Vector3 } }?)
-	local out: { { at: CFrame, size: Vector3 } }? = nil
-	if areas then
-		local list = {}
-		for i, area in areas do
-			list[i] = { at = self.center:ToObjectSpace(area.at), size = area.size }
-		end
-		out = list
-	end
-	self.grid:mark(id, out)
+	self.grid:mark(id, mapped(self, areas))
+end
+
+-- A gate of the arena's dangers stands in these boxes of the world: no way leads through it as long as there is any other. nil: it is open.
+function ArenaPlace.bar(self: Place, id: string, boxes: { { at: CFrame, size: Vector3 } }?)
+	self.grid:bar(id, mapped(self, boxes))
 end
 
 -- Gates --------------------------------------------------------------------------------------------------------

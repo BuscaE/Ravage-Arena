@@ -60,16 +60,17 @@ local services: { [string]: any } = {
 		GetStringForKeyCode = function(_, key) return key.Name end,
 	},
 	StarterGui = { SetCoreGuiEnabled = function() end },
-	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil },
+	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil, TouchControlsEnabled = true },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
-		Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
+		Heartbeat = heartbeat, PostSimulation = heartbeat, RenderStepped = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
 	Debris = { AddItem = function() end },
 	Stats = {
 		InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end,
 		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
 	},
 	Players = { GetPlayers = function() return {} end },
+	DataStoreService = { GetDataStore = function() error("there is no data store outside Studio", 0) end },
 	LogService = { MessageOut = { Connect = function() return { Disconnect = function() end } end } },
 	StudioTestService = { GetTestArgs = function() return nil end },
 	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = { GetTagged = function() return {} end },
@@ -123,6 +124,8 @@ local instanceLib = setmetatable({
 			i.Position = roblox.Vector3.zero -- here it does not follow CFrame: whoever reads it sees to that
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
+		elseif class == "Attachment" then
+			i.Position = roblox.Vector3.zero
 		end
 		if parent then i.Parent = parent end
 		return i
@@ -265,30 +268,54 @@ services.GuiService.GetInsetArea = function(_, insets)
 	}
 end
 -- Lune lets nobody reckon a property that it knows itself: whoever wants to hear of its size gets a gui that has one.
+local function measure(gui)
+	local area = services.GuiService:GetInsetArea(gui.ScreenInsets)
+	gui.AbsoluteSize = area.Max - area.Min
+end
+local sized: { [any]: { () -> () } } = setmetatable({}, { __mode = "k" }) :: any
 roblox.implementMethod("Instance", "GetPropertyChangedSignal", function(gui, name)
-	if name == "AbsoluteSize" then
-		local area = services.GuiService:GetInsetArea(gui.ScreenInsets)
-		gui.AbsoluteSize = area.Max - area.Min
+	if name ~= "AbsoluteSize" then
+		return signal()
 	end
-	return signal()
+	measure(gui)
+	return { Connect = function(_, fn)
+		sized[gui] = sized[gui] or {}
+		table.insert(sized[gui], fn)
+		return { Disconnect = function() end }
+	end }
 end)
+-- Another screen for everything that is on it now: t.here.resize(size).
+local function resize(size)
+	workspaceInstance.CurrentCamera.ViewportSize = size
+	for gui, fns in sized do
+		if gui.Parent then
+			measure(gui)
+			for _, fn in fns do fn() end
+		end
+	end
+end
 if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.ViewportSize = roblox.Vector2.new(1280, 720) end
--- What happens to a button, for a test to make happen: t.here.touch(button, "Activated").
-local happenings: { [any]: { [string]: { () -> () } } } = setmetatable({}, { __mode = "k" }) :: any
-for _, name in { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost" } do
-	roblox.implementProperty("GuiObject", name, function(button)
-		return { Connect = function(_, fn)
-			local all = happenings[button] or {}
-			happenings[button] = all
-			all[name] = all[name] or {}
-			table.insert(all[name], fn)
-			return { Disconnect = function() end }
-		end }
-	end, function() end)
+-- What happens to a button, for a test to make happen: t.here.touch(button, "Activated"), or to every input:
+-- t.here.touch(t.here.input, "InputChanged", input).
+local happenings: { [any]: { [string]: { (...any) -> () } } } = setmetatable({}, { __mode = "k" }) :: any
+local function happening(of: any, name: string)
+	return { Connect = function(_, fn)
+		local all = happenings[of] or {}
+		happenings[of] = all
+		all[name] = all[name] or {}
+		table.insert(all[name], fn)
+		return { Disconnect = function() end }
+	end }
 end
-local function touch(button, name)
-	for _, fn in (happenings[button] or {})[name] or {} do fn() end
+for _, name in { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan" } do
+	roblox.implementProperty("GuiObject", name, function(button) return happening(button, name) end, function() end)
 end
+for _, name in { "InputChanged", "InputEnded" } do services.UserInputService[name] = happening(services.UserInputService, name) end
+local function touch(button, name, ...)
+	for _, fn in (happenings[button] or {})[name] or {} do fn(...) end
+end
+local sticks: { [string]: any } = {} -- how far they are pushed, by the name of the InputAction (t.here)
+roblox.implementMethod("InputAction", "GetState", function(a) return sticks[a.Name] end)
 local emitted: { [string]: number } = {}
 roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
 -- What the player has set in the engine's own menu, for a test to set: t.here.quality(3); nil and 0: Automatic.
@@ -296,12 +323,15 @@ local quality = 0
 local userSettings = { GetService = function() return { SavedQualityLevel = { Value = quality } } end }
 local played: { any } = {}
 roblox.implementMethod("Trail", "Clear", function() end)
+roblox.implementMethod("ParticleEmitter", "Clear", function() end)
 roblox.implementMethod("Model", "ScaleTo", function() end)
 roblox.implementMethod("AudioPlayer", "Play", function(p) table.insert(played, p) end)
 roblox.implementMethod("AudioEmitter", "SetDistanceAttenuation", function() end)
 
 local game_ = setmetatable({ BindToClose = function() end, IsLoaded = function() return true end, GetService = function(_, name) return services[name] or error(`service {name} is not available outside Studio`) end }, { __index = function(_, k) return if k == "Workspace" then workspaceInstance else services[k] end })
 services.Workspace = workspaceInstance
+services.Lighting = roblox.Instance.new("Lighting") -- the shop's stage has a light of its own (ShopStage)
+services.Lighting.Ambient = roblox.Color3.fromRGB(38, 36, 48)
 
 -- In the engine a Random without a seed is another one every time. Here they come from one number, so that whatever fails
 -- fails again, and so that whoever wants another run asks for one (SEED, t.here.seed).
@@ -482,7 +512,8 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	function G.join(player) table.insert(players, player); added.fire(player) end
 	function G.leave(player) table.remove(players, table.find(players, player)); removing.fire(player) end
 	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
-	function G.step(dt) clock += dt; wake(); beat.fire(dt); scene() end
+	function G.step(dt, long) clock += dt; wake(); beat.fire(long or dt); scene() end -- long: how long its last frame was, after a hang
+	function G.idle(dt) clock += dt end -- the server hangs, and time goes on
 	function G.now() return clock end
 	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once, and what it
 	-- sends is heard at once, unless `C.character` and `line` say otherwise (UnitTest/Game). Returns
@@ -560,7 +591,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, resize = resize, sticks = sticks, only = process.env.ONLY, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])

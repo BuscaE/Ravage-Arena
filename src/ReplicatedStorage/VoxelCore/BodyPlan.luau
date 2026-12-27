@@ -19,6 +19,7 @@ export type Part = {
 	tip: Span?, tipKeep: number?,
 	link: { from: Span, to: Span, keep: number }?,
 	cause: string?, -- of death, for Vital parts
+	whole: Span?, split: string?, -- flesh that must also hang together by itself (Integrity.Part), and the cause of death when it does not
 }
 export type Anatomy = {
 	name: string,

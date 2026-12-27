@@ -5,7 +5,7 @@ local Blows = require(script.Parent.Parent.Blows)
 local Trap = require(script.Parent.Parent.Trap)
 
 local Bulkhead: Trap.Kind = {
-	name = "Bulkhead", when = "Round", idle = 9, deadly = 0.9, set = {},
+	name = "Bulkhead", when = "Round", idle = 9, deadly = 0.9, passage = true, set = {},
 	times = { Warning = 1.3, Activation = 0.4, Active = 6, Deactivation = 1.8, Cooldown = 0.5 },
 	enter = function(trap: Trap.Trap, state: Trap.State, io: Trap.Io)
 		if state == "Activation" then

@@ -47,11 +47,12 @@ return function(t)
 
 	t.test("account: what is paid once is paid once, and a day pays only so much", function()
 		local a, why, paid = Account.new(), nil, nil
-		local limit = { daily = { source = "versus", most = 600 } }
+		local limit, tomorrow = { daily = { source = "versus", most = 600, date = 20000 } }, { daily = { source = "versus", most = 600, date = 20001 } }
 		for i, want in { 250, 250, 100, 0 } do a, why, paid = Account.apply(a, earn(`{i}`, 250, limit), NOW); expect.equal(paid, want) end
 		expect.equal(Account.coins(a, "Arena"), 600)
-		a, why, paid = Account.apply(a, earn("5", 40, { daily = { source = "tasks", most = 200 } }), NOW); expect.equal(paid, 40, "another source has its own")
-		a, why, paid = Account.apply(a, earn("6", 250, limit), NOW + 86400); expect.equal(paid, 250, "the next day")
+		a, why, paid = Account.apply(a, earn("5", 40, { daily = { source = "tasks", most = 200, date = 20000 } }), NOW); expect.equal(paid, 40, "another source has its own")
+		a, why, paid = Account.apply(a, earn("5b", 250, limit), NOW + 86400); expect.equal(paid, 0, "written the next day, and still of this one")
+		a, why, paid = Account.apply(a, earn("6", 250, tomorrow), NOW); expect.equal(paid, 250, "the next day")
 		a, why, paid = Account.apply(a, earn("7", 250, limit), NOW); expect.equal(paid, 250); expect.equal(a.day.date, 20001, "a server whose clock is behind does not bring the day back")
 		local c = Account.coins(a, "Arena")
 		a, why, paid = Account.apply(a, earn("8", 50, { once = "Normal:5" }), NOW); expect.equal(paid, 50)

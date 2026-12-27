@@ -7,7 +7,11 @@ local Styles = require(game:GetService("ReplicatedStorage").VoxelNet.Styles)
 export type Name = "chips" | "sparks" | "dust" | "ring" | "flash" | "rays"
 type Point = { at: Attachment, emitter: ParticleEmitter }
 type Pool = { points: { Point }, next: number }
-type Fields = { pools: { [string]: Pool }, light: PointLight, lightAt: Attachment, pace: number } -- pace: seconds a frame takes, on average
+type Fields = {
+	pools: { [string]: Pool }, light: PointLight, lightAt: Attachment,
+	pace: number, -- seconds a frame takes, on average
+	thrown: ((emitter: ParticleEmitter, count: number) -> ())?, -- who throws them instead: for a photograph (Still)
+}
 
 local CombatEffects = {}
 CombatEffects.__index = CombatEffects
@@ -17,6 +21,11 @@ local IRON = Color3.fromRGB(168, 172, 182)
 CombatEffects.IRON = IRON
 local LIGHT_FADE = 14 -- per second
 local PARTICLES = "rbxasset://textures/particles/"
+-- How sparks shine: the usual ones as light that is added to what is behind them, and so much of it that they are white whatever
+-- their colour is. Those of an Epic look have a colour that one shall see, so it is laid on. Neither says how large they are.
+type Shine = { read emission: number, read brightness: number }
+local SHINE: { read usual: Shine, read own: Shine } = table.freeze({ usual = table.freeze({ emission = 1, brightness = 6 }), own = table.freeze({ emission = 0.2, brightness = 1.2 }) })
+CombatEffects.SHINE = SHINE
 -- Rays of an Epic look are something extra, so they go first: only near, and only where there is time for them.
 local RAYS, NEAR, PACE, QUALITY = 8, 60, 1 / 35, 3 -- how many; studs; seconds a frame; graphics level up to which there are none
 
@@ -39,7 +48,7 @@ local POOLS: { [string]: { count: number, make: (ParticleEmitter) -> () } } = {
 		e.Size, e.Lifetime = fade(0.3), NumberRange.new(0.12, 0.35)
 		e.Speed, e.SpreadAngle = NumberRange.new(18, 42), Vector2.new(60, 60)
 		e.Acceleration, e.Drag = Vector3.new(0, -60, 0), 4
-		e.LightEmission, e.Brightness = 1, 6
+		e.LightEmission, e.Brightness = SHINE.usual.emission, SHINE.usual.brightness
 	end },
 	dust = { count = 6, make = function(e)
 		e.Texture = PARTICLES .. "smoke_main.dds"
@@ -60,7 +69,7 @@ local POOLS: { [string]: { count: number, make: (ParticleEmitter) -> () } } = {
 		e.Orientation, e.Squash = Enum.ParticleOrientation.VelocityParallel, NumberSequence.new(-1.5)
 		e.Size, e.Lifetime = fade(0.28), NumberRange.new(0.1, 0.14)
 		e.Speed, e.SpreadAngle = NumberRange.new(6, 8), Vector2.new(180, 180)
-		e.LightEmission, e.Brightness = 0.7, 3
+		e.LightEmission, e.Brightness = SHINE.own.emission, SHINE.own.brightness
 	end },
 	flash = { count = 2, make = function(e)
 		e.Texture = PARTICLES .. "explosion01_core_main.dds"
@@ -98,7 +107,7 @@ function CombatEffects.new(parent: Instance): CombatEffects
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness, light.Shadows, light.Enabled = Color3.fromRGB(255, 236, 200), 14, 0, false, false
 	light.Parent, lightAt.Parent = lightAt, anchor
-	return setmetatable({ pools = pools, light = light, lightAt = lightAt, pace = 1 / 60 } :: Fields, CombatEffects)
+	return setmetatable({ pools = pools, light = light, lightAt = lightAt, pace = 1 / 60, thrown = nil } :: Fields, CombatEffects)
 end
 
 local function take(self: CombatEffects, name: Name, position: Vector3, direction: Vector3): ParticleEmitter
@@ -109,17 +118,29 @@ local function take(self: CombatEffects, name: Name, position: Vector3, directio
 	return point.emitter
 end
 
+local function throw(self: CombatEffects, e: ParticleEmitter, count: number)
+	if self.thrown then
+		self.thrown(e, count)
+	else
+		e:Emit(count)
+	end
+end
+
 -- count particles flying along `direction`. color: chips have always one; sparks without one have their usual.
 function CombatEffects.burst(self: CombatEffects, name: "chips" | "sparks" | "dust", position: Vector3, direction: Vector3, count: number, color: (Color3 | ColorSequence)?)
 	if count < 1 then
 		return
 	end
 	local e = take(self, name, position, direction)
-	local painted = if name == "sparks" then color or Styles.PLAIN.sparks else color -- the blow before it may have had others
+	local painted = color
+	if name == "sparks" then -- the blow before it may have had others
+		local shine = if color then SHINE.own else SHINE.usual
+		painted, e.LightEmission, e.Brightness = color or Styles.PLAIN.sparks, shine.emission, shine.brightness
+	end
 	if painted then
 		e.Color = if typeof(painted) == "Color3" then ColorSequence.new(painted) else painted :: ColorSequence
 	end
-	e:Emit(count)
+	throw(self, e, count)
 end
 
 -- Whether this computer has been told to save, as far as it says so: "Automatic" does not tell what it has come to.
@@ -137,7 +158,7 @@ function CombatEffects.rays(self: CombatEffects, position: Vector3, away: number
 	end
 	local e = take(self, "rays", position, Vector3.yAxis)
 	e.Color = color
-	e:Emit(RAYS)
+	throw(self, e, RAYS)
 end
 
 -- A shock wave that grows to `radius` studs; flat: over the ground.
@@ -151,7 +172,7 @@ function CombatEffects.ring(self: CombatEffects, position: Vector3, radius: numb
 	e.Lifetime = NumberRange.new(if flat then 0.38 else 0.16)
 	e.LightEmission = if flat then 0.15 else 1
 	e.Color = ColorSequence.new(if flat then Color3.fromRGB(200, 185, 165) else Color3.fromRGB(255, 240, 215))
-	e:Emit(1)
+	throw(self, e, 1)
 end
 
 function CombatEffects.flash(self: CombatEffects, position: Vector3, strength: number)
@@ -160,7 +181,7 @@ function CombatEffects.flash(self: CombatEffects, position: Vector3, strength: n
 	end
 	local e = take(self, "flash", position, Vector3.yAxis)
 	e.Size = NumberSequence.new(1 + 2.2 * strength, 0.4)
-	e:Emit(1)
+	throw(self, e, 1)
 	self.lightAt.Position = position
 	self.light.Brightness, self.light.Enabled = 5 * strength, true
 end

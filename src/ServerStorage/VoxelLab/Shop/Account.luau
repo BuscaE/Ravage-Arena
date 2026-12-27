@@ -13,18 +13,20 @@ export type Account = {
 	owned: { [string]: number }, -- item -> when it was bought
 	worn: { body: string?, looks: { [string]: string }, loadout: { string }, emotes: { string } }, -- looks: weapon -> look
 	receipts: { [string]: { pack: string, currency: string, coins: number, at: number } }, -- by Roblox's id of the purchase; all of them, for ever
-	done: { string }, -- ids of the last changes, oldest first
+	done: { string }, -- ids of the last changes that paid or cost something, oldest first
 	marks: { [string]: boolean }, -- what is paid only once, and has been
 	-- Of today (date: days since 1970): coins by source, for those with a limit; and what was done, for the tasks.
 	day: { date: number, paid: { [string]: number }, did: { [string]: number } },
 }
 export type Task = { what: string, goal: number, coins: number } -- so much of something in one day
+-- date: the day on which it was earned (days since 1970), however late it is written.
+export type Daily = { source: string, most: number, date: number }
 -- earn: once: a mark that this pays for; daily: of which source this is, and the most that it pays in a day.
 -- did: something done on that date. add: so much more; most: as far as this. Pays the tasks that are fulfilled by it, and `all`
 -- with the last one. receipt: its id is Roblox's. wear: a Body, or a Look on its weapon. bare: that is taken off; what: "Body" or the weapon.
 -- carry: the three weapons; whether each may be used is asked when a fight begins. wheel: the emotes.
 export type Change =
-	{ kind: "earn", id: string, currency: string, coins: number, once: string?, daily: { source: string, most: number }? }
+	{ kind: "earn", id: string, currency: string, coins: number, once: string?, daily: Daily? }
 	| { kind: "did", id: string, currency: string, date: number, add: { [string]: number }, most: { [string]: number }, tasks: { Task }, all: number }
 	| { kind: "buy", id: string, item: Item }
 	| { kind: "receipt", id: string, pack: string, currency: string, coins: number }
@@ -39,7 +41,6 @@ Account.VERSION = 1
 Account.DONE = 60 -- so many ids are remembered; one server's changes come in order, so a repeated one is among the last
 Account.CARRIED, Account.EMOTES = 3, 8
 Account.MOST = 1e9 -- coins of one currency
-local DAY = 86400
 
 -- One step for each version: what makes an account of version n one of n + 1.
 local RAISE: { [number]: (any) -> () } = {}
@@ -60,6 +61,17 @@ local function copy(value: any): any
 		out[k] = copy(v)
 	end
 	return out
+end
+
+-- Whether all that is counted is a number: a word there would stop the server's step for everybody, and coins without end would buy
+-- anything. The rest can be as odd as it likes: an item that is none is neither worn nor owned.
+local function counts(values: { [any]: any }, whole: boolean): boolean
+	for _, n in values do
+		if type(n) ~= "number" or not (n >= 0 and n < math.huge) or (whole and n % 1 ~= 0) then
+			return false
+		end
+	end
+	return true
 end
 
 -- What stands in the store as an account of today; nil for nothing there is a new one. Fields that nobody knows stay as they
@@ -89,6 +101,8 @@ function Account.read(value: any): (Account?, string?)
 		return true
 	end
 	if not complete(account, new) or not complete(account.worn, new.worn) or not complete(account.day, new.day) then
+		return nil, "unreadable"
+	elseif not counts(account.coins, true) or not counts(account.day.paid, false) or not counts(account.day.did, false) then
 		return nil, "unreadable"
 	end
 	return account, nil
@@ -132,7 +146,7 @@ end
 -- Each changes `out`, a copy. Gives nil and the coins that were really paid, if it pays any; or why it cannot be.
 local apply: { [string]: (out: Account, c: any, time: number) -> ...any } = {}
 
-function apply.earn(out, c, time)
+function apply.earn(out, c)
 	assert(Catalogue.CURRENCIES[c.currency].earned, "nobody earns these")
 	assert(c.coins >= 0 and c.coins % 1 == 0, "coins are whole")
 	local coins = c.coins
@@ -143,7 +157,7 @@ function apply.earn(out, c, time)
 		out.marks = with(out.marks, c.once, true)
 	end
 	if c.daily then
-		turn(out, time // DAY)
+		turn(out, c.daily.date) -- is that day over already, it counts for the one that it is by now
 		local before = out.day.paid[c.daily.source] or 0
 		coins = math.clamp(c.daily.most - before, 0, coins)
 		out.day = with(out.day, "paid", with(out.day.paid, c.daily.source, before + coins))
@@ -274,7 +288,8 @@ function Account.apply(account: Account, change: Change, time: number): (Account
 	if why then
 		return account, why, 0
 	end
-	if c.kind ~= "receipt" then
+	-- Clothes need no id: put on twice they are on. And a client changes them as often as it likes, which would push out the ids of coins.
+	if c.kind == "earn" or c.kind == "did" or c.kind == "buy" then
 		local done = table.clone(out.done)
 		table.insert(done, c.id)
 		if #done > Account.DONE then

@@ -17,7 +17,8 @@ local limbs: { [string]: BodyPlan.Limb } = {
 }
 local parts: { BodyPlan.Part } = {
 	{ name = "Torso", kind = "Vital", region = TORSO, keep = 0.5, link = { from = CHEST, to = HIPS, keep = 0.25 }, cause = "TorsoSplit" },
-	{ name = "Head", kind = "Vital", region = HEAD, keep = 0.5, link = { from = span("Head", 0, 0.6, "Z"), to = CHEST, keep = BodyPlan.LINK_KEEP }, cause = "HeadLost" },
+	{ name = "Head", kind = "Vital", region = HEAD, keep = 0.5, link = { from = span("Head", 0, 0.6, "Z"), to = CHEST, keep = BodyPlan.LINK_KEEP }, cause = "HeadLost",
+		whole = span("Head"), split = "HeadSplit" },
 	{ name = "Jaw", kind = "Other", region = JAW, keep = 0.5 },
 	{ name = "Tail", kind = "Other", region = TAIL, keep = 0.5 },
 }
@@ -44,6 +45,7 @@ return {
 	natural = { "StalkerClaws" },
 	eyes = "Head",
 	radius = 2.6, weight = 1.5, clings = 1,
-	-- So slender a trunk one Chop from the side would go right through. The neck is as it is: that is the way to end it.
-	firm = { Chest = 4.5, Spine = 4.5, Pelvis = 4.5 },
+	-- So slender a trunk one Chop from the side would go right through. The neck is the way to end it, but not with one blow
+	-- into its first leap.
+	firm = { Chest = 4.5, Spine = 4.5, Pelvis = 4.5, Neck = 3, Head = 3 },
 } :: BodyPlan.Anatomy

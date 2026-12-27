@@ -1,0 +1,16 @@
+{
+ "look": "CrimsonEdge",
+ "weapon": "Katana",
+ "parts": 23,
+ "glowing": 0,
+ "outline_moves": 0.035,
+ "outline_where": "at z -3.69, y",
+ "handle_beyond": 0.244,
+ "wound": {
+  "206,198,192 Metal": 22.6,
+  "112,110,114 Metal": 27.0,
+  "76,10,40 SmoothPlastic": 43.2,
+  "40,38,44 Metal": 47.7,
+  "46,10,26 Fabric": 49.3
+ }
+}

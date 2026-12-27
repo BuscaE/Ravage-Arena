@@ -44,7 +44,7 @@ account, cannot come apart, breaks "the data module is the import".
   that stands out 4, up or back, behind the line of the shoulders, so that it covers neither arms nor face.
 - Colour: at least 20 from the wound (CIEDE2000, `Arena/measure_wounds.py`, worst light of all four arenas), Neon at least 30. Today's player is no model: skin 14, scarf 13. Copper, tan
   leather and glowing red fail (7 to 15); dark leather, steel, violet, cyan, sulphur pass.
-- Neon only on Epics, at most 12 small parts. Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
+- Neon only on Epics, at most 12 small parts, weakest channel near 0 and strongest 170 to 200, else Roblox shows it white (seen in Studio; Daybreak is meant to be so). Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
   ivory and gold with half a cape.
 - **It must be recognised from behind.** The camera stands there; a skin that is only good from the front is not worth owning.
 ### Format (generated, never edited by hand)
@@ -77,7 +77,23 @@ first skin eight times, **before** the others are made.
 ### Epic effects
 One table `VoxelNet/Styles`, by look, read by `CombatFeel`, `CombatEffects` and `CombatWaves` instead of their constants. **Built with Daybreak, the pattern for the others:** `trail`, `sparks`, `wave`
 and `rays`, each only colours. An entry cannot say how large, how long, how many or where: that is the same for every look, so who is attacked sees the same trail and the same wave.
-- `V_Styles_Test` measures every entry: 0.85 to 1.35 times as bright as the usual colour (no lamp, nothing hard to see), and at least 30 away from the colour of a wound.
+- **From 15 studs one knows at once which look it is.** The first Daybreak was pale gold and could not be told from bluish white. What tells a look is a full colour, not a bright one.
+- `trail` is one to three stripes side by side, from the hand to the tip. Together they are exactly as wide as the usual trail. Daybreak: nearly white, gold, deep amber.
+- Usual sparks are added to what is behind them, six times over, so they are white whatever their colour is. Sparks and rays of a style are laid on (`CombatEffects.SHINE`), as many and as large.
+- `V_Styles_Test` paints every entry beside the usual colours on sand, stone, the floor of the Nexus and sky, with the engine's blending as documented. In CIE 1976 distances:
+
+| rule | limit |
+|---|---|
+| some stripe differs from the usual trail, on each ground | 25 in the first third of its life, 15 up to half |
+| each stripe stands out from each ground | at least 0.8 times as well as the usual trail |
+| brightness beside the usual trail | whole trail 0.85 to 1.2, one stripe 0.7 to 1.35 |
+| sparks and rays differ from usual ones, on each ground | 40 |
+| distance from the colour of a wound | 30 |
+
+- **To look at one:** in the server's window `CombatProbe:Invoke("wear", nil, "Daybreak")`, then `Invoke("still", nil, "Slash")`: every player strikes, and the picture stands at the end of the
+  blow, the trail with the colours of its age. `Invoke("still", nil, "Clash")` shows only the effect of such a blow, 0.05 s old (or as old as the first number says); also "Sever", "ArmorBreak"
+  and all other kinds in `Protocol.IMPACTS`. `Invoke("still")` lets it go on. A trail can be held for 15 s, the engine allows no more. It works for every look (`VoxelNet/Still`), in Studio only,
+  and as well at eight pictures a second: until the moment comes the world runs in steps of 1/120 s, whatever a frame takes; then the trail is laid down in fixed pieces, each in the colour of its age.
 - `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
   on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
 - PhantomEdge needs `ghost` and Worldbreaker `giant` besides (images of FlashDash, cracks of Titan). They come with those skins, under the same rule.
@@ -123,6 +139,26 @@ middle still gets it. After "not yet" the receipt stays in the queue: the coins 
   [6].
 - Robux buys coins only: nothing random, no gifts, no trade. That keeps us clear of the rules on odds [7] and on price differences between regions [5]. Refunds: for products Roblox takes
   nothing back; since September 2026 it can tell a web address of our own [9]. Not built now; `receipts` keeps what is needed.
+
+### Somebody who wants coins for nothing
+Everything below runs against stand-ins; no real store has been written to. Tests without a file are in `V_Thief_Test`.
+
+| what they do | what happens | test |
+|---|---|---|
+| two servers at once, coins for one item | the first write gets it, the second reads what is left: "coins" or "owned" | on two servers at once |
+| the first gift on both servers | once | on two servers at once |
+| leaves in the middle of a purchase and comes back elsewhere | price and item together, or neither | gone in the middle |
+| the same receipt twice, at once, on two servers | coins once; every call hears "granted" | `V_Accounts`, "till" |
+| the server dies after writing and before telling Roblox | Roblox asks the next server, which finds the receipt and pays nothing more | a server that dies |
+| the store reports a failure but has written | known by its id, not paid again. **Was a hole:** sixty changes of clothes pushed the id out and 100 coins became 200. Clothes no longer take a place in `done` | a write that came through |
+| the store answers late | tried for 8 s, then "silent"; both or neither show later | `V_Accounts`, `V_Thief` |
+| the store never answers | after 60 s "silent", nothing more is sold, Roblox hears "not yet" after two minutes. **Was a fault:** the buyer waited for ever | a store that never answers |
+| a full account | 116 kB with everything and 1000 receipts, room for some 37,000. If the store refuses it: nothing granted | an account with everything |
+| words, debts, half coins or no numbers where coins are counted | the account is closed and left as it is, nothing is granted. **Was a fault:** a word there stopped the shop of the whole server | a broken account |
+| a test player (id below zero) and the player of the same number | separate keys; nobody's id is written beside the data of a test player; Studio has a store of its own | a player of a test |
+| all of it at random, 120 times, three servers | every coin was earned or paid for, every item paid | whatever two servers |
+
+What remains: if the store fails one server for ten minutes while the same player is paid sixty times on another, an id can still fall out of the list. That is Arena Coins only; receipts are kept for ever. Accepted by the lead, and in `docs/combat-known-issues.md`.
 
 ## 4. What a client may ask, and what the page gets
 The contract is **`VoxelNet/CounterModel.luau`** (as `SessionModel` is for the session): types, sentences, and `can`, the one rule for server and page. Items, prices, packs: `VoxelNet/Catalogue`.
@@ -171,6 +207,24 @@ comes with step 6: nobody can hurt anybody then; stands, has both arms, does not
   nothing; whoever stays is paid.
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
+
+**What counts for the tasks and marks, and when** (`V_Deeds_Test`: the real session, courses, rewards and accounts, two servers, a bad store; a book beside it is kept by whoever does the deeds):
+
+| question | answer | test |
+|---|---|---|
+| parry fifteen, fell twelve, clear twelve waves | each deed counts once; the coins come with the last one, never again | parry fifteen |
+| one parry, also with two blades on the guard | the arena tells of it once | parry |
+| which modes | parries, limbs and felled in all three; waves, monsters and great opponents are in Endless only. Nothing in the hall or between fights | in every mode |
+| whoever leaves before the end | what they did counts when the wave or match is over, wherever they are by then | in every mode; half on one server |
+| midnight (UTC, the same for all servers) | a wave or match counts for the day on which it ends. The new tasks begin at zero | at midnight |
+| it ends before midnight and is written after it | counts for the day on which it ended. **Was a fault:** a match paid with a limit for the day turned the account to the new day, and the tasks behind it fell away: 50 to 200 coins that the screen had shown were gone | just before midnight |
+| the page at midnight | gets the new tasks by itself. **Was a fault:** it showed yesterday's until something else changed | at midnight |
+| half on one server, half on the next | a whole, paid once, also if a write is late, runs twice or says it failed | half on one server |
+| marks | once for each difficulty, whatever server | a mark is paid once |
+| all of it at random, 16 lives with 8 midnights, the store bad 112 times | store and book agree, to the coin | whatever modes |
+
+What remains: if one server cannot write over midnight while the player has already earned something of the new day on another, the late deeds count for no day (coins of waves and matches are paid all the same). Lost, never double.
+A screen can show "tasks 50" on two servers for one task; the next answer of the store puts the number right.
 
 **What an average player gets** (`tools/coins.luau`; with the gift of 150, without tasks and marks; for each: as measured, and if a run ends where ai wants it to end):
 
@@ -234,8 +288,8 @@ session, actions, the own meter.
 | weapon | Basic | Basic | Epic and its effect |
 |---|---|---|---|
 | Longsword | ForgedSteel: dark hammered steel, straight black guard | WornWarrior: rag-bound grip, one quillon broken off, dull edge | **Daybreak** (Solar Executioner): a blade split along its middle by pale gold light, a guard of eight rays. Trail from white to pale gold, a short crown of rays at a heavy hit; AirSlash is a rising sun's edge |
-| Katana | Traditional: black lacquer, white ray skin, a pale line along the edge | CrimsonEdge: dark red lacquer, pale edge | **PhantomEdge**: a blade like smoke in glass. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
-| Hammer | Ironbreaker: an anvil, a chain round the haft | Stonecrusher: a hewn pale block in iron bands | **Worldbreaker**: a dark globe in four claws, green light in its cracks. With Titan the cracks open and small stones circle it; its blow leaves shining cracks in the ground for a second |
+| Katana | Traditional: a guard like a clover leaf in black lacquer, a bent grip of white ray skin, one pale waving line along the edge | CrimsonEdge: dark red lacquer, pale edge; no round guard, but a bow of black iron before the knuckles | **PhantomEdge**: a pane as pale as ice, dark smoke between two violet lines in it; the guard is an open hood with light and no face inside, the pommel goes out in smoke. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
+| Hammer | Ironbreaker: an anvil with horn, waist and foot, a chain round the haft | Stonecrusher: a hewn pale block in iron bands, tied to a crooked branch, a stone at its other end | **Worldbreaker**: a dark globe in four claws, its crust broken into plates with green light beneath; two talons hold the haft, and the claw at its other end is still empty. With Titan the plates move apart and small stones circle it; its blow leaves shining cracks in the ground for a second |
 
 Later, each with its weapon: Gladius (LegionIssue, BoneGrip, **Laurels**: gold leaves fly where it hits), TwinBlades (RopeBound, Jade, **TwoMoons**: one dark, one pale, two crescents as
 trails), Spear (Pennant, Harpoon, **LightningRod**: an arc runs along it at a thrust), Cleaver (Butcher, ShipIron, **LastWord**: a falling blade in its frame, one white line downwards).
@@ -267,12 +321,12 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 |---|---|---|
 | 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests. **Built**: `Looks/Sample`, `WeaponLooks/SampleSword`, `V_Dress`, `V_Adorn`, `V_Wear`. To look at it in Studio: `CombatProbe:Invoke("wear", "Sample", "SampleSword")` and `Invoke("model", 6, "Sample")`, then `Invoke("cut", id, bone)`. The sample goes with 1b | shop |
 | 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
-| 1c | **Daybreak** for the Longsword; `Styles` with trail, sparks, rays and AirSlash. **Built**: `V_Styles`. Not `ready` before it has been seen in Studio | modeller; shop |
+| 1c | **Daybreak** for the Longsword; `Styles` with trail, sparks, rays and AirSlash. **Built**, the second time with full colours: `V_Styles`. Not `ready` before it has been seen in Studio | modeller; shop |
 | **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
 | 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts` | shop |
 | 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), `CounterModel` (what the page needs), `Shop` (joins them to `CombatServer`; `Shop.open` is the first thing the server does). **Built**: `V_Rewards`, `V_Counter`, `V_Shop`; with real clients: `MatchSession`, parts `run`, `shop`, `duel` | shop, modes |
 | 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
-| 4 | the other 4 Basic characters and 6 Basic weapon skins. **On sale since 27 December** (`READY` in `Catalogue`): Arena Veteran, Dune Strider, Iron Vanguard, the Gaoler. Not yet: Nexus Warden | modeller |
+| 4 | the other 4 Basic characters and 6 Basic weapon skins. **On sale since 27 December** (`READY` in `Catalogue`): all five Basic characters; for the Longsword Forged Steel and Worn Warrior | modeller |
 | 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |
 | 6 | five emotes | animation; shop |
 | 7 | products, one real purchase, saving across servers | user, lead |
