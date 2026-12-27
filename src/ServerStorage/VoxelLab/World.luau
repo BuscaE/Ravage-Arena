@@ -31,6 +31,7 @@ export type Structure = {
 	proofs: Integrity.Proofs?,
 	lastCorner: CFrame, -- corner pose at the previous step, for relative motion
 	isFragment: boolean, born: number, -- os.clock when it came loose
+	building: boolean?, -- it is not in the world yet: its parts are being made (World.build)
 	bones: { VoxelGrid.BoneBounds },
 	coreRegion: number, -- region that identifies "the body" after a split
 	regionTotals: { [number]: number }, -- voxels per region when spawned
@@ -76,9 +77,11 @@ export type Options = {
 	hidden: Instance?, -- container for standing bodies; clients draw those themselves
 	collisionGroup: string?,
 	looseCubes: boolean?, -- false: destroyed voxels are shown by the clients
+	spread: boolean?, -- pieces and corpses get their parts over several steps, for clients that draw them until then
 }
 type Batch = { hits: BladeSweep.Hits, profile: Weapons.DamageProfile, attack: number }
 type Piece = { s: Structure, dx: number, dy: number, dz: number } -- a component on its own, and where its grid was cropped
+type Job = { s: Structure, covering: VoxelView.Covering?, launches: { (root: Part) -> () }, waited: number }
 export type Evasion = { structure: Structure, point: Vector3, velocity: Vector3 } -- where and how the weapon went by
 export type Drop = { model: Model, weapon: string, at: number }
 
@@ -101,6 +104,7 @@ type Fields = {
 	sweepStats: BladeSweep.Stats, looseCubes: Folder, destroyedTotal: number, looseOmitted: number,
 	culled: number, culledVoxels: number, drops: { Drop },
 	bursts: { { at: number, parts: number } }, -- of the last Config.ShatterWindow seconds
+	jobs: { Job }, -- pieces that are there, but have not got all their parts yet, the oldest first
 }
 export type World = typeof(setmetatable({} :: Fields, World))
 
@@ -111,7 +115,7 @@ function World.new(folder: Folder, mode: VoxelView.Mode?, options: Options?): Wo
 	return setmetatable({
 		folder = folder, hidden = if options then options.hidden else nil, mode = mode or "Greedy", options = options or {}, nextId = 1, structures = {}, contacts = {}, left = {},
 		sweepStats = BladeSweep.newStats(), looseCubes = loose, destroyedTotal = 0, looseOmitted = 0,
-		culled = 0, culledVoxels = 0, drops = {}, bursts = {},
+		culled = 0, culledVoxels = 0, drops = {}, bursts = {}, jobs = {},
 	} :: Fields, World)
 end
 
@@ -206,7 +210,79 @@ function World.remove(self: World, s: Structure)
 	for _, left in self.left do
 		left[s] = nil :: any
 	end
+	for at, job in self.jobs do
+		if job.s == s then
+			table.remove(self.jobs, at)
+			break
+		end
+	end
 	s.view.model:Destroy()
+end
+
+-- Pieces are built over several steps: a part costs the engine 0.12 ms, a corpse has 230 of them, and the step in which it falls has the
+-- blow to work out as well. What is cut is cut at once: the piece has its grid and can be struck. Only its parts are made step by step,
+-- outside the world, and it comes in whole, with the momentum it got; the clients draw it themselves for as long (Remains).
+local function later(self: World, s: Structure)
+	s.building = true
+	table.insert(self.jobs, { s = s, covering = nil, launches = {}, waited = 0 })
+end
+
+-- What has to be done to its root once it is in the world: at once, if it is.
+local function whenIn(self: World, s: Structure, launch: (root: Part) -> ())
+	for _, job in self.jobs do
+		if job.s == s then
+			table.insert(job.launches, launch)
+			return
+		end
+	end
+	launch(s.view.root)
+end
+
+-- Makes at most so many parts of a piece. Returns whether it is in the world now, and how many it has got.
+local function build(self: World, job: Job, most: number): (boolean, number)
+	local s = job.s
+	local view = s.view
+	local had = view.boxCount
+	local covering = job.covering or VoxelView.covering(s.grid, s.grid:occupied())
+	job.covering = covering
+	if not view:coverSome(s.grid, covering, most) then
+		return false, view.boxCount - had
+	end
+	table.remove(self.jobs, table.find(self.jobs, job))
+	s.building = nil
+	view.model.Parent = self.folder
+	for _, launch in job.launches do
+		launch(view.root)
+	end
+	return true, view.boxCount - had
+end
+
+-- Something is about to change it: then all of it now.
+local function finish(self: World, s: Structure)
+	for _, job in self.jobs do
+		if job.s == s then
+			build(self, job, math.huge)
+			return
+		end
+	end
+end
+
+-- Goes on with the pieces that wait for their parts. Once a step, after the cuts.
+function World.build(self: World)
+	local first = self.jobs[1]
+	if not first then
+		return
+	end
+	debug.profilebegin("VoxelBuild")
+	local left = math.min(Config.BuildMost, Config.BuildParts + Config.BuildMore * first.waited)
+	while left > 0 and self.jobs[1] do
+		local _, made = build(self, self.jobs[1], left)
+		left -= made
+	end
+	for _, job in self.jobs do
+		job.waited += 1
+	end
+	debug.profileend()
 end
 
 function World.clear(self: World)
@@ -218,6 +294,7 @@ function World.clear(self: World)
 	end
 	table.clear(self.drops)
 	table.clear(self.bursts)
+	table.clear(self.jobs)
 	self.looseCubes:ClearAllChildren()
 	table.clear(self.contacts)
 	table.clear(self.left)
@@ -582,6 +659,7 @@ function World.endStep(self: World)
 			table.remove(self.drops, i)
 		end
 	end
+	self:build()
 end
 
 local function clampSpeed(v: Vector3): Vector3
@@ -643,13 +721,20 @@ function World.release(self: World, s: Structure)
 	s.standing = false
 	s.sample = nil
 	s.lastCorner = view.root.CFrame
-	view.model.Parent = nil
-	view:materialize(s.grid, self.mode)
-	view.model.Parent = self.folder
-	view.root.Anchored = false
-	view.root:SetNetworkOwner(nil)
-	view.root.AssemblyLinearVelocity = linear
-	view.root.AssemblyAngularVelocity = angular
+	if self.options.spread and view.mode == "Bare" then
+		view.mode = self.mode
+		later(self, s)
+	else
+		view.model.Parent = nil
+		view:materialize(s.grid, self.mode)
+		view.model.Parent = self.folder
+	end
+	whenIn(self, s, function(root: Part)
+		root.Anchored = false
+		root:SetNetworkOwner(nil)
+		root.AssemblyLinearVelocity = linear
+		root.AssemblyAngularVelocity = angular
+	end)
 end
 
 function World.spawnLoose(self: World, s: Structure, destroyed: { number }, velocities: { [number]: Vector3 })
@@ -726,6 +811,7 @@ end
 
 -- Makes a structure of its own of some cells of another one. corner: frame of that one's root. whole: every box of its view
 -- lies within these cells or outside of them.
+-- With options.spread the parts of a piece that has none yet are made over the next steps (see `later`).
 local function takeOff(self: World, s: Structure, corner: CFrame, cells: { number }, whole: boolean): Piece
 	local grid, view = s.grid, s.view
 	local fragGrid, dx, dy, dz = grid:extract(cells)
@@ -740,7 +826,10 @@ local function takeOff(self: World, s: Structure, corner: CFrame, cells: { numbe
 	end
 	local frag = self:spawn(fragGrid, corner * base * shift, false, true, poses, s.coreRegion)
 	frag.source = s.source
-	if not whole then
+	if self.options.spread and (not whole or view.mode == "Bare") then
+		later(self, frag)
+		return { s = frag, dx = dx, dy = dy, dz = dz }
+	elseif not whole then
 		frag.view:cover(fragGrid, fragGrid:occupied())
 	else
 		-- New parts are cheaper to make outside the world, parts that are in it already are cheaper to hand over inside.
@@ -777,6 +866,7 @@ end
 
 -- Resolves one mutation batch on one structure: everything that all attacks ending now did to it.
 function World.resolve(self: World, s: Structure, batches: { Batch }): Report
+	finish(self, s)
 	local grid, view = s.grid, s.view
 	local report: Report = {
 		structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, cracked = 0, snapped = 0, stale = 0,
@@ -1032,16 +1122,17 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			end
 			local piece = takeOff(self, s, corner, c.cells, true)
 			local frag = piece.s
-			local root = frag.view.root
-			root:SetNetworkOwner(nil)
-			if wasAnchored then
-				root.AssemblyLinearVelocity = linear
-				root.AssemblyAngularVelocity = angular
-			else
-				root.AssemblyLinearVelocity = vel + ang:Cross(root.AssemblyCenterOfMass - com)
-				root.AssemblyAngularVelocity = ang
-			end
-			push(root, c.label)
+			whenIn(self, frag, function(root: Part)
+				root:SetNetworkOwner(nil)
+				if wasAnchored then
+					root.AssemblyLinearVelocity = linear
+					root.AssemblyAngularVelocity = angular
+				else
+					root.AssemblyLinearVelocity = vel + ang:Cross(root.AssemblyCenterOfMass - com)
+					root.AssemblyAngularVelocity = ang
+				end
+				push(root, c.label)
+			end)
 			report.detached += 1
 			if c.count > (if largest then largest.count else Config.CrumbVoxels) and not plate then
 				largest = c
@@ -1058,7 +1149,9 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			if piece then
 				local way = middleOf(s, halves[i]) - middleOf(s, halves[1])
 				if way.Magnitude > 1e-3 then
-					piece.s.view.root.AssemblyLinearVelocity += way.Unit * HALVES
+					whenIn(self, piece.s, function(root: Part)
+						root.AssemblyLinearVelocity += way.Unit * HALVES
+					end)
 				end
 				break
 			end
@@ -1113,7 +1206,9 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 		self:release(s)
 	end
 	if not s.standing then
-		push(view.root, body.label)
+		whenIn(self, s, function(root: Part)
+			push(root, body.label)
+		end)
 	end
 
 	-- Shrink the sweep bounds to what is left.
@@ -1169,6 +1264,7 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 		}
 	end
 	debug.profilebegin("VoxelShatter")
+	finish(self, s)
 	local all = grid:occupied()
 	local corner = view.root.CFrame
 	local struck, nearest = all[1], math.huge
@@ -1277,8 +1373,10 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 	for i, c in components do
 		if c ~= body then
 			local piece = takeOff(self, s, corner, c.cells, view.mode == "Bare")
-			piece.s.view.root:SetNetworkOwner(nil)
-			burst(i, piece.s.view.root)
+			whenIn(self, piece.s, function(root: Part)
+				root:SetNetworkOwner(nil)
+				burst(i, root)
+			end)
 			taken[c.label], fresh[piece.s] = piece, true
 		end
 	end
@@ -1290,7 +1388,9 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 		s.status = status
 	end
 	self:release(s)
-	burst(body.label, view.root)
+	whenIn(self, s, function(root: Part)
+		burst(body.label, root)
+	end)
 	s.bones = grid:boneBounds()
 	makeRoom(self, s, fresh)
 	debug.profileend()

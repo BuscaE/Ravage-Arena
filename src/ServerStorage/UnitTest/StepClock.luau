@@ -22,7 +22,7 @@ local WATCHED: { { any } } = {
 	{ VoxelLab.Arena, "step", "request" },
 	{
 		VoxelLab.World, "sweep", "limit", "take", "crush", "wound", "landed", "endStep", "release", "remove", "spawnLoose", "resolve", "shatter", "hold", "spent",
-		"commitAll", "commit",
+		"commitAll", "commit", "build",
 	},
 	{ VoxelLab.Obstacles, "visible", "hit", "wallAt", "normal" },
 	{ VoxelLab.Legs, "travel", "steer" },
@@ -38,7 +38,7 @@ local WATCHED: { { any } } = {
 	{ Core.Connectivity, "label", "weakest" },
 	{ Core.BladeSweep, "sweep" },
 	{ Core.ClashSweep, "resolve" },
-	{ Core.VoxelView, "new", "refresh", "setPoses", "transfer", "materialize", "cover" },
+	{ Core.VoxelView, "new", "refresh", "setPoses", "transfer", "coverSome" },
 	{ Core.VoxelGrid, "extract", "markWounds", "shrunk", "boneBounds" },
 	{ Core.Shatter, "chunks" },
 	{ Core.Rubble, "settle" },

@@ -106,6 +106,80 @@ return function(t)
 		return table.concat(notes, "; ")
 	end)
 
+	t.test("pieces: what the server builds over several steps is told and stamped with the cut, can be struck at once, and comes into the world whole", function()
+		local Config = require(ReplicatedStorage.VoxelCore.Config)
+		local S = Wire.session(2, {
+			kit = Kit.get, pieces = true, spread = true, place = function(i) return CFrame.new(0, 0, (i - 1) * 40) end,
+			spawn = function(_, frame) return { kitName = "Player", frame = frame, weapon = "Longsword" } end,
+		})
+		S.join("me", 0.05)
+		for _ = 1, 20 do S.step() end
+		local victim, world = S.fighters[2], S.arena.world
+		S.clients.me.world.yourId = 1
+		local grid = victim.character.structure.grid
+		local size, whole, before = grid.voxelSize, grid.count, #world.structures
+		local report = cut(S, victim, "Torso")
+		expect.equal(victim.character.structure.status.alive, false, "judged at once")
+		expect.truthy(#world.structures > before, "the piece is there")
+		local jobs = #world.jobs
+		expect.truthy(jobs >= 2, "the piece and the corpse wait for their parts")
+		local waiting, seen, stamp, steps, had, most = {}, {}, nil, 0, {}, 0
+		for _, job in world.jobs do table.insert(waiting, job.s) end
+		local told = nil
+		for i = 1, 30 do
+			local boxes = 0
+			for _, s in waiting do boxes -= s.view.boxCount end
+			S.step()
+			for _, s in waiting do boxes += s.view.boxCount end
+			most = math.max(most, boxes)
+			if boxes > 0 then steps = i end
+			for _, s in waiting do
+				local model = s.view.model
+				stamp = stamp or model:GetAttribute("Stamp")
+				expect.truthy(stamp, "stamped in the step of the cut"); expect.equal(model:GetAttribute("Stamp"), stamp); expect.equal(model:GetAttribute("Of"), victim.id)
+				if model.Parent == S.folder then
+					local parts = 0
+					for _, d in model:GetChildren() do parts += if d:IsA("BasePart") then 1 else 0 end
+					expect.equal(model:GetAttribute("Parts"), parts, "complete when it comes in"); expect.equal(shown(model, size), s.grid.count, "every voxel has its box")
+					expect.equal(model.PrimaryPart.Anchored, false); seen[s] = true
+				else
+					expect.equal(model:GetAttribute("Parts"), nil, "not yet")
+				end
+			end
+			for _, l in S.clients.me.world.remains.left do if l.kind == "Piece" then told = l.pieces end end
+		end
+		local volume = 0
+		for _, s in waiting do expect.truthy(seen[s], "it never came"); volume += s.grid.count end
+		expect.equal(volume, whole - report.destroyed); expect.equal(told, #waiting, "pieces that the message speaks of")
+		expect.truthy(steps > 1 and steps <= 9 and most <= Config.BuildMost + 2, `{steps} steps, at most {most} parts in one`)
+		S.destroy()
+		return `{jobs} pieces of {volume} voxels in {steps} steps, at most {most} parts in one`
+	end)
+
+	t.test("pieces: a blow on a piece that still waits for its parts builds it first", function()
+		local Arena = require(ServerStorage.VoxelLab.Arena)
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local arena = Arena.new(folder, { looseCubes = false, hidden = Instance.new("Folder"), spread = true })
+		local f = arena:spawn({ kitName = "Player", frame = CFrame.new(0, 0, 0) })
+		for _ = 1, 3 do arena:step(1 / 60) end
+		local S = { arena = { world = arena.world, listener = { damaged = function() end } } }
+		cut(S, f, "Torso")
+		local piece = arena.world.jobs[1].s
+		expect.equal(piece.view.boxCount, 0); expect.truthy(piece.building)
+		local cells = piece.grid:occupied()
+		local hits = { map = {}, at = {}, order = {}, duplicates = 0 }
+		for i = 1, 12 do hits.map[cells[i]] = Vector3.xAxis * 20; table.insert(hits.order, cells[i]) end
+		local count = piece.grid.count
+		arena.world:cut(piece, hits, 255)
+		expect.equal(piece.building, nil); expect.truthy(piece.grid.count <= count - 12)
+		if table.find(arena.world.structures, piece) then
+			expect.equal(piece.view.model.Parent, folder); expect.equal(shown(piece.view.model, piece.grid.voxelSize), piece.grid.count)
+		end
+		arena:clear()
+		expect.equal(#arena.world.jobs, 0, "nothing is built after the end")
+		folder:Destroy()
+	end)
+
 	t.test("pieces: which cells went whole costs a bit each, and only when something came off", function()
 		local kit = Kit.get("Player")
 		local grid = kit.build(1, 0.3, 1)
