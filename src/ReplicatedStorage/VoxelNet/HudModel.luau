@@ -343,9 +343,12 @@ end
 
 HudModel.KILLS = 3
 local STANDS, LEAVES = 4, 0.5 -- seconds a line of these is there, the last of them going
-local LONG = 14 -- letters of a name that such a line has room for
+local LONG = 14 -- letters of a player's name that such a line has room for; the opponents' all have it
 
-local function short(name: string): string
+local function short(name: string, id: number?): string
+	if not id then
+		return name
+	end
 	local cut = utf8.offset(name, LONG)
 	return if cut and (utf8.len(name) or 0) > LONG then `{string.sub(name, 1, cut - 1)}…` else name
 end
@@ -379,9 +382,9 @@ function HudModel.kills(self: HudModel, state: State?, me: number, now: number, 
 	local kills: { Kill } = {}
 	for i = #news, 1, -1 do
 		local fell = news[i].fell
-		local name, what = short(fell.name), if fell.edge then "over the edge" elseif fell.by then "felled" else "fell"
+		local name, what = short(fell.name, fell.id), if fell.edge then "over the edge" elseif fell.by then "felled" else "fell"
 		table.insert(kills, {
-			line = if fell.by then `{short(fell.by)}  {what}  {name}` else `{name}  {what}`,
+			line = if fell.by then `{short(fell.by, fell.byId)}  {what}  {name}` else `{name}  {what}`,
 			mine = fell.byId == me, own = fell.byId == me or fell.id == me, strength = math.clamp((STANDS - (now - news[i].at)) / LEAVES, 0, 1),
 		})
 	end

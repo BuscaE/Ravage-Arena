@@ -416,10 +416,10 @@ local function showKills(self: CombatHud, input: Input, alive: boolean, strip: b
 		view.frame.Visible = kill ~= nil
 		if kill then
 			view.line.Text, view.mark.Visible = kill.line, kill.mine
-			view.line.TextColor3 = if kill.own then BONE else BONE:Lerp(IRON, 0.35)
+			view.line.TextColor3 = if kill.own then BONE else BONE:Lerp(IRON, 0.2)
 			view.line.TextTransparency, view.line.TextStrokeTransparency = 1 - kill.strength, 1 - 0.45 * kill.strength
 			view.mark.BackgroundTransparency = 1 - kill.strength
-			view.plate.Transparency = NumberSequence.new(1, 1 - (if kill.own then 0.8 else 0.55) * kill.strength)
+			view.plate.Transparency = NumberSequence.new(1, 1 - (if kill.own then 0.9 else 0.7) * kill.strength)
 		end
 	end
 end

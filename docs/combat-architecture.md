@@ -241,6 +241,8 @@ what else falls there. That takes the whole body apart, but a limb counts for th
 listener's `damaged`). It is heard as air that closes behind them, lower each time, and a dull end (`Feedback.AWAY`, `GONE`), and `Host`
 tells every client of every death (`SessionModel.Fell`; `edge`: over an edge).
 `FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
+It does so for whoever the camera is with, the own body or one that is watched (in the picture in 74 of 74 frames, without it in 25);
+whether they fall deep both ask of `Mover.hollow`. When it is done it puts the camera behind whoever it is with then.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
@@ -306,6 +308,10 @@ For a finger the menu gives its buttons what height the screen has left, up to 4
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
+
+Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
+phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
+or suffered as long as there is another.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
