@@ -153,6 +153,7 @@ function World.cellPosition(s: Structure, idx: number): Vector3
 	return posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)) * s.grid:center(idx)
 end
 
+local SIGHT, FRESH = 0.5, 0.017 -- studs and seconds within which the contacts of a blow share one look for a wall in between
 local HALVES = 5 -- studs/s at which the halves of something cut in two part
 local function middleOf(s: Structure, cells: { number }): Vector3
 	local sum = Vector3.zero
@@ -317,6 +318,9 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		end
 		local corner0, poses0, sampled = CFrame.identity, {} :: VoxelView.Poses, nil :: number?
 		local gone = false
+		-- Contacts close together share one look for a wall in between, for a moment: those behind one are met again in every segment.
+		local looked: { [number]: boolean }, lookedAt = {}, -math.huge
+		local block = math.max(1, math.floor(SIGHT / grid.voxelSize + 1e-6))
 		for _, seg in segments do
 			if place then
 				-- Poses are solved only for a body that the weapon can touch in this segment.
@@ -346,9 +350,21 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 					end
 				end
 				if visible then
+					if seg.time - lookedAt > FRESH then
+						table.clear(looked)
+						lookedAt = seg.time
+					end
 					for i = #hits.order, known + 1, -1 do
 						local idx = hits.order[i]
-						if not visible(posed(corner1, poses1, buffer.readu8(grid.bone, idx)) * grid:center(idx)) then
+						local x, y, z = grid:coords(idx)
+						local bone = buffer.readu8(grid.bone, idx)
+						local key = bone + 256 * (x // block + 256 * (y // block + 256 * (z // block)))
+						local sees = looked[key]
+						if sees == nil then
+							sees = visible(posed(corner1, poses1, bone) * grid:center(idx))
+							looked[key] = sees
+						end
+						if not sees then
 							table.remove(hits.order, i) -- behind something solid; a later contact may still count
 							hits.map[idx] = nil :: any
 							hits.at[idx] = nil :: any

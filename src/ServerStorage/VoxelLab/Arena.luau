@@ -204,10 +204,16 @@ local function sync(self: Arena, f: Fighter): Attack.Attack?
 		rewind = math.clamp(f.rtt - elapsed + Config.ViewDelay, 0, Config.MaxRewind)
 	end
 	local shoulder = Vector3.yAxis * (c.structure.grid.sy * c.structure.grid.voxelSize * 0.65)
+	local at, eye, outside = -1, Vector3.zero, false -- where it looks from in this step, and whether that is known to be in the open
 	c:act(action, {
 		elapsed = elapsed, rewind = rewind,
 		visible = function(point: Vector3): boolean
-			return Obstacles.visible(c:led(1, c.now.frame).Position + shoulder, point, self.walls, self.group)
+			if at ~= self.clock then
+				at, eye, outside = self.clock, c:led(1, c.now.frame).Position + shoulder, false
+			end
+			local sees = Obstacles.visible(eye, point, self.walls, self.group, outside)
+			outside = outside or sees
+			return sees
 		end,
 	})
 	local attack = c.attack
@@ -869,8 +875,11 @@ local function flyWaves(self: Arena, dt: number, bodies: { [World.Structure]: Fi
 		end)
 		if #segments > 0 then
 			local middle = segments[#segments].to.Position
+			local outside = false
 			attack.visible = function(point: Vector3): boolean -- a corner shelters what is behind it
-				return Obstacles.visible(middle, point, self.walls, self.group)
+				local sees = Obstacles.visible(middle, point, self.walls, self.group, outside)
+				outside = outside or sees
+				return sees
 			end
 		end
 		for _, e in world:sweep(attack, segments) or {} do
