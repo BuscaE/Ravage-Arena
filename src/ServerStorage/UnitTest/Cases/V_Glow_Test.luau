@@ -140,7 +140,7 @@ return function(t)
 				S.step(); local now = share(1); expect.near(share(2), now, 1e-4, "together"); expect.near(share(3), now, 1e-4); low, high = math.min(low, now), math.max(high, now); steepest = math.max(steepest, math.abs(now - last))
 				if now ~= last then local down = now < last; if falls == false and down then table.insert(turns, i / 60) end; falls = down end; last = now
 			end
-			expect.truthy(low >= 0.8 and low < 0.95, `down to {low}`); expect.near(high, 1, 0.01); expect.truthy(#turns >= 2); for k = 2, #turns do expect.truthy(turns[k] - turns[k - 1] >= 3, `a breath of {turns[k] - turns[k - 1]} s`); expect.near(turns[k] - turns[k - 1], 4, 0.15, "one like the other, also in a fight") end; expect.truthy(#turns >= 3); expect.truthy(steepest <= 0.02, `{steepest} at once`)
+			expect.truthy(low >= 0.8 and low < 0.95, `down to {low}`); expect.near(high, 1, 0.01); expect.truthy(#turns >= 2, `{#turns} turns, down to {low}`); for k = 2, #turns do expect.truthy(turns[k] - turns[k - 1] >= 3, `a breath of {turns[k] - turns[k - 1]} s`); expect.near(turns[k] - turns[k - 1], 4, 0.15, "one like the other, also in a fight") end; expect.truthy(#turns >= 3, `only {#turns} breaths`); expect.truthy(steepest <= 0.02, `{steepest} at once`)
 			return string.format("a breath takes %.1f s, down to %.2f, at most %.3f at once", turns[2] - turns[1], low, steepest)
 		end)
 	end)
