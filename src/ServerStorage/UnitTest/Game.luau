@@ -128,7 +128,10 @@ function Game.new(here, link)
 	function P.shows(b) return copies[b] ~= nil end
 	local function onScreen(run)
 		local tagged, added = CollectionService.GetTagged, 0
-		here.screen.lacks = function(p) return p:HasTag(Breach.TAG) end
+		here.screen.lacks = function(p) -- an arena that is taken down goes piece by piece: what is gone already has no tags to ask for
+			local there, has = pcall(p.HasTag, p, Breach.TAG)
+			return not there or has
+		end
 		CollectionService.GetTagged = function(self, tag)
 			if tag ~= Breach.TAG then return tagged(self, tag) end
 			local list = {}
