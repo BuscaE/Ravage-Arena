@@ -23,7 +23,7 @@ type Lamp = { place: { number }, color: { number }, bright: number, range: numbe
 type Fields = {
 	folder: Folder, parent: Instance, world: ClientWorld.ClientWorld, feel: CombatFeel.CombatFeel,
 	shown: ShopModel.Shown?, alone: Model?, middle: number, length: number, -- alone: the weapon by itself, and how much of it there is
-	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, frames: number, -- since it was opened
+	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, since: number, seen: boolean, -- seconds since it was opened, for the lamps; and whether it ever was before
 	tip: Vector3?, -- where the weapon ends while it rests, from the body
 	ambient: Color3?, -- what the arena has, while this has its own
 	body: { occupancy: buffer, cracks: buffer }?,
@@ -57,7 +57,6 @@ local WALLS: { { number } } = {
 -- One has to see what one gets: what falls on the body is white, and no more of it than in an arena. In Studio strong
 -- lamps behind the body coloured its face as well, as if nobody asked which way a surface looks; so whatever has a colour is
 -- weak, and the glow behind the gate ends before it reaches the body (Q_Shop_Test adds all of it up).
--- The first is as bright, at this share of its range, as the lamps Underground.
 local LAMPS: { Lamp } = {
 	{ place = { -9, 12, -13 }, color = { 255, 253, 249 }, bright = 2.4, range = 40, shadows = true }, -- from the left above
 	{ place = { 11, 6, -11 }, color = { 226, 232, 244 }, bright = 0.5, range = 34 },
@@ -69,9 +68,11 @@ local GLOW: Lamp = { place = { 0, 4, 13.5 }, color = { 255, 122, 42 }, bright = 
 -- has just this one: that is how one that the server sets meanwhile is told from it.
 local AMBIENT = Color3.fromRGB(113, 112, 114)
 ShopStage.AMBIENT = AMBIENT
--- Frames after which the lamps go on, while the page is still dark. Lamps that were there before the camera gave no light at the very
--- first opening in Studio, until something changed; why is not known, so they change once the camera has come.
-local WAKES = 3
+-- At the first opening Roblox shows no lamp for half a second and more, it seems because it works out the light of a place only once the
+-- camera is there. So it opens in the shade and somebody lights the fire: that flares up behind the gate, and then the lamps come up.
+-- Each: seconds after which it begins, and how long it takes. Whoever has seen it before waits for AGAIN of that.
+local FIRE, LAMP, AGAIN = { 0.15, 0.6 }, { 0.4, 0.8 }, 0.5
+local FLARE = 0.35 -- by how much more than it stays the fire burns on its way up; none of that reaches the body
 
 local function part(parent: Instance, name: string, frame: CFrame, size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -101,16 +102,27 @@ local function build(folder: Instance): { Light }
 		local holder = part(folder, `Lamp{i}`, CFrame.lookAt(from, Vector3.new(0, 2.8, 0)), Vector3.one * 0.1, DARK, Enum.Material.Slate)
 		holder.Transparency = 1
 		local light = Instance.new("SpotLight")
-		light.Face, light.Angle, light.Range, light.Brightness, light.Shadows = Enum.NormalId.Front, 60, lamp.range, lamp.bright, lamp.shadows == true
-		light.Enabled = false
+		light.Face, light.Angle, light.Range, light.Brightness, light.Shadows = Enum.NormalId.Front, 60, lamp.range, 0, lamp.shadows == true
 		light.Parent = holder
 		table.insert(lights, light)
 	end
 	local glow = Instance.new("PointLight")
-	glow.Brightness, glow.Range, glow.Enabled = GLOW.bright, GLOW.range, false
+	glow.Brightness, glow.Range = 0, GLOW.range
 	glow.Parent = part(folder, "Glow", CFrame.new(GLOW.place[1], GLOW.place[2], GLOW.place[3]), Vector3.one * 0.1, DARK, Enum.Material.Slate)
 	table.insert(lights, glow)
 	return lights
+end
+
+-- How far they have come up by now. Returns whether there is nothing more to do.
+local function kindle(lights: { Light }, since: number): boolean
+	for i, light in lights do
+		local lamp = LAMPS[i]
+		local when = if lamp then LAMP else FIRE
+		local up = math.clamp((since - when[1]) / when[2], 0, 1)
+		local smooth = up * up * (3 - 2 * up)
+		light.Brightness = if lamp then lamp.bright * smooth else GLOW.bright * (smooth + FLARE * math.sin(math.pi * up))
+	end
+	return since >= math.max(FIRE[1] + FIRE[2], LAMP[1] + LAMP[2])
 end
 
 -- The lamps in their colours, and those that have two in the one for what is Epic.
@@ -130,7 +142,7 @@ function ShopStage.new(parent: Instance, sound: CombatSound.CombatSound): ShopSt
 	world:receive({ type = "welcome", yourId = ID }) -- as one's own body it runs on this clock and needs no packets
 	return setmetatable({
 		folder = folder, parent = parent, world = world, feel = CombatFeel.new(world, CombatEffects.new(folder), sound), shown = nil, alone = nil, middle = 0, length = 1,
-		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), frames = 0, tip = nil, ambient = nil, body = nil,
+		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), since = 0, seen = false, tip = nil, ambient = nil, body = nil,
 	} :: Fields, ShopStage)
 end
 
@@ -223,7 +235,7 @@ end
 
 -- Nothing of it is in the world any more.
 function ShopStage.close(self: ShopStage)
-	self.open, self.folder.Parent = false, nil
+	self.open, self.folder.Parent, self.seen = false, nil, true
 	if self.ambient then
 		Lighting.Ambient, self.ambient = self.ambient, nil
 	end
@@ -242,14 +254,14 @@ end
 -- Returns where the camera stands, and its field of view.
 function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, wide: number, stick: number): (CFrame, number)
 	if not self.open then
-		self.open, self.folder.Parent, self.turned, self.idle, self.frames, self.tip = true, self.parent, FIRST, 0, 0, nil
+		self.open, self.folder.Parent, self.turned, self.idle, self.tip = true, self.parent, FIRST, 0, nil
+		self.since = 0
+		kindle(self.lights, 0)
 	end
 	shade(self)
-	self.frames += 1
-	if self.frames <= WAKES + 1 then
-		for _, light in self.lights do
-			light.Enabled = self.frames > WAKES
-		end
+	if self.since < math.huge then
+		self.since += dt / (if self.seen then AGAIN else 1)
+		self.since = if kindle(self.lights, self.since) then math.huge else self.since
 	end
 	if math.abs(stick) > 0.15 then
 		self:turn(stick * HAND * dt)

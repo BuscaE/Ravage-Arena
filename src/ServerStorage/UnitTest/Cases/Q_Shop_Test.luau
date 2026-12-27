@@ -192,11 +192,26 @@ return function(t)
 				table.insert(said, string.format("%s %.1f to %.1f, %.0f %% colour", name, least, most, tint * 100))
 			end
 			P.press("CombatMenu", "Shop", 1 / 60); expect.equal(Lighting.Ambient:ToHex(), ShopStage.AMBIENT:ToHex(), "with the first picture"); expect.equal(GuiService.TouchControlsEnabled, false, "no stick for walking")
-			P.run(0.1); check("Basic"); P.press("CombatShop", "Weapon skins"); P.press("CombatShop", "Daybreak"); P.press("CombatShop", "In hand"); check("Epic")
+			-- it opens in the shade; the fire is lit, and then the lamps come up, each no longer than it has to
+			local function bright(name) return stageOf():FindFirstChild(name):FindFirstChildWhichIsA("Light").Brightness end
+			local function lit(name) -- when the fire has begun and when the lamps are all there, in seconds; and that they never sink
+				local fire, lamp, last = nil, nil, 0
+				for i = 1, 120 do
+					P.run(1 / 60); local now = bright("Lamp1")
+					expect.truthy(now >= last, `{name}: the lamp sinks`); last = now
+					fire = fire or (bright("Glow") > 0.4 and i / 60 or nil); lamp = lamp or (now >= 2.399 and i / 60 or nil)
+				end
+				expect.truthy(fire and lamp and fire < lamp, `{name}: the fire at {fire}, the lamp at {lamp}`); expect.near(bright("Glow"), 4, 1e-3)
+				return lamp
+			end
+			expect.truthy(bright("Lamp1") < 0.01 and bright("Glow") < 0.01, "dark at first"); local first = lit("first"); expect.truthy(first > 0.9 and first < 1.3, `{first} s`)
+			check("Basic"); P.press("CombatShop", "Weapon skins"); P.press("CombatShop", "Daybreak"); P.press("CombatShop", "In hand"); check("Epic")
 			-- the server sets another light meanwhile: that is the one that is given back
 			local night = Color3.fromRGB(56, 60, 66); Lighting.Ambient = night; P.run(0.1); expect.equal(Lighting.Ambient:ToHex(), ShopStage.AMBIENT:ToHex())
 			P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex()); expect.equal(GuiService.TouchControlsEnabled, true)
-			P.press("CombatMenu", "Shop"); P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex(), "a second time")
+			P.press("CombatMenu", "Shop", 1 / 60); expect.truthy(bright("Lamp1") < 0.01, "again from the dark"); local second = lit("again"); expect.truthy(second < 0.7 * first, `{second} s after {first} s`)
+			table.insert(said, string.format("lit after %.2f s, later %.2f s", first, second))
+			P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex(), "a second time")
 			for name, light in require(game:GetService("ServerStorage").VoxelLab.ArenaLight).LIGHTS do expect.truthy(light.air.Ambient:ToHex() ~= ShopStage.AMBIENT:ToHex(), `{name} would not be told from it`) end
 			return table.concat(said, "; ")
 		end)

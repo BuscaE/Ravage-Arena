@@ -336,8 +336,9 @@ leads to the shop. Of what one cannot afford yet the nearest card says how many 
 The light of the stage is there to show colours. In Studio two lamps behind the body coloured its face as well, as if nobody asked which way
 a surface looks (a conclusion from the picture; no reference says so). So nothing relies on it: everything that falls on the body is white, whatever side it comes from, and as much as in an arena; the
 orange behind the gate ends before it. `Q_Shop_Test` adds up all lamps for every cell (the first set of lamps gave five times as much, half of
-it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out, and
-given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
+it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out
+(at the first opening Roblox shows them late): the stage opens in that shade, the fire behind the gate is lit and the lamps come up, 1.2 s in
+all, half of that later on. It is given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
 (`GuiService.TouchControlsEnabled`).
 Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
 
