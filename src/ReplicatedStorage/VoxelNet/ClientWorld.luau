@@ -426,10 +426,10 @@ end
 
 -- Something your body does on the server, heard of when it is `t` seconds old and shown at `from` of its time until now, does not
 -- jump there: it runs faster until it has caught up, within the windup if it can. hold and shownTime do the rest.
-local CATCH_UP, HURRY = 1.5, 4 -- times its own pace: at least, and at most
+local CATCH_UP, HASTE = 1.5, 4 -- times its own pace: at least, and at most
 local function catching(f: Fighter, a: any, from: number, t: number, now: number)
 	if t - from > 1e-3 then
-		f.held = { start = f.startTime, at = from, length = t - from, since = now, pace = math.clamp((a.startup - from) / math.max(a.startup - t, 1e-3), CATCH_UP, HURRY) }
+		f.held = { start = f.startTime, at = from, length = t - from, since = now, pace = math.clamp((a.startup - from) / math.max(a.startup - t, 1e-3), CATCH_UP, HASTE) }
 	end
 end
 
