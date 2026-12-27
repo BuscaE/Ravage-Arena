@@ -103,9 +103,9 @@ return function(t)
 	end
 	local SWING = { roll = 0, height = 3.05, startAngle = 1.1, endAngle = -1.1 }
 	-- One swing, as the arena runs it. Its owner stands behind the post (+Z) and looks at it.
-	local function swing(w, move: string, rate: number?, distance: number?, weapon: string?, active: number?)
+	local function swing(w, move: string, rate: number?, distance: number?, weapon: string?, active: number?, up: number?)
 		local spec = Weapons.get(weapon or "Longsword")
-		local a = Attack.new(1, SWING, AT * CFrame.new(0.8, 0, distance or 2.6))
+		local a = Attack.new(1, SWING, AT * CFrame.new(0.8, up or 0, distance or 2.6))
 		a.boxes, a.profile, a.active = spec.boxes, spec.moves[move].profile, active or a.active
 		while true do
 			local segments, done = a:advance(1 / (rate or 60))
@@ -148,6 +148,25 @@ return function(t)
 		return `first cut cracks {reports[1].cracked}, cut {cuts} goes through`
 	end)
 
+	t.test("armour: a heavy cut cracks iron through and beside its edge, so that the next one goes in though it lands a little higher", function()
+		local function struck(move: string)
+			local w, s, folder = lab(post(function(x) return x <= 1 end)) -- as thick as a helmet
+			local whole = s.grid.count
+			local reports, over, why = swing(w, move)
+			expect.truthy(over and why == "Armor", `{move}: held`); expect.equal(s.grid.count, whole, `{move}: nothing breaks that was whole`)
+			local first = reports[1].cracked
+			local _, again = swing(w, move, nil, nil, nil, nil, s.grid.voxelSize)
+			local lost = whole - s.grid.count
+			close(w, folder)
+			return first, lost, again
+		end
+		local light, lightLost = struck("Slash")
+		local heavy, heavyLost = struck("Chop")
+		expect.truthy(heavy >= 2 * light, `the heavy one cracks {heavy}, the light one {light}`)
+		expect.truthy(lightLost < 24 and heavyLost >= 37, `one voxel higher the light one takes {lightLost}, the heavy one {heavyLost}`)
+		return `cracked {light} and {heavy}; then lost {lightLost} and {heavyLost}`
+	end)
+
 	t.test("armour: one stray voxel does not stop a full swing, wherever it is", function()
 		local flesh = lab(post())
 		local plain = swing(flesh, "Slash")[1].destroyed
@@ -186,15 +205,17 @@ return function(t)
 	end)
 
 	t.test("armour: the voxels a held blade harms do not depend on the frame rate", function()
-		local wanted: string? = nil
-		for _, rate in { 20, 60, 97, 240 } do
-			local w, s, folder = lab(post(function(x, _, z) return x >= 2 and z >= 5 end))
-			local _, over = swing(w, "Slash", rate)
-			expect.truthy(over, "held")
-			local state = buffer.tostring(s.grid.state) .. buffer.tostring(s.grid.durability)
-			expect.truthy(not wanted or wanted == state, `{rate} Hz differs`)
-			wanted = state
-			close(w, folder)
+		for _, move in { "Slash", "Chop" } do
+			local wanted: string? = nil
+			for _, rate in { 20, 60, 97, 240 } do
+				local w, s, folder = lab(post(function(x, _, z) return x >= 2 and z >= 5 end))
+				local _, over = swing(w, move, rate)
+				expect.truthy(over, "held")
+				local state = buffer.tostring(s.grid.state) .. buffer.tostring(s.grid.durability)
+				expect.truthy(not wanted or wanted == state, `{move}: {rate} Hz differs`)
+				wanted = state
+				close(w, folder)
+			end
 		end
 	end)
 

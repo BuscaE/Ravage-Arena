@@ -259,9 +259,9 @@ function Records.open(): Records
 				return (found:GetAsync(key))
 			end,
 			update = function(key: string, change: (any) -> any)
-				local id = tonumber(string.match(key, "%d+$")) :: number
-				found:UpdateAsync(key, function(old: any): (any, { number })
-					return change(old), { id }
+				local id = tonumber(string.match(key, "%-?%d+$")) :: number
+				found:UpdateAsync(key, function(old: any): (any, { number }?)
+					return change(old), if id > 0 then { id } else nil -- the players of a test have ids below zero and are nobody
 				end)
 			end,
 		}

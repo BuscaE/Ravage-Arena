@@ -109,6 +109,13 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 (blunt hits break at most that many, first contacted first) and `shove: number` (studs/s). An `Attack` carries
 `id, boxes, profile, owner, gripAt, rewind, visible?` and still yields 240 Hz segments from `advance(dt)`.
 `Attack.SWINGS` stays for the scripted lab and tests.
+A `Move` says two more things about itself, and its attack carries them: `light`, a quick cut (Slash, Backslash, Kesa, Rise,
+Crosscut, Cut, Cleave of the Gladius, RightCut, LeftCut, Cross; no stab, no heavy blow, nothing of a monster, not while the
+weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
+behind it needs. No weapon has `firm` yet.
+`DamageProfile.dent` is what a heavy blade does to the iron that holds it (only the Longsword's Chop has it): it goes on cracking
+for 0.03 s instead of `Config.BladeBite`, and the plates 0.2 studs around the edge crack too. A helmet is two voxels thick and a
+body breathes, so without it every blow met a new column and the Chop needed four to get in; now the second one does.
 
 ### Order of one step (Arena:step)
 1. `dt` capped at 0.1 s: a hitch slows the fight instead of skipping through it.
@@ -280,7 +287,11 @@ find the way out of a maze: obstacles must bulge towards whoever comes. Giants g
 `Legs` slides along whatever it touches and keeps the speed that goes along it. Where walls, pits or platforms lie between, the wish
 is turned before that by a map: `Arenas/Grid` (cells of 2 studs, one node for every ground in them, room to the next wall for men and for
 giants) reckons once for each target which node is next from everywhere, `ArenaPlace.way` asks it in the world, `Arenas/Guide` does so every
-0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`).
+0.3 s for whoever wants to get to somebody. ArenaPlace tells the map what breaks and stands again, `Hazards` what is active (`danger`)
+and what of it is solid at this moment (`bar`). Of a danger only what always stands is a wall of the map, its posts and frames, from the
+same data that makes them solid (`Footprint`). What is active costs a detour of about 14 studs. What is shut, a bulkhead, a barrier, a grille, a
+press that is down, is a wall for everybody who has any other way, however long; who has none goes up to it and on when it opens. It is
+told when the part itself comes and goes, so never while somebody stands in it.
 
 **Which arena, and how it is laid out** (`VoxelLab/Arenas`). `Schema` is the contract; an arena is data. `Rotation` says which one comes,
 `Configure.pick` draws layout, traps and entrances from a seed and from what was played lately, `Check` refuses what is unfair and says
@@ -392,6 +403,9 @@ at most. The breath hurries the more the farther it is off, up to three quarters
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
 a set of arm and blade poses over aim in `Weapons`, fitted per weapon against recorded swings. Blocking is still blade against blade; nothing is reduced by a number. A raised guard that moves to
 another line stays up on the way and cannot parry again. An attacker with latency meets the guard they saw.
+The parry window counts from the press, but a guard only stands after its `raise`: what is left for a parry is the window less
+the raise. `Weapons.validate` asks for at least 0.05 s of it (`Weapons.PARRY`). Hammer, Spear, Shield and Cleaver had nothing
+left until December 2026 and could never parry.
 - The player holds one key. The server picks the line that meets the nearest swing coming from the front, as far as that
   player can have seen it (half their round trip ago), and moves the guard when a new swing starts. An explicit line wins.
 - A guard counts only against attackers in the defender's front half: nobody braces against a blow from behind, even where

@@ -51,7 +51,7 @@ type Fields = {
 	stepStart: number, stepDt: number, -- attack time at the start of the last advance, and its length
 	weapon: string?, -- what it is made with
 	ultimate: Weapons.Ultimate?, quake: Weapons.Quake?, -- of its move; ultimate also of the weapon, while that is grown
-	light: boolean?, -- as its move is
+	light: boolean?, firm: number?, -- as its move is
 	live: boolean?, -- its active window has begun
 	giant: boolean?, -- made with a grown weapon: it is not swept against voxels
 	spares: boolean?, -- goes through loose pieces without touching them
@@ -95,7 +95,7 @@ function Attack.held(spec: Held): Attack
 	self.boxes, self.profile = spec.boxes, spec.move.profile
 	self.gripAt, self.owner, self.rewind, self.visible = spec.gripAt, spec.owner, spec.rewind, spec.visible
 	self.elapsed, self.weapon, self.ultimate, self.quake = elapsed, spec.weapon, spec.move.ultimate, spec.move.quake
-	self.grab, self.throws, self.rush, self.light = spec.move.grab, spec.move.throws, spec.move.rush, spec.move.light
+	self.grab, self.throws, self.rush, self.light, self.firm = spec.move.grab, spec.move.throws, spec.move.rush, spec.move.light, spec.move.firm
 	return self
 end
 
