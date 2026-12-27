@@ -28,7 +28,8 @@ local function fear(self: Mind.Mind, danger: Mind.Danger?): number
 	if not danger then
 		return 0
 	end
-	return danger.level * (if (self.fighter.character.kit.weight or 1) >= GIANT then SHARE else 1)
+	local minor = (self.fighter.character.kit.weight or 1) >= GIANT and not (danger.trap.kind and danger.trap.kind.giants)
+	return danger.level * (if minor then SHARE else 1)
 end
 
 -- Has it understood that this one is about to strike? Until then it walks as if there were nothing.

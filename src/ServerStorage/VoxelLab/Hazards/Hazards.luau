@@ -225,7 +225,7 @@ function Hazards.step(self: Hazards)
 	local world = io(self, clock(self))
 	abyss(self, world)
 	for _, trap in self.traps do
-		local kind, resting = trap.kind, trap.began == nil
+		local kind, resting, held = trap.kind, trap.began == nil, trap.held
 		local go = trap.when == "Round"
 		if resting and not trap.asleep and world.now >= trap.next then
 			for _, area in if trap.when == "Near" then trap:areas() else {} do
@@ -245,7 +245,7 @@ function Hazards.step(self: Hazards)
 			kind.step(trap, world)
 		end
 		local site = self.sites[trap]
-		if #entered > 0 or resting ~= (trap.began == nil) or (site and site.waits) then
+		if #entered > 0 or resting ~= (trap.began == nil) or held ~= trap.held or (site and site.waits) then
 			write(self, trap)
 		end
 	end

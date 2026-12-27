@@ -33,6 +33,7 @@ export type Kind = {
 	times: HazardMotion.Times,
 	set: { [string]: any }, -- its other numbers; a place may have its own (Schema.Trap.set), times and idle as well
 	deadly: number, -- 0..1, what it costs a man who stands in it
+	giants: boolean?, -- it costs a giant as much, so that he has to mind it as a man does
 	rolled: boolean?, -- there is no getting out of its way, but a roll or a jump goes past it
 	stays: boolean?, -- what is left of it is part of the arena from then on: Trap.mend leaves it alone
 	once: boolean?, -- it happens once and stays in Deactivation (HazardMotion.EVER) until Trap.mend takes away what is left of it
@@ -56,6 +57,7 @@ type Fields = {
 	met: { [any]: number }, -- when it harmed a body in this round
 	asked: { [any]: number }, -- when it was last asked whether it meets a body
 	heading: number?, strength: number, by: any?, -- which way it goes (degrees), what is left to break, who set it off
+	held: number?, -- the share at which somebody holds it up in this round
 	stop: (() -> ())?, -- ends what it does in the arena
 	known: { [any]: { HazardMotion.Area } }, reach: number, -- its areas by heading, and a circle round all of them: opponents ask many times a second
 }
@@ -103,7 +105,7 @@ function Trap.new(site: Schema.Trap, kind: Kind, center: CFrame, now: number): T
 	local self: Trap = setmetatable({
 		id = site.id, of = site.of, kind = kind, at = center * site.at, middle = (center * site.at).Position, size = site.size, times = times, idle = idle, when = set.when or kind.when, set = set,
 		state = "Idle" :: State, since = now, began = nil, next = now, round = 0, asleep = false, gone = false, under = nil, met = {}, asked = {},
-		heading = nil, strength = 1, by = nil, stop = nil, known = {}, reach = 0,
+		heading = nil, strength = 1, by = nil, held = nil, stop = nil, known = {}, reach = 0,
 	} :: Fields, Trap)
 	for _, area in HazardMotion.areas(kind.name, site.size) do
 		self.reach = math.max(self.reach, area.at.Position.Magnitude + Vector3.new(area.size.X, 0, area.size.Z).Magnitude / 2)
@@ -133,7 +135,7 @@ function Trap.arm(self: Trap, now: number, by: any?): boolean
 	if self.began or self.asleep or self.gone or (self.under and self.under.began) or (now < self.next and self.when ~= "Struck") then
 		return false
 	end
-	self.began, self.by, self.met, self.asked, self.stop = now, by, {}, {}, nil
+	self.began, self.by, self.met, self.asked, self.stop, self.held = now, by, {}, {}, nil, nil
 	self.round += 1
 	return true
 end
@@ -180,7 +182,7 @@ end
 
 -- How far its moving parts are out.
 function Trap.share(self: Trap, now: number): number
-	return if self.began then HazardMotion.share(self.kind.name, self.times, now - self.began) else 0
+	return if self.began then HazardMotion.share(self.kind.name, self.times, now - self.began, self.held) else 0
 end
 
 -- Seconds until it harms and until it stops harming, as far as anybody can see it now: nil while it rests.

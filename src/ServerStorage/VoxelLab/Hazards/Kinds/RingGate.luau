@@ -1,6 +1,6 @@
 --!strict
 -- A grille shoots up out of the ground and parts the ring for a while: who is with whom changes, and nobody runs in a circle for
--- ever. Its tips tear whoever stands on it and throw them to the side they stand on.
+-- ever. Its tips tear whoever stands on it and throw them to the side they stand on, a giant as well: nobody holds it down.
 
 local Harm = require(script.Parent.Parent.Parent.Harm)
 local Blows = require(script.Parent.Parent.Blows)
@@ -10,14 +10,10 @@ local THROW = 17 -- studs/s: enough to be clear of it before it is up
 local TIPS = table.clone(Blows.IRON)
 TIPS.id, TIPS.shove, TIPS.stagger = "RingGate", THROW, 0.35
 local MOST = 70 -- voxels at most: it is a gate and no blade
-local HEAVY = 3 -- Kit.weight that it cannot lift: it waits until they have gone
 
 local RingGate: Trap.Kind = {
 	name = "RingGate", when = "Round", idle = 9, deadly = 0.45, set = {},
 	times = { Warning = 1.3, Activation = 0.4, Active = 7, Deactivation = 1.4, Cooldown = 0.5 },
-	waits = function(trap: Trap.Trap, io: Trap.Io): boolean
-		return Blows.laden(trap, io, HEAVY)
-	end,
 	step = function(trap: Trap.Trap, io: Trap.Io)
 		if trap.state ~= "Activation" then
 			return
@@ -28,7 +24,9 @@ local RingGate: Trap.Kind = {
 			local side = trap.at:PointToObjectSpace(body.character.now.frame.Position).Z
 			local out = trap.at:VectorToWorldSpace(Vector3.new(0, 0, if side < 0 then -1 else 1))
 			local box = Harm.box(bounds.at, bounds.size)
-			trap:harm(io, body, { profile = TIPS, bounds = bounds, most = MOST, velocity = out * THROW, inside = function(p: Vector3): number?
+			local tips = table.clone(TIPS)
+			tips.shove = THROW * (body.character.kit.weight or 1) -- it lifts whatever stands there
+			trap:harm(io, body, { profile = tips, bounds = bounds, most = MOST, velocity = out * THROW, inside = function(p: Vector3): number?
 				return if box(p) then p.Y else nil -- from the ground up
 			end })
 		end

@@ -14,6 +14,7 @@ export type DamageProfile = {
 	unblockable: boolean?, -- goes past a raised guard: never blocked or parried by one. A live swing still meets it.
 	impact: Impact?, -- a blunt weapon's head: resolved by VoxelCore.Impact instead of per contact
 	stops: boolean?, -- the swing ends at the first body it hits instead of passing through
+	jars: number?, -- seconds for which it staggers everybody whom it harms, whatever they weigh
 	fells: boolean?, -- whoever is harmed by it and is no giant is thrown off their feet instead of staggered
 	-- Of a blade: square studs of flesh it goes through in one body whose flesh clings to it (Anatomy.clings), before it sticks.
 	-- Every voxel the edge touches counts with one of its faces. nil: nothing but armour ever holds it.
