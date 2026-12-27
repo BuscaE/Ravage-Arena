@@ -167,8 +167,8 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - **A barricade does not**: `ArenaPlace.step`, before the bodies move, breaks what a dash or a throw is about to run into, from its first step on.
   The rule is `VoxelNet/Breach`, because the client needs it too: a player's own dash opens the barricade on their screen at once (`Mover`),
   where it stands until word of it arrives. What the server has not broken after a second is solid again there.
-- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. A wall or an edge
-  then ends the dash up to one such step (2 to 3 studs) early, never late.
+- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. `Legs.travel` goes a
+  long way in pieces of half a stud, so walls and edges end a dash where they would have ended it without the hitch.
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
@@ -233,10 +233,16 @@ round in a tenth of a second. A client that went by its own picture, one long fr
 **Over an edge** (`VoxelCore/Falling`): whoever has no ground within 2.5 studs under their feet falls, every body by the same rule
 and with the gravity of throws. `Legs` does it for opponents (option `falls`; the labs have no floor), `Follow` for players on the
 server and `Mover` on their own screen. `character.fell` tells the arena, which breaks off what they are doing (stagger "Falling")
-and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge, and
+and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge
+(an opponent on foot goes along it, as along a wall), and
 so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
-clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
-down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
+clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. Ground is only what belongs to the
+arena (`Arena.ground`, set by `Scene` from `ArenaPlace.floor`; the client takes the same parts from the folder `Combat`): a floor a
+place comes with, terrain, a severed limb or another arena under an edge holds nobody up. `Hazards` takes whoever is 54 studs down,
+which in the Nexus is under the dark ground, or has been falling for 2 s, for whoever struck or threw them last (3 s), and clears away
+what else falls there. That takes the whole body apart, but a limb counts for the results only if a blow took it (`what` of the
+listener's `damaged`). It is heard as air that closes behind them, lower each time, and a dull end (`Feedback.AWAY`, `GONE`), and `Host`
+tells every client of every death (`SessionModel.Fell`; `edge`: over an edge).
 `FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
@@ -343,7 +349,9 @@ how old what arrives of the capsule is (`Follow`). A quarter turn thrown into a 
 one that cuts, now 1.7 (150 ms: 5.6, now 2.3). One at the end of the windup still does by 3 to 4.
 The own body on the screen runs ahead of the server's by the same time, but has to stand in the same pose at the same place, or the
 blade on the screen is not the one that cuts. Its breath and its steps are therefore drawn to the server's (`ClientWorld.CATCH_UP`,
-`InStep`) by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides at most.
+`InStep`), the steps by at most a quarter of their pace; what hitches took apart, 1.9 rad of a stride in the test, is gone after two strides
+at most. The breath hurries the more the farther it is off, up to three quarters: a server that hangs for 1.4 s is met again after 1.9 s
+(4.3 at a fixed quarter).
 
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each

@@ -153,21 +153,21 @@ if auto ~= "Free" then
 end
 
 local groundRay = RaycastParams.new()
-groundRay.FilterType = Enum.RaycastFilterType.Exclude
 groundRay.RespectCanCollide = true
 local function groundAt(position: Vector3): number?
-	-- Bodies, fragments, dropped weapons and capsules are not ground.
-	local ignore: { Instance } = { arena.world.folder, arena.world.hidden }
-	local loose = scene:loose()
-	if loose then
-		table.insert(ignore, loose)
-	end
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(ignore, player.Character)
+	if arena.ground then
+		groundRay.FilterType = Enum.RaycastFilterType.Include
+		groundRay.FilterDescendantsInstances = arena.ground
+	else -- bodies, fragments, dropped weapons and capsules are not ground
+		local ignore: { Instance } = table.clone(arena.walls)
+		for _, player in Players:GetPlayers() do
+			if player.Character then
+				table.insert(ignore, player.Character)
+			end
 		end
+		groundRay.FilterType = Enum.RaycastFilterType.Exclude
+		groundRay.FilterDescendantsInstances = ignore
 	end
-	groundRay.FilterDescendantsInstances = ignore
 	local hit = workspace:Raycast(position, Vector3.new(0, -6, 0), groundRay)
 	return if hit then hit.Position.Y else nil
 end
@@ -213,16 +213,16 @@ arena.listener = {
 	removed = function(f: any)
 		replicator:removed(f)
 	end,
-	damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?)
+	damaged = function(f: any, cells: { number }, velocity: Vector3, by: number?, what: string?)
 		replicator:damaged(f, cells, velocity, by)
 		scene:damaged(f, by)
 		if host then
-			host:damaged(f, by)
+			host:damaged(f, by, what)
 		end
 	end,
-	died = function(f: any, _: string, by: any?)
+	died = function(f: any, _: string, by: any?, what: string?)
 		if host then
-			host:died(f, by)
+			host:died(f, by, what)
 		end
 	end,
 	shove = function(f: any, velocity: Vector3)

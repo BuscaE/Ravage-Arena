@@ -67,7 +67,7 @@ each, `../Characters/Player/Skins/<Id>/build.py`, on `dresskit.py`; it checks th
 
 `--views outline` puts every skin and every opponent in black, from behind, as from 30 studs, and prints which are closest: two that look alike there
 need another form, not another colour. `--views hides` measures how much of the own blade (at most 10 %) and of an opponent at 8 studs (at most 15 %) the
-ornaments hide. `--quick` is for drafts. `kind="cloth"` is what hangs or is carried behind (2 cells deep, a blanket or a shield too); `near=` lets a plate that
+ornaments hide, and names those that do. `--views kick` shows whether what hangs on a leg stays believable when it swings. `--quick` is for drafts. `kind="cloth"` is what hangs or is carried behind (2 cells deep, a blanket or a shield too); `near=` lets a plate that
 stands off still hold on to the cells under it, so that it goes with them and hides no wound.
 
 Look at the camera view first: its owner sees nothing else for the whole match. Looks of weapons: `../Weapons/README.md`.

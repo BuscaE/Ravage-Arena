@@ -2,7 +2,7 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
-## Leaps on every screen, the shop's counter, every layout can come first (2026-12-27, merged: `443955e`; whole suite 17 running)
+## Leaps on every screen, the shop's counter, every layout can come first (2026-12-27, accepted: `443955e`; merged since: `9948b6d`, `3ef281b`)
 | what | where | result |
 |---|---|---|
 | whole suite on `cbc2046` | local | 1048 of 1053; red: guard pose (I_Weapons), S_Minds "the same Raider"; Q_Encounter "at the breath" and P_Landing "Kick" (both faults of the test, repaired); cost of ten spike fields (busy computer) |
@@ -12,9 +12,25 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | iPhone 7: announcement, READY after a won wave | Studio's device simulator | nothing covers the body, READY on the Feint button |
 | walking over the edge in The Core with the camera that leans out | Studio, solo, once | in sight for 1.2 s, 45 studs down, at most 36 studs/s |
 | 60 simulated servers: which layout comes first | local, by modes | 7 of 13 never (arena and layout from one number); since `8513db1` all 13 |
+| whole suite on `443955e` | local | 1146 of 1151; red: guard pose, S_Minds; three in Q_Arena through a fault of the runner (`443955e` asked a destroyed part for its tag), repaired in `4a701fa`, all three pass on `fb6d80b`. **Accepted, `ravage-arena` stands here** |
+| leaps again on `fb6d80b`, good and slow line | Studio, two clients | 73 passed and 0 failed each; 8 and 6 not tested (somebody still slid at the end of the film) |
+| longest server frame in each leap, and Arena.step in it | the same | 167 to 681 ms, of it 2 to 487 ms in Arena.step. The computer had no core free, but the step in which a barricade breaks is too dear: with destruction |
+| Gaoler, Nexus Warden (`9948b6d`) | Studio, solo | Gaoler accepted; the Warden's head is made anew (its frame reads as a bucket's handle) |
+| a kick over the edge, one run and a free-for-all on `3ef281b` | Studio, two clients | 57 passed, 0 failed. Dead after 1.34 s, back after 4.0 s, 1 kill, 0 limbs, told once to each; both see the fall without a jump upwards, both cameras stay up |
+| server frames in the fights of that session | the same | p50 17, p95 20, p99 163, longest 947 ms, on a busy computer: the long steps are still open |
+| rounds between two stand-ins of equal skill, 875 so far (`ec003ea`, today's guards) | local | 53 % end with the first blow that lands; Katana beats Hammer 91 %, Longsword beats Hammer 89 %, Katana beats Longsword 54 %; median round 2.2 to 3.1 s |
+| a Chop of the Longsword on a player's body that stands still | Studio, solo, once | split from the skull down, dead |
+| every mode with two real clients on `443955e` | Studio | 61 of 61 checks; The Slagworks, The Core, The Fallen Arena came by themselves |
+| the counter from the client's side, over the real remote, without a store | Studio, solo | gift of 150, every wrong ask refused or ignored, 5 answers and one "slow" to 20 asks, an own kill counts for the task of the day. **A paid wave has not been seen yet:** opponents held still by the probe were taken out, and such a wave pays nothing |
+| ArenaVeteran, DuneStrider (`6fb01a8`) | Studio, solo, own body in the Underground | accepted: told apart at a glance, the own blade stays clear |
+| six Chops of the Longsword against a Gladiator held still | Studio, solo, once | 298 of 1377 voxels lost, all limbs on, alive; four Backslashes then took the head. Combat measures blows per opponent |
 | rewards, counter, outfits: 41 deliberate breaks | local, by shop | all noticed. Never run against a real store or a real purchase; no page yet |
 
 Decided: IronVanguard may be sold, Daybreak only when it has its own effect; no cap on Endless's coins for now (somebody who never falls earns all Basic skins in about two hours on Normal: goes into the proposal for the user); The Grid's 23 studs in a duel stay; the direction at the start of a cut is not sent (4 of 48 blows disagree at 80 ms, 6 at 160).
+
+Decided for fights between players (being measured, not built in): a player's neck and skull hold the first light cut, readable heavy blows may kill at once, opponents keep their necks. Goals: at most 20 % of the rounds end with the first blow, 6 to 12 s a round, no pair of weapons beyond 60 to 40. Decided for traps: the Press falls on giants too.
+
+Decided: a head cut in two is a dead head, only its largest connected piece counts (being built, merged only with numbers for the players' survival). First meetings with the great opponents: no attack in the first 3 s, a Stomp takes a limb instead of a life, the great one comes alone up to wave 5.
 
 Open: guards (`ra/animation`: clean of the body, but Left covers a late guard worse), first meetings and S_Minds (`ra/ai`), fall on the arena's own ground only, edge kill (`ra/hazards`), the red lines above (`ra/destruction`), shop page (`ra/systems`), ArenaVeteran and DuneStrider (`ra/skins`), audit of the second mission (`ra/modes`).
 
