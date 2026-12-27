@@ -77,6 +77,7 @@ export type Move = {
 	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
 	light: boolean?, -- a quick cut that nobody can answer once it has begun: what holds against the first of these is up to the body
+	firm: number?, -- cubic studs of wound that it takes to break this blow, if that is more than the body behind it needs
 	thrust: Thrust?, quake: Quake?, grab: Grab?, throws: Throws?, rush: Rush?, ultimate: Ultimate?,
 }
 export type Guard = {
@@ -853,6 +854,7 @@ function Weapons.validate(w: Weapon)
 		assert(not m.limbs or (w.hands == 0 and #m.limbs >= 1), `{name}: limbs`)
 		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
 		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
+		assert(not m.firm or m.firm > 0, `{name}: firm`)
 		if m.grab then
 			local into = w.moves[m.grab.into]
 			assert(into and into.throws, `{name}: turns into a move that throws nobody`)

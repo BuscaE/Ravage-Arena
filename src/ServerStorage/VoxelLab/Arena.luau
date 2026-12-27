@@ -671,7 +671,7 @@ local function breakBlows(self: Arena, owners: { [number]: Fighter }, bodies: { 
 				continue
 			end
 			local back = blow.touchedAt[by.character.structure]
-			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= victim.steady then
+			if (not back or back > at + TOGETHER) and world:wound(body, hits) >= math.max(victim.steady, blow.firm or 0) then
 				table.insert(broken, { victim = victim, by = by, blow = blow })
 			end
 		end
