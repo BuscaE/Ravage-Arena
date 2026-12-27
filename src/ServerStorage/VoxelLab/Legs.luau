@@ -53,6 +53,7 @@ end
 -- client asks for (Mover, FEET), so that it is the player who falls first.
 local CRACK, RIM = around(4, 0.35, 0.35), around(12, 0.7, 1.3)
 local FAR = 1e6 -- a push that nothing withstands
+local PIECE = 0.5 -- studs of a way that are looked at in one: what the fastest charge covers in a frame that does not hang
 local SHOULDERS = { 0, math.rad(50), math.rad(-50) } -- beside the way it goes: there it feels for walls too, or it would graze into them
 
 local function floorAt(self: Legs, position: Vector3, reach: number?): number?
@@ -141,16 +142,31 @@ local function allowed(self: Legs, from: Vector3, move: Vector3, over: Vector3):
 	return result
 end
 
--- Where a wanted move really ends, on the ground if there is any. through: other bodies do not matter. over: a push (studs/s) that may
--- take it over an edge; thrown: somebody has, wherever that goes. Second result: whether something was in the way. Third: whether there is
--- ground.
-function Legs.travel(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean, over: Vector3?, thrown: boolean?): (Vector3, boolean, boolean)
+local function piece(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean, over: Vector3, thrown: boolean): (Vector3, boolean, boolean)
 	local wanted = if through then move else apart(self, from, move, dt)
-	local result = allowed(self, from, wanted, if thrown and wanted.Magnitude > 1e-6 then wanted.Unit * FAR else over or Vector3.zero)
+	local result = allowed(self, from, wanted, if thrown and wanted.Magnitude > 1e-6 then wanted.Unit * FAR else over)
 	local to = from + result
 	local floor = floorAt(self, to)
 	return if floor then Vector3.new(to.X, floor, to.Z) else to, (result - wanted).Magnitude > 1e-4,
 		floor ~= nil or self:rests(to) ~= nil
+end
+
+-- Where a wanted move really ends, on the ground if there is any. through: other bodies do not matter. over: a push (studs/s) that may
+-- take it over an edge; thrown: somebody has, wherever that goes. Second result: whether something was in the way. Third: whether there is
+-- ground. A wall or a drop refuses all of what is asked for at once, so a long way, after a frame that hung, is gone in pieces: it ends
+-- where it would have ended without, and follows a slope.
+function Legs.travel(self: Legs, from: Vector3, move: Vector3, dt: number, through: boolean, over: Vector3?, thrown: boolean?): (Vector3, boolean, boolean)
+	local count = math.max(1, math.ceil(move.Magnitude / PIECE))
+	local at, held, grounded = from, false, false
+	for _ = 1, count do
+		local to, stopped, ground = piece(self, at, move / count, dt / count, through, over or Vector3.zero, thrown == true)
+		local stuck = stopped and ((to - at) * FLAT).Magnitude < 1e-3 -- along a wall it goes on
+		at, held, grounded = to, held or stopped, ground
+		if stuck then
+			break
+		end
+	end
+	return at, held, grounded
 end
 
 -- There is no ground under it: from here on `fallen` says where it is. feet: how high they are. velocity: its own until now. speed: downwards.
