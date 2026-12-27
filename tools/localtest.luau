@@ -63,7 +63,7 @@ local services: { [string]: any } = {
 	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil, TouchControlsEnabled = true },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
-		Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
+		Heartbeat = heartbeat, PostSimulation = heartbeat, RenderStepped = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
 	Debris = { AddItem = function() end },
 	Stats = {
 		InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end,
@@ -512,7 +512,8 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	function G.join(player) table.insert(players, player); added.fire(player) end
 	function G.leave(player) table.remove(players, table.find(players, player)); removing.fire(player) end
 	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
-	function G.step(dt) clock += dt; wake(); beat.fire(dt); scene() end
+	function G.step(dt, long) clock += dt; wake(); beat.fire(long or dt); scene() end -- long: how long its last frame was, after a hang
+	function G.idle(dt) clock += dt end -- the server hangs, and time goes on
 	function G.now() return clock end
 	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once, and what it
 	-- sends is heard at once, unless `C.character` and `line` say otherwise (UnitTest/Game). Returns

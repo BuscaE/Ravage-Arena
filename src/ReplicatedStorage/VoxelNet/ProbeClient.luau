@@ -111,6 +111,7 @@ end
 export type Client = {
 	world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, intentRemote: RemoteEvent,
 	helloRemote: RemoteEvent, actions: any, sequence: () -> number,
+	pretend: (page: any) -> (), -- shows results or a list of who fell with made-up numbers
 	feel: any, waves: any, roots: { Instance }, -- what a photograph has to stop, and where all that shines is
 }
 
@@ -517,6 +518,8 @@ return function(probe: RemoteEvent, client: Client)
 			end)
 		elseif command.cmd == "thaw" then
 			thaw()
+		elseif command.cmd == "page" then
+			client.pretend(command)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "shop" then

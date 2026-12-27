@@ -19,6 +19,9 @@ Veil.CLEAR = 0.75 -- transparency of a piece that is in the way
 Veil.AROUND = 6 -- studs around the body that are always to be seen: a blade's length and whoever it can reach
 Veil.FAR = 25 -- studs to an opponent who counts as near
 
+-- What shines by itself is a blot in the picture when it is close to the lens, whether it hides anything or not, and even at a
+-- twentieth of its strength. Studs from the lens within which it is gone, and from which on it is as it is.
+local BLOT, SHINES = 10, 13
 local IN, OUT = 0.15, 0.3 -- seconds until it is see-through, and solid again
 local HOLD = 0.15 -- seconds that it stays so after it was last in the way: an edge would flicker with every step
 local AIR = 0.3 -- studs a sight line keeps from a piece
@@ -77,6 +80,12 @@ function Veil.covers(box: Box, lens: Vector3, body: Vector3, foe: Vector3?): boo
 	end
 	-- An opponent farther off, but not one whom the piece hides from the body itself: behind a pillar one is hidden.
 	return foe ~= nil and (foe - body).Magnitude < Veil.FAR and Veil.between(box, lens, foe) and not Veil.between(box, body, foe)
+end
+
+-- How see-through something that shines has to be only because it is so close to the lens: 0 to GONE.
+function Veil.glares(box: Box, lens: Vector3): number
+	local gap = (box.at:PointToObjectSpace(lens):Abs() - box.size / 2):Max(Vector3.zero).Magnitude
+	return Veil.GONE * math.clamp((SHINES - gap) / (SHINES - BLOT), 0, 1)
 end
 
 -- Where the feet of a body are (Pose.State): it may fly or fall, and its frame is on the ground then, or somewhere under it.

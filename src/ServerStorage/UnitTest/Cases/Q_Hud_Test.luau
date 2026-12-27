@@ -192,9 +192,43 @@ return function(t)
 		expect.equal(lines(16.5), "")
 		model:told({ name = "Marcus the Unbroken", id = 2, by = "Þórhallur Ægisson", byId = 3 }, 20)
 		expect.equal(lines(20), "Þórhallur Ægi…  felled  Marcus the Un…")
-		model:paid("+9  Wave cleared", 20.5); model:told({ name = "Raider" }, 21)
-		expect.equal(lines(21), "Raider  fell | * +9  Wave cleared | Þórhallur Ægi…  felled  Marcus the Un…"); expect.equal(lines(21, 1), "* +9  Wave cleared", "what one gets is one's own too")
 		state.stage = "Results"; expect.equal(lines(21), ""); state.stage = "Match"; expect.equal(lines(20), "", "of the match before")
+	end)
+
+	t.test("hud: coins stand below the kills, take no row and no time from them, and wait where there is no room", function()
+		local state = { stage = "Match" }
+		local KILL = { name = "Gladiator", by = "Edda", byId = 1, edge = true }
+		-- every frame as the HUD asks: how long the kill and the coins stand, and in which rows the coins do
+		local function watch(room, coinsAt, others)
+			local model, kill, coins, rows, lost, both = HudModel.new(), 0, 0, {}, false, 0
+			model:told(KILL, 10)
+			for f = 0, 60 * 14 do
+				local now = 10 + f / 60
+				if f == coinsAt then model:paid("+9  Wave cleared", now) end
+				for _, at in others or {} do if f == at then model:told({ name = `Raider {at}` }, now) end end
+				local kills = model:kills(state, 1, now, math.min(room, HudModel.KILLS))
+				local gain, row = model:gain(now, #kills, room)
+				local there = false
+				for _, k in kills do there = there or k.line == "Edda  over the edge  Gladiator" end
+				if there then kill += 1 elseif now < 13.99 then lost = true end
+				if gain then
+					expect.equal(gain.line, "+9  Wave cleared"); expect.truthy(row > #kills and row <= room, `row {row} of {room} below {#kills}`)
+					if rows[#rows] ~= row then table.insert(rows, row) end
+					coins += 1; both += if there then 1 else 0
+				end
+			end
+			expect.equal(lost, false, `room {room}: the kill is there all the time`); expect.near(kill / 60, 4, 0.05, "the kill's time")
+			return coins / 60, table.concat(rows, ","), both / 60
+		end
+		for _, order in { 0, 3 } do -- in the same frame, or some later
+			local stood, rows, both = watch(4, order)
+			expect.near(stood, 4, 0.05); expect.equal(rows, "2", "it does not jump when the kill goes"); expect.truthy(both > 3.9)
+		end
+		local stood, rows = watch(4, 0, { 60, 90 }); expect.near(stood, 4, 0.05); expect.equal(rows, "2,3,4", "more kills push the coins down")
+		stood, rows = watch(4, 0, { 60, 90, 100, 110 }); expect.near(stood, 4, 0.05); expect.equal(rows, "2,3,4", "and a full list leaves them their row")
+		stood, rows = watch(1, 0); expect.near(stood, 4, 0.05); expect.equal(rows, "1", "room for one: after the kill")
+		stood = watch(1, 0, { 200, 400, 600 }); expect.equal(stood, 0, "never while there is no room, and not when it is long past")
+		local model = HudModel.new(); model:paid("+9  Wave cleared", 5); model:kills({ stage = "Results" }, 1, 5, 3); expect.equal(model:gain(5, 0, 4), nil, "of the match before")
 	end)
 
 	t.test("hud: who has no body watches the players who stand, and an opponent only when there is none", function()

@@ -4,6 +4,7 @@
 
 local Client = game:GetService("StarterPlayer").StarterPlayerScripts
 local VoxelNet = game:GetService("ReplicatedStorage").VoxelNet
+local Earned = require(VoxelNet.Earned)
 local MenuModel = require(VoxelNet.MenuModel)
 local S = require(script.Parent.Sessions)
 
@@ -49,7 +50,7 @@ function Pages.each(here, screens, touched, each, pad)
 	menu("side-next", S.endless(3, { me = { role = "Next", fighter = 0 } }))
 	menu("side-join", S.free(6, { me = { role = "Hall", fighter = 0 } }))
 
-	-- Three have fallen a moment ago, with the longest names there can be.
+	-- Three have fallen a moment ago, with the longest names there can be, and the wave has brought coins for more than one thing.
 	local FELL = {
 		{ name = "Elite Executioner", by = "Edda", byId = 1, edge = true }, { name = "xX_WWWWWWWWWWWW_Xx", id = 5, by = "xX_WWWWWWWWWWWW_Xx", byId = 6, edge = true },
 		{ name = "Gladiator", edge = true },
@@ -60,7 +61,10 @@ function Pages.each(here, screens, touched, each, pad)
 			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end, ready = function() end })
 			local input = S.input(state, change)
 			for _, one in FELL do h:fell(one, input.now + (seconds or 0.6) - 0.5) end
-			for _ = 1, 120 do input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60) end
+			for i = 1, 120 do
+				if i == 100 then h:paid(assert(Earned.new():take(S.GREAT)), input.now) end -- they stand from when they are told
+				input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60)
+			end
 			return h
 		end)
 	end
@@ -134,23 +138,15 @@ function Pages.each(here, screens, touched, each, pad)
 		s:receive({ answer = { kind = ask.kind, item = ask.item, why = "price" } })
 	end, nil, true)
 
-	local function result(name, state, earned, parts, why)
+	for name, page in S.PAGES do
 		on(`results-{name}`, function()
-			local r = Results.new(Instance.new("Folder"), { ask = function() end })
-			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), earned or "", parts or "", why or "", 1 / 60) end
+			local r, earned = Results.new(Instance.new("Folder"), { ask = function() end }), Earned.new()
+			for _, reward in page.rewards do earned:take(reward) end
+			local state, coins, parts, why = S.results(page.mode, page.n, page.change), earned:lines()
+			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), coins, parts, why, 1 / 60) end
 			return r
 		end)
 	end
-	result("alone", S.results("Endless", 1), "+1,284 Arena Coins", "Wave cleared 940, Great opponent 144, Further than ever 100, Task of the day 100")
-	result("run", S.results("Endless", 4), "+184 Arena Coins", "Wave cleared 184")
-	local NOTHING = require(VoxelNet.CounterModel).NOTHING
-	result("free", S.results("FreeForAll", 8), "", "", NOTHING.day)
-	result("nothing", S.results("Endless", 1), "", "", NOTHING.idle)
-	-- the longest of both, for one alone and beside a table
-	result("lost", S.results("Endless", 1), "+1,284 Arena Coins", "Wave cleared 1,284", NOTHING.lost)
-	result("run-lost", S.results("Endless", 4), "+1,284 Arena Coins", "Wave cleared 1,284", NOTHING.lost)
-	result("free-outside", S.results("FreeForAll", 5, { me = { role = "Hall" }, winner = 2 }))
-	result("duel", S.results("Duel", 2, { winner = 2 }))
 
 	local function curtain(name, frames, after)
 		on(`curtain-{name}`, function()

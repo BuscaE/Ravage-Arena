@@ -20,6 +20,9 @@
 -- puts all players into this skin, each in a new body, and gives their weapon this look; without names out of both.
 --     return game.ServerStorage.CombatProbe:Invoke("model", 6, "Sample")
 -- puts a player's body in this skin so many studs in front of the first player. Nobody moves it, and it can be cut.
+--     return game.ServerStorage.CombatProbe:Invoke("page", 20, "run-lost")
+-- shows everybody a page of results with made-up numbers and coins for so many seconds (UnitTest/Sessions.PAGES; an unknown name
+-- answers with all of them). Its buttons do nothing. "news": coins of a wave and who fell in the list at the right, in a match.
 --     return game.ServerStorage.CombatProbe:Invoke("still", nil, "Slash")
 -- every player makes this blow, and their picture stands still at the end of it, trail and all; with a number that many seconds
 -- after it has begun. With a kind of blow (Protocol.IMPACTS: "Clash", "Sever" ...) instead of a move only its effect is shown,
@@ -34,6 +37,7 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Census = require(ReplicatedStorage.VoxelNet.Census)
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Integrity = require(ReplicatedStorage.VoxelCore.Integrity)
 local VoxelGrid = require(ReplicatedStorage.VoxelCore.VoxelGrid)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
@@ -113,6 +117,34 @@ local function clients(): RemoteEvent
 	made.Parent = net
 	task.wait(1) -- clients connect when it arrives
 	return made
+end
+
+function Probe.page(seconds: number?, name: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local Sessions = (require :: any)(game:GetService("ServerStorage").UnitTest.Sessions)
+	local page = Sessions.PAGES[name or "alone"]
+	local names = { "news" }
+	for one in Sessions.PAGES do
+		table.insert(names, one)
+	end
+	table.sort(names)
+	if not page and name ~= "news" then
+		return `there are: {table.concat(names, ", ")}`
+	end
+	local probe = clients()
+	if page then
+		local session = SessionModel.write(Sessions.results(page.mode, page.n, page.change))
+		for _, player in Players:GetPlayers() do
+			probe:FireClient(player, { cmd = "page", seconds = seconds or 20, session = session, me = 1, now = Sessions.NOW, rewards = page.rewards })
+		end
+		return `{name or "alone"} for {seconds or 20} s`
+	end
+	local stage = SessionModel.read((ReplicatedStorage:FindFirstChild(Protocol.FOLDER) :: Instance):GetAttributes()).stage
+	for _, player in Players:GetPlayers() do
+		local news = Sessions.news(player.UserId, player.DisplayName)
+		probe:FireClient(player, { cmd = "page", rewards = news.rewards, fell = news.fell })
+	end
+	return if stage == "Match" then "three lines at the right, for four seconds" else `nothing to be seen: the list stands only in a match, and this is {stage}`
 end
 
 -- What the clients are told for a photograph.

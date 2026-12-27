@@ -253,7 +253,14 @@ local function ask(what: SessionModel.Ask)
 end
 local screens = player:WaitForChild("PlayerGui")
 local curtain = CombatCurtain.new(screens, screenSound)
-local results = CombatResults.new(screens, { ask = ask, play = screenSound })
+-- A page of results with made-up numbers, to look at it: Net.Probe asks for that ("page"), in Studio only.
+type Made = { state: SessionModel.State, me: number, now: number, began: number, till: number, earned: Earned.Earned }
+local made: Made? = nil
+local results = CombatResults.new(screens, { ask = function(what)
+	if not made then
+		ask(what)
+	end
+end, play = screenSound })
 local controls: CombatInput.Controls? = nil
 local function menuKey(): string?
 	return if controls then controls.key("Menu") else nil
@@ -526,9 +533,19 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 	-- the curtain rises on a body that stands; who has none sees the others
 	curtain:frame(state, not role or role.role ~= "In" or (own ~= nil and own.alive and own.view ~= nil), dt)
 	tellSeen(if humanoid and not curtain.changing then camera else nil)
-	local paid, parts, why = earned:lines()
-	results:frame(MenuModel.results(state, me, now), paid, parts, why, dt)
-	menu:frame(state, me, now, dt)
+	local page = made
+	if page and now > page.till then
+		made, page = nil, nil
+	end
+	local paid, parts, why = (if page then page.earned else earned):lines()
+	if page then
+		local then_ = page.now + now - page.began
+		results:frame(MenuModel.results(page.state, page.me, then_), paid, parts, why, dt)
+		menu:frame(page.state, page.me, then_, dt)
+	else
+		results:frame(MenuModel.results(state, me, now), paid, parts, why, dt)
+		menu:frame(state, me, now, dt)
+	end
 	if shop.open and not MenuModel.idle(state, me) then
 		shop:set(false) -- they stand in the arena again
 	end
@@ -589,6 +606,13 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		elseif stage and stage.open then
 			stage:close()
 			camera.CameraType = Enum.CameraType.Custom -- and it goes on from `level`, where it was
+		end
+		if not display then
+			local soon = (menu.open or results.open) and MenuModel.idle(state, me) -- both pages have a way into the shop
+			stage = stage or (if soon then ShopStage.new(root, sound) else nil)
+			if stage then
+				stage:wait(soon)
+			end
 		end
 		tilted = camera.CFrame
 	end
@@ -772,6 +796,23 @@ if RunService:IsStudio() then
 			(require :: any)(ReplicatedStorage.VoxelNet.ProbeClient)(child, {
 				world = world, worldRemote = worldRemote, motionRemote = motionRemote, intentRemote = intentRemote,
 				helloRemote = helloRemote, actions = actions, sequence = nextSequence,
+				pretend = function(page: any)
+					local now, own, list = workspace:GetServerTimeNow(), Earned.new(), hud
+					for _, reward in page.rewards do
+						local line = own:take(reward)
+						if line and list and not page.session then
+							list:paid(line, now)
+						end
+					end
+					for _, fell in page.fell or {} do
+						if list then
+							list:fell(fell, now)
+						end
+					end
+					if page.session then
+						made = { state = SessionModel.read(page.session), me = page.me, now = page.now, began = now, till = now + page.seconds, earned = own }
+					end
+				end,
 				feel = feel, waves = waves, roots = { bodies, particles },
 			})
 		end
