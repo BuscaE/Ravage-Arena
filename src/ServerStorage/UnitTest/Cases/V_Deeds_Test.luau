@@ -215,6 +215,17 @@ return function(t)
 		W.run(10); local tasks = W.owed(1); expect.equal(W.coins(1), before + sum + tasks, `no second mark; {tasks} for tasks`)
 	end)
 
+	t.test("deeds: who has gone over a slow line is still listed here while they play elsewhere: the same mark and task on both at once are paid once", function()
+		local date = dayWith("Fell two monsters", "Clear wave four"); local W = world(date); local A, B = W.open(), W.open()
+		for _, S in { A, B } do start(W, S, { 1 }, { mode = "Endless", difficulty = "Normal" }) end
+		for _ = 1, 3 do beat(W, A, 1); beat(W, B, 1) end; W.run(10); W.fails = 2 -- neither hears of the other for a while
+		for _, S in { A, B } do fight(W, S); S.win(1) end; W.till(function() return #A.reports == 4 and #B.reports == 4 end)
+		for _, S in { A, B } do fight(W, S); S.win(1) end; W.till(function() return #A.reports == 5 and #B.reports == 5 end)
+		expect.truthy(string.find(lines(A.seen[1].reward), "mark 50") and string.find(lines(B.seen[1].reward), "mark 50"), "both believe it"); W.run(40)
+		local sum = 0; for n = 1, 5 do local all, great = Rewards.wave(n, n == 5, "Normal"); sum += 2 * (all + great) end
+		expect.equal(W.did(1, "waves"), 10); expect.equal(W.coins(1), 150 + sum + 50 + W.owed(1)); expect.truthy(W.owed(1) >= 100)
+	end)
+
 	-- The one deed that a machine tells of and not a body. Host counts what the arena tells, so that has to be one for each blow.
 	t.test("parry: the arena tells of it once, also when two blades meet the guard", function()
 		local Core = ReplicatedStorage.VoxelCore; local Kit, Weapons, Arena = require(Core.Kit), require(Core.Weapons), require(Lab.Arena)
