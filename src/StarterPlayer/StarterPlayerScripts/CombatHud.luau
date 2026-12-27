@@ -438,9 +438,11 @@ local function showWatch(self: CombatHud, watch: HudModel.Watch?)
 	end
 end
 
--- Points to the gates they come through. under: where what stands at the top ends; a mark for a gate straight ahead would lie on it.
-local function point(self: CombatHud, input: Input, under: number)
+-- Points to the gates they come through. A mark lies on nothing that is to be read: it goes under it. under: where the line or
+-- the bar at the top ends; from, to: where what is announced begins and ends, with the button below it.
+local function point(self: CombatHud, input: Input, under: number, from: number, to: number)
 	local beat = if GuiService.ReducedMotionEnabled then 0 else math.abs(math.sin(input.now * 4 % (2 * math.pi)))
+	local room = 30 * self.top -- from its middle to what it must not touch, wherever its beat takes it
 	for i, mark in self.marks do
 		local gate = input.gates[i]
 		mark.frame.Visible = gate ~= nil
@@ -448,7 +450,10 @@ local function point(self: CombatHud, input: Input, under: number)
 			local margin = 56 * self.top
 			local at, angle, over = HudModel.pointer(input.eye, input.fov, self.viewport, gate + Vector3.yAxis * LINTEL, margin)
 			at -= self.from
-			at = Vector2.new(math.clamp(at.X, margin, self.area.X - margin), math.clamp(at.Y, math.max(margin, under + 30 * self.top), self.area.Y - margin))
+			at = Vector2.new(math.clamp(at.X, margin, self.area.X - margin), math.clamp(at.Y, math.max(margin, under + room), self.area.Y - margin))
+			if at.Y > from - room and at.Y < to + room and math.abs(at.X - self.area.X / 2) < 280 * self.top + room then
+				at = Vector2.new(at.X, to + room)
+			end
 			local push = (if over then -10 else 8) * beat * self.top
 			mark.frame.Position = UDim2.fromOffset(at.X + (if over then 0 elseif angle == 0 then push else -push), at.Y + (if over then push else 0))
 			mark.frame.Rotation = angle
@@ -550,7 +555,6 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 	self.word.Position = UDim2.new(0.5, 0, 0, words)
 	self.ready.frame.Position = if self.touch then UDim2.new(1, -12, 1, -22) else below
 	showHeader(self, if crowded then nil else header, foe ~= nil, state ~= nil and state.course ~= nil and state.course.phase == "Fight")
-	point(self, input, if self.small and word then words + 78 * self.top elseif self.header.Visible then self.header.Position.Y.Offset + self.back.Size.Y.Offset * self.top elseif foe then 68 * self.top else 0)
 	showRows(self, input)
 	showWatch(self, if alive or (own ~= nil and not watched) then nil else HudModel.watch(state, input.me, input.watched, if watched then HudModel.names({ watched.kit.name }) else nil, input.several, input.fell))
 	local ready = HudModel.ready(state, input.me, input.now)
@@ -563,6 +567,13 @@ function CombatHud.frame(self: CombatHud, input: Input, dt: number)
 		self.readyNote.Text = ready.note
 		self.readyNote.Position = below + UDim2.fromOffset(0, if plate and not self.touch then 44 * self.readyScale.Scale else 0)
 	end
+	local foot = words + 78 * self.top
+	if self.readyNote.Visible then
+		foot = self.readyNote.Position.Y.Offset + 24 * self.top
+	elseif plate and not self.touch then
+		foot = below.Y.Offset + 38 * self.readyScale.Scale
+	end
+	point(self, input, if self.header.Visible then self.header.Position.Y.Offset + self.back.Size.Y.Offset * self.top elseif foe then 68 * self.top else 0, if word then words else 0, if word then foot else 0)
 	self.menu.frame.Visible = known
 	if known then
 		Look.show(self.menu, "", true, false, false)

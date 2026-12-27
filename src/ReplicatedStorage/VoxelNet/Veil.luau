@@ -9,8 +9,8 @@
 export type Box = { at: CFrame, size: Vector3 }
 export type Veil = { amount: number, hold: number }
 -- What is to be seen through bodies, as somebody at the eye sees it: `along` to the middle of the player, `far` studs away,
--- `right` and `up` across that.
-export type Window = { eye: Vector3, along: Vector3, right: Vector3, up: Vector3, far: number }
+-- `right` and `up` across that. ahead: the same way, but level, and how many studs that are.
+export type Window = { eye: Vector3, along: Vector3, right: Vector3, up: Vector3, far: number, ahead: Vector3, level: number }
 
 local Veil = {}
 
@@ -91,7 +91,8 @@ function Veil.window(eye: Vector3, stands: Vector3): Window?
 	if side.Magnitude < 1e-3 then
 		return nil
 	end
-	return { eye = eye, along = way.Unit, right = side.Unit, up = side:Cross(way).Unit, far = way.Magnitude }
+	local flat = way * Vector3.new(1, 0, 1)
+	return { eye = eye, along = way.Unit, right = side.Unit, up = side:Cross(way).Unit, far = way.Magnitude, ahead = flat.Unit, level = flat.Magnitude }
 end
 
 -- The same window in the space of a bone. All parts of a bone stand straight in it, so this is done once for all of them.
@@ -99,6 +100,7 @@ function Veil.into(window: Window, frame: CFrame): Window
 	return {
 		eye = frame:PointToObjectSpace(window.eye), along = frame:VectorToObjectSpace(window.along),
 		right = frame:VectorToObjectSpace(window.right), up = frame:VectorToObjectSpace(window.up), far = window.far,
+		ahead = frame:VectorToObjectSpace(window.ahead), level = window.level,
 	}
 end
 
@@ -122,6 +124,10 @@ function Veil.through(window: Window, at: Vector3, size: Vector3, wide: number):
 	end
 	local depth, deep = to:Dot(window.along), reach(window.along, half)
 	if depth + deep < 0 or depth - deep > window.far - BEFORE then
+		return 0
+	end
+	-- The lens looks down: the chest of a giant who stands before the player is nearer to it than they are, and hides nothing.
+	if to:Dot(window.ahead) - reach(window.ahead, half) > window.level - BEFORE then
 		return 0
 	end
 	local share = math.clamp(depth / window.far, 0, 1) * wide
