@@ -2,10 +2,12 @@
 -- Which gate opens for whom, and when. The gates of a fight are called a moment before it begins: those who come stand
 -- behind the bars, whoever watches turns to them, and with the fight the bars rise. They fall again behind the last one.
 -- Never the gate behind a lone player's back as long as there is another, and rather one at the side than one on the far
--- side of the arena, from which the way is long. Pure; how a gate moves is ArenaPlace's.
+-- side of the arena, from which the way is long. A great opponent comes through a gate it fits through, wherever they look.
+-- Pure; how a gate moves is ArenaPlace's.
 
 export type Io = {
 	frames: { CFrame }, -- the thresholds, looking to the middle
+	large: { boolean }?, -- which of them have room for a great opponent; nil: all
 	open: (gate: number) -> (), close: (gate: number) -> (),
 	tell: (called: { number }) -> (), -- which gates to look at now; none: it is over
 }
@@ -53,20 +55,57 @@ function Gates.many(act: number, round: number, opponents: number): number
 	return math.clamp(if round > 0 then 3 else act, 1, math.min(3, math.max(1, opponents)))
 end
 
-function Gates.call(self: Gates, many: number, eyes: { CFrame })
-	self.called, self.turn, self.fighting = Gates.pick(self.io.frames, eyes, many), 0, false
+local function fits(self: Gates, gate: number): boolean
+	return self.io.large == nil or self.io.large[gate] == true
+end
+
+-- As pick; great: at least one of them has room for a great opponent, as long as the arena has such a gate.
+local function choose(self: Gates, eyes: { CFrame }, many: number, great: boolean?): { number }
+	local order = Gates.pick(self.io.frames, eyes, #self.io.frames)
+	local out = table.move(order, 1, math.clamp(many, 1, #order), 1, {})
+	if great then
+		for i, gate in order do
+			if fits(self, gate) then
+				if i > #out then
+					out[#out] = gate
+				end
+				break
+			end
+		end
+	end
+	return out
+end
+
+-- great: somebody comes who does not fit through every gate.
+function Gates.call(self: Gates, many: number, eyes: { CFrame }, great: boolean?)
+	self.called, self.turn, self.fighting = choose(self, eyes, many, great), 0, false
 	self.io.tell(self.called)
 end
 
 -- The gate for the next one who comes. eyes: as in call, for somebody who comes in the middle of a fight.
-function Gates.next(self: Gates, eyes: { CFrame }): number
+function Gates.next(self: Gates, eyes: { CFrame }, great: boolean?): number
 	if self.fighting and next(self.rising) == nil and #eyes > 0 then
-		self.called = Gates.pick(self.io.frames, eyes, #self.called) -- they have turned meanwhile
+		self.called = choose(self, eyes, #self.called, great) -- they have turned meanwhile
 		self.turn = 0
 		self.io.tell(self.called)
 	end
+	local many = #self.called
+	for k = 1, many do
+		local gate = self.called[(self.turn + k - 1) % many + 1]
+		if not great or fits(self, gate) then
+			self.turn += k
+			return gate
+		end
+	end
+	for _, gate in Gates.pick(self.io.frames, eyes, #self.io.frames) do -- nobody has reckoned with it
+		if fits(self, gate) then
+			table.insert(self.called, gate)
+			self.io.tell(self.called)
+			return gate
+		end
+	end
 	self.turn += 1
-	return self.called[(self.turn - 1) % #self.called + 1]
+	return self.called[(self.turn - 1) % many + 1]
 end
 
 function Gates.begin(self: Gates)

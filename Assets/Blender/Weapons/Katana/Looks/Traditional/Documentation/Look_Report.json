@@ -1,0 +1,18 @@
+{
+ "look": "Traditional",
+ "weapon": "Katana",
+ "parts": 29,
+ "glowing": 0,
+ "outline_moves": 0.008,
+ "outline_where": "at z -1.07, y",
+ "handle_beyond": 0.2,
+ "wound": {
+  "178,140,72 Metal": 21.6,
+  "214,208,192 Fabric": 22.6,
+  "212,211,207 Metal": 23.3,
+  "158,162,168 Metal": 26.6,
+  "150,155,162 Metal": 27.4,
+  "92,98,108 Metal": 32.4,
+  "28,27,32 SmoothPlastic": 51.4
+ }
+}
