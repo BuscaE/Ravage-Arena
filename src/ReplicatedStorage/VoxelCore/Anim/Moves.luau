@@ -700,6 +700,10 @@ local function stagger(scene: Scene, action: Action, t: number, out: Posture.Pos
 		Clip.sample(Library.get(name, left), s, out)
 	else
 		directed("React_", action.yaw or 0, s, out)
+		-- Written for a kick, 0.4 to 0.6 s: a cut that only shakes it goes through it less, and a hammer more.
+		local still = scratch(depth + 8)
+		directed("React_", action.yaw or 0, 0, still)
+		Posture.blend(still, out, math.clamp(0.55 + 0.8 * action.duration, 0.7, 1.25), out, 1, 26)
 	end
 	if scene.k.kind then
 		-- it takes a blow on all fours: the trunk goes with it as a man's does, only less, feet and fists stand
