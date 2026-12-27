@@ -174,10 +174,10 @@ return function(t)
 		return near(function()
 			floor(); local S = scene(3, "Worldbreaker"); local notes = {}
 			local move = Weapons.all.Hammer.moves.Smash
-			for _, pitch in { 0, 20, -20, -45 } do
-				local most, first, times = strike(S, 1, "Smash", 0, pitch); expect.equal(most, 12, `{pitch}`); expect.equal(times, 1, "once"); expect.truthy(first > move.startup and first <= move.startup + move.active + 0.05 + 1 / 60, `{pitch}: {first}`); table.insert(notes, string.format("aimed %d: after %.2f s", pitch, first))
+			for _, pitch in { 0, 35, -45 } do
+				local most, first, times = strike(S, 1, "Smash", 0, pitch); expect.equal(most, 12, `{pitch}`); expect.equal(times, 1, "once"); expect.truthy(first > move.startup and first <= move.startup + move.active + 0.15 + 1 / 60, `{pitch}: {first}`); table.insert(notes, string.format("aimed %d: after %.2f s", pitch, first))
 			end
-			for _, pitch in { 0, -45 } do expect.equal((strike(S, 1, "Swing", 0, pitch)), 0, `a swing does not come down, it goes over the ground: {pitch}`) end
+			for _, pitch in { 0, -20, -45 } do expect.equal((strike(S, 1, "Swing", 0, pitch)), 0, `a swing does not come down, it goes over the ground: {pitch}`) end
 			expect.equal((strike(S, 2, "Smash")), 0, "a usual hammer"); expect.equal((strike(S, 1, "Smash", 1)), 0, "in the air")
 			local _, _, again = strike(S, 1, "Smash"); expect.equal(again, 1); return table.concat(notes, ", ")
 		end)

@@ -24,14 +24,14 @@ local SHAKE, SHAKE_FADE, SHAKE_REACH = 16, 2.4, 45 -- radians/s^2 of a full quak
 local BACK, ABOVE, WIDEN = 13, 6, 5 -- studs the camera goes back and up while the own weapon is a giant's, and per second how fast
 local GUESSED = 0.6 -- power of a contact the server has not measured yet
 local WAIT = 0.12 -- seconds a weapon hangs at what will most likely stop it, unless the server's word is here before
-local RAISED, TOUCH = 2, 0.5 -- studs over the ground: a weapon that was above the one and is under the other has come down on it
+local TOUCH, SETTLE = 0.5, 0.15 -- studs over the ground at which a weapon is on it; seconds after its active window in which it may still come there
 local CRACKED = 1.5 -- studs that the ground cracks there
 local SPLIT = 0.5 -- how far they go where a giant's comes down, as a share of the ring
 local HEAVY = 0.5 -- heft from which on a blade does not just cut but falls in
 
 type Track = { -- what has already been shown of a fighter's current action
 	start: number, swung: boolean, touched: { [number]: boolean }, tip: Vector3?, heavy: number,
-	model: Model?, trail: { Trail }, ground: Styles.Wave?, raised: boolean, landed: boolean, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
+	model: Model?, trail: { Trail }, ground: Styles.Wave?, landed: boolean, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
 	edge: number?, away: number, gone: boolean, -- it falls: from what height, how many sounds of that have been heard, and whether it was the end
 }
 type Fields = {
@@ -280,14 +280,17 @@ local function steps(self: CombatFeel, f: any, t: Track)
 	end
 end
 
--- Of a look that the ground answers to: once a blow, where the weapon comes down on it, and not where it only skims it. A
--- giant's is the server's to tell.
+-- Whether a blow falls from above: one that goes across only skims the ground.
+local function falls(move: Weapons.Move): boolean
+	local arc = move.arc
+	return not move.ultimate and math.sin(arc.roll) * (arc.from - arc.to) > 1.5
+end
+
+-- Of a look that the ground answers to: once a blow, where the weapon comes down on it. A giant's is the server's to tell.
 local function land(self: CombatFeel, f: any, t: Track, head: CFrame, size: Vector3)
 	local camera, ground = workspace.CurrentCamera, f.state.frame.Position.Y
 	local low = head.Y - (math.abs(head.RightVector.Y) * size.X + math.abs(head.UpVector.Y) * size.Y + math.abs(head.LookVector.Y) * size.Z) / 2
-	if low - ground > RAISED then
-		t.raised = true
-	elseif t.raised and low - ground < TOUCH and f.state.air <= 0.05 and t.ground then
+	if low - ground < TOUCH and f.state.air <= 0.05 and t.ground then
 		t.landed = true
 		local there = Vector3.new(head.X, ground, head.Z)
 		self.effects:crack(there, if camera then (camera.CFrame.Position - there).Magnitude else 0, CRACKED, t.ground, self.world.options.parent)
@@ -302,7 +305,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 	if not t then
 		t = {
 			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon, trail = {},
-			ground = nil, raised = false, landed = false,
+			ground = nil, landed = false,
 			edge = nil, away = 0, gone = false,
 			heavy = Feedback.weight(f.grid.count * f.grid.voxelSize ^ 3),
 		} :: Track
@@ -323,7 +326,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 		end
 	end
 	if f.startTime ~= t.start then
-		t.start, t.swung, t.touched, t.tip, t.crashed, t.raised, t.landed = f.startTime, false, {}, nil, false, false, false
+		t.start, t.swung, t.touched, t.tip, t.crashed, t.landed = f.startTime, false, {}, nil, false, false
 	end
 	steps(self, f, t)
 
@@ -339,7 +342,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 			self.sound:play("swing", place, 0.35 + 0.45 * heft, 1.45 - 0.75 * heft)
 		end
 		local handle = f.weapon and f.weapon.PrimaryPart
-		if t.ground and live and handle and not t.landed and not move.ultimate then
+		if t.ground and handle and not t.landed and a.weapon == s.weapon and since > 0 and since < move.active + SETTLE and not a.stopAt and falls(move) then
 			land(self, f, t, handle.CFrame * weapon.boxes[1].offset, weapon.boxes[1].size)
 		end
 		if own and handle then
