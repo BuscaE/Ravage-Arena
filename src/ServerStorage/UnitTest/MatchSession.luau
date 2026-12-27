@@ -31,7 +31,7 @@ local PlayerBinding = require(game:GetService("ServerStorage").VoxelLab.Net.Play
 local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
 
 local PARTS = { "run", "duel", "left", "bare", "dressed", "edge", "free", "gone" }
-local KICKS = 5 -- tries to get somebody over an edge
+local KICKS, BRINK = 5, 0.7 -- tries to get somebody over an edge, and studs they stand before it: a kick moves them about one
 local OUTFIT, LOOK = "IronVanguard", "Daybreak"
 local BARE = 60 -- seconds in which two without arms should have settled it
 local JOIN_LIMIT, TIME_LIMIT = 90, 540
@@ -630,7 +630,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return over
 	end
 
-	-- A place on the ground a stud before an edge with nothing beyond, looking over it; nil: this arena has none.
+	-- A place on the ground right before an edge with nothing beyond, looking over it; nil: this arena has none.
 	local function brink(): CFrame?
 		local on, solid = RaycastParams.new(), RaycastParams.new()
 		on.FilterType, on.FilterDescendantsInstances, on.RespectCanCollide = Enum.RaycastFilterType.Include, arena.ground or {}, true
@@ -650,7 +650,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 					wide, long = long, wide
 				end
 				for share = -0.3, 0.31, 0.15 do
-					local at = part.CFrame * CFrame.Angles(0, quarter * math.pi / 2, 0) * CFrame.new(share * wide, part.Size.Y / 2, 1 - long / 2)
+					local at = part.CFrame * CFrame.Angles(0, quarter * math.pi / 2, 0) * CFrame.new(share * wide, part.Size.Y / 2, BRINK - long / 2)
 					local good = true
 					for back = -8, 0 do
 						local y = floor((at * CFrame.new(0, 0, -back)).Position, 1)
