@@ -492,7 +492,10 @@ return function(t)
 					plots += 1
 					expect.truthy(#plot.of >= 2 and #plot.of <= 4 and not names[plot.name], `{layout.name}: {plot.name}`); names[plot.name] = true
 					for _, props in plot.of do
-						expect.truthy(not all[`{plot.name}={props.name}`], props.name); all[`{plot.name}={props.name}`] = true
+						expect.truthy(not all[`{plot.name}={props.name}`], props.name); all[`{plot.name}={props.name}`] = props
+						local breaks = false
+						for _, item in props.of do breaks = breaks or item.breaks == true end
+						expect.truthy(not props.closes or breaks, `{props.name}: what closes a way can be broken`)
 						for _, item in props.of do expect.equal(item.id, nil, "a trap is only at home on what is always there") end
 						expect.truthy(not props.mirror or #props.of > 0, `{props.name}: nothing looks the same in a mirror`)
 					end
@@ -505,10 +508,21 @@ return function(t)
 					local c, report = Configure.pick(d, seed, history, wish, { kind = kind })
 					expect.equal(report.plain, false)
 					for i, o in layout.obstacles do expect.equal(c.obstacles[i], o, "what is always there") end
+					-- no room comes out bare, and nobody is shut in
+					local closed, free = nil, {}
+					for _, name in c.props do
+						local plot, side, set = name:match("^(%a+)(%d+)=(%a+)")
+						if all[`{plot}={set}`].closes then expect.truthy(not closed or closed == side, table.concat(c.props, " ")); closed = side end
+						if #all[`{plot}={set}`].of == 0 then free[plot] = (free[plot] or 0) + 1 end
+					end
+					for _, plot in layout.plots do expect.truthy((free[plot.name] or 0) <= math.max((plot.sides or 1) / 2, 1), table.concat(c.props, " ")) end
 					for i, name in c.props do
 						seen[(name:gsub("%d+=", "="):gsub("%*", ""))] = true
 						local last = history[#history]
-						if wish.duel then expect.equal((name:gsub("%d+=", "=")), (c.props[i - (i - 1) % 2]:gsub("%d+=", "="))) end
+						if wish.duel then
+							local plot = name:match("^%a+")
+							for _, other in c.props do if other:match("^%a+") == plot then expect.equal((name:gsub("%d+=", "=")), (other:gsub("%d+=", "="))) end end
+						end
 						if last and not wish.duel then all.places = (all.places or 0) + 1; all.changed = (all.changed or 0) + if name ~= last.props[i] then 1 else 0 end
 					end
 					history = Rotation.note(history, c)
@@ -519,6 +533,43 @@ return function(t)
 		end
 		expect.truthy(layouts > 0)
 		return `{plots} plots in {layouts} layouts`
+	end)
+
+	t.test("plots: where one can fall, nothing that comes and goes stands within 5 studs of an edge", function()
+		local Footprint = require(Lab.Arenas.Footprint)
+		local n, nearest = 0, math.huge
+		for _, d in DEFINITIONS do
+			for _, layout in if d.edge == "Drop" then d.layouts else {} do
+				local ground = layout.ground or d.ground
+				local function stands(p)
+					for _, slab in ground do
+						local q = slab.at:PointToObjectSpace(p)
+						if math.abs(q.X) <= slab.size.X / 2 and math.abs(q.Z) <= slab.size.Z / 2 then return true end
+					end
+					return false
+				end
+				for _, plot in layout.plots or {} do
+					for _, props in plot.of do
+						for _, item in props.of do
+							for _, box in Footprint.of(item.piece) do
+								local at = plot.at * item.at * box.at
+								for i = 0, 31 do -- how far out from each corner and side of it there is ground, in every direction
+									local way = Vector3.new(math.sin(i * math.pi / 16), 0, math.cos(i * math.pi / 16))
+									for _, corner in { { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } } do
+										local from = (at * CFrame.new(corner[1] * box.size.X / 2, 0, corner[2] * box.size.Z / 2)).Position
+										for far = 0.5, 8, 0.5 do
+											if not stands(from * Vector3.new(1, 0, 1) + way * far) then nearest = math.min(nearest, far); expect.truthy(far > 5, `{layout.name}: {plot.name}={props.name} stands {far} studs from an edge`); break end
+										end
+									end
+								end
+								n += 1
+							end
+						end
+					end
+				end
+			end
+		end
+		return `{n} boxes, the nearest {nearest} studs`
 	end)
 
 	t.test("plots: as in a mirror, and on the other side turned round the middle; where a trap strikes nothing is put", function()
@@ -544,7 +595,7 @@ return function(t)
 			end
 		end
 		expect.truthy(seen["Spot1=Free"] and not seen["Spot1=Wall"] and not seen["Spot1=Wall*"], "the bed lies there")
-		expect.truthy(seen["Spot2=Free"] and seen["Spot2=Wall"] and seen["Spot2=Wall*"])
+		expect.truthy(not seen["Spot2=Free"] and seen["Spot2=Wall"] and seen["Spot2=Wall*"], "one side is free already")
 	end)
 
 	t.test("configure: nothing can be drawn: the layout as it was made by hand", function()

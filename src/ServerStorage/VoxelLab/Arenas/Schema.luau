@@ -37,7 +37,8 @@ export type Entrance = {
 export type TrapSet = { name: string, of: { Trap }, least: number, most: number, danger: number }
 
 -- What may stand on a plot, as seen from it. mirror: as well with left and right changed over. of: may be empty, the plot is free then.
-export type Props = { name: string, of: { Obstacle }, mirror: boolean? }
+-- closes: whoever is on foot has to go another way until it is broken.
+export type Props = { name: string, of: { Obstacle }, mirror: boolean?, closes: boolean? }
 
 -- A place in a layout where not the same stands every time. of: two to four sets, each drawn in its turn; the first one belongs to the
 -- layout as it was drawn by hand. sides: so many times round the middle, each side with a set of its own, and for two duellists all with the same.

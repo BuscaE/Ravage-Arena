@@ -262,14 +262,19 @@ local function same(a: { string }, b: { string }): boolean
 end
 
 -- Something for every plot. played: the times this layout was, newest last; what stood on that plot lately stands there again last of all.
--- For two duellists every side gets the same.
+-- For two duellists every side gets the same. No room comes out bare, and nobody is shut in: at most half of the sides of a plot stay
+-- free, and what closes a way does so on one side of the arena only.
 local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.Trap }, wish: Schema.Wish, played: { Schema.Played }): Stands
 	local out: Stands = { props = {}, obstacles = {} }
+	local closed: number? = nil
 	for _, plot in layout.plots or {} do
-		local sides = plot.sides or 1
+		local sides, bare = plot.sides or 1, 0
 		local function choose(from: number, to: number)
 			local list: { { props: Schema.Props, mirrored: boolean } } = {}
 			for _, props in plot.of do
+				if (props.closes and (to > from or (closed ~= nil and closed ~= from))) or (#props.of == 0 and bare + to - from + 1 > math.max(sides / 2, 1)) then
+					continue
+				end
 				for _, mirrored in if props.mirror then { false, true } else { false } do
 					local try: Stands = { props = {}, obstacles = {} }
 					for side = from, to do
@@ -295,6 +300,8 @@ local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.
 			for side = from, to do
 				put(out, plot, side, one.props, one.mirrored)
 			end
+			closed = if one.props.closes then from else closed
+			bare += if #one.props.of == 0 then to - from + 1 else 0
 		end
 		if wish.duel then
 			choose(1, sides)

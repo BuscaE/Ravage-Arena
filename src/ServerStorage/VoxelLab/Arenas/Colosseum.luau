@@ -35,17 +35,36 @@ end
 
 -- The Old Ring. Everything is given once, as seen from one gate, and stands four times, so no gate is better than another. The axes
 -- stay clear for the Colossus (17 high, 13.5 wide), and it gets round behind every pillar too: nobody is out of its reach for good.
+-- The four pillars and the fires at the gates are the ring; what cover stands between them is another every time.
 local QUARTER: { Schema.Obstacle } = {
 	-- Off the diagonal, so that the four of them turn like a wheel. High and wide enough to break a line of sight, to run
 	-- round and, for the Stalker, to sit on.
 	{ piece = "Pillar", at = CFrame.new(24, 0, 19) },
-	-- Beside the way out of the gate, its stakes towards it: whoever stands behind it is safe from a spear, but not from a
-	-- hammer.
-	{ piece = "Barricade", at = CFrame.new(-15, 0, 36.5) * CFrame.Angles(0, math.rad(180 + 14), 0), breaks = true },
-	-- The same near the middle, two steps from where the players begin.
-	{ piece = "Barricade", at = CFrame.new(-13, 0, 12.5) * CFrame.Angles(0, math.rad(180 + 42), 0), breaks = true },
 	{ piece = "Brazier", at = CFrame.new(-10.5, 0, INSIDE - 5.2) },
 	{ piece = "Brazier", at = CFrame.new(10.5, 0, INSIDE - 5.2) },
+}
+local PLOTS: { Schema.Plot } = {
+	-- Beside the way out of the gate. The barricade has its stakes towards it: whoever stands behind it is safe from a spear, but not
+	-- from a hammer.
+	{ name = "Gate", at = CFrame.new(-15, 0, 36.5), sides = 4, of = {
+		{ name = "Barricade", of = { { piece = "Barricade", at = Draw.at(0, 0, 194), breaks = true } } },
+		{ name = "Column", of = { { piece = "LyingColumn", at = Draw.at(-1, -1, 70) } } },
+		{ name = "Wall", of = { { piece = "LowWall", at = Draw.at(-1, 0, 20) } } },
+		{ name = "Free", of = {} },
+	} },
+	-- Near the middle, two steps from where the players begin.
+	{ name = "Middle", at = CFrame.new(-13, 0, 12.5), sides = 4, of = {
+		{ name = "Barricade", of = { { piece = "Barricade", at = Draw.at(0, 0, 222), breaks = true } } },
+		{ name = "Wall", of = { { piece = "LowWall", at = Draw.at(-1, 1, -45) } } },
+		{ name = "Stump", of = { { piece = "Stump", at = Draw.at(-1, 1, 20) } } },
+		{ name = "Free", of = {} },
+	} },
+	-- Out by the wall, on the other side of the gate.
+	{ name = "Wall", at = CFrame.new(36, 0, 15), sides = 4, of = {
+		{ name = "Free", of = {} },
+		{ name = "Rubble", of = { { piece = "Rubble", at = Draw.at(1, 0, 60) } }, mirror = true },
+		{ name = "Barricade", of = { { piece = "Barricade", at = Draw.at(0, 0, 75), breaks = true } } },
+	} },
 }
 -- Beds of spikes on the ways from the gates to the middle and beside them; around every one there is room to go.
 local TEETH = Vector3.new(8, 2.6, 8)
@@ -63,7 +82,7 @@ table.insert(ring, { piece = "RingFloor", at = CFrame.identity })
 local oldRing: Schema.Layout = {
 	name = "OldRing", title = "The Old Ring",
 	items = ring,
-	obstacles = Draw.turned(QUARTER, 4),
+	obstacles = Draw.turned(QUARTER, 4), plots = PLOTS,
 	traps = {
 		{ name = "Plain", of = {}, least = 0, most = 0, danger = 0 },
 		{ name = "Teeth in the Ways", of = ways, least = 2, most = 4, danger = 0.35 },
