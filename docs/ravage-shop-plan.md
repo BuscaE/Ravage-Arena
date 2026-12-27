@@ -44,7 +44,7 @@ account, cannot come apart, breaks "the data module is the import".
   that stands out 4, up or back, behind the line of the shoulders, so that it covers neither arms nor face.
 - Colour: at least 20 from the wound (CIEDE2000, `Arena/measure_wounds.py`, worst light of all four arenas), Neon at least 30. Today's player is no model: skin 14, scarf 13. Copper, tan
   leather and glowing red fail (7 to 15); dark leather, steel, violet, cyan, sulphur pass.
-- Neon only on Epics, at most 12 small parts. Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
+- Neon only on Epics, at most 12 small parts, weakest channel near 0 and strongest 170 to 200, else Roblox shows it white (seen in Studio; Daybreak is meant to be so). Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
   ivory and gold with half a cape.
 - **It must be recognised from behind.** The camera stands there; a skin that is only good from the front is not worth owning.
 ### Format (generated, never edited by hand)
