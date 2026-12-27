@@ -10,7 +10,7 @@ Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is w
 | own body walked over the edge | Studio, solo, once | the camera stays at the edge and looks after it, largest step between two frames 0.8 studs, then the results |
 | a sharp turn while the blade cuts: blows that only the screen or only the server saw, of 48 | local, by combat; `ra/combat` with systems' `a0b5ce1` | 80 ms: 13 without a limit, 4 with 300 degrees/s; 160 ms: 16 and 6 |
 | a blow that the server refuses | local, by combat (P_Refused 4/4) | the leg is drawn back in 0.15 s, at most 0.50 studs a frame (before: 1.83 in one frame at 120 ms each way) |
-| run, duel, free for all with two real clients on `a68d376`, 100 to 150 ms round trip, 0.5 % loss | Studio | 50 of 50 checks; duel in The Grid, free for all in Container Yard |
+| run, duel, free for all with two real clients on `a68d376`, 100 to 150 ms round trip, 0.5 % loss | Studio | 49 of 49 checks; duel in The Grid, free for all in Container Yard |
 | refused kicks with the same lag | Studio, solo | 8 refusals, no error; smoothness not judged, the computer was overloaded (five long frames a second) |
 
 Changed: the game destroys the template's Baseplate when it starts (the place keeps it). The two labs of the first days run only where the workspace's attribute `Labs` is true; by the old measurement one of them sent about 41 KB/s to every client. The traffic without it has not been measured again.
@@ -23,7 +23,7 @@ Open: an edge kill counts six limbs in the results, landing only on the arena's 
 | what | where | result |
 |---|---|---|
 | whole suite on `eaded4b` (Sentinel's shield, Stalker on walls, window in big bodies) | local | 1001 of 1003; red: guard pose (I_Weapons), S_Minds "the same Raider" (ai). **Accepted, `ravage-arena` stands here** |
-| every mode with two real clients on `81431ff` (great opponent every fifth wave, "ready", shorter gate) | Studio | 60 of 60 checks |
+| every mode with two real clients on `81431ff` (great opponent every fifth wave, "ready", shorter gate) | Studio | 59 of 59 checks |
 | duel of two without arms, with the new kick `Drive` | Studio, two clients | won after 11 s and 11 kicks (before: 50 s, 85). Bots: 19 s on average, 16 duels |
 | duel in IronVanguard and Daybreak | Studio, two clients | the same ornaments on both screens and as the server's grid says: 56 whole, 55 with an arm off, 23 on the corpse |
 | ornaments on severed limbs and corpses, every rendered frame | Studio, solo | 0.0000 studs of slip, no frame without them when the engine takes a piece over |
