@@ -181,7 +181,7 @@ function Rewards.take(self: Rewards, report: Report): { [number]: Reward }
 			end
 			return got
 		end
-		local function earn(what: string, coins: number, id: string, once: string?, daily: { source: string, most: number }?): number
+		local function earn(what: string, coins: number, id: string, once: string?, daily: Account.Daily?): number
 			return if coins <= 0 then 0 else pay(what, coins, { kind = "earn", id = `{key}:{id}`, currency = CURRENCY, coins = coins, once = once, daily = daily })
 		end
 		if cleared(report, share) then
@@ -202,7 +202,7 @@ function Rewards.take(self: Rewards, report: Report): { [number]: Reward }
 			local full, extra, why = Rewards.match(report, share)
 			local part = if again then Rewards.RIVAL.share else 1
 			local played, more = math.floor(full * part), math.floor(extra * part)
-			local daily = { source = "versus", most = Rewards.DAY }
+			local daily = { source = "versus", most = Rewards.DAY, date = date } -- the same day as that of the deeds
 			local got = earn("match", played, "match", nil, daily) + earn("won", more, "won", nil, daily)
 			reward.why = why or (if got < played + more then "day" elseif again then "again" else nil)
 		end

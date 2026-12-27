@@ -7,7 +7,11 @@ local Styles = require(game:GetService("ReplicatedStorage").VoxelNet.Styles)
 export type Name = "chips" | "sparks" | "dust" | "ring" | "flash" | "rays"
 type Point = { at: Attachment, emitter: ParticleEmitter }
 type Pool = { points: { Point }, next: number }
-type Fields = { pools: { [string]: Pool }, light: PointLight, lightAt: Attachment, pace: number } -- pace: seconds a frame takes, on average
+type Fields = {
+	pools: { [string]: Pool }, light: PointLight, lightAt: Attachment,
+	pace: number, -- seconds a frame takes, on average
+	thrown: ((emitter: ParticleEmitter, count: number) -> ())?, -- who throws them instead: for a photograph (Still)
+}
 
 local CombatEffects = {}
 CombatEffects.__index = CombatEffects
@@ -103,7 +107,7 @@ function CombatEffects.new(parent: Instance): CombatEffects
 	local light = Instance.new("PointLight")
 	light.Color, light.Range, light.Brightness, light.Shadows, light.Enabled = Color3.fromRGB(255, 236, 200), 14, 0, false, false
 	light.Parent, lightAt.Parent = lightAt, anchor
-	return setmetatable({ pools = pools, light = light, lightAt = lightAt, pace = 1 / 60 } :: Fields, CombatEffects)
+	return setmetatable({ pools = pools, light = light, lightAt = lightAt, pace = 1 / 60, thrown = nil } :: Fields, CombatEffects)
 end
 
 local function take(self: CombatEffects, name: Name, position: Vector3, direction: Vector3): ParticleEmitter
@@ -112,6 +116,14 @@ local function take(self: CombatEffects, name: Name, position: Vector3, directio
 	pool.next = pool.next % #pool.points + 1
 	point.at.CFrame = if direction.Magnitude > 1e-3 then CFrame.lookAlong(position, direction) else CFrame.new(position)
 	return point.emitter
+end
+
+local function throw(self: CombatEffects, e: ParticleEmitter, count: number)
+	if self.thrown then
+		self.thrown(e, count)
+	else
+		e:Emit(count)
+	end
 end
 
 -- count particles flying along `direction`. color: chips have always one; sparks without one have their usual.
@@ -128,7 +140,7 @@ function CombatEffects.burst(self: CombatEffects, name: "chips" | "sparks" | "du
 	if painted then
 		e.Color = if typeof(painted) == "Color3" then ColorSequence.new(painted) else painted :: ColorSequence
 	end
-	e:Emit(count)
+	throw(self, e, count)
 end
 
 -- Whether this computer has been told to save, as far as it says so: "Automatic" does not tell what it has come to.
@@ -146,7 +158,7 @@ function CombatEffects.rays(self: CombatEffects, position: Vector3, away: number
 	end
 	local e = take(self, "rays", position, Vector3.yAxis)
 	e.Color = color
-	e:Emit(RAYS)
+	throw(self, e, RAYS)
 end
 
 -- A shock wave that grows to `radius` studs; flat: over the ground.
@@ -160,7 +172,7 @@ function CombatEffects.ring(self: CombatEffects, position: Vector3, radius: numb
 	e.Lifetime = NumberRange.new(if flat then 0.38 else 0.16)
 	e.LightEmission = if flat then 0.15 else 1
 	e.Color = ColorSequence.new(if flat then Color3.fromRGB(200, 185, 165) else Color3.fromRGB(255, 240, 215))
-	e:Emit(1)
+	throw(self, e, 1)
 end
 
 function CombatEffects.flash(self: CombatEffects, position: Vector3, strength: number)
@@ -169,7 +181,7 @@ function CombatEffects.flash(self: CombatEffects, position: Vector3, strength: n
 	end
 	local e = take(self, "flash", position, Vector3.yAxis)
 	e.Size = NumberSequence.new(1 + 2.2 * strength, 0.4)
-	e:Emit(1)
+	throw(self, e, 1)
 	self.lightAt.Position = position
 	self.light.Brightness, self.light.Enabled = 5 * strength, true
 end
