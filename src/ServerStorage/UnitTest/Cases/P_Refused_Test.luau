@@ -106,10 +106,11 @@ return function(t)
 		P.S.destroy()
 	end)
 
-	t.test("refused: what the server does to the body meanwhile starts from the pose shown, but a throw and a death keep their time", function()
+	t.test("refused: what the server does to the body meanwhile starts from the pose shown, but a throw, a fall and a death keep their time", function()
 		for _, case in {
 			{ kind = "Stagger", duration = 0.4 }, { kind = "Stagger", move = "Knockdown", duration = 1.3 },
-			{ kind = "Stagger", move = "Thrown", duration = 0.9 }, { kind = "Stagger", move = "Dropped", duration = 0.3 }, { kind = "Death", duration = 2 },
+			{ kind = "Stagger", move = "Thrown", duration = 0.9 }, { kind = "Stagger", move = "Dropped", duration = 0.3 },
+			{ kind = "Stagger", move = "Falling", duration = 5 }, { kind = "Death", duration = 2 },
 		} :: { any } do
 			local P = player(0.06)
 			expect.truthy(P.strike("Kick")); P.run(0.1)
@@ -122,7 +123,7 @@ return function(t)
 			P.S.clock += FRAME; P.world:render(P.S.clock)
 			local a = f.state.action
 			expect.equal(a.id, 77, what)
-			local grounded = case.kind == "Stagger" and case.move ~= "Thrown" and case.move ~= "Dropped"
+			local grounded = case.kind == "Stagger" and (not case.move or case.move == "Knockdown")
 			expect.equal(a.from ~= nil, grounded, `{what}: out of the kick`)
 			expect.truthy(a == served or grounded, `{what}: as the server has it`)
 			if grounded then
