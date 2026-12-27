@@ -338,6 +338,9 @@ With all four repairs:
 All together 260 of 260. The columns by kind say how long the slowest of that kind took. Of the four missing before, only the Colossus in Twin Decks
 stood still for good; a Ravager there and a Brute each in The Core and The Grid were still walking when the 22 s were over.
 
+The company of the first table again, in the three layouts where somebody was missing: 20 of 20 in each, the slowest after 17.4 s (Assembly Line),
+14.2 s (Twin Decks) and 12.6 s (Container Yard).
+
 What this does not show: one seed for each layout, one player, on Normal; nobody who fights back, no crowd, nothing that breaks on purpose.
 
 ## What only Studio can show
