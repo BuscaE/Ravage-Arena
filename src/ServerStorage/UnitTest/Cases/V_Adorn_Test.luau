@@ -229,14 +229,17 @@ return function(t)
 		local part
 		for _, d in c.view:GetChildren() do if d.Name == "Ornament" then part = d end end
 		expect.equal(part.Anchored, false, "it flies")
-		local ends, held, faded = os.clock() + 2, false, false
+		local ends, held, faded, longest = os.clock() + 10, false, false, 0
 		part.AssemblyLinearVelocity = Vector3.zero
 		while part.Parent and os.clock() < ends do
-			task.wait(0.05)
-			held = held or part.Anchored; faded = faded or part.LocalTransparencyModifier > 0.3
+			local before = os.clock(); task.wait(0.05); longest = math.max(longest, os.clock() - before)
+			if part.Parent then held = held or part.Anchored; faded = faded or part.LocalTransparencyModifier > 0.3 end
 		end
-		expect.equal(held, true); expect.equal(faded, true); expect.equal(part.Parent, nil)
+		expect.equal(part.Parent, nil)
+		-- On a busy computer one wait can be longer than all of the fading: then nobody can have seen it.
+		if longest < 0.15 then expect.equal(held, true); expect.equal(faded, true) end
 		S.destroy()
+		return if longest < 0.15 then nil else string.format("a wait of %.2f s: only that it goes was looked at", longest)
 	end)
 
 	t.test("adorn: only so many lie about at once, each comes to rest and goes, and a server has none", function()

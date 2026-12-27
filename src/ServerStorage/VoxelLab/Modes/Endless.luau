@@ -55,7 +55,7 @@ function Endless.new(io: Course.Io, ground: Ground, breath: number?): Endless
 		local fight = s.fight
 		self.state = {
 			phase = s.phase, seconds = s.seconds, title = fight.title, wave = fight.wave, left = s.left, kinds = kindsOf(fight), boss = fight.boss,
-			returns = 0, round = 0, goal = 0, won = 0, counts = self.run:counted(),
+			returns = 0, round = 0, goal = 0, won = 0, counts = self.run:counted(), earned = not self.run.given,
 		}
 		io.told()
 	end
