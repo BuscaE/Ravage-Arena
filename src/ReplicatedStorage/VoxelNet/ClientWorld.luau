@@ -718,9 +718,12 @@ function ClientWorld.raise(self: ClientWorld, pitch: number, now: number, seq: n
 	if self.wanted and CombatState.heavyKey(s.weapon, self.wanted.move) then
 		self.wanted = nil -- as on the server: a heavy blow that waits is given up for a guard
 	end
-	-- out of a windup as early as a feint, never out of a recovery: the server would take that guard back
+	-- Out of a windup as early as a feint. Never out of a recovery, only if that is over by the time the server hears of it:
+	-- it would take the guard back.
+	local struck = a ~= nil and a.kind == "Attack"
+		and (if t < a.startup then CombatState.rollable(a, t) else t + self.trip / 2 >= a.duration + self.late)
 	if not guard or not hand or f.predicted or s.held
-		or (not free(a, t) and not (a.kind == "Guard" and a.releasedAt) and not (a.kind == "Attack" and t < a.startup and CombatState.rollable(a, t))) then
+		or (not free(a, t) and not (a.kind == "Guard" and a.releasedAt) and not struck) then
 		return false
 	end
 	local arms = 0
