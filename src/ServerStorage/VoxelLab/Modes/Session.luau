@@ -270,7 +270,8 @@ local function report(self: Session, won: boolean, why: string?, winner: number?
 	local r, state = part:of(self.matches, match, won), course.state
 	if r.kind == "Wave" then
 		local lost = state.lost or 0
-		r.wave, r.boss, r.lost, r.earned, r.counted = state.wave, state.boss, lost, lost == 0, state.counts or state.wave
+		r.wave, r.boss, r.counted = state.wave, state.boss, state.counts or state.wave
+		r.total, r.lost, r.earned = #state.kinds, lost, lost == 0
 	else
 		r.why, r.winner = why, winner
 	end

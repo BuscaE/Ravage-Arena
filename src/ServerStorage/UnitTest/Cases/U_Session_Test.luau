@@ -374,7 +374,7 @@ return function(t)
 		S:struck(1); W.phase("Fight"); local began = W.clock; expect.equal(#W.reports, 0)
 		S:struck(1); S:struck(1); S:struck(3); S:wounded(foe, 1); S:wounded(foe, 1); S:maimed(1, 2); S:parried(1); W.run(1); W.ask(c, { kind = "join" }); W.win(1)
 		local r = W.reports[1]; expect.equal(#W.reports, 1); expect.equal(r.kind, "Wave"); expect.equal(r.mode, "Endless"); expect.equal(r.difficulty, "Hard")
-		expect.equal(r.wave, 1); expect.equal(r.won, true); expect.equal(r.earned, true); expect.equal(r.lost, 0); expect.equal(r.counted, 1); expect.equal(r.boss, false); expect.equal(r.winner, nil); expect.equal(r.match, 1)
+		expect.equal(r.wave, 1); expect.equal(r.won, true); expect.equal(r.earned, true); expect.equal(r.lost, 0); expect.equal(r.total, 2, "one for each player"); expect.equal(r.counted, 1); expect.equal(r.boss, false); expect.equal(r.winner, nil); expect.equal(r.match, 1)
 		expect.near(r.seconds, W.clock - began, 0.11); expect.equal(#r.shares, 2, "whoever has only just come has no share")
 		local one, two = r.shares[1], r.shares[2]
 		expect.equal(one.id, 1); expect.equal(one.blows, 2, "those of the breath do not count"); expect.equal(one.hits, 2); expect.equal(one.limbs, 2); expect.equal(one.parries, 1); expect.equal(one.felled, 2)
@@ -389,7 +389,7 @@ return function(t)
 		expect.equal(three.id, 3); expect.equal(three.helped, 1); expect.equal(three.alive, true)
 		-- in the next arena: nobody finds them, and the wave is not earned; in the one after it they fall
 		W.phase("Fight"); W.lost = true; expect.truthy(W.till(function() return #W.reports == 3 end)); W.lost = false
-		r = W.reports[3]; expect.equal(r.wave, 3); expect.equal(r.won, true); expect.equal(r.earned, false); expect.equal(r.lost, 2); expect.equal(r.counted, 3)
+		r = W.reports[3]; expect.equal(r.wave, 3); expect.equal(r.won, true); expect.equal(r.earned, false); expect.equal(r.lost, 2); expect.equal(r.total, 2); expect.equal(r.counted, 3)
 		W.phase("Breath"); W.phase("Fight"); S:maimed(3, 1); W.run(1); W.fall(b); W.fall(c); expect.truthy(W.stage("Results"))
 		r = W.reports[4]; expect.equal(#W.reports, 4); expect.equal(r.wave, 4); expect.equal(r.won, false); expect.equal(r.earned, true); expect.equal(r.lost, 0); expect.equal(r.counted, 3); expect.equal(r.shares[2].limbs, 1)
 		-- once more, and the last one leaves in the middle of a fight; and once more, and the server goes down
