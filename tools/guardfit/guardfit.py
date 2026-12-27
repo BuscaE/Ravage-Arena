@@ -10,6 +10,9 @@
 #   guardfit.py seed                                             the shapes below as if they were fits, to look at them
 # Results go to $GUARDFIT_OUT (default: <temp>/guardfit). A fit takes 3 to 8 minutes and one core, so the jobs can run
 # side by side; run them all before "apply", and again when a strike path, a Guard clip or Moves.braced changes.
+# A blow counts as stopped if the guard meets it before it is at an arm or the body. Worth most: the ordinary distance and aim,
+# a guard that may come up late (it meets the blade shortly before the body would), and one that also holds if it is aimed 0.2
+# too high or too low. A fit of 0 seconds only judges the table as it is.
 # $GUARDFIT_SHAPE (default 0.08): the share of the blows that a squared radian away from the shape has to win.
 # $GUARDFIT_FROM: a folder with earlier results to go on from instead of the shapes, for a second pass.
 # $GUARDFIT_LOOK: six numbers with commas, a shape to try instead of the one in the table.
@@ -27,16 +30,16 @@ PITCHES = (-0.6, -0.3, 0, 0.25, 0.5)
 # "Off" lines look like the ones they stand in for.
 SHAPES = {
     "Longsword": {
-        "Left": (-1.10, -0.25, -1.30, 0.95, 0.50, 0.5), "Right": (0.35, 0.80, 1.30, -1.15, 0.80, 0.4),
-        "High": (0.30, 0.95, -1.42, 0.30, 0.47, 0.2), "Diagonal": (-0.80, 0.75, -1.50, 0.00, 0.30, 0.4),
+        "Left": (-1.25, -0.75, -1.60, 1.15, 0.30, 0.4), "Right": (0.35, 0.80, 1.30, -1.50, 0.90, 0.4),
+        "High": (0.30, 0.95, -1.42, 0.30, 0.47, 0.2), "Diagonal": (-0.80, 0.90, -2.10, -0.15, 0.33, 0.3),
     },
     "Katana": {
-        "Left": (-1.05, -0.15, -1.10, 1.05, 0.55, 0.5), "Right": (0.30, 0.75, 1.20, -1.10, 0.75, 0.4),
-        "High": (0.35, 0.95, -1.45, -0.10, 0.47, 0.3), "Diagonal": (-0.80, 0.75, -1.50, 0.00, 0.30, 0.4),
+        "Left": (-1.25, -0.75, -1.60, 1.15, 0.30, 0.4), "Right": (0.35, 0.80, 1.30, -1.50, 0.90, 0.4),
+        "High": (0.35, 0.95, -1.45, -0.10, 0.47, 0.3), "Diagonal": (-0.80, 0.90, -2.10, -0.15, 0.33, 0.3),
     },
     "Hammer": {
-        "Left": (-1.45, -0.10, -0.60, 0.85, 0.60, 0.4), "Right": (-0.05, 0.00, 1.45, 0.75, 0.85, 0.4),
-        "High": (0.08, 0.45, 1.70, 0.13, 0.75, 0.3), "Diagonal": (-1.30, 0.20, -0.30, 0.55, 0.65, 0.4),
+        "Left": (-1.65, 0.00, -0.50, 1.25, 0.40, 0.4), "Right": (0.50, 0.00, 1.00, 1.20, 0.60, 0.3),
+        "High": (-0.60, 0.95, 1.60, 0.05, 0.10, 0.1), "Diagonal": (-1.55, 0.35, -0.50, 1.20, 0.20, 0.3),
     },
 }
 

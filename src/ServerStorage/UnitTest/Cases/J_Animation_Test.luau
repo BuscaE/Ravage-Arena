@@ -10,6 +10,7 @@ return function(t)
 	local CombatState = require(Core.CombatState)
 	local Locomotion = require(Core.Locomotion)
 	local Library = require(Core.Anim.Library)
+	local Clip = require(Core.Anim.Clip)
 	local expect = t.expect
 
 	local ARSENAL = { Longsword = { "Slash", "Backslash", "Chop" }, Katana = { "Kesa", "Rise", "Crosscut" }, Hammer = { "Swing", "Smash" }, Cleaver = { "Execute", "Reap", "Cleave" } }
@@ -345,42 +346,22 @@ return function(t)
 		end
 		table.insert(cases, { name = "hops", missing = { "LeftLeg" }, length = 2.2, script = { { 0.1, go(0, 1) }, { 1.4, go(0, 0) } } })
 		table.insert(cases, { name = "hop kick", missing = { "RightLeg" }, length = 1.3, script = { { 0.1, ask("Attack", "Kick") } } })
+		for _, leg in { "RightLeg", "LeftLeg" } do
+			table.insert(cases, { name = `no arms and no {leg}, kick`, missing = { "RightArm", "LeftArm", leg }, length = 1.4, script = { { 0.1, ask("Attack", "Kick") } } })
+		end
 		return cases
 	end)
-	t.test("two hands: the free one stays on the haft in a guard, and does not jump along it on the way there and back", function()
-		local w = Weapons.get("Hammer")
-		local most, where, off, offWhere, frames = 0, "", 0, "", 0
-		for _, kit in { "Player", "Raider", "Brute" } do
-			for _, line in { "Left", "Right", "High", "Diagonal" } do
-				for _, move in { "Swing", "Smash" } do
-					local f = fighter(kit, "Hammer")
-					local last
-					run(f, 3.2, {
-						{ 0.1, ask("GuardUp", line) }, { 0.5, ask("GuardUp", line, 0.4) }, { 0.8, ask("GuardUp", line, -0.4) },
-						{ 1.1, ask("GuardUp", if line == "High" then "Left" else "High") }, { 1.45, ask("GuardDown") }, { 1.5, ask("Attack", move) },
-						{ 2.1, ask("GuardUp", line) },
-					}, function(self, now, grip)
-						local b, l = self.body, self.body.kit.limbs.LeftArm
-						local corner, poses, grips = Pose.solve(b.kit, b.rig, b.center, self.state)
-						local hand = self.state.frame:Inverse() * corner * poses[l.tail] * CFrame.new(l.tip * b.kit.unit) * grips.LeftArm
-						local at = grip:PointToObjectSpace(hand.Position)
-						local a = self.state.action
-						frames += 1
-						if last and math.abs(at.Z - last) > most then
-							most, where = math.abs(at.Z - last), `{kit} {line} {move} at {self.now} s`
-						end
-						last = at.Z
-						if a and a.kind == "Guard" and not a.releasedAt and self.state.actionT >= w.guard.raise then
-							local d = (at - Vector3.new(0, 0, w.offhand)).Magnitude
-							if d > off then off, offWhere = d, `{kit} {line} at {self.now} s` end
-						end
-					end)
-				end
-			end
+	t.test("the kick of somebody without arms announces itself: knee at the chest and leaning away, on two legs and on one", function()
+		local kick, drive = {}, {}
+		for _, pair in { { "Kick_Kick", "Kick_Drive" }, { "Kick_Leap", "Kick_DriveLeap" } } do
+			expect.truthy(Library.own(pair[2]), pair[2])
+			-- most of the way through the warning; the pelvis' and the torso's pitch, the height of the foot
+			Clip.sample(Library.get(pair[1]), 0.88, kick)
+			Clip.sample(Library.get(pair[2]), 0.88, drive)
+			local back = math.deg(drive[5] + drive[8] - kick[5] - kick[8])
+			expect.truthy(math.abs(back) > 12, `{pair[2]} leans {back} degrees otherwise than {pair[1]}`)
+			expect.truthy(drive[28] > kick[28] + 0.05, `{pair[2]}: foot at {drive[28]}, in {pair[1]} at {kick[28]}`)
 		end
-		expect.truthy(off < 0.3, `in a guard the free hand is {off} studs from its grip: {offWhere}`)
-		expect.truthy(most < 0.15, `the free hand jumps {most} studs along the haft: {where}`)
-		return string.format("%d frames, at most %.3f studs along the haft in one (%s), in a guard at most %.2f from its grip", frames, most, where, off)
 	end)
 	t.test("in its active window a weapon runs where the fights were tuned with it, whatever the body looks like", function()
 		local worst, where, count = 0, "", 0

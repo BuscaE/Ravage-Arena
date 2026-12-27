@@ -48,7 +48,9 @@ local function record(kitName, leftSide, distance, pitch)
 		local contacts = self.contacts[swing]
 		local hits = contacts and contacts[v.character.structure]
 		if hits then
-			for _, t in hits.at do body = math.min(body, t) end
+			for idx, t in hits.at do
+				if not isArm(v.character.structure, idx) then body = math.min(body, t) end
+			end
 		end
 	end
 	assert(arena:request(v, { kind = "GuardUp" }))
@@ -63,7 +65,7 @@ local function record(kitName, leftSide, distance, pitch)
 	if not defenders[key] then
 		defenders[key] = { c = v.character, state = held, at = at }
 	end
-	return { attack = leftSide, key = key, kit = kitName, pitch = pitch, at = at, body = body, segments = segments, boxes = Weapons.get("Katana").boxes }
+	return { attack = leftSide, key = key, kit = kitName, pitch = pitch, distance = distance, at = at, body = body, segments = segments, boxes = Weapons.get("Katana").boxes }
 end
 local scenes = {}
 for _, kitName in { "Player", "Raider", "Brute" } do
@@ -85,19 +87,37 @@ local function gripFor(key, pitch)
 	action.pitch, action.move = pitch, "DiagonalOff"
 	state.action = action
 	d.c.prev, d.c.now, d.c.solvedNow = state, state, false
-	return d.c:gripAt(1, action.limb)
+	local grip = d.c:gripAt(1, action.limb)
+	flesh[grip] = arms(d.c)
+	return grip
 end
-local function score(list)
-	local grips, n = {}, 0
+local function judge(list)
+	local grips, worth, n, late, missed = {}, 0, 0, 0, 0
 	for _, s in list do
-		local key = s.key .. s.pitch
-		grips[key] = grips[key] or gripFor(s.key, s.pitch)
 		-- the recorded grip belongs to a defender standing at another distance
 		local o = s.offset
 		if not o then o = s.at - defenders[s.key].at; s.offset = o end
-		if stoppedBy(w.boxes, s, grips[key], o.X, o.Y, o.Z) then n += 1 end
+		-- nobody aims a guard exactly: from the usual distance it is also tried held too low and too high
+		for _, aside in if s.distance == 3.5 then ASIDE else { 0 } do
+			local pitch = math.clamp(s.pitch + aside, -0.6, 0.5)
+			local key = s.key .. pitch
+			grips[key] = grips[key] or gripFor(s.key, pitch)
+			local good, lead = stoppedBy(guard.boxes or w.boxes, s, grips[key], o.X, o.Y, o.Z)
+			if good and aside == 0 then
+				worth += value(s, lead)
+				n += 1
+				late += lead
+			elseif good then
+				worth += 0.4 * value(s, lead)
+			elseif aside ~= 0 then
+				missed += 1
+			end
+		end
 	end
-	return n
+	return worth, n, late, missed
+end
+local function score(list)
+	return (judge(list))
 end
 local function rough(i)
 	local sum = 0
@@ -113,8 +133,8 @@ local function byKit()
 	for _, kitName in { "Player", "Raider", "Brute" } do
 		local list = {}
 		for _, s in scenes do if s.kit == kitName then table.insert(list, s) end end
-		local n = score(list)
-		table.insert(parts, `{kitName} {n}/{#list}`)
+		local _, n, late = judge(list)
+		table.insert(parts, string.format("%s %d/%d %.0fms", kitName, n, #list, 1000 * late / math.max(n, 1)))
 	end
 	return table.concat(parts, " ")
 end
@@ -123,7 +143,7 @@ local affected = {}
 for i = 1, 5 do
 	affected[i] = {}
 	for _, s in scenes do
-		if s.pitch > (KNOTS[i - 1] or -9) and s.pitch < (KNOTS[i + 1] or 9) then table.insert(affected[i], s) end
+		if s.pitch > (KNOTS[i - 1] or -9) - (if s.distance == 3.5 then 0.2 else 0) and s.pitch < (KNOTS[i + 1] or 9) + (if s.distance == 3.5 then 0.2 else 0) then table.insert(affected[i], s) end
 	end
 end
 optimize(knots, affected, score, rough, clearance(WEAPON, LINE), tonumber("@T@"), { @S@ })
@@ -139,8 +159,20 @@ for _, s in scenes do
 end
 for _, name in order do
 	local n = 0
-	for _, s in by[name] do n += score({ s }) end
-	print("ATTACK", name, n, #by[name])
+	local late, usual, all = 0, 0, 0
+	local wrong, tried = 0, 0
+	for _, s in by[name] do
+		local _, one, lead, missed = judge({ s })
+		wrong += missed
+		tried += if s.distance == 3.5 then 2 else 0
+		n += one
+		late += lead
+		if s.distance == 3.5 and math.abs(s.pitch + 0.08) < 0.2 then
+			usual += one
+			all += 1
+		end
+	end
+	print("ATTACK", name, n, #by[name], "ordinary", usual, all, string.format("aimed 0.2 off %d %d, %.0f ms before the body", tried - wrong, tried, 1000 * late / math.max(n, 1)))
 end
 print("KNOTS " .. WEAPON .. " " .. LINE)
 print(table.concat(out, "\n"))

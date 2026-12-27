@@ -357,7 +357,8 @@ local function attack(scene: Scene, action: Action, t: number, out: Posture.Post
 	local move = w.moves[action.move :: string]
 	local kicking = action.limb == "LeftLeg" or action.limb == "RightLeg"
 	local leap = kicking and hopping(scene)
-	local clip = Library.get(if leap then "Kick_Leap" else `{action.weapon}_{action.move}`, (action.limb == "LeftArm" and not w.strapped) or action.limb == "LeftLeg")
+	local jump = `{action.weapon}_{action.move}Leap` -- on one leg a kick is a jump, and each may have its own
+	local clip = Library.get(if not leap then `{action.weapon}_{action.move}` elseif Library.own(jump) then jump else "Kick_Leap", (action.limb == "LeftArm" and not w.strapped) or action.limb == "LeftLeg")
 	local at = math.min(t, action.stopAt or math.huge)
 	local s = if at < action.startup then at / action.startup
 		elseif at < action.startup + move.active then 1 + (at - action.startup) / move.active
