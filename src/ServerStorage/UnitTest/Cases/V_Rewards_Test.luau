@@ -50,10 +50,22 @@ return function(t)
 		expect.equal(W.coins(3), 0); expect.truthy(W.coins(1) > 2000)
 	end)
 
-	t.test("rewards: a wave that was lost, or in which somebody had to be taken out, pays nothing", function()
+	t.test("rewards: a wave out of which somebody was taken pays for those who fell, and is no wave cleared, no mark and no great opponent", function()
+		local W = world(); W.date = 20002
+		local function took(n, lost, shares, more) local r = wave(n, 10, shares, { earned = false, lost = lost, boss = true, counted = 10 }); for k, v in more or {} do r[k] = v end; return W.rewards:take(r) end
+		local got = took(1, 1, { share(1, { felled = 2 }) }); expect.equal(lines(got[1]), "wave 12", "18, two of three"); expect.equal(got[1].why, "lost")
+		got = took(2, 1, { share(1, { felled = 2 }), share(2, { helped = 1, felled = 1 }), share(3) }); expect.equal(lines(got[1]), "wave 13", "three of four"); expect.equal(lines(got[2]), "wave 13"); expect.equal(got[3], nil, "who did nothing")
+		got = took(3, 5, { share(1, { helped = 1 }) }); expect.equal(got[1].coins, 0, "nobody was felled"); expect.equal(got[1].why, "lost")
+		got = took(4, 5, { share(4) }); expect.equal(got[4], nil, "who stands where nobody comes"); expect.equal(W.coins(4), 0)
+		got = took(5, 1, { share(5, { felled = 2 }) }, { won = false }); expect.equal(got[5], nil)
+		expect.equal(next(W.accounts[1].marks), nil); expect.equal(W.accounts[1].day.did.waves, nil); expect.equal(W.accounts[1].day.did.great, nil); expect.equal(W.accounts[1].day.did.wave, nil); expect.equal(W.accounts[1].day.did.felled, 4)
+		expect.equal(lines(W.rewards:take(wave(6, 10, { share(6, { felled = 1 }) }, { lost = 0, boss = true }))[6]):find("wave 18, great 10, mark"), 1, "nobody lost: all of it")
+	end)
+
+	t.test("rewards: a wave that was lost, or that counts for nothing without saying why, pays nothing", function()
 		local W = world()
 		local got = W.rewards:take(wave(1, 5, { share(1, { felled = 2 }) }, { won = false })); expect.equal(got[1], nil)
-		got = W.rewards:take(wave(2, 5, { share(1, { felled = 2 }) }, { earned = false, counted = 4 })); expect.equal(got[1], nil); expect.equal(W.coins(1), 0)
+		got = W.rewards:take(wave(2, 5, { share(1, { felled = 2 }) }, { earned = false, counted = 4 })); expect.equal(got[1].coins, 0); expect.equal(W.coins(1), 0)
 		expect.equal(W.accounts[1].day.did.felled, 4, "but who was felled counts for the tasks"); expect.equal(W.accounts[1].day.did.waves, nil)
 	end)
 

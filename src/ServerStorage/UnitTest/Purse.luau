@@ -73,10 +73,17 @@ local function owed(p: Person, report: Report.Report, id: number): (number, bool
 		if share.id ~= id then
 			continue
 		elseif report.kind == "Wave" then
-			if not report.won or not report.earned or share.felled + share.helped == 0 then
+			if not report.won or share.felled + share.helped == 0 then
 				return 0, false
 			end
 			local cleared, great = Rewards.wave(report.wave or 0, report.boss == true, report.difficulty)
+			if not report.earned then -- some of them never came: those who fell count
+				local fell, lost = 0, report.lost or 0
+				for _, one in report.shares do
+					fell += one.felled
+				end
+				return if lost > 0 then cleared * fell // (fell + lost) else 0, true
+			end
 			return cleared + great, true
 		elseif report.won then
 			p.matches += 1

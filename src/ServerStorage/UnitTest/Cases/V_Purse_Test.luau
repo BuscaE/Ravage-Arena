@@ -42,7 +42,7 @@ return function(t)
 			for id, due in { one, two } do expect.truthy(s[id].ok, `{what}, {id}: {s[id].text}`); expect.equal(s[id].due, due, `{what}, {id}`) end
 			table.insert(notes, `{what} {s[1].got}/{s[2].got}`)
 		end
-		C.wave(1, FELLED, {}); both("wave 1", 7, 0); C.wave(2, FELLED, { helped = 1 }); both("wave 2", 8, 8); C.wave(3, FELLED, FELLED, { won = false }); both("lost", 0, 0); C.wave(4, FELLED, FELLED, { earned = false }); both("unearned", 0, 0)
+		C.wave(1, FELLED, {}); both("wave 1", 7, 0); C.wave(2, FELLED, { helped = 1 }); both("wave 2", 8, 8); C.wave(3, FELLED, FELLED, { won = false }); both("lost", 0, 0); C.wave(4, FELLED, FELLED, { earned = false, lost = 1 }); both("one of five lost", 8, 8); C.wave(5, FELLED, {}, { earned = false, lost = 9 }); both("nine lost", 1, 0)
 		C.wave(7, FELLED, {}); C.wave(8, FELLED, {}); both("two at once", 12 + 13, 0)
 		C.over({}, BLOOD[1], BLOOD[2]); both("duel", 20, 12); C.over({ why = "Left" }, BLOOD[1], { left = true }); both("somebody left", 0, 0)
 		C.over({ mode = "FreeForAll" }, BLOOD[1], BLOOD[2]); both("free for all", 28, 6); C.over({}, BLOOD[1], BLOOD[2]); both("the fourth", 6, 4)
