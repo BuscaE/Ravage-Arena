@@ -195,9 +195,13 @@ function CombatState.guards(caps: Caps): (Weapons.Weapon?, string?)
 	return nil, nil
 end
 
--- Whether a guard stops this blow where the two meet. Nothing holds a kick, and a shield no heavy blow: that goes into it.
-function CombatState.holds(guard: Weapons.Weapon, by: Weapons.Weapon, move: Weapons.Move): boolean
-	return not move.profile.unblockable and not (guard.strapped ~= nil and CombatState.heavy(by, move))
+-- Whether a guard stops this blow where the two meet. Nothing holds a kick, and a shield no heavy blow: that goes into it, unless
+-- the shield is raised into the blow in time. timed: it is, so that this would be a parry. An ultimate goes through even then.
+function CombatState.holds(guard: Weapons.Weapon, by: Weapons.Weapon, move: Weapons.Move, timed: boolean?): boolean
+	if move.profile.unblockable then
+		return false
+	end
+	return guard.strapped == nil or not CombatState.heavy(by, move) or (timed == true and move.ultimate == nil)
 end
 
 -- Seconds a blow is wound up; `chained`: it follows another without a pause.

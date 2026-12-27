@@ -598,7 +598,8 @@ for _, m in Weapons.all.Spear.moves do
 	m.boxes = SPEAR_HEAD
 end
 -- A wall on the left arm. In its guard it covers the front and the side it is on; it leaves open the side of the spear, the back,
--- what comes over its rim, and it does not hold heavy blows (CombatState.holds): those go into the iron and push it aside.
+-- what comes over its rim, and it does not hold heavy blows (CombatState.holds): those go into the iron and push it aside,
+-- unless it is raised into them in time.
 Weapons.all.Shield = {
 	id = "Shield", version = 1, hands = 0, limbs = { "LeftArm" }, bend = 0.6, needs = "Shield",
 	-- the Sentinel's own shield and a little more, so that a blade is stopped before it touches the voxels

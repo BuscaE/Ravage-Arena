@@ -156,6 +156,42 @@ return function(t)
 		s.done()
 	end)
 
+	t.test("shield: raised in time it turns a heavy blow away as well, too early it does not, and never a kick or an ultimate", function()
+		-- raised so many seconds before the blade is live
+		local function raised(weapon, move, before)
+			local s = stage(weapon, 3.4)
+			assert(s.arena:request(s.me, { kind = "Attack", move = move, pitch = 0 }))
+			s.run(s.me.machine.action.startup - before)
+			assert(s.arena:request(s.him, { kind = "GuardUp", move = "High" }))
+			local open = false
+			s.run(0.5, function() local a = s.him.machine.action; open = open or (a ~= nil and a.kind == "Stagger") end)
+			local parried, into = s.met("Parried"), s.met("Shield")
+			s.done()
+			return parried, into, open
+		end
+		local notes = {}
+		for _, case in { { "Longsword", "Chop" }, { "Hammer", "Smash" } } do
+			local first, last, clean = nil, nil, 0
+			for before = 0.02, 0.26, 0.02 do
+				local parried, into, open = raised(case[1], case[2], before)
+				-- a moment too late it is in the iron already when it is stopped, and he does not stand
+				if parried and not into then
+					first, last, clean = first or before, before, clean + 1
+					expect.truthy(not open, `{case[2]} {before}: he stands`)
+				end
+			end
+			expect.truthy(clean >= 3, `{case[2]} is turned away at {clean} of 13 moments`)
+			local parried, into = raised(case[1], case[2], 0.3)
+			expect.truthy(not parried and into, `{case[2]}: it goes into a shield that is up already`)
+			table.insert(notes, string.format("%s: raised %.2f to %.2f s before it is live", case[2], first, last))
+		end
+		local shield, longsword = SHIELD, Weapons.get("Longsword")
+		expect.truthy(CombatState.holds(shield, longsword, longsword.moves.Chop, true) and not CombatState.holds(shield, longsword, longsword.moves.Chop))
+		expect.truthy(not CombatState.holds(shield, longsword, longsword.moves[longsword.ultimate], true), "no ultimate")
+		expect.truthy(not CombatState.holds(shield, Weapons.get("Kick"), Weapons.get("Kick").moves.Kick, true), "no kick")
+		return table.concat(notes, "; ")
+	end)
+
 	t.test("shield: without it, or without the arm, he guards with the spear; the lines of a blade mean the shield", function()
 		local LIMBS = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }
 		local function caps(on, limbs, hand)

@@ -69,9 +69,10 @@ local function holds(f: any, other: any, own: Weapons.Weapon, move: Weapons.Move
 	end
 	local way = (f.state.frame.Position - other.state.frame.Position) * FLAT
 	if a.kind == "Guard" then
-		local from = a.from
-		local up = if from and from.kind == "Guard" and not from.releasedAt then 0 else (weapon.guard :: Weapons.Guard).raise
-		local held = t >= up and not a.releasedAt and CombatState.holds(weapon, own, move) and way:Dot(other.state.frame.LookVector) > 0
+		local from, guard = a.from, weapon.guard :: Weapons.Guard
+		local moved = from ~= nil and from.kind == "Guard" and not from.releasedAt
+		local held = t >= (if moved then 0 else guard.raise) and not a.releasedAt and way:Dot(other.state.frame.LookVector) > 0
+			and CombatState.holds(weapon, own, move, not moved and t <= guard.parryWindow)
 		return if not held then nil elseif weapon.strapped then "Shield" else "Guard"
 	end
 	local theirs = if a.kind == "Attack" then weapon.moves[a.move] else nil
@@ -130,7 +131,7 @@ local function rising(f: any, other: any, own: Weapons.Weapon, move: Weapons.Mov
 	end
 	local with = if a and a.kind == "Guard" then Weapons.all[a.weapon] else nil
 	local guard = with and with.guard
-	if not with or not guard or a.releasedAt or move.ultimate or not CombatState.holds(with, own, move) then
+	if not with or not guard or a.releasedAt or move.ultimate or not CombatState.holds(with, own, move, t <= guard.parryWindow) then
 		return nil
 	end
 	local limb = f.kit.limbs[f.state.action.limb]
