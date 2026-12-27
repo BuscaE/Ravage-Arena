@@ -291,7 +291,7 @@ along it and looks down more steeply. A new capsule turns the camera to where th
 **What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
 a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
-studs of the player does at all, and weapons never do. From the lens a part and the window are compared as two rectangles; 27 sight lines
+studs of the player does at all. From the lens a part and the window are compared as two rectangles; 27 sight lines
 for each part cost 14 times as much. The camera does not step aside for a body: that would move the view with every step of the opponent.
 What comes within 5 studs of the lens is gone altogether, wherever in the picture it is (`Veil.AT`), and the window of a great body is up to
 3.2 times as wide (`Veil.wide`, by its height). Corpses and what was struck off get the same window (`CombatVeil.lies`), only that nothing
