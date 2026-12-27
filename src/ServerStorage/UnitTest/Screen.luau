@@ -1,6 +1,6 @@
 --!nocheck
 -- Where everything of a ScreenGui lies on a screen, outside Studio: enough of the engine's layout for the interfaces here
--- (UDim2, anchors, UIScale, clipping, a horizontal UIListLayout, ZIndex among siblings). For tests that ask whether things
+-- (UDim2, anchors, UIScale, clipping, a horizontal UIListLayout, ZIndex among siblings, TextWrapped). For tests that ask whether things
 -- fit and stand apart, and for pictures (tools/look.sh).
 
 local Screen = {}
@@ -18,6 +18,17 @@ function Screen.width(text, size)
 	local sum = 0
 	for _, code in utf8.codes(text) do sum += WIDTHS[code - 31] or 600 end
 	return sum / 1000 * size / Screen.LINE
+end
+
+-- The lines of a text as they are broken where a label is `room` points wide.
+function Screen.lines(text, size, room)
+	local lines, line = {}, ""
+	for word in string.gmatch(text, "%S+") do
+		local longer = if line == "" then word else `{line} {word}`
+		if line ~= "" and Screen.width(longer, size) > room then table.insert(lines, line); line = word else line = longer end
+	end
+	table.insert(lines, line)
+	return lines
 end
 
 local function overlap(a, b)
@@ -77,11 +88,14 @@ end
 function Screen.letters(item)
 	local l = item.instance
 	if not (l:IsA("TextLabel") or l:IsA("TextButton")) or l.Text == "" or l.TextTransparency >= 1 then return nil end
-	local wide, high = Screen.width(l.Text, l.TextSize) * item.scale, l.TextSize * item.scale
+	local lines = if l.TextWrapped then Screen.lines(l.Text, l.TextSize, (item.x1 - item.x0) / item.scale) else { l.Text }
+	local wide, high = 0, l.TextSize * item.scale
+	for _, line in lines do wide = math.max(wide, Screen.width(line, l.TextSize) * item.scale) end
 	local free = item.x1 - item.x0 - wide
 	local x = item.x0 + (if l.TextXAlignment == Enum.TextXAlignment.Left then 0 elseif l.TextXAlignment == Enum.TextXAlignment.Right then free else free / 2)
-	local middle = (item.y0 + item.y1) / 2
-	return { x0 = x, y0 = middle - high / 2, x1 = x + wide, y1 = middle + high / 2, name = item.name, text = l.Text, high = high }
+	local tall = high * #lines
+	local top = if l.TextYAlignment == Enum.TextYAlignment.Top then item.y0 elseif l.TextYAlignment == Enum.TextYAlignment.Bottom then item.y1 - tall else (item.y0 + item.y1 - tall) / 2
+	return { x0 = x, y0 = top, x1 = x + wide, y1 = top + tall, name = item.name, text = l.Text, high = high, lines = lines }
 end
 
 local function css(c, transparency)
@@ -104,6 +118,12 @@ function Screen.html(items)
 			local c = i.clip
 			table.insert(style, string.format("clip-path:inset(%.2fpx %.2fpx %.2fpx %.2fpx)", c.y0 - i.y0, i.x1 - c.x1, i.y1 - c.y1, c.x0 - i.x0))
 		end
+		local fades = g:FindFirstChildOfClass("UIGradient")
+		if fades then
+			local keys = fades.Transparency.Keypoints
+			local function at(key) return css(g.BackgroundColor3, 1 - (1 - g.BackgroundTransparency) * (1 - key.Value)) end
+			table.insert(style, `background:linear-gradient(to right,{at(keys[1])},{at(keys[#keys])})`)
+		end
 		local corner, stroke = g:FindFirstChildOfClass("UICorner"), g:FindFirstChildOfClass("UIStroke")
 		if corner then table.insert(style, string.format("border-radius:%.2fpx", corner.CornerRadius.Scale * math.min(i.x1 - i.x0, i.y1 - i.y0) + corner.CornerRadius.Offset * i.scale)) end
 		if stroke then table.insert(style, string.format("box-shadow:0 0 0 %.2fpx %s", stroke.Thickness * i.scale, css(stroke.Color, stroke.Transparency))) end
@@ -114,7 +134,9 @@ function Screen.html(items)
 				local edge = css(g.TextStrokeColor3, 1 - (1 - g.TextStrokeTransparency) * (1 - g.TextTransparency))
 				table.insert(style, `text-shadow:-1px -1px {edge},1px -1px {edge},-1px 1px {edge},1px 1px {edge}`)
 			end
-			inner = g.Text:gsub("&", "&amp;"):gsub("<", "&lt;")
+			if g.TextWrapped then table.insert(style, string.format("line-height:%.2fpx;align-items:%s", g.TextSize * i.scale, if g.TextYAlignment == Enum.TextYAlignment.Top then "flex-start" elseif g.TextYAlignment == Enum.TextYAlignment.Bottom then "flex-end" else "center")) end
+			local said = if g.TextWrapped then table.concat(Screen.lines(g.Text, g.TextSize, (i.x1 - i.x0) / i.scale), "\n") else g.Text
+			inner = said:gsub("&", "&amp;"):gsub("<", "&lt;")
 		end
 		table.insert(out, `<div title="{i.name}" style="{table.concat(style, ";")}">{inner}</div>`)
 	end

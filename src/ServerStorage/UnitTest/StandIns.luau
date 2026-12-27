@@ -21,7 +21,7 @@ export type Skill = {
 	reads: number, -- chance to use an opening at once, and to see which side a raised guard leaves open and strike there
 }
 export type StandIn = {
-	fighter: any, legs: any, rng: Random, style: string, skill: Skill, clock: number,
+	fighter: any, enemy: any, legs: any, rng: Random, style: string, skill: Skill, clock: number,
 	history: { Perception.Seen }, reaction: number,
 	nextAttack: number, side: number, sideAt: number, depth: number,
 	judged: number, answer: string?, answerUntil: number, -- the swing last weighed, and what is being done about it
@@ -58,6 +58,8 @@ local ANSWERS: { [string]: { guard: number, roll: number } } = {
 
 -- Where it strikes, and where next once iron has stopped a blow: the middle, the legs, the head.
 local AIMS = { -0.15, -0.6, 0.02 }
+local LEG, CORE = -0.55, 0.95 -- the same for the Colossus: a leg first, and once it is on its knees the core in its chest
+local APART, BEFORE, CLOSE = 2, 2.3, 2.8 -- studs from its middle to a leg, and to its chest when it kneels; and from there at which somebody stands who strikes at it
 
 local QUICK = 0.4 -- seconds of windup up to which a swing slips by as often as `slip` says; hardly anybody misses a slow one
 
@@ -85,7 +87,7 @@ function StandIns.new(arena: any, fighter: any, style: string, skill: string, se
 	local rng = Random.new(seed * 31 + 17)
 	local s = assert(StandIns.skills[skill], skill)
 	return {
-		fighter = fighter, rng = rng, style = style, skill = s, clock = 0,
+		fighter = fighter, enemy = nil :: any, rng = rng, style = style, skill = s, clock = 0,
 		legs = Legs.new(fighter.character, { exclude = arena.walls, group = arena.group, others = function()
 			local list = {}
 			for _, f in arena.fighters do
@@ -128,6 +130,11 @@ local function blow(self: StandIn, seen: Perception.Seen?): (string, number)
 		self.height = if self.height > -0.2 then rng:NextNumber(-0.55, -0.3) else rng:NextNumber(-0.1, 0.2)
 		return openers[self.turn], self.height
 	end
+	local giant = self.enemy and self.enemy.character.kit.name == "Colossus"
+	if giant and held == "Longsword" then
+		local stands = self.enemy.status.legs == 2
+		return if stands then (if rng:NextNumber() < 0.5 then "Slash" else "Backslash") else "Chop", (if stands then LEG else CORE) + rng:NextNumber(-1, 1) * (0.05 + self.skill.aim)
+	end
 	local move, pitch = openers[rng:NextInteger(1, #openers)], self.aim + rng:NextNumber(-1, 1) * (0.1 + self.skill.aim)
 	if seen and seen.action == "Guard" and not seen.lowered and rng:NextNumber() < self.skill.reads then
 		-- round the guard: a blow that this line does not meet
@@ -161,6 +168,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	if not fighter.status.alive or not fighter.character.active then
 		return
 	end
+	self.enemy = enemy
 	table.insert(self.history, Perception.look(enemy, now))
 	while #self.history > 2 and self.history[2].at <= now - self.reaction do
 		table.remove(self.history, 1)
@@ -171,6 +179,15 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	end
 	local here = fighter.character.now.frame.Position
 	local ahead = seen.position + seen.velocity * FLAT * self.reaction * 0.8 -- people do lead a moving target
+	local colossus = enemy.character.kit.name == "Colossus" and self.style ~= "Still"
+	local leg = colossus and enemy.status.legs == 2
+	if colossus and not leg then
+		ahead += seen.look * BEFORE
+	elseif leg then
+		-- the leg of a giant that is nearer; it stands beside it and not before the giant
+		local right = Vector3.new(-seen.look.Z, 0, seen.look.X)
+		ahead += right * (if (here - ahead):Dot(right) >= 0 then APART else -APART)
+	end
 	local to = (ahead - here) * FLAT
 	local distance = to.Magnitude
 	local direction = if distance > 1e-3 then to / distance else fighter.character.now.frame.LookVector
@@ -218,12 +235,16 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		return
 	end
 
-	local mine = reachOf(held, 1.9) + 0.1 + self.depth -- where the outer third of the blade arrives, a step included
+	-- where the outer third of the blade arrives, a step included; at a giant's leg it goes in with half of it
+	local mine = if colossus then CLOSE + self.depth * 0.5 else reachOf(held, 1.9) + 0.1 + self.depth
+	if not held then
+		mine += math.max((enemy.character.kit.radius or 1) - 1, 0) -- a foot need not reach the middle of somebody that wide
+	end
 	local theirs = reachOf(seen.weapon, 2.5)
 	local struck = if seen.action == "Attack" and seen.move then Weapons.get(seen.actionWeapon :: string).moves[seen.move] else nil
 	local rush = struck and struck.rush -- comes from far off, and all the way
 	local coming = seen.action == "Attack" and not seen.stopped and not recovering(seen) and distance < (if rush then rush.distance + 3 else theirs + 1.8)
-		and seen.look:Dot(-direction) > 0.2
+		and (seen.look:Dot(-direction) > 0.2 or (struck ~= nil and struck.quake ~= nil)) -- the ground shakes behind it as well
 	local open = recovering(seen)
 	if open and self.used ~= seen.actionId then
 		self.used = seen.actionId
@@ -240,7 +261,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		if rng:NextNumber() >= self.skill.slip * math.clamp(QUICK / seen.startup, 0.35, 1) then
 			local roll = rng:NextNumber() * (answers.guard + answers.roll)
 			local move = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
-			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < 0.7 + self.skill.reads * 0.3 then
+			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < (if move.quake then 0.95 else 0.7 + self.skill.reads * 0.3) then
 				roll = answers.guard + answers.roll -- most people know what no guard holds
 			end
 			self.answer = if answers.guard + answers.roll == 0 then nil elseif roll < answers.guard then "Guard" else "Roll"
@@ -248,7 +269,8 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 			if self.answer == "Roll" then
 				-- aside, away, or past the other; and not at once if the blow is slow
 				local way = rng:NextNumber()
-				self.rollWay = if way < 0.4 or rush then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
+				self.rollWay = if move.quake then (-direction + across * way).Unit
+					elseif way < 0.4 or rush then across elseif way < 0.75 then -direction else (direction + across * 0.6).Unit
 				local remaining = seen.startup - seen.t - (now - seen.at)
 				if rush and struck then
 					remaining += math.max(distance - 3.5, 0) / rush.distance * struck.active - RUSHED
@@ -265,6 +287,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 			self.riposte = now + 0.9
 		end
 		self.answer = nil
+	end
+	if self.answer == "Roll" and struck and seen.actionId == self.judged and seen.t + now - seen.at < seen.startup + struck.active then
+		self.answerUntil = math.max(self.answerUntil, now + 0.6) -- nobody walks back into it before it is over
 	end
 	if self.rollAt and now >= self.rollAt then
 		local yaw = Locomotion.bearing(Locomotion.yawOf(fighter.character.now.frame.LookVector, 0), self.rollWay)
@@ -307,7 +332,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 	if math.abs(off) < 1.5 and self.style ~= "Masher" and self.style ~= "Spammer" and self.style ~= "Repeater" then
 		wish += across * 0.35
 	end
-	if not going and (enemy.character.kit.radius or 0) >= GIANT then
+	if not going and (enemy.character.kit.radius or 0) >= GIANT and (leg or not colossus) then
 		wish += across * 0.8 -- nobody stays before something that size
 	end
 	self.legs:steer(wish, face)

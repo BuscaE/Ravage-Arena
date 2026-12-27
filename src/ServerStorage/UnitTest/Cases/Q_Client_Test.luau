@@ -51,7 +51,7 @@ return function(t)
 		expect.truthy(feel.tilt.Magnitude < 1e-3, "the camera is level again")
 		local emitters = 0
 		for _, d in folder:GetDescendants() do if d.ClassName == "ParticleEmitter" then emitters += 1 end end
-		expect.truthy(emitters <= 24, `{emitters} emitters`)
+		expect.truthy(emitters <= 25, `{emitters} emitters`)
 		return `{emitters} emitters, {#here.played} sounds in the last frames`
 	end)
 

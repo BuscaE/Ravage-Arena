@@ -42,4 +42,6 @@ the visible blade, head or haft. Change a blade and its boxes together.
 Another look for a weapon: `<Weapon>/Looks/<Id>/build.py`, then `export_weapon.py -- <Weapon>+<Id>`, which writes `VoxelCore/WeaponLooks/<Id>.luau` and
 `Documentation/Look_Report.json`. Whoever is attacked has to see the same weapon: the exporter refuses a look whose blade or head leaves the plain outline by more than
 0.1 studs, whose guard or haft reaches 0.25 further, that does not cover the hit boxes, or whose colours come near an open wound.
+A look must be told from the plain weapon and from the other looks in black: `--views arms Player:Longsword` puts them all on one sheet
+(`Longsword/Documentation/Looks_Outlines.jpg`) and says by how much they differ.
 Pictures: `../blender.sh ../Framework/dressviews.py -- --views camera,far,hilt --out sheet.jpg Player:Longsword+Daybreak`.

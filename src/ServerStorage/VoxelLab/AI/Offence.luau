@@ -22,6 +22,11 @@ local HOLDS = 1.2 -- weight up to which somebody can be taken hold of (Grabs)
 local PRISES = 14 -- times rather against a guard
 local WEIGHED = { 0.7, 1.4 } -- seconds between two thoughts of running somebody down
 local PROVED = 3 -- seconds after its first other blow from which it may run somebody down
+local MERCY = 2 -- seconds for whoever it has just thrown off their feet: nobody is struck dead lying down
+local SIDES, SEEKS, LOOKS = 8, 2.5, 1 -- looks to so many sides for a wall, and runs there for so long; seconds between two looks
+local RUN_UP, SEES = 6, 15 -- studs: from a nearer wall it has no lead over whoever comes after it, from one further off its leap falls short
+local WAITS = 1 -- seconds beside the wall for them to be far enough off
+local ASKS = 0.25 -- seconds between two questions whether the wall is near enough
 local GATHERS = 2.5 -- seconds in which it tries to get far enough away for a leap
 local BEHIND = 6 -- studs behind them in which a wall makes it a bad idea
 local THROWN = { 1.4, 2 } -- seconds it stands and looks after whom it has thrown
@@ -64,6 +69,9 @@ function Offence.finish(self: Mind.Mind, now: number)
 		self.retreatUntil = now + self.rng:NextNumber(0.3, 0.7) -- a weapon knocked back: give ground
 	end
 	self.stillUntil = now + Mind.draw(self.rng, if landed then a.recover else a.whiff) * calm
+	if landed and swing.fells then
+		self.respiteUntil = math.max(self.respiteUntil, now + MERCY)
+	end
 	if self.throwTo then
 		self.throwTo = nil
 		self.stillUntil = now + Mind.draw(self.rng, THROWN) -- lets them get up again
@@ -100,17 +108,18 @@ local function begin(self: Mind.Mind, target: any, plan: { string }, pitch: numb
 	if not ok or not action or action.kind ~= "Attack" then
 		return false
 	end
+	move = Weapons.get(weapon).moves[action.move or plan[1]] or move -- without arms a Kick becomes something else
 	local flinch = target.character.now.flinch
 	-- a feint is for somebody who is known to answer
 	local feints = Adaptation.towards(self.temper.feint, math.max(
 		Adaptation.expects(self.memory, target, "Answer", "Guard", now), Adaptation.expects(self.memory, target, "Answer", "Roll", now)))
 	self.swing = {
-		id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, yaw = yaw or 0, stopped = false, met = "Stand", gap = gap,
+		id = action.id, target = target, flinch = if flinch then flinch.at else -1, plan = plan, step = 1, asked = 0, pitch = pitch, yaw = yaw or 0, stopped = false, fells = move.profile.fells == true, met = "Stand", gap = gap,
 		feintAt = if not quick and not natural and self.rng:NextNumber() < feints then now + feintable(action) * self.rng:NextNumber(0.6, 0.9) else nil,
 	}
 	self.heldBack, self.intent = nil, nil
 	if not self.proven then
-		self.proven, self.rushAt = true, now + PROVED -- it has shown what else it can do
+		self.proven, self.rushAt, self.dropAt = true, now + PROVED, now + 2 * PROVED -- it has shown what else it can do
 	end
 	local grabs = self.archetype.grabs
 	if move.grab and grabs then
@@ -336,6 +345,58 @@ function Offence.rush(self: Mind.Mind, view: Mind.View, now: number): boolean
 		return true
 	end
 	return false
+end
+
+-- Up a wall, and down on whoever has not kept an eye on it. It looks round for a wall, runs there, and waits a moment for them
+-- to be far enough off. True: that is what it does now.
+function Offence.perch(self: Mind.Mind, view: Mind.View, now: number): boolean
+	local d, climb = self.archetype.drop, self.io.climb
+	if not d or not climb or now < self.dropAt or view.weapon == nil then
+		return false
+	end
+	local way = self.wall
+	if not way then
+		self.dropAt = now + LOOKS
+		if self.fighter.status.locomotion ~= "Normal" then
+			return false
+		end
+		local eye, first = Perception.eye(self.fighter), self.rng:NextInteger(1, SIDES)
+		for i = 1, SIDES do
+			local to = Mind.turned(view.direction, (first + i) * 360 / SIDES)
+			if to:Dot(view.direction) < 0.1 and self.io.visible(eye, eye + to * RUN_UP) and not self.io.visible(eye, eye + to * SEES) then
+				way = to
+				break
+			end
+		end
+		if not way then
+			return false
+		end
+		self.wall, self.wallBy, self.dropAt, self.perched = way, now + SEEKS, now, false
+	end
+	if now > self.wallBy then
+		self.wall, self.dropAt = nil, now + d.every[1] / 2
+		return false
+	end
+	if now >= self.climbAt then
+		self.climbAt = now + ASKS
+		-- a wall too near to them is passed by
+		local at = if view.distance >= d.near - 2 and view.distance <= d.far then climb(d.move) else nil
+		local there = at ~= nil and at:Dot(view.direction) < 0.3
+		if there and not self.perched then
+			self.wallBy = math.min(self.wallBy, now + WAITS)
+		end
+		self.perched = there
+	end
+	if self.perched and view.distance >= d.near and self.heading:Dot(view.direction) > math.cos(AIMED)
+		and self.io.claim(view.target) and begin(self, view.target, { d.move }, 0, now, true) then
+		self.wall, self.dropAt = nil, now + Mind.draw(self.rng, d.every)
+		self.state = "Attack"
+		return true
+	end
+	self.state = "Retreat"
+	self.move, self.face = if self.perched then Vector3.zero else (way :: Vector3) * (self.archetype.runs or 1), if self.perched then view.direction else way
+	self.goal = view.here + (way :: Vector3) * SEES
+	return true
 end
 
 -- Will the next blow be a misjudged one? With a weapon that can be swung beside somebody it goes there, whatever they do
