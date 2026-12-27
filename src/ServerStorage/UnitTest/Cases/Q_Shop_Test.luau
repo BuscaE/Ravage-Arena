@@ -106,7 +106,7 @@ return function(t)
 			P.press("CombatMenu", "Shop")
 			expect.equal(P.gui("CombatShop").Enabled, true); expect.equal(P.gui("CombatMenu").Enabled, false, "one page at a time")
 			local stage = stageOf(); expect.truthy(stage and stage:FindFirstChild("Fighter_1"), "a body on the stage")
-			expect.truthy((camera.CFrame.Position - ShopStage.AT.Position).Magnitude < 40); expect.equal(camera.CameraType, Enum.CameraType.Scriptable); expect.equal(camera.FieldOfView, ShopStage.FIELD)
+			expect.truthy((camera.CFrame.Position - ShopStage.AT.Position).Magnitude < 40); expect.equal(camera.CameraType, Enum.CameraType.Scriptable); expect.near(camera.FieldOfView, ShopStage.FIELD, 0.01)
 			expect.equal(P.says("Title"), "RECRUIT"); expect.truthy(P.find("CombatShop", "Iron Vanguard"))
 			-- looking costs nothing and dresses nobody
 			P.press("CombatShop", "Iron Vanguard"); expect.equal(P.says("Title"), "IRON VANGUARD"); expect.equal(P.fighter().skin, nil)
@@ -133,7 +133,7 @@ return function(t)
 			local camera = workspace.CurrentCamera
 			P.press("CombatMenu", "Shop")
 			local gui = P.gui("CombatShop")
-			for _, size in { Vector2.new(1280, 720), Vector2.new(844, 390), Vector2.new(667, 375), Vector2.new(932, 430), Vector2.new(1024, 768), Vector2.new(2560, 1080) } do
+			for _, size in { Vector2.new(1280, 720), Vector2.new(844, 390), Vector2.new(667, 375), Vector2.new(932, 430), Vector2.new(1024, 768), Vector2.new(2560, 1080), Vector2.new(820, 1180) } do
 				camera.ViewportSize = size
 				P.press("CombatShop", "Back"); P.client.device(if size.Y < 500 then Enum.PreferredInput.Touch else Enum.PreferredInput.KeyboardAndMouse)
 				P.press("CombatMenu", "Shop"); P.run(0.3)
@@ -145,7 +145,7 @@ return function(t)
 				local across, up = (x0 + x1 - g.x0 - g.x1) / 2, (y1 - y0) / (g.y1 - g.y0)
 				expect.truthy(x0 >= g.x0 - 4 and x1 <= g.x1 + 4, `{name}: from {x0} to {x1}, between {g.x0} and {g.x1}`)
 				expect.truthy(y0 >= g.y0 - 4 and y1 <= g.y1 + 4, `{name}: from {y0} to {y1}, between {g.y0} and {g.y1}`)
-				expect.truthy(up > 0.55, `{name}: {up} of the height`)
+				expect.truthy(up > 0.55, `{name}: {up} of the height`); expect.truthy((camera.CFrame.Position - ShopStage.AT.Position).Magnitude < 28, `{name}: in the niche`)
 				local _, w0, _, w1 = P.seen(P.parts(stageOf():FindFirstChild("Weapon")))
 				expect.truthy(w0 >= g.y0 - 20 and w1 <= size.Y, `{name}: the weapon from {w0} to {w1}`)
 				table.insert(out, string.format("%s %d %% high, %d beside", name, up * 100, across))

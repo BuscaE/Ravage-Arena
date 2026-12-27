@@ -581,8 +581,8 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 			stage = built
 			built:show(display, now)
 			local at, high = shop:window()
-			camera.CFrame = built:frame(dt, now, camera.ViewportSize, at, high, if controls then controls.stick() else 0)
-			camera.FieldOfView, camera.Focus = ShopStage.FIELD, ShopStage.AT
+			camera.CFrame, camera.FieldOfView = built:frame(dt, now, camera.ViewportSize, at, high, if controls then controls.stick() else 0)
+			camera.Focus = ShopStage.AT
 		elseif stage and stage.open then
 			stage:close()
 			camera.CameraType = Enum.CameraType.Custom -- and it goes on from `level`, where it was

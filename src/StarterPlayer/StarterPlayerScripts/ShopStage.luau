@@ -32,6 +32,7 @@ export type ShopStage = typeof(setmetatable({} :: Fields, ShopStage))
 local AT = CFrame.new(0, 3000, 0) -- where the feet are; the front is towards -Z
 ShopStage.AT = AT
 ShopStage.FIELD = 40 -- degrees: narrower than in the fight, so that a body is seen as it is and not from close by
+local FARTHEST = 26 -- studs from the body: behind that there is a wall. On a window higher than wide the lens gets wider instead
 local PLAYER, ID = "Player", 1
 local BODY, BODY_MIDDLE = 7.6, 3.1 -- studs: so much is to be seen of a body with its weapon, and the height of its middle
 local MARGIN = 1.12 -- around a weapon by itself
@@ -208,8 +209,8 @@ function ShopStage.close(self: ShopStage)
 end
 
 -- One frame. screen: of the whole picture; at: where the middle of what is shown belongs, from the middle of that; high: how much
--- room it has, all in pixels; stick: of a gamepad, -1 to 1. Returns where the camera stands.
-function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, stick: number): CFrame
+-- room it has, all in pixels; stick: of a gamepad, -1 to 1. Returns where the camera stands, and its field of view.
+function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, stick: number): (CFrame, number)
 	if not self.open then
 		self.open, self.folder.Parent, self.turned, self.idle = true, self.parent, FIRST, 0
 	end
@@ -239,9 +240,10 @@ function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vecto
 	end
 	-- The picture is moved, not the camera turned: a body beside the middle stands as straight as one in it.
 	local each = high / (if near then math.max(self.length, 2.4) * MARGIN else BODY) -- pixels for a stud
-	local away = screen.Y / 2 / math.tan(math.rad(ShopStage.FIELD / 2)) / each
+	local tall = screen.Y / 2 / each -- half the picture, in studs
+	local away = math.min(tall / math.tan(math.rad(ShopStage.FIELD / 2)), FARTHEST)
 	local eye = Vector3.new(at.X / each, BODY_MIDDLE + at.Y / each, -away)
-	return AT * CFrame.lookAlong(eye, Vector3.zAxis)
+	return AT * CFrame.lookAlong(eye, Vector3.zAxis), math.deg(2 * math.atan(tall / away))
 end
 
 return ShopStage
