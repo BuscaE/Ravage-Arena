@@ -15,7 +15,7 @@ local parts: { BodyPlan.Part } = {
 for _, part in Biped.parts do
 	local own = table.clone(part)
 	if own.name == "Head" then
-		own.kind, own.cause = "Other", nil
+		own.kind, own.cause, own.whole, own.split = "Other", nil, nil, nil
 	end
 	table.insert(parts, own)
 end

@@ -13,7 +13,7 @@ export type Account = {
 	owned: { [string]: number }, -- item -> when it was bought
 	worn: { body: string?, looks: { [string]: string }, loadout: { string }, emotes: { string } }, -- looks: weapon -> look
 	receipts: { [string]: { pack: string, currency: string, coins: number, at: number } }, -- by Roblox's id of the purchase; all of them, for ever
-	done: { string }, -- ids of the last changes, oldest first
+	done: { string }, -- ids of the last changes that paid or cost something, oldest first
 	marks: { [string]: boolean }, -- what is paid only once, and has been
 	-- Of today (date: days since 1970): coins by source, for those with a limit; and what was done, for the tasks.
 	day: { date: number, paid: { [string]: number }, did: { [string]: number } },
@@ -62,6 +62,17 @@ local function copy(value: any): any
 	return out
 end
 
+-- Whether all that is counted is a number: a word there would stop the server's step for everybody, and coins without end would buy
+-- anything. The rest can be as odd as it likes: an item that is none is neither worn nor owned.
+local function counts(values: { [any]: any }, whole: boolean): boolean
+	for _, n in values do
+		if type(n) ~= "number" or not (n >= 0 and n < math.huge) or (whole and n % 1 ~= 0) then
+			return false
+		end
+	end
+	return true
+end
+
 -- What stands in the store as an account of today; nil for nothing there is a new one. Fields that nobody knows stay as they
 -- are. No account, and why, if it is of a later version of the game or no account at all: such a one is never written over.
 function Account.read(value: any): (Account?, string?)
@@ -89,6 +100,8 @@ function Account.read(value: any): (Account?, string?)
 		return true
 	end
 	if not complete(account, new) or not complete(account.worn, new.worn) or not complete(account.day, new.day) then
+		return nil, "unreadable"
+	elseif not counts(account.coins, true) or not counts(account.day.paid, false) or not counts(account.day.did, false) then
 		return nil, "unreadable"
 	end
 	return account, nil
@@ -274,7 +287,8 @@ function Account.apply(account: Account, change: Change, time: number): (Account
 	if why then
 		return account, why, 0
 	end
-	if c.kind ~= "receipt" then
+	-- Clothes need no id: put on twice they are on. And a client changes them as often as it likes, which would push out the ids of coins.
+	if c.kind == "earn" or c.kind == "did" or c.kind == "buy" then
 		local done = table.clone(out.done)
 		table.insert(done, c.id)
 		if #done > Account.DONE then

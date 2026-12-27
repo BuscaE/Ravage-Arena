@@ -309,6 +309,10 @@ function CombatHud.fell(self: CombatHud, fell: SessionModel.Fell, now: number)
 	self.model:told(fell, now)
 end
 
+function CombatHud.paid(self: CombatHud, line: string, now: number)
+	self.model:paid(line, now)
+end
+
 -- Something was asked for and there was not enough for it.
 function CombatHud.refuse(self: CombatHud, what: "stamina" | "meter")
 	self.shaking[what] = SHAKE

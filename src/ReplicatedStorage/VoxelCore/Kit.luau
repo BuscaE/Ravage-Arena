@@ -145,6 +145,7 @@ function Kit.load(data: Data): Pose.Kit
 		table.insert(parts, {
 			name = p.name, kind = p.kind, region = p.region, keep = p.keep, cause = p.cause,
 			tip = if p.tip then box(p.tip) else nil, tipKeep = p.tipKeep,
+			whole = if p.whole then box(p.whole) else nil, split = p.split,
 			link = if link then { from = box(link.from), to = box(link.to), keep = link.keep } else nil,
 		})
 	end

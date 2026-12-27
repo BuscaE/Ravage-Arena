@@ -56,6 +56,8 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | P.Mover [movement] | the player's capsule: Humanoid on two legs, hops by velocity on one |
 | P.CombatInput, CombatClient, CombatFeel, CombatSound | input, local bodies, hit-stop, trails, camera, sound |
 | N.HudModel, N.MenuModel, N.Spectate [systems] | what HUD, menu and results say, and whom one watches: words and numbers, no instances |
+| N.ShopModel, N.Portrait, N.Earned [systems] | what the shop page says and offers; the small pictures on its cards; what a match has brought |
+| P.CombatShop, ShopStage [systems] | draw the shop page, and the body on the stage behind it |
 | P.CombatHud, CombatMenu, CombatCurtain, CombatResults, Look [systems] | draw that; `Look` has the plates, letters and buttons of all of them |
 | N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
 | N.InStep [systems] | the own feet at the same step as the server's |
@@ -297,7 +299,7 @@ along it and looks down more steeply. A new capsule turns the camera to where th
 **What stands before the lens** (`Veil`, `CombatVeil`). Pieces of the arena with the tag `ArenaCover` become see-through as a whole. Of
 a body only the parts that cover the player do, as if there were a window in it, and those close beside at half: what a monster is about to
 do is told by arms, head and shoulders, and they stay solid. The limb it strikes with never fades by more than half, nothing within 0.6
-studs of the player does at all, and weapons never do. From the lens a part and the window are compared as two rectangles; 27 sight lines
+studs of the player does at all. From the lens a part and the window are compared as two rectangles; 27 sight lines
 for each part cost 14 times as much. The camera does not step aside for a body: that would move the view with every step of the opponent.
 What comes within 5 studs of the lens is gone altogether, wherever in the picture it is (`Veil.AT`), and the window of a great body is up to
 3.2 times as wide (`Veil.wide`, by its height). Corpses and what was struck off get the same window (`CombatVeil.lies`), only that nothing
@@ -316,10 +318,33 @@ not in `ViewportSize`; what points at the world, like the marks of the gates, is
 runner has both (`GetInsetArea`, two of the phones with a notch). On a phone nothing to read or press may lie on the own body
 (`Q_Screens_Test`): what is announced stands right under the line at the top, or in its place while a great opponent has a bar.
 It takes that place too when both would say the same. The mark of a gate goes under whatever there is to read where it would stand.
-For a finger the menu gives its buttons what height the screen has left, up to 40 points (`MenuModel.measure`).
+For a finger the menu gives its buttons what height the screen has left, up to 44 points (`MenuModel.measure`); on the shop page the cards give way
+to that.
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
+
+**The shop page** (`ShopModel`, `CombatShop`, `ShopStage`). Shop and inventory are one page. `ShopModel` holds the account as `Counter` has
+sent it and works out cards, state (worn, yours, within reach, beyond it, closed), actions and sentences; whatever can be pressed is what
+`CounterModel.can` grants, and nothing on the page changes before the server has answered. Buying takes two presses, and the second button
+is not where the first one was. A button that gets no answer is let go after 12 s and the account asked for anew. As long as
+`Catalogue.DECIDED` is false the tab for coins says that they cannot be bought, and has no button; a price in Robux only ever comes from
+`GetProductInfoAsync`. The pictures on the cards are worked out from the data of a skin or a weapon (`Portrait`: front or flat side, on a grid
+of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 3000 studs above the
+arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
+so kit, skin, ornaments, weapon and poses are those of the game, and its strikes are predictions that nobody confirms. While the page is
+open the camera is `Scriptable`, every frame of the game still goes on from where the player had it (`level`), and the body does not follow
+it (`Mover.away`). The page can be opened by whoever nobody can strike (`MenuModel.idle`): in the hall, while players gather, or without a body.
+It shuts by itself when a match begins or the body comes back. What a match brings in coins stands in the list of who fell and on the
+results (`Earned`), there with the reason if it was less than it could be, also of a single wave; the gift for somebody new on the button that
+leads to the shop. Of what one cannot afford yet the nearest card says how many coins are missing, if they are of the kind one earns.
+The light of the stage is there to show colours. In Studio two lamps behind the body coloured its face as well, as if nobody asked which way
+a surface looks (a conclusion from the picture; no reference says so). So nothing relies on it: everything that falls on the body is white, whatever side it comes from, and as much as in an arena; the
+orange behind the gate ends before it. `Q_Shop_Test` adds up all lamps for every cell (the first set of lamps gave five times as much, half of
+it orange). `Lighting.Ambient` is changed on this client while the page is open, so that there is light before the lamps are worked out, and
+given back afterwards, also when the server has set another meanwhile. Roblox's touch controls are off for as long
+(`GuiService.TouchControlsEnabled`).
+Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
 
 Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
 phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
