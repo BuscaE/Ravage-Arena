@@ -146,6 +146,15 @@ return function(t)
 		expect.equal(table.concat(r.rows[1].cells, " "), "19 11 3 5 1"); expect.equal(r.rows[1].note, ""); expect.equal(r.rows[3].note, "until wave 11")
 		r = MenuModel.results(Sessions.results("Duel", 2), 1, NOW)
 		expect.equal(table.concat(r.columns, " "), "Rounds Limbs Parries Falls"); expect.equal(table.concat(r.rows[2].cells, " "), "1 9 6 2")
+		-- whoever wins has the most and stands first, on made-up pages too; unless the one who led has gone
+		for winner = 1, 2 do
+			r = MenuModel.results(Sessions.results("Duel", 2, { winner = winner }), 1, NOW)
+			expect.equal(`{r.rows[1].own} {r.rows[1].cells[1]} {r.rows[2].cells[1]}`, `{winner == 1} 2 1`); expect.equal(r.title, if winner == 1 then "Victory" else "Marcus the Unbroken wins"); expect.equal(r.below, "")
+		end
+		r = MenuModel.results(Sessions.results("Duel", 2, { why = "Left" }), 1, NOW)
+		expect.equal(`{r.title}, {r.below}, {r.rows[1].cells[1]} {r.rows[2].cells[1]}`, "Victory, Marcus the Unbroken has left, 0 1")
+		expect.equal(MenuModel.results(Sessions.results("FreeForAll", 5, { why = "Left" }), 1, NOW).below, "Everybody else has left")
+		expect.equal(MenuModel.results(Sessions.results("Endless", 2, { why = "Left" }), 1, NOW).below, "Nobody stayed")
 		-- alone there is nobody to compare with
 		r = MenuModel.results(Sessions.results("Endless", 1), 1, NOW)
 		expect.equal(#r.rows, 0)

@@ -85,14 +85,17 @@ end
 function Sessions.loading() return state({ stage = "Loading", match = match("Endless"), people = people(2, { role = "In" }, { role = "In" }), arena = "Underground", layout = "Pump Hall" }) end
 function Sessions.results(mode, n, change)
 	change = change or {}
-	local lines = {}
+	local lines, winner = {}, change.winner or (if mode == "Endless" then 0 else 1)
+	local left = change.why == "Left" -- whoever led is the one who went
 	for i = 1, n do
-		lines[i] = { id = i, name = NAMES[i], kills = 24 - 5 * i, monsters = if i == 1 then 2 else 0, helped = 4 + i, falls = i, rounds = if i == 1 then 2 else 1, best = if i == 1 then 14 else 11, record = i == 1 and change.record ~= false, limbs = 13 - 2 * i, parries = 3 * i, wave = if i == 3 then 11 else 14 }
+		-- who has won comes first and has the most, as in a real one (Session.linesOf)
+		local id = if winner > 1 and i <= winner then (if i == 1 then winner else i - 1) else i
+		lines[i] = { id = id, name = NAMES[id], kills = math.max(0, 24 - 5 * i), monsters = if i == 1 then 2 else 0, helped = 4 + i, falls = i, rounds = if mode ~= "Duel" then 0 elseif left then i - 1 elseif i == 1 then 2 else 1, best = if i == 1 then 14 else 11, record = i == 1 and change.record ~= false, limbs = math.max(0, 13 - 2 * i), parries = 3 * i, wave = if i == 3 then 11 else 14 }
 	end
 	return state({
 		stage = "Results", ends = NOW + 18, match = match(mode, change.match), people = people(n, change.me or { role = "In" }, { role = "In" }),
 		course = course({ phase = if mode == "Endless" then "Lost" else "Over" }),
-		results = { why = change.why or (if mode == "Endless" then "Fallen" else "Goal"), wave = if mode == "Endless" then 14 else 0, seconds = 747, winner = change.winner or (if mode == "Endless" then 0 else 1), lines = lines },
+		results = { why = change.why or (if mode == "Endless" then "Fallen" else "Goal"), wave = if mode == "Endless" then 14 else 0, seconds = 747, winner = winner, lines = lines },
 	})
 end
 
@@ -116,6 +119,7 @@ Sessions.PAGES = {
 	["run-lost"] = { mode = "Endless", n = 4, rewards = { reward("Wave", "lost", { "wave", 1284 }) } },
 	["free-outside"] = { mode = "FreeForAll", n = 5, change = { me = { role = "Hall" }, winner = 2 }, rewards = {} },
 	duel = { mode = "Duel", n = 2, change = { winner = 2 }, rewards = {} },
+	["duel-left"] = { mode = "Duel", n = 2, change = { why = "Left" }, rewards = {} },
 	["duel-again"] = { mode = "Duel", n = 2, rewards = { reward("Match", "again", { "match", 9 }, { "won", 6 }) } },
 }
 -- A great opponent, a mark never reached before and a task, all with one wave: more than that cannot come together.

@@ -181,7 +181,7 @@ return function(t)
 		E:begin(); E:take({ kind = "Match", coins = 1200, lines = { { what = "match", coins = 1200 } }, why = "again" }); expect.equal(says(), `+1,200 Arena Coins|The match|{CounterModel.NOTHING.again}`)
 		-- a wave out of which somebody was taken as lost: the waves after it must not wipe out why
 		E:begin(); expect.equal(E:take({ kind = "Wave", coins = 5, lines = { { what = "wave", coins = 5 } }, why = "lost" }), "+5  Wave cleared")
-		E:take({ kind = "Wave", coins = 10, lines = { { what = "wave", coins = 10 } } }); expect.equal(says(), "+15 Arena Coins|Wave cleared|Some of them never came. It pays for those who fell.")
+		E:take({ kind = "Wave", coins = 10, lines = { { what = "wave", coins = 10 } } }); expect.equal(says(), "+15 Arena Coins|Wave cleared|Not every opponent arrived. Paid for those who fell.")
 		E:begin(); expect.equal(E:take({ kind = "Wave", coins = 0, lines = {}, why = "lost" }), nil); expect.equal(says(), `||{CounterModel.NOTHING.lost}`); E:begin(); expect.equal(says(), "||", "not into the next run")
 	end)
 

@@ -17,6 +17,7 @@ local Portrait = require(VoxelNet.Portrait)
 local ShopModel = require(VoxelNet.ShopModel)
 local Look = require(script.Parent.Look)
 
+local OVER, GOES = 5, 3 -- seconds that it says so when a match is over, and after which it shuts for whoever was in it
 local BONE, EMBER, IRON, NIGHT = Look.BONE, Look.EMBER, Look.IRON, Look.NIGHT
 local DUSK = Color3.fromRGB(150, 128, 226) -- the band of what is Epic; nowhere else
 local LEFT, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
@@ -47,6 +48,7 @@ type PurseView = { title: TextLabel, amount: TextLabel }
 type TaskView = { frame: Frame, title: TextLabel, note: TextLabel, bar: Frame, fill: Frame }
 type Fields = {
 	options: Options, model: ShopModel.ShopModel, view: ShopModel.View?, open: boolean, held: boolean, dimmed: number, tab: string, pricedAt: number, handled: boolean, -- handled: somebody has turned it
+	ended: number?, goes: boolean, -- ended: seconds since a match was over; goes: the shop shuts for that
 	press: number, tall: number, top: number, scaled: number,
 	gui: ScreenGui, dark: Frame, canvas: Frame, scale: UIScale, tabs: { Look.Button }, purses: { PurseView }, leave: Look.Button,
 	choices: { Look.Button }, cards: { CardView }, icons: { [string]: Frame }, banner: TextLabel, instead: TextLabel, empty: TextLabel,
@@ -273,7 +275,7 @@ function CombatShop.new(parent: Instance, options: Options): CombatShop
 	end
 
 	shop = setmetatable({
-		options = options, model = model, view = nil, open = false, held = false, dimmed = 0, tab = "", pricedAt = -math.huge, handled = false, press = MenuModel.PRESS, tall = 320, top = TOP, scaled = 1,
+		options = options, model = model, view = nil, open = false, held = false, dimmed = 0, tab = "", pricedAt = -math.huge, handled = false, ended = nil, goes = false, press = MenuModel.PRESS, tall = 320, top = TOP, scaled = 1,
 		gui = gui, dark = dark, canvas = canvas, scale = Look.scaler(canvas), tabs = tabs, purses = purses,
 		leave = button(canvas, "Back", 18, function()
 			shop:back()
@@ -345,11 +347,18 @@ function CombatShop.set(self: CombatShop, open: boolean)
 	if open == self.open then
 		return
 	end
-	self.open, self.dimmed, self.tab = open, 1, ""
+	self.open, self.dimmed, self.tab, self.ended = open, 1, "", nil
 	if open then
 		self.options.ask({ kind = "account" })
 	else
 		GuiService.SelectedObject = nil
+	end
+end
+
+-- The match is over: the shop says so. own: it was theirs, and the page about it waits, so the shop goes by itself then.
+function CombatShop.over(self: CombatShop, own: boolean)
+	if self.open then
+		self.ended, self.goes = 0, own
 	end
 end
 
@@ -547,6 +556,14 @@ function CombatShop.frame(self: CombatShop, resting: boolean, dt: number): ShopM
 	if ask then
 		self.options.ask(ask)
 	end
+	local ended = self.ended
+	if ended then
+		ended += dt
+		self.ended = if ended < OVER or self.goes then ended else nil
+		if self.goes and ended >= GOES and not self.model.sure and not self.model.asking then -- not under a purchase
+			self:set(false)
+		end
+	end
 	self.dimmed = math.max(0, self.dimmed - FADE * dt)
 	self.gui.Enabled = self.open or self.dimmed > 0
 	self.canvas.Visible, self.dark.Active = self.open, self.open
@@ -573,8 +590,9 @@ function CombatShop.frame(self: CombatShop, resting: boolean, dt: number): ShopM
 	showCards(self, view)
 	showPanel(self, view)
 	local pad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
-	self.notice.Text = if view.brief ~= "" then view.brief elseif self.handled then "" elseif pad then "The right stick turns it" else "Drag to turn it"
-	self.notice.TextTransparency = if view.brief ~= "" then 0 else 0.35
+	self.notice.TextColor3 = if ended then EMBER else BONE
+	self.notice.Text = if ended then "The match is over" elseif view.brief ~= "" then view.brief elseif self.handled then "" elseif pad then "The right stick turns it" else "Drag to turn it"
+	self.notice.TextTransparency = if ended or view.brief ~= "" then 0 else 0.35
 	local look = self.model.tab == "Look"
 	self.near.frame.Visible, self.strike.frame.Visible = look, not look or self.held
 	Look.show(self.near, if self.held then "CLOSE UP" else "IN HAND", true, false, false)

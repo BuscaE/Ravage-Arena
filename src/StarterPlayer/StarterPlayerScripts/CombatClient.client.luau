@@ -256,6 +256,8 @@ local curtain = CombatCurtain.new(screens, screenSound)
 -- A page of results with made-up numbers, to look at it: Net.Probe asks for that ("page"), in Studio only.
 type Made = { state: SessionModel.State, me: number, now: number, began: number, till: number, earned: Earned.Earned }
 local made: Made? = nil
+-- How the session stands, as the server last said: read again once in a frame in which something of it has changed.
+local state: SessionModel.State = SessionModel.read({})
 local results = CombatResults.new(screens, { ask = function(what)
 	if not made then
 		ask(what)
@@ -280,7 +282,7 @@ shop = CombatShop.new(screens, {
 		shopRemote:FireServer(what)
 	end,
 	closed = function()
-		menu:set(true)
+		menu:set(made == nil and state.stage ~= "Results") -- there is a page behind it already
 	end,
 	turn = function(radians: number)
 		if stage then
@@ -326,8 +328,6 @@ for _, kind in { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Health, Enum.Core
 end
 GuiService.AutoSelectGuiEnabled = false -- what a gamepad begins with is chosen by the menu
 
--- How the session stands, as the server last said: read again once in a frame in which something of it has changed.
-local state: SessionModel.State = SessionModel.read({})
 sessionRemote.OnClientEvent:Connect(function(payload: unknown)
 	local why = if type(payload) == "table" then (payload :: any).why else nil
 	if type(why) == "string" and not (why == "begun" and state.stage == "Match") then -- the wave was quicker than the key
@@ -349,6 +349,12 @@ local CALL = 22 -- studs from the ear at which a gate is heard, on its side: at 
 net.AttributeChanged:Connect(function()
 	changed = true
 end)
+-- A match is over, and the page about it comes. Nothing is torn away from somebody who is looking at something in the shop.
+local function finished(own: boolean)
+	menu:set(false)
+	shop:over(own)
+end
+
 local phase: string? = nil -- the last stage in which this player was known
 local function readSession()
 	if not changed then
@@ -371,10 +377,14 @@ local function readSession()
 		if phase ~= state.stage and (state.stage == "Loading" or (state.stage == "Match" and phase ~= "Loading")) then
 			earned:begin()
 		end
+		local other = phase ~= state.stage
 		phase = state.stage
-		if open ~= nil and not (open and shop.open) then
-			menu:set(open)
-			shop:set(false)
+		shop.goes = shop.goes and not other -- the page it was to make room for is gone
+		if other and state.stage == "Results" then
+			local own = SessionModel.person(state, player.UserId)
+			finished(own ~= nil and own.role == "In")
+		elseif open ~= nil and not (open and shop.open) then
+			menu:set(open) -- the shop goes only for those who are in the match, and that is looked at in every frame
 		end
 	end
 end
@@ -538,14 +548,16 @@ RunService:BindToRenderStep("CombatView", Enum.RenderPriority.Camera.Value + 1, 
 		made, page = nil, nil
 	end
 	local paid, parts, why = (if page then page.earned else earned):lines()
+	local of, who, when = state, me, now
 	if page then
-		local then_ = page.now + now - page.began
-		results:frame(MenuModel.results(page.state, page.me, then_), paid, parts, why, dt)
-		menu:frame(page.state, page.me, then_, dt)
-	else
-		results:frame(MenuModel.results(state, me, now), paid, parts, why, dt)
-		menu:frame(state, me, now, dt)
+		of, who, when = page.state, page.me, page.now + now - page.began
 	end
+	local result: MenuModel.Result? = nil
+	if not shop.open then
+		result = MenuModel.results(of, who, when)
+	end
+	results:frame(result, paid, parts, why, dt)
+	menu:frame(of, who, when, dt)
 	if shop.open and not MenuModel.idle(state, me) then
 		shop:set(false) -- they stand in the arena again
 	end
@@ -798,19 +810,21 @@ if RunService:IsStudio() then
 				helloRemote = helloRemote, actions = actions, sequence = nextSequence,
 				pretend = function(page: any)
 					local now, own, list = workspace:GetServerTimeNow(), Earned.new(), hud
+					local fades = now + page.seconds - HudModel.STANDS -- what it tells stands as long as it was asked for
 					for _, reward in page.rewards do
 						local line = own:take(reward)
 						if line and list and not page.session then
-							list:paid(line, now)
+							list:paid(line, fades)
 						end
 					end
 					for _, fell in page.fell or {} do
 						if list then
-							list:fell(fell, now)
+							list:fell(fell, fades)
 						end
 					end
 					if page.session then
 						made = { state = SessionModel.read(page.session), me = page.me, now = page.now, began = now, till = now + page.seconds, earned = own }
+						finished(true)
 					end
 				end,
 				feel = feel, waves = waves, roots = { bodies, particles },

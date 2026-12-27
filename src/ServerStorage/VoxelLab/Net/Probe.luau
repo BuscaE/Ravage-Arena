@@ -142,9 +142,9 @@ function Probe.page(seconds: number?, name: string?): string
 	local stage = SessionModel.read((ReplicatedStorage:FindFirstChild(Protocol.FOLDER) :: Instance):GetAttributes()).stage
 	for _, player in Players:GetPlayers() do
 		local news = Sessions.news(player.UserId, player.DisplayName)
-		probe:FireClient(player, { cmd = "page", rewards = news.rewards, fell = news.fell })
+		probe:FireClient(player, { cmd = "page", seconds = seconds or 20, rewards = news.rewards, fell = news.fell })
 	end
-	return if stage == "Match" then "three lines at the right, for four seconds" else `nothing to be seen: the list stands only in a match, and this is {stage}`
+	return if stage == "Match" then `three lines at the right, for {seconds or 20} s` else `nothing to be seen: the list stands only in a match, and this is {stage}`
 end
 
 -- What the clients are told for a photograph.

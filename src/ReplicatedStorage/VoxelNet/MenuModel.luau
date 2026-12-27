@@ -376,6 +376,10 @@ function MenuModel.results(state: State, me: number, now: number): Result?
 		for _, line in r.lines do
 			winner = if line.id == r.winner then line.name else winner
 		end
+		if r.why == "Left" and winner then -- somebody did stay, and may have won fewer rounds than who went
+			local gone = if duel and #r.lines == 2 then r.lines[if r.lines[1].id == r.winner then 2 else 1].name else "Everybody else"
+			out.below = `{gone} has left`
+		end
 		out.title = if r.winner == 0 then "Draw" elseif r.winner == me then "Victory" else `{winner or "Somebody"} wins`
 		out.grave = r.winner ~= 0 and r.winner ~= me and mine ~= nil
 		out.columns = if duel then { "Rounds", "Limbs", "Parries", "Falls" } else { "Kills", "Limbs", "Parries", "Falls" }

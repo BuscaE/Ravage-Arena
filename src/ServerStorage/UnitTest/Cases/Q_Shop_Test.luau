@@ -349,6 +349,41 @@ return function(t)
 		end)
 	end)
 
+	t.test("shop page: when the match is over it says so, and makes room for the results of whoever was in it", function()
+		return with({}, nil, function(P)
+			local Harm = require(game:GetService("ServerStorage").VoxelLab.Harm)
+			local shop, menu, results = P.gui("CombatShop"), P.gui("CombatMenu"), P.gui("CombatResults")
+			local function shown() return `{shop.Canvas.Visible} {menu.Canvas.Visible and menu.Enabled} {results.Canvas.Visible}` end
+			P.press("CombatMenu", "Enter the arena")
+			expect.truthy(P.run(40, function() local s = P.state(); return s.stage == "Match" and s.course and s.course.phase == "Fight" and P.own() ~= nil and P.own().view ~= nil end), "the fight begins")
+			local own = P.fighter()
+			P.arena:harm(own, { what = "Test", profile = { id = "Bite", kind = "Cut", damage = 900, minSpeed = 0, mass = 1, impulse = 0, stagger = 0, shove = 0 }, inside = Harm.box(CFrame.new(own.character.now.frame.Position + Vector3.yAxis * 3), Vector3.one * 12), at = own.character.now.frame.Position, direction = Vector3.xAxis })
+			-- fallen, they look into the shop while the run ends
+			expect.truthy(P.run(3, function() local p = SessionModel.person(P.state(), 1); return p and not p.alive end), "fallen"); P.run(0.2)
+			P.client.press("Menu"); P.run(0.3); P.press("CombatMenu", "Shop"); expect.equal(shown(), "true false false", "in the shop")
+			P.press("CombatShop", "Weapon skins"); P.press("CombatShop", "Daybreak")
+			expect.truthy(P.run(30, function() return P.state().stage == "Results" end), P.state().stage); P.run(0.5)
+			expect.equal(shop.Canvas.Notice.Text, "The match is over"); expect.equal(shown(), "true false false", "nothing is torn away")
+			P.run(3); expect.equal(shown(), "false false true", "and then the results stand there alone")
+			P.client.press("Menu"); P.run(0.3); expect.equal(shown(), "false false true")
+		end)
+	end)
+
+	t.test("shop page: a match of others neither shuts it nor hides that it is over; the way back leads to its results, not to the menu", function()
+		return with({}, nil, function(P)
+			local shop, menu, results = P.gui("CombatShop"), P.gui("CombatMenu"), P.gui("CombatResults")
+			local function shown() return `{shop.Canvas.Visible} {menu.Canvas.Visible and menu.Enabled} {results.Canvas.Visible}` end
+			local function say(state) for k, v in SessionModel.write(state) do P.game.net:SetAttribute(k, v) end; P.client.changed(); P.run(0.3) end
+			local me = { role = "Hall" }
+			P.press("CombatMenu", "Shop")
+			for _, state in { Sessions.gather("FreeForAll", 5, { me = me }), Sessions.free(5, { me = me }) } do say(state); expect.equal(shown(), "true false false", state.stage) end
+			expect.truthy(shop.Canvas.Notice.Text ~= "The match is over")
+			say(Sessions.results("FreeForAll", 5, { me = me, winner = 2 })); expect.equal(shop.Canvas.Notice.Text, "The match is over"); expect.equal(shown(), "true false false")
+			P.run(6); expect.equal(shown(), "true false false", "it stays"); expect.truthy(shop.Canvas.Notice.Text ~= "The match is over", "said once")
+			P.press("CombatShop", "Back"); expect.equal(shown(), "false false true")
+		end)
+	end)
+
 	t.test("shop page: who may go there, and when what one carries can be changed", function()
 		local function both(state) return `{MenuModel.idle(state, 1)} {MenuModel.resting(state, 1)}` end
 		expect.equal(both(Sessions.hall(2)), "true true"); expect.equal(both(Sessions.gather("Duel", 2)), "true true")

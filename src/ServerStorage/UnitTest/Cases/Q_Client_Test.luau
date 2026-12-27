@@ -537,7 +537,7 @@ return function(t)
 		-- what: "waves" for a match. run gets the game and what can be read on the screen.
 		local function with(what, run)
 			local link = { up = 0.03, down = 0.03, jitter = 0, loss = 0, probe = true }
-			if what then link[what] = true end
+			if what then link[what] = true else link.auto = "Menu" end -- in the hall, with the menu open
 			local P = Game.new(here, link)
 			rawset(ReplicatedStorage, "FindFirstChild", function(self, name, ...)
 				return if name == Protocol.FOLDER then P.game.net else find(self, name, ...)
@@ -563,13 +563,18 @@ return function(t)
 		end
 		with(nil, function(P, texts)
 			expect.equal(texts():find("Arena Coins"), nil, "nothing of it before")
+			local menu = P.client.gui:FindFirstChild("CombatMenu")
 			for name, page in Sessions.PAGES do
+				if not menu.Enabled then P.client.press("Menu"); P.run(0.5) end
+				expect.equal(menu.Enabled, true, "somebody looks into the menu when it comes")
 				local said = P.game.probe("page", 2, name)
 				expect.truthy(said:find(name, 1, true), said)
 				P.run(1.5)
 				local coins = 0
 				for _, reward in page.rewards do coins += reward.coins end
 				local shown = texts()
+				expect.equal(menu.Enabled, false, `{name}: the menu does not lie over it`)
+				P.client.press("Menu"); P.run(0.1); expect.equal(menu.Enabled, false, `{name}: nor can it be laid there`)
 				if coins > 0 then
 					local number = tostring(coins):gsub("^(%d)(%d%d%d)$", "%1,%2")
 					expect.truthy(shown:find(`+{number} Arena Coins`, 1, true), `{name}: {number} in {shown}`)
@@ -585,10 +590,13 @@ return function(t)
 		with("waves", function(P, texts)
 			expect.truthy(P.run(20, function() return P.game.net:GetAttribute("Stage") == "Match" end), `the match begins: {P.game.net:GetAttribute("Stage")}`)
 			P.run(0.5)
-			local said = P.game.probe("page", nil, "news"); P.run(0.5)
-			local shown = texts()
-			expect.truthy(shown:find("+276  Wave cleared and 3 more", 1, true), `{said}: {shown}`)
-			expect.truthy(shown:find("Elite Raider", 1, true), shown)
+			local said = P.game.probe("page", 9, "news"); expect.truthy(said:find("for 9 s", 1, true), said)
+			local function there(how)
+				local shown = texts()
+				expect.equal(shown:find("+276  Wave cleared and 3 more", 1, true) ~= nil, how, `{said}: {shown}`)
+				expect.equal(shown:find("Elite Raider", 1, true) ~= nil, how, shown)
+			end
+			P.run(0.5); there(true); P.run(7.7); there(true); P.run(1.5); there(false)
 		end)
 	end)
 end

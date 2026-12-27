@@ -344,6 +344,7 @@ end
 
 HudModel.KILLS = 3
 local STANDS, LEAVES = 4, 0.5 -- seconds a line of these is there, the last of them going
+HudModel.STANDS = STANDS
 local WAITS = 8 -- seconds after which coins that found no place are not told any more; the results count them anyway
 local LONG = 14 -- letters of a player's name that such a line has room for; the opponents' all have it
 
@@ -411,7 +412,7 @@ function HudModel.gain(self: HudModel, now: number, kills: number, room: number)
 		self.coins = if now - coins.since < WAITS then coins else nil
 		return nil, 0
 	end
-	local at = coins.at or now
+	local at = coins.at or math.max(now, coins.since)
 	if now - at >= STANDS then
 		self.coins = nil
 		return nil, 0
