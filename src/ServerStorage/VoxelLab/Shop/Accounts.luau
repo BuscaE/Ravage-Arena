@@ -335,7 +335,8 @@ end
 function Accounts.put(self: Accounts, id: number, change: Change): (string?, number?)
 	assert(change.kind ~= "buy" and change.kind ~= "receipt", "somebody must wait for these")
 	local state, known = self:state(id), self:of(id)
-	if state == "closed" or (not known and change.kind ~= "earn") then
+	-- What was done counts also for who has just left, or whose account has not been read yet.
+	if state == "closed" or (not known and change.kind ~= "earn" and change.kind ~= "did") then
 		return state, nil
 	end
 	local paid: number? = nil

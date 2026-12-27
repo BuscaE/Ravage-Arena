@@ -152,19 +152,26 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 |---|---|
 | Endless, each wave cleared, for everybody in the run | 8 + wave (9, 10, 11 ... at most 28), 10 more for a great opponent; Easy x 0.8, Hard x 1.5 |
 | Duel, played to its end | 12 each, the winner 8 more |
-| Free For All | 4 a kill, 2 for help, the winner 10 more |
-| three tasks a day, the same for all, counted by `Tally` ("take ten limbs", "parry eight blows", "clear wave 6") | 50 each, 50 for all three |
-| marks, once: best wave 5, 10, 15, 20 for each difficulty | 50, 100, 200, 300 |
+| Free For All | 4 a kill, 2 for help, 3 a minute for whoever has wounded somebody (a weaker hand has something as well), the winner 10 more |
+| three tasks a day, the same for all ("take ten limbs", "parry eight blows", "clear wave six"); every one can be done alone; what is done is saved | 50 each, 50 for all three |
+| marks, once: wave 5, 10, 15, 20 for each difficulty, to who had a part in the wave that reached it | 50, 100, 200, 300 |
 | first time in the game | 150 |
 
-**Against farming** (pure `Shop/Rewards`, numbers in one table):
-- A wave pays only whoever felled or helped to fell somebody in it (`Tally` counts by wave for this). Standing still pays nothing.
-- A match against players pays at most 10 a minute of fighting, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays nothing.
+**Against farming** (`Shop/Rewards`, all numbers at its top; it is given `Modes/Report` for each wave and each match, counted by the server):
+- A wave pays only whoever felled or helped to fell somebody in it. Standing still pays nothing, and so does a wave in which somebody had to be taken out.
+- A report pays once: each payment has an id made of server, match and wave.
+- A match against players pays at most 10 a minute of fighting, 15 to who wins it, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays
+  nothing; whoever stays is paid.
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
 
 An hour gives about 600, with the day's tasks 800: the first weapon skin in the first half hour, the first character soon after the first hour, all 11 Basic skins after about 10 hours, the
 four weapons 7 more.
+
+**The most in an hour** (no cap on Endless yet): whoever never falls. Between two fights lie at least 6 s, and the fights of an average hand take 21 to 27 s, so 30 s a wave is about as fast
+as it can go: 5120 on Hard, 3410 on Normal, 2690 on Easy; at 40 s a wave 3770, 2510, 1980. Nobody has been seen to last 120 waves; 15 waves on Hard give 409 (34 a minute). Matches against
+players: 600 a day, not faster than 15 a minute. On top once a day 200 (tasks), and once for ever 150 and 650 for each difficulty. All 11 Basic skins cost about 6200, so even that hand
+plays more than an hour for them.
 
 **Weapons.** Longsword, Katana and Hammer stay free for everybody. So that a bought weapon is another one and not a better one:
 1. Everybody carries exactly three. A bought one takes a place, it never adds one.
@@ -231,8 +238,8 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 | 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
 | 1c | **Daybreak** for the Longsword; `Styles` with trail, hit and AirSlash | modeller; shop |
 | **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
-| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts`. Nothing calls them yet | shop |
-| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), what the menu needs; joined to `CombatServer` | shop, modes |
+| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts` | shop |
+| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), `CounterModel` (what the page needs), `Shop` (joins them to `CombatServer`; `Shop.open` is the first thing the server does). **Built**: `V_Rewards`, `V_Counter`, `V_Shop` | shop, modes |
 | 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
 | 4 | the other 4 Basic characters and 6 Basic weapon skins | modeller |
 | 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |

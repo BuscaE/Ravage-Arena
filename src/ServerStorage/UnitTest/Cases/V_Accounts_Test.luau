@@ -32,6 +32,9 @@ return function(t)
 		local W = world(); W.data.User_7 = start(50); W.slow = 4; local A = W.server(); A:load(7)
 		local why, paid = earn(A, 7, 10); expect.equal(why, nil); expect.equal(paid, nil, "nobody knows yet"); A:leave(7); W.run(9)
 		expect.equal(coins(W), 60); expect.equal(next(A.people), nil)
+		-- the wave is won after they have left: their part of it still counts
+		earn(A, 7, 5); A:put(7, { kind = "did", id = A:name(), currency = "Arena", date = 20000, add = { limbs = 3 }, most = {}, tasks = {}, all = 0 }); W.run(9)
+		expect.equal(coins(W), 65); expect.equal(W.data.User_7.day.did.limbs, 3); expect.equal(next(A.people), nil)
 	end)
 
 	t.test("accounts: a purchase shows when it is written; a late answer is waited for and takes the price once", function()
