@@ -35,7 +35,7 @@ ShopStage.FIELD = 40 -- degrees: narrower than in the fight, so that a body is s
 local PLAYER, ID = "Player", 1
 local BODY, BODY_MIDDLE = 7.6, 3.1 -- studs: so much is to be seen of a body with its weapon, and the height of its middle
 local MARGIN = 1.12 -- around a weapon by itself
-local FIRST, SPIN, WAITS = -0.5, 0.35, 3 -- radians it stands turned at first; radians/s it turns by itself; and how long after a hand has let go
+local FIRST, SPIN, WAITS = 0.35, 0.35, 3 -- radians it stands turned at first, so that its weapon is seen whole; radians/s it turns by itself; and how long after a hand has let go
 local HAND = 1.7 -- radians/s with the stick
 local STRIKES = { "Primary", "Secondary", "Heavy" }
 
@@ -211,7 +211,7 @@ end
 -- room it has, all in pixels; stick: of a gamepad, -1 to 1. Returns where the camera stands.
 function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, stick: number): CFrame
 	if not self.open then
-		self.open, self.folder.Parent, self.turned, self.idle = true, self.parent, FIRST, WAITS
+		self.open, self.folder.Parent, self.turned, self.idle = true, self.parent, FIRST, 0
 	end
 	if math.abs(stick) > 0.15 then
 		self:turn(stick * HAND * dt)

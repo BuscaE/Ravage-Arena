@@ -56,6 +56,8 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | P.Mover [movement] | the player's capsule: Humanoid on two legs, hops by velocity on one |
 | P.CombatInput, CombatClient, CombatFeel, CombatSound | input, local bodies, hit-stop, trails, camera, sound |
 | N.HudModel, N.MenuModel, N.Spectate [systems] | what HUD, menu and results say, and whom one watches: words and numbers, no instances |
+| N.ShopModel, N.Portrait, N.Earned [systems] | what the shop page says and offers; the small pictures on its cards; what a match has brought |
+| P.CombatShop, ShopStage [systems] | draw the shop page, and the body on the stage behind it |
 | P.CombatHud, CombatMenu, CombatCurtain, CombatResults, Look [systems] | draw that; `Look` has the plates, letters and buttons of all of them |
 | N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
 | N.InStep [systems] | the own feet at the same step as the server's |
@@ -314,6 +316,21 @@ For a finger the menu gives its buttons what height the screen has left, up to 4
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
+
+**The shop page** (`ShopModel`, `CombatShop`, `ShopStage`). Shop and inventory are one page. `ShopModel` holds the account as `Counter` has
+sent it and works out cards, state (worn, yours, within reach, beyond it, closed), actions and sentences; whatever can be pressed is what
+`CounterModel.can` grants, and nothing on the page changes before the server has answered. Buying takes two presses, and the second button
+is not where the first one was. A button that gets no answer is let go after 12 s and the account asked for anew. As long as
+`Catalogue.DECIDED` is false the tab for coins says that they cannot be bought, and has no button; a price in Robux only ever comes from
+`GetProductInfoAsync`. The pictures on the cards are worked out from the data of a skin or a weapon (`Portrait`: front or flat side, on a grid
+of the body's own cells, about 50 rectangles each), one in a frame, so a new skin needs no picture. The stage is a niche 3000 studs above the
+arena with walls all round and lamps of its own; the body in it is a second `ClientWorld` with one fighter that thinks it is the player's own,
+so kit, skin, ornaments, weapon and poses are those of the game, and its strikes are predictions that nobody confirms. While the page is
+open the camera is `Scriptable`, every frame of the game still goes on from where the player had it (`level`), and the body does not follow
+it (`Mover.away`). The page can be opened by whoever nobody can strike (`MenuModel.idle`): in the hall, while players gather, or without a body.
+It shuts by itself when a match begins or the body comes back. What a match brings in coins stands in the list of who fell and on the
+results (`Earned`); the gift for somebody new on the button that leads to the shop.
+Tests: `V_Page_Test` (what it says), `Q_Shop_Test` (with the real client and server), `Q_Screens_Test` (whether it can be read and hit).
 
 Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
 phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
