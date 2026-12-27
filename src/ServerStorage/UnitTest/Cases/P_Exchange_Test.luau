@@ -145,7 +145,7 @@ return function(t)
 		-- One cuts without pause; the other strikes back as soon as it can, or a while later. Its body forgets every wound, so
 		-- that only the rule decides.
 		local rows = {}
-		for _, o in { { "Longsword", "Chop", 0 }, { "Hammer", "Smash", 0 }, { "Hammer", "Smash", 0.6 } } do
+		for _, o in { { "Longsword", "Chop", 0 }, { "Cleaver", "Execute", 0 }, { "Cleaver", "Execute", 0.6 } } do
 			local folder = Instance.new("Folder")
 			folder.Parent = workspace
 			local arena = Arena.new(folder, { looseCubes = false })

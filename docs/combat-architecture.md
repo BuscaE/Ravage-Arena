@@ -117,7 +117,7 @@ Spear's Thrust, which are seen coming, no blunt blow, nothing of a monster, not 
 behind it needs. Only the Hammer has `firm`, see below.
 **The Hammer** is slow, and this is what it has for it:
 - No wound breaks its blow (`firm` is math.huge), and one arm less does not either (`CombatState.clings`): it goes to its end, or until it has
-  spent itself in what it struck, and then the hammer falls. What ends it at once: the hand that leads it, a leg, a stagger, another
+  spent itself in what it struck, and then the hammer falls: he is open for as long as with both arms, 0.5 s at least. What ends it at once: the hand that leads it, a leg, a stagger, another
   weapon that stops it. So whoever cuts into a Smash gets the arm and still has to get out of the way.
 - The way out is the roll. A Smash turns by no more than 120 degrees a second from 0.25 s before it is live (`Move.commit`): it comes down
   where it was aimed then. Against a striker who follows as a human does, 0.2 s late, a roll begun 0.25 or 0.33 s after the windup

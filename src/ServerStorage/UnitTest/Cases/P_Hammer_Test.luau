@@ -35,8 +35,8 @@ return function(t)
 	end
 
 	-- A blow from which a limb is cut 0.2 s before it is live.
-	local function without(move, limb)
-		local arena, a, v, done = duel(3.2)
+	local function without(move, limb, gap)
+		local arena, a, v, done = duel(gap or 3.2)
 		for _, f in { a, v } do
 			local at = f.character.now.frame
 			f.character.drive = function() return at, 0 end
@@ -57,7 +57,7 @@ return function(t)
 			clock += 1 / 60
 			local x = a.machine.action
 			if cut and not r.ended and not (x and x.kind == "Attack") then
-				r.ended, r.why = clock, if x then x.move else nil
+				r.ended, r.why, r.open = clock, if x then x.move else nil, if x then x.duration else 0
 			end
 		end
 		r.lost, r.holds, r.dropped = whole - v.character.structure.grid.count, a.character.now.weapon, dropped
@@ -77,6 +77,9 @@ return function(t)
 			expect.equal(r.holds, nil, `{move}: nobody holds a hammer with one hand`)
 			expect.equal(r.dropped, 1, `{move}: it falls once`)
 			expect.equal(r.why, "WeaponLost", move)
+			expect.truthy(r.open >= 0.5, `{move}: open for {r.open} s`) -- it has stopped in the body, and is over sooner for that
+			local missed = without(move, "LeftArm", 9)
+			expect.truthy(missed.lost == 0 and missed.open >= HAMMER.moves[move].recovery - 0.05, `{move} at nothing: a lost arm frees nobody earlier, {missed.open} s`)
 		end
 		return table.concat(rows, "; ")
 	end)

@@ -64,6 +64,7 @@ local ROLL_FROM = 0.55 -- share of a recovery after which a roll may cut it shor
 local ROLL_BLEND = 0.15 -- seconds after which a rolling body no longer shows what it did before
 local FEINT_TIME = 0.15
 local LOST_TIME = 0.3
+local SPENT_TIME = 0.5 -- at least so long whoever has struck to the end with one arm for two is open, and never less than with both
 local PARRIED_TIME = 0.7
 local STEADY = 1 -- seconds on its feet before a body can be knocked down again
 local LANDED = 0.12 -- seconds a leap that was stopped in the air goes on after its feet are down
@@ -543,7 +544,8 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 	local kind = if a then a.kind :: string else ""
 	if a and (kind == "Attack" or kind == "Guard" or a.move == "Draw") and not supported(a, caps)
 		and not CombatState.clings(a, now - m.since, caps.weapon, caps.hand, caps.limbs) then
-		stagger(m, now, LOST_TIME, "WeaponLost", nil, nil, nil, weapon, hand)
+		local spent = kind == "Attack" and Weapons.all[a.weapon].hands == 2 and caps.limbs[a.limb]
+		stagger(m, now, if spent then math.max(SPENT_TIME, a.duration - (now - m.since)) else LOST_TIME, "WeaponLost", nil, nil, nil, weapon, hand)
 		return
 	end
 	local buffered = m.buffered
