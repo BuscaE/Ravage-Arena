@@ -134,7 +134,7 @@ only what is in `Spawn`. **The first ask must be `{ kind = "account" }`**: befor
 | message (`OnClientEvent`), one of | fields |
 |---|---|
 | `account` | `state` (`open`, or a key of `NOTICES`: `loading`, `silent`, `closed`, `unsaved`), `coins` by currency (**nil: not known, show none**), `owned` (id = true; what has no price is not in it, use `owns`), `body` (`""` = plain), `looks` (weapon = look), `loadout` (always three), `emotes`, `tasks` = list of `title, count, goal, coins`. Comes whole whenever something has changed, and before the answer that it belongs to |
-| `answer` | `kind`, `item`, `why` = key of `REASONS`, nil: done. To every `buy`, `wear`, `carry`, `wheel`. An ask of the wrong shape gets none; too many get one `slow` and then silence |
+| `answer` | `kind`, `item`, `slot` as asked, `why` = key of `REASONS`, nil: done. One to every `buy`, `wear`, `carry`, `wheel`. An ask of the wrong shape gets none; too many get one with `kind = ""`, `why = "slow"`, and then silence |
 | `till` | coins for Robux: `word` = key of `TILL` (`granted`, `late`, `refused`), `pack`, `currency`, `coins` |
 | `reward` | for the results and the HUD: `kind` (`Wave`, `Match`, `Gift`), `coins`, `lines` = list of `what` (key of `FOR`), `coins`; `why` = key of `NOTHING` or nil |
 

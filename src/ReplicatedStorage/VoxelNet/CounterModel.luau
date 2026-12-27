@@ -37,8 +37,9 @@ export type Ask = {
 	slot: string?, -- wear: "Body", or the weapon that gets the look
 	items: { string }?, -- carry: three weapons; wheel: up to eight emotes
 }
--- What an ask came to. why: a key of REASONS; nil: done.
-export type Answer = { kind: string, item: string?, why: string? }
+-- What an ask came to: one for every ask of the right shape but `account`, with its kind, item and slot. why: a key of REASONS;
+-- nil: done. Who asks too much gets one with kind "" and why "slow", and is then not heard until it has waited.
+export type Answer = { kind: string, item: string?, slot: string?, why: string? }
 -- Something bought with Robux: a key of TILL, and what it is about.
 export type Till = { word: string, pack: string, currency: string, coins: number }
 -- Coins for a wave or a match, for what is worth a line; a wave that paid nothing sends none.

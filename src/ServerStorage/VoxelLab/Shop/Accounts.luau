@@ -330,6 +330,9 @@ function Accounts.put(self: Accounts, id: number, change: Change): (string?, num
 	end
 	local paid: number? = nil
 	if known then
+		if change.kind == "earn" and change.once and known.marks[change.once] then
+			return nil, 0 -- paid long ago, and that is for ever: nothing to write
+		end
 		local after, why, coins = Account.apply(known, change, self.io.time())
 		if why then
 			return why, nil
