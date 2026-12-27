@@ -29,6 +29,10 @@ Accepted limits
   screen in every direction, but at 160 ms still less than half as large when both run, and about 1 blow in 13 at somebody who
   runs comes out clearly worse than without the guess (3 to 4 in 10 clearly better). A guess that is wrong costs or gives at
   most 1.4 studs. Others see the body where it was, so a wound can appear that far beside the blade they see.
+- A player who throws the camera round while a blade cuts sees that blade up to 1.7 studs (150 ms: 2.3) from where the server has it,
+  and 3 to 4 studs when they do so at the very end of the windup. Of 48 such blows screen and server disagree in 4 at 80 ms (13
+  without the limit to turning, `Locomotion.CUT_TURN`) and in 6 at 160 ms (16). Sending the direction with the start of the cut would
+  mend the rest; that changes the protocol and is left until somebody feels it.
 - Sparks and dust of a hit are drawn by clients only and have no effect on the simulation.
 - Blade clashes count in the active window only; weapons pass through each other in windup and recovery.
 - Two fighters who strike within about 20 ms of each other usually both get hurt: the blades reach the bodies before they

@@ -47,11 +47,17 @@ function Pages.each(here, screens, touched, each, pad)
 	menu("side-next", S.endless(3, { me = { role = "Next", fighter = 0 } }))
 	menu("side-join", S.free(6, { me = { role = "Hall", fighter = 0 } }))
 
+	-- Three have fallen a moment ago, with the longest names there can be.
+	local FELL = {
+		{ name = "Elite Executioner", by = "Edda", byId = 1, edge = true }, { name = "xX_WWWWWWWWWWWW_Xx", id = 5, by = "xX_WWWWWWWWWWWW_Xx", byId = 6, edge = true },
+		{ name = "Gladiator", edge = true },
+	}
 	-- seconds: how long the phase has lasted
 	local function hud(name, state, change, seconds)
 		on(`hud-{name}`, function(key)
 			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end, ready = function() end })
 			local input = S.input(state, change)
+			for _, one in FELL do h:fell(one, input.now + (seconds or 0.6) - 0.5) end
 			for _ = 1, 120 do input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60) end
 			return h
 		end)
@@ -62,8 +68,15 @@ function Pages.each(here, screens, touched, each, pad)
 	hud("breath-others", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 12 }, each = { [2] = { role = "In", ready = true }, [4] = { alive = false } } }))
 	hud("breath-new", S.endless(1, { course = { phase = "Breath", ends = S.NOW + 12, title = "The Brute", kinds = { "Brute" }, wave = 1 } }))
 	hud("breath-foe", S.endless(1, { course = { phase = "Breath", ends = S.NOW + 6, boss = true, kinds = { "Colossus", "Gladiator", "Gladiator" } } }), { foe = "Colossus" })
-	hud("fight", S.endless(4, { each = HURT }), nil, 4)
-	hud("foe", S.endless(2, { course = { boss = true, kinds = { "Colossus" } } }), { foe = "Colossus", input = { gates = { Vector3.new(20, 0, -40) } } }, 4)
+	local AHEAD = { gates = { Vector3.new(0, 0, -40), Vector3.new(9, 0, -40), Vector3.new(-6, 0, -30) } }
+	-- as the lead saw it: a gate far off, straight ahead, its lintel near the top or where the words stand
+	local FAR = { gates = { Vector3.new(0, 0, -90), Vector3.new(12, -6, -70), Vector3.new(-5, 4, -60) } }
+	hud("breath-far", S.endless(1, { course = { phase = "Breath", ends = S.NOW + 6 } }), { input = FAR })
+	hud("fight-far", S.endless(1), { input = FAR }, 4)
+	hud("breath-gates", S.endless(4, { course = { phase = "Breath", ends = S.NOW + 6 }, each = HURT }), { input = AHEAD })
+	hud("fight", S.endless(4, { each = HURT }), { input = AHEAD }, 4)
+	hud("foe", S.endless(2, { course = { boss = true, kinds = { "Colossus" } } }), { foe = "Colossus", input = { gates = { Vector3.new(20, 0, -40), Vector3.new(0, 0, -40), Vector3.new(-4, 0, -30) } } }, 4)
+	hud("foe-comes", S.endless(2, { course = { phase = "Breath", ends = S.NOW + 6, boss = true, kinds = { "Colossus" } } }), { foe = "Ravager", input = AHEAD })
 	hud("lost", S.endless(1, { course = { phase = "Lost", ends = S.NOW + 3 } }))
 	hud("watch", S.endless(3, { me = { role = "In", alive = false, fighter = 0 } }), { without = true, input = { watched = 2, several = true, fell = 8 } }, 4)
 	hud("won-fallen", S.endless(3, { course = { phase = "Won", ends = S.NOW + 3 }, me = { role = "In", alive = false, fighter = 0 }, each = { [2] = { role = "In", ready = true } } }), { without = true, input = { watched = 3, several = true, fell = 5 } })

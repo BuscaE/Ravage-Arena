@@ -435,13 +435,14 @@ function Accounts.open(): Accounts
 				return (found:GetAsync(key, fresh))
 			end,
 			update = function(key: string, change: (any) -> any)
-				local id = tonumber(string.match(key, "%d+$")) :: number
+				-- Studio's players in a test with several have numbers below zero, and those are nobody's.
+				local id = tonumber(string.match(key, "%-?%d+$")) :: number
 				found:UpdateAsync(key, function(old: any): (any, { number }?)
 					local new = change(old)
 					if new == nil then
 						return nil
 					end
-					return new, { id }
+					return new, if id > 0 then { id } else nil
 				end)
 			end,
 		}

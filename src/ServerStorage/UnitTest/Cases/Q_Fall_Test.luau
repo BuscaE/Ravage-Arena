@@ -251,10 +251,21 @@ return function(t)
 			expect.truthy(away() < 0.1, "the other one"); local high = eye.CFrame.Position.Y
 			other.character.push = WAY * 14
 			local low, deep, fastest, last = high, 0, 0, eye.CFrame.Position
+			local sight, seen, n, rushes, was = RaycastParams.new(), 0, 0, 0, camera.CFrame.Position
+			sight.FilterDescendantsInstances = { P.client.character, workspace.CombatView }
 			expect.truthy(P.run(4, function()
 				if P.died[other] then return true end
 				local shown = P.client.world.fighters[other.id]
 				if shown then deep = math.min(deep, feet(shown.state)) end
+				if shown and shown.alive and shown.state.action and shown.state.action.move == "Falling" then
+					local from = camera.CFrame.Position
+					local body = shown.state.frame.Position + Vector3.yAxis * (shown.state.air + 2.5)
+					local to = camera.CFrame:PointToObjectSpace(body)
+					n += 1
+					if not workspace:Raycast(from, body - from, sight) and -to.Z > math.abs(to.Y) * 1.43 then seen += 1 end
+					rushes = math.max(rushes, (from - was).Magnitude * 60)
+				end
+				was = camera.CFrame.Position
 				if camera.CameraSubject.Name == "Eye" then
 					low = math.min(low, eye.CFrame.Position.Y); fastest = math.max(fastest, (eye.CFrame.Position - last).Magnitude * 60); last = eye.CFrame.Position
 				end
@@ -262,8 +273,28 @@ return function(t)
 			end), "it falls and dies")
 			expect.truthy(deep < -40, `seen to fall: {deep}`); expect.truthy(low > high - 0.3, `the eye goes down {high - low}`); expect.truthy(fastest < 40, `{fastest} studs/s`)
 			expect.equal(P.died[other].what, "Abyss")
+			expect.truthy(seen >= 0.9 * n, `in the picture in {seen} of {n} frames`); expect.truthy(rushes < 60, `the camera goes at {rushes} studs/s`)
 			P.run(1); expect.equal(camera.CameraType, Enum.CameraType.Custom)
-			return string.format("seen down to %.0f, the eye %.1f lower at most and at %.0f studs/s", deep, high - low, fastest)
+			return string.format("seen down to %.0f in %d of %d frames, the eye %.1f lower at most and at %.0f studs/s, the camera at %.0f", deep, seen, n, high - low, fastest, rushes)
+		end)
+	end)
+
+	t.test("fall: from the edge to whoever they watch then, the camera is never down there for a frame", function()
+		return nexus(LINES[1], function(P)
+			P.game.binding.options.returns = function() return false end
+			local at = Game.CENTRE + Vector3.new(0, 0, 10)
+			P.arena:spawn({ kitName = "Player", weapon = "Longsword", frame = CFrame.lookAt(at, at + WAY) })
+			local camera = P.client.camera
+			P.place(Vector3.new(EDGE - 0.9, 0, 20), YAW); P.wish = WAY
+			expect.truthy(P.run(3, function() return feet(P.own().state) < -0.5 end), "over it")
+			local low, watches = math.huge, 0
+			P.run(6, function()
+				low = math.min(low, camera.CFrame.Position.Y - Game.CENTRE.Y)
+				if camera.CameraType == Enum.CameraType.Custom and camera.CameraSubject and camera.CameraSubject.Name == "Eye" then watches += 1 end
+				return watches > 30
+			end); P.wish = Vector3.zero
+			expect.truthy(watches > 30, "they watch the other one"); expect.truthy(low > 2, `{low} studs over the deck`)
+			return string.format("never lower than %.1f studs over the deck", low)
 		end)
 	end)
 
@@ -298,6 +329,8 @@ return function(t)
 			P.run(0.2)
 			local entry = session.tally.entries[1]
 			expect.equal(entry.limbs, 0, "limbs"); expect.equal(entry.kills, 1)
+			local line = P.client.gui.CombatHud.News.Kill1
+			expect.truthy(line.Visible and line.Line.Text:find("over the edge", 1, true), `on the screen: {line.Line.Text}`)
 			expect.equal(news[1].edge, true); expect.equal(news[1].by, "me"); expect.equal(news[1].byId, 1); expect.equal(news[1].id, nil); expect.equal(#news, #foes)
 			local mine = nil
 			for _, share in reports[1].shares do mine = if share.id == 1 then share else mine end

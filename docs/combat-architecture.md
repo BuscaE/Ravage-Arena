@@ -244,6 +244,8 @@ what else falls there. That takes the whole body apart, but a limb counts for th
 listener's `damaged`). It is heard as air that closes behind them, lower each time, and a dull end (`Feedback.AWAY`, `GONE`), and `Host`
 tells every client of every death (`SessionModel.Fell`; `edge`: over an edge).
 `FallEye` keeps the camera up, and lets it go out over the edge after them: from 12 studs behind it the ground hid them after 0.45 s.
+It does so for whoever the camera is with, the own body or one that is watched (in the picture in 74 of 74 frames, without it in 25);
+whether they fall deep both ask of `Mover.hollow`. When it is done it puts the camera behind whoever it is with then.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client
@@ -296,6 +298,9 @@ What comes within 5 studs of the lens is gone altogether, wherever in the pictur
 3.2 times as wide (`Veil.wide`, by its height). Corpses and what was struck off get the same window (`CombatVeil.lies`), only that nothing
 beside the player fades by half; the camera goes through all of it, a corpse in its way would push it to the ground. Ornaments of a skin are
 no cells of the body, they are told to the window by `Adorn` (`hung`, `follow`).
+What shines by itself is as clear as the parts around it, so no heart hangs in the air. A weapon in a hand clears like the body, and like
+the arm not while it strikes. Only what stands on this side of the player, measured level, clears: from above, the chest of a giant in
+front of them is nearer to the lens than they are.
 
 **HUD, menu, results** (`HudModel`, `MenuModel`). They know the state of the session (`SessionModel.read`) and nothing else, so every page
 can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
@@ -305,10 +310,15 @@ A `ScreenGui` begins below Roblox's own bar (58 points) and between the notches.
 not in `ViewportSize`; what points at the world, like the marks of the gates, is reckoned with the whole screen and moved by `from`. The
 runner has both (`GetInsetArea`, two of the phones with a notch). On a phone nothing to read or press may lie on the own body
 (`Q_Screens_Test`): what is announced stands right under the line at the top, or in its place while a great opponent has a bar.
+It takes that place too when both would say the same. The mark of a gate goes under whatever there is to read where it would stand.
 For a finger the menu gives its buttons what height the screen has left, up to 40 points (`MenuModel.measure`).
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it
 takes only the shared key from the fight or all of them.
+
+Who felled whom stands at the right for 4 s (`HudModel.told`, `kills`, out of `SessionModel.Fell`), the newest first, at most 3 lines and on a
+phone as many as there is room for above the round buttons, which is one. When there are too many the oldest goes, but not what the player did
+or suffered as long as there is another.
 
 **The curtain** (`CombatCurtain`) falls while a place is changed (stage Loading, phase Move) and rises when the own body stands there,
 after 6 s at the latest. Only then does the client say that it sees its body (`encodeSeen`): countdown and opponents wait for that.
