@@ -18,5 +18,13 @@ return {
 		{ name = "Plate", shape = "Block", size = { 8.8, 1.8, 8.8 }, cf = { 0, 19.4, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal", group = "Head" },
 		{ name = "Block", shape = "Block", size = { 6.4, 1.4, 6.4 }, cf = { 0, 21, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 52, 100, 88 }, material = "Metal", group = "Head" },
 		{ name = "Piston", shape = "Cylinder", size = { 18.8, 2.6, 2.6 }, cf = { 0, 31.1, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1 }, color = { 146, 147, 146 }, material = "Metal", group = "Head" },
+		{ name = "Shoe1", shape = "Block", size = { 1.5, 9.4, 1.5 }, cf = { -5.2, 13.9, -5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal", group = "Head" },
+		{ name = "Tip1", shape = "Block", size = { 1.7, 1, 1.7 }, cf = { -5.2, 9.1, -5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 255, 236, 40 }, material = "Metal", group = "Head" },
+		{ name = "Shoe2", shape = "Block", size = { 1.5, 9.4, 1.5 }, cf = { 5.2, 13.9, -5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal", group = "Head" },
+		{ name = "Tip2", shape = "Block", size = { 1.7, 1, 1.7 }, cf = { 5.2, 9.1, -5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 255, 236, 40 }, material = "Metal", group = "Head" },
+		{ name = "Shoe3", shape = "Block", size = { 1.5, 9.4, 1.5 }, cf = { -5.2, 13.9, 5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal", group = "Head" },
+		{ name = "Tip3", shape = "Block", size = { 1.7, 1, 1.7 }, cf = { -5.2, 9.1, 5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 255, 236, 40 }, material = "Metal", group = "Head" },
+		{ name = "Shoe4", shape = "Block", size = { 1.5, 9.4, 1.5 }, cf = { 5.2, 13.9, 5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 112, 118, 130 }, material = "Metal", group = "Head" },
+		{ name = "Tip4", shape = "Block", size = { 1.7, 1, 1.7 }, cf = { 5.2, 9.1, 5.2, 1, 0, 0, 0, 1, 0, 0, 0, 1 }, color = { 255, 236, 40 }, material = "Metal", group = "Head" },
 	},
 }
