@@ -85,6 +85,20 @@ return function(t)
 		return "cuts until the last leg is off: " .. table.concat(told, ", ")
 	end)
 
+	t.test("light: a cut that meets both legs at once takes one and leaves the other unhurt", function()
+		local told, both = {}, 0
+		for i = 0, 11 do -- slanted cuts from below; some of them are in the one foot before the other leg is off
+			local out = blows("Player", "Katana", { { if i % 2 == 0 then "Rise" else "Kesa", -0.66 - 0.02 * (i // 2), (i % 3 - 1) * 0.2, 2.9 + 0.1 * (i % 4) }, { "Crosscut", -0.72, 0, 3.1 } })
+			if out[1].legs == 1 then
+				both += 1
+				expect.truthy(out[2].alive, `{i}: dead of the second, {math.max(out[1].left.LeftLeg, out[1].left.RightLeg)} of the last leg was left`)
+			end
+			expect.truthy(out[1].alive, `{i}: dead of the first`)
+		end
+		expect.truthy(both >= 6, `only {both} of 12 took a leg`)
+		return `{both} of 12 took a leg`
+	end)
+
 	t.test("light: the same cuts go through at once when they are heavy, and into every opponent", function()
 		for _, zone in { "neck", "belly" } do
 			local b = PAIRS[zone][1][1]

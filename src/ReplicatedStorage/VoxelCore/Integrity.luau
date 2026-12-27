@@ -485,10 +485,15 @@ end
 
 local HALF = 0.5 -- of a link that is left standing when it holds a light cut
 local WHOLE = 0.75 -- of a link that must stand for it to count as unhurt
+local WHOLE_LEG = 0.6 -- of a leg: the cut that takes the one mostly scratches the other
 
 -- So many paths are that share of it, and never fewer than it needs to carry at all.
 local function pathsOf(b: Bound, share: number): number
 	return math.max(b.need, math.ceil(share * #(b.way :: Holding.Way).paths - 1e-6))
+end
+
+local function wholeOf(b: Bound): number
+	return if b.part.kind == "Leg" then WHOLE_LEG else WHOLE
 end
 
 -- Nothing yet has gone deep into it: neither into what holds it nor into the flesh that has to hang together. Neck and skull are one
@@ -497,9 +502,9 @@ local function unhurt(grid: VoxelGrid.VoxelGrid, b: Bound, ways: Ways): boolean
 	local known: Known = ways[b] or { paths = (b.way :: Holding.Way).paths }
 	ways[b] = known
 	if not known.hurt and known.whole ~= grid.revision then
-		local good = remaining(grid, b.whole) >= SOUND * #b.whole and remaining(grid, b.tip) >= #b.tip * math.max(b.part.tipKeep or 0, WHOLE)
+		local good = remaining(grid, b.whole) >= SOUND * #b.whole and remaining(grid, b.tip) >= #b.tip * math.max(b.part.tipKeep or 0, wholeOf(b))
 		if good then
-			good, known.paths = Holding.stands(b.way :: Holding.Way, grid, known.paths, pathsOf(b, WHOLE))
+			good, known.paths = Holding.stands(b.way :: Holding.Way, grid, known.paths, pathsOf(b, wholeOf(b)))
 		end
 		known.hurt, known.whole = not good, grid.revision
 	end
@@ -619,8 +624,9 @@ function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number },
 			first = if at then math.min(first or math.huge, at) else first
 		end
 	end
-	-- Legs go one after the other, down to the last that carries. A cut that has taken one leg does not go into the last one as well: that
-	-- would use up what the last one holds while its owner, just crippled, can neither guard nor roll.
+	-- Legs go one after the other, down to the last that carries. A cut that takes one leg does not go into the last one after that, and
+	-- leaves it unhurt also when it meets both at once: else it would use up what the last one holds while its owner, just crippled, can
+	-- neither guard nor roll.
 	table.sort(legs, function(x: { b: Bound, at: number }, y: { b: Bound, at: number }): boolean
 		return x.at < y.at
 	end)
@@ -633,7 +639,7 @@ function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number },
 		if off or b.part.kind ~= "Leg" or not b.way or not unhurt(grid, b, ways) then
 			continue
 		end
-		local at = until_(b, HALF)
+		local at = until_(b, if taken then WHOLE_LEG else HALF)
 		for n = if taken then taken.at + 1 else math.huge, #met do
 			if buffer.readu8(grid.region, met[n]) == b.part.region then
 				at = math.min(at or math.huge, n)

@@ -197,8 +197,8 @@ the player too, for the Ravager and for the Stalker; the Colossus lives in its c
 
 **A player's body holds the first light cut** (`Plan.holds`, given in `Kit`; a skin does not change it). Light is a property of the
 cut (`Weapons.Move.light`), whoever strikes it. Its edge stops when half of a way that the body cannot live without is left: head to
-hips, chest to hips, and the last leg that carries (`Integrity.holds`). A cut that has taken one leg stops before the other: whoever
-has just lost a leg cannot answer for a moment. A way counts as unhurt while three quarters of it stand and
+hips, chest to hips, and the last leg that carries (`Integrity.holds`). A cut that takes one leg leaves the other unhurt: whoever
+has just lost a leg cannot answer for a moment. A way counts as unhurt while three quarters of it stand (of a leg 0.6) and
 nothing has gone into the skull, so what was cut halfway protects nobody a second time, and neck and skull are one wound. There is
 no counter: all of it is read from the voxels. Heavy blows go through at once, arms and the first leg come off as ever, opponents
 hold nothing.
