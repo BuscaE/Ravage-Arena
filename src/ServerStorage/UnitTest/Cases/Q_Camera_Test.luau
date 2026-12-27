@@ -208,7 +208,7 @@ return function(t)
 		coal.CFrame, coal.Parent, flame.Parent = CFrame.new(0, 5, 3), near, coal
 		local there = { near, far }
 		local veil = CombatVeil.new(function() return there end)
-		local lens, body = Vector3.new(0, 9, 12), Vector3.new(0, 3, 0)
+		local lens, body = Vector3.new(0, 13, 18), Vector3.new(0, 3, 0) -- 17 studs from the coal: nearer than 13 it goes for that alone
 		for _ = 1, 20 do veil:frame(lens, body, nil, DT) end
 		for _, p in near:GetChildren() do
 			expect.near(p.LocalTransparencyModifier, if p == coal then 0.95 else Veil.CLEAR, 1e-6, "coals still shine at what is enough for stone")
