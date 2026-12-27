@@ -1,5 +1,5 @@
 """NexusWarden (Basic, Nexus): guards a throne that nobody sits on. Grey-white ceramic over a dark suit, a visor in one piece with a thin line to see
-through, a frame above the head with nothing in it, shoulders like walls. Everything stands straight; nothing hangs, nothing is worn out."""
+through, the back of a throne behind the head, shoulders like walls. Everything stands straight; nothing hangs, nothing is worn out."""
 import os
 import sys
 
@@ -20,7 +20,7 @@ both = dict(mirror=True)
 s.fill("ceramic", "Head")
 s.fill("grey", "Head", y=(24, 25))
 s.fill("seam", "Head", y=(26, 27), z=(1, 5))
-s.fill("line", "Head", x=(9, 10), y=(25, 30), z=(6, 7))
+s.fill("line", "Head", x=(9, 10), y=(24, 30), z=(6, 7))
 s.fill("suit", "Neck")
 
 # Trunk: dark, with the plate of the chest in front.
@@ -43,11 +43,16 @@ s.fill("ceramic", "LeftShin", y=(2, 7), **both)
 s.fill("grey", "LeftShin", y=(2, 3), **both)
 s.fill("grey", "LeftFoot", **both)
 
-# The visor, and what is known in black: a frame above the head with nothing in it but the sky. (Two fins with points looked like ears.)
 s.block("VisorTop", "Head", (4.7, 2.7, 0.6), (9.5, 28.5, 0.75), "edge")
 s.block("VisorLow", "Head", (4.7, 1.7, 0.6), (9.5, 25.1, 0.75), "edge")
-s.block("Fin", "Head", (0.8, 6.7, 2.2), (6.55, 29.55, 4.6), "ceramic", kind="crest", **both)
-s.block("Beam", "Head", (8.6, 0.56, 1.0), (9.5, 32.8, 4.6), "edge", kind="crest", over="LeftFin")
+
+# What is known in black: the back of the throne that nobody sits on, a slab upright behind the head and cut off straight. (A step at its top looked
+# like a chimney or like the Raider's hood; an empty frame looked like the handle of a bucket.) The halves meet under the middle and lie on its cells
+# too: a blow at the side breaks off that half, one in the middle takes all of it.
+WIDE, LOW, TOP = 5.2, 26.9, 33.3
+s.block("Throne", "Head", (WIDE / 2, TOP - LOW, 0.7), (9.5 - WIDE / 4, (TOP + LOW) / 2, 7.42), "ceramic", kind="crest", **both)
+s.block("ThroneMid", "Head", (3.1, TOP - LOW + 0.1, 0.8), (9.5, (TOP + LOW) / 2 + 0.1, 7.5), "edge", kind="crest")
+s.block("ThroneLine", "Head", (0.7, TOP - LOW + 0.3, 0.26), (9.5, (TOP + LOW) / 2 + 0.05, 7.87), "line", over="ThroneMid", kind="crest")
 
 # Shoulders: a lid, and at its end a wall that stands up to the chin.
 s.block("Lid", "LeftUpperArm", (4.4, 0.7, 4.9), (1.85, 23.95, 4), "ceramic", **both)
