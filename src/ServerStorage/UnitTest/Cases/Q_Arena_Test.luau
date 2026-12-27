@@ -162,7 +162,6 @@ return function(t)
 				end
 				if own.character.structure.grid.count < 1100 then P.game.binding:mend() end
 				if phase ~= "Fight" then
-					began = nil
 					if phase == "Won" and next(watched) then
 						fights += 1
 						for _, w in watched do table.insert(told, string.format("%s stood %.1f s, near after %.1f s at %.0f studs/s", w.kind, w.still, w.close or -1, w.fastest)); expect.truthy(w.near > 0, `{w.kind} never reached the player`) end
@@ -171,16 +170,15 @@ return function(t)
 					end
 					continue
 				end
-				began = began or P.now()
 				for _, f in others(P) do
 					local p = f.character.now.frame.Position
 					local away = ((p - own.character.now.frame.Position) * FLAT).Magnitude
-					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), near = 0, still = 0, free = P.now(), last = p, fastest = 0 }
+					local w = watched[f] or { kind = f.character.kit.name, from = p, since = P.now(), came = P.now(), near = 0, still = 0, free = P.now(), last = p, fastest = 0 }
 					watched[f] = w
 					if away < 6 then w.near += 1 / 60 end
 					w.fastest, w.last = math.max(w.fastest, ((p - w.last) * FLAT).Magnitude * 60), p
 					if away < 26 and not w.close then
-						w.close = P.now() - began
+						w.close = P.now() - w.came -- the second may enter when the first has fallen
 						if fights == 0 then expect.truthy(w.fastest < 12.5, `the first one comes at {w.fastest} studs/s`) else
 							expect.truthy(w.fastest > 14, `{w.kind} runs at {w.fastest} studs/s`)
 							expect.truthy(w.close < 6.5, `{w.kind} is near after {w.close} s`)

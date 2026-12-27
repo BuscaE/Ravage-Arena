@@ -374,6 +374,48 @@ return function(t)
 		return table.concat(told, "; ")
 	end)
 
+	t.test("falling: a Stalker that leaps off a wall stops at the edge; struck in the air it flies on over it; and so does who is kicked down", function()
+		local folder = Instance.new("Folder"); folder.Parent = workspace
+		local arena = Arena.new(folder, { looseCubes = false }); arena.walls = { folder }
+		table.insert(t.here.walls, { CFrame = CFrame.new(-5, -1, 0), Size = Vector3.new(30, 2, 60) }) -- top 0, edge at x = 10
+		table.insert(t.here.walls, { CFrame = CFrame.new(40, -10, 0), Size = Vector3.new(60, 2, 60) }) -- top -9
+		table.insert(t.here.walls, { CFrame = CFrame.new(-3.8, 10, 0), Size = Vector3.new(2, 20, 40) }) -- its near face at x = -2.8
+		local told = {}
+		local function leap(struck)
+			local f = arena:spawn({ kit = Kit.get("Stalker"), frame = CFrame.new() * CFrame.Angles(0, -math.pi / 2, 0) })
+			Legs.new(f.character, { falls = true, exclude = arena.walls })
+			for _ = 1, 6 do arena:step(DT) end
+			local ok, why = arena:request(f, { kind = "Attack", move = "Drop", pitch = 0 }); expect.truthy(ok, why)
+			local top, fell, hit, far = 0, false, false, 0
+			for _ = 1, 60 * 5 do
+				arena:step(DT)
+				local c = f.character.now
+				top, far = math.max(top, c.air), math.max(far, c.frame.X)
+				if struck and not hit and c.frame.X > 6 then hit = true; f.character.push = Vector3.xAxis * 40 end
+				if doing(f) == "Falling" then fell = true; expect.truthy(c.frame.X > 10, "not before the edge") end
+			end
+			expect.near(top, 8.5, 0.1, "it was up there"); expect.equal(f.status.alive, true); expect.equal(f.character.now.air, 0)
+			local y = f.character.now.frame.Y
+			arena:remove(f)
+			return fell, far, y
+		end
+		local fell, far, y = leap(false)
+		expect.equal(fell, false); expect.near(y, 0, 1e-3); expect.truthy(far > 9 and far < 10, far)
+		table.insert(told, string.format("%.1f studs before it", 10 - far))
+		fell, far, y = leap(true)
+		expect.equal(fell, true); expect.near(y, -9, 1e-3)
+		table.insert(told, string.format("struck: %.1f beyond", far - 10))
+		local man = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(9, 0, 0), weapon = "Longsword" })
+		Legs.new(man.character, { falls = true, exclude = arena.walls })
+		arena:step(DT)
+		CombatState.interrupt(man.machine, { kind = "Knockdown", yaw = math.pi }, arena.clock); man.character.push = Vector3.xAxis * 18 -- Drive
+		local seen = {}
+		for _ = 1, 60 * 4 do arena:step(DT); seen[doing(man) or "free"] = true end
+		expect.truthy(seen.Falling and seen.free, "over, and up again"); expect.near(man.character.now.frame.Y, -9, 1e-3)
+		table.clear(t.here.walls); arena:clear(); folder:Destroy()
+		return table.concat(told, "; ")
+	end)
+
 	t.test("falling: a pit that opens takes who stands on it, and its stakes get them at the bottom", function()
 		local size = Vector3.new(8, 7, 8)
 		local trap = { id = "Pit", kind = "SpikePit", at = CFrame.new(300, 0, 300), size = size }

@@ -30,8 +30,8 @@ function Remains.keep(self: Remains, of: number, stamp: number, kind: Kind, piec
 	table.insert(self.left, { of = of, stamp = stamp, kind = kind, pieces = pieces, models = models, untilTime = now + Remains.MOST })
 end
 
--- The same for some cells of a body: a view of them alone, where the body has them now.
-function Remains.cells(self: Remains, of: number, stamp: number, pieces: number, body: { grid: any, corner: CFrame, poses: any }, cells: { number }, parent: Instance, now: number)
+-- The same for some cells of a body: a view of them alone, where the body has them now. Returns it.
+function Remains.cells(self: Remains, of: number, stamp: number, pieces: number, body: { grid: any, corner: CFrame, poses: any }, cells: { number }, parent: Instance, now: number): VoxelView.VoxelView
 	local view = VoxelView.new(`Remains_{of}`, body.corner, "Drawn", true, nil, body.poses)
 	view:cover(body.grid, cells)
 	for _, d in view.model:GetDescendants() do
@@ -41,6 +41,7 @@ function Remains.cells(self: Remains, of: number, stamp: number, pieces: number,
 	end
 	view.model.Parent = parent
 	self:keep(of, stamp, "Piece", pieces, { view.model }, now)
+	return view
 end
 
 -- A real piece is complete and in sight.
