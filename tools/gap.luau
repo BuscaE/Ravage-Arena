@@ -43,6 +43,9 @@ return function(here)
 			end
 			P.run(0.8)
 			local last, still, longest, jump = P.client.world.fighters[foe.id].state.frame.Position, 0, 0, 0
+			-- what the packets tell of the time that the server has dropped: its own time against the body's clock
+			local function behind() local l = P.client.world.fighters[foe.id].samples; return l[#l].time - l[#l].clock end
+			local told = behind()
 			hang(P, gap)
 			for _ = 1, math.round((gap + 0.5) * 60) do
 				P.step()
@@ -51,7 +54,7 @@ return function(here)
 				still = if moved < 0.1 * pace / 60 then still + 1 / 60 else 0
 				longest, jump = math.max(longest, still), math.max(jump, moved)
 			end
-			say("walks, %s, gap %.1f: stands still for %.2f s, then %.1f studs in one frame (usual %.2f)", who, gap, longest, jump, pace / 60)
+			say("walks, %s, gap %.1f: stands still for %.2f s, then %.1f studs in one frame (usual %.2f); the packets say that %.3f s were dropped", who, gap, longest, jump, pace / 60, behind() - told)
 			P.stop()
 		end
 	end
@@ -72,7 +75,8 @@ return function(here)
 	end
 
 	-- 3. An opponent's heavy blow, and the server hangs 0.2 s after it is seen to begin. When the blade is live there and on the screen.
-	local function blow(gap, key, before)
+	-- lowers: seconds after the blade is seen to come through at which the guard is lowered again; nil: held to the end
+	local function blow(gap, key, before, lowers)
 		local P = Game.new(here, FAIR); P.place(Vector3.new(0, 0, 6))
 		local foe = foeOf(P, Vector3.new(0, 0, 2), "Greatsword"); P.run(0.5)
 		local f = P.fighter(); local whole = f.character.structure.grid.count
@@ -88,6 +92,7 @@ return function(here)
 				startup = a.startup
 				if not hung and s.actionT >= 0.2 then hung = true; hang(P, gap) end
 				if not seen and s.actionT >= a.startup then seen = P.now() end
+				if lowers and seen and P.now() - seen >= lowers then P.client.release("Guard"); lowers = nil end
 				if key and not pressed and s.actionT >= a.startup - before then pressed = true; P.client.press(key) end
 			end
 			local c = foe.character
@@ -108,6 +113,26 @@ return function(here)
 			local list = {}; for k in kinds do table.insert(list, k) end; table.sort(list)
 			say("%s pressed %.2f s before the blade is seen to come, gap %.1f: %d cells lost (%s)", case[1], case[2], gap, lost, table.concat(list, ", "))
 		end
+	end
+
+	-- Whoever guards in good time and lowers the guard when the blade has gone by.
+	for _, gap in GAPS do
+		local _, lost, kinds = blow(gap, "Guard", 0.25, 0.35)
+		local list = {}; for k in kinds do table.insert(list, k) end; table.sort(list)
+		say("Guard raised 0.25 s before the blade is seen and lowered 0.35 s after, gap %.1f: %d cells lost (%s)", gap, lost, table.concat(list, ", "))
+	end
+	-- The own roll, begun as the gap begins: how far it goes on the screen and whether it is taken back.
+	for _, gap in GAPS do
+		local P = Game.new(here, FAIR); P.place(Vector3.new(0, 0, 20)); P.wish = Vector3.new(0, 0, -1); P.run(0.3)
+		local from, last, most, back = P.own().state.frame.Position, P.own().state.frame.Position, 0, 0
+		hang(P, gap); P.client.press("Roll"); P.wish = Vector3.zero
+		for _ = 1, math.round((gap + 1.5) * 60) do
+			P.step(); local now = P.own().state.frame.Position
+			if (now - last).Magnitude > 1.5 then back += 1 end
+			most, last = math.max(most, flat(now - from)), now
+		end
+		say("own roll, gap %.1f: %.1f studs on the screen, %.1f in the end, jumped %d times, put back %d times", gap, most, flat(last - from), back, P.puts)
+		P.stop()
 	end
 
 	-- 4. The own blow, pressed as the gap begins: how often it is seen to begin, and when the other is struck after it is seen to.

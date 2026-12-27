@@ -61,8 +61,10 @@ function Pages.each(here, screens, touched, each, pad)
 			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end, ready = function() end })
 			local input = S.input(state, change)
 			for _, one in FELL do h:fell(one, input.now + (seconds or 0.6) - 0.5) end
-			h:paid(assert(Earned.new():take(S.GREAT)), input.now + (seconds or 0.6) - 0.5)
-			for _ = 1, 120 do input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60) end
+			for i = 1, 120 do
+				if i == 100 then h:paid(assert(Earned.new():take(S.GREAT)), input.now) end -- they stand from when they are told
+				input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60)
+			end
 			return h
 		end)
 	end
