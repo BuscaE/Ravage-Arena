@@ -72,6 +72,7 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 	-- numbers, because this is the longest part of a giant's blow.
 	local state, px, pxy = grid.state, grid.px, grid.px * grid.py
 	local ux, uy, uz = direction.X * grid.voxelSize, direction.Y * grid.voxelSize, direction.Z * grid.voxelSize
+	local offsets, steps, side = grid.offsets, { ux, -ux, uy, -uy, uz, -uz }, table.create(6, 0)
 	local square = grid.voxelSize * grid.voxelSize
 	local along2 = 1 / (DEPTH * DEPTH) - 1
 	local limit = reach * reach
@@ -91,27 +92,10 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 		local dx = idx % px - from % px
 		local dy = idx % pxy // px - from % pxy // px
 		local dz = idx // pxy - from // pxy
+		local ahead, far = dx * ux + dy * uy + dz * uz, dx * dx + dy * dy + dz * dz + 1
+		side[1], side[2], side[3], side[4], side[5], side[6] = dx, -dx, dy, -dy, dz, -dz
 		for i = 1, 6 do
-			local n, x, y, z = idx, dx, dy, dz
-			if i == 1 then
-				n += 1
-				x += 1
-			elseif i == 2 then
-				n -= 1
-				x -= 1
-			elseif i == 3 then
-				n += px
-				y += 1
-			elseif i == 4 then
-				n -= px
-				y -= 1
-			elseif i == 5 then
-				n += pxy
-				z += 1
-			else
-				n -= pxy
-				z -= 1
-			end
+			local n = idx + offsets[i]
 			if buffer.readu8(state, n) ~= 1 then
 				continue
 			end
@@ -119,8 +103,8 @@ function Impact.strike(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, profile
 			if other == from then
 				continue
 			end
-			local along = x * ux + y * uy + z * uz
-			local at = (x * x + y * y + z * z) * square + (if along > 0 then along * along * along2 else 0)
+			local along = ahead + steps[i]
+			local at = (far + 2 * side[i]) * square + (if along > 0 then along * along * along2 else 0)
 			if at <= limit and (other == 0 or at < buffer.readf64(away, n * 8) - 1e-9) then
 				if other == 0 then
 					table.insert(found, n)

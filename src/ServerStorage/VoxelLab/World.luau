@@ -874,7 +874,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			apart = loose
 			result = Connectivity.label(grid, apart)
 		end
-		local worst, worstLoad = Connectivity.weakest(grid, result, limit, apart ~= nil)
+		local worst, worstLoad = Connectivity.weakest(grid, result, limit, apart)
 		if pass == 1 then
 			report.largestBridgeLoad = worstLoad
 		end

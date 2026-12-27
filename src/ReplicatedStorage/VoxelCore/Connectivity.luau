@@ -23,7 +23,8 @@ function Connectivity.label(grid: VoxelGrid.VoxelGrid, apart: { [number]: boolea
 	local region = grid.region
 	local labels = buffer.create(grid.cells * 2)
 	local components: { Component } = {}
-	local o1, o2, o3, o4, o5, o6 = table.unpack(grid.offsets)
+	local offsets = grid.offsets
+	local o1, o2, o3, o4, o5, o6 = table.unpack(offsets)
 	local px, py, last = grid.px, grid.py, grid.cells - 1
 	local left = grid.count -- without a label yet
 	local todo = buffer.create(grid.cells) -- 1: occupied and without a label yet
@@ -58,7 +59,7 @@ function Connectivity.label(grid: VoxelGrid.VoxelGrid, apart: { [number]: boolea
 				end
 				if apart then
 					for i = 1, 6 do
-						local n = idx + grid.offsets[i]
+						local n = idx + offsets[i]
 						if buffer.readu8(todo, n) == 1 then
 							local other = buffer.readu8(region, n)
 							if other ~= own and (loose or apart[other]) then
@@ -247,12 +248,13 @@ end
 -- turns, until the sides meet (it holds nothing) or all but one have come to an end (that is what it holds).
 -- only: the voxels of the component that thin() names, if the caller has them. For those the way on which the sides met is
 -- kept in the grid: as long as all of it is there, nothing has to be searched.
-function Connectivity.worstBridge(grid: VoxelGrid.VoxelGrid, component: Component, limit: number, labels: buffer?, only: { number }?): (number?, number)
+-- state: the grid's, less what is about to leave it.
+function Connectivity.worstBridge(grid: VoxelGrid.VoxelGrid, component: Component, limit: number, labels: buffer?, only: { number }?, state: buffer?): (number?, number)
 	local total, offsets = component.count, grid.offsets
 	if total < 3 then
 		return nil, 0
 	end
-	local inside = grid.state
+	local inside = state or grid.state
 	if labels then
 		inside = buffer.create(grid.cells)
 		for _, idx in component.cells do
@@ -391,8 +393,9 @@ end
 
 -- Cells whose neighbours do not hold on to each other around them: the only ones that can be a bridge. The grid keeps the
 -- answer, and after a cut only the surroundings of the cells that went are looked at again.
-function Connectivity.thin(grid: VoxelGrid.VoxelGrid): { [number]: { number } }
-	local state, offsets = grid.state, grid.offsets
+-- without: cells that are about to leave the grid and count as gone already; state: the grid's, less those.
+function Connectivity.thin(grid: VoxelGrid.VoxelGrid, without: { number }?, less: buffer?): { [number]: { number } }
+	local state, offsets = less or grid.state, grid.offsets
 	local known = grid.thin
 	if not known then
 		local list: { [number]: { number } } = {}
@@ -405,6 +408,9 @@ function Connectivity.thin(grid: VoxelGrid.VoxelGrid): { [number]: { number } }
 		grid.thin = list
 		table.clear(grid.changed)
 		return list
+	end
+	if without then
+		table.move(without, 1, #without, #grid.changed + 1, grid.changed)
 	end
 	if #grid.changed > 0 then
 		local px, pz = offsets[3], offsets[5]
@@ -429,12 +435,29 @@ function Connectivity.thin(grid: VoxelGrid.VoxelGrid): { [number]: { number } }
 end
 
 -- worstBridge over all components: the voxel that should break in the one that hangs by the thinnest thread, and its load.
--- apart: the components may lie against each other.
-function Connectivity.weakest(grid: VoxelGrid.VoxelGrid, found: Labels, limit: number, apart: boolean): (number?, number)
+-- apart: regions that have let go of the rest (see label) and leave the grid with this cut. They lie against the others, and are looked
+-- at voxel by voxel; for the body it is as if they were gone.
+function Connectivity.weakest(grid: VoxelGrid.VoxelGrid, found: Labels, limit: number, apart: { [number]: boolean }?): (number?, number)
 	local worst: number?, worstLoad = nil, 0
 	local thin: { [number]: { number } } = {}
-	if not apart then
-		for idx in Connectivity.thin(grid) do
+	local loose: { [number]: boolean }, state: buffer? = {}, nil
+	do
+		local going: { number }? = nil
+		if apart then
+			local less, list = buffer.create(grid.cells), {}
+			buffer.copy(less, 0, grid.state)
+			for _, c in found.components do
+				if apart[buffer.readu8(grid.region, c.cells[1])] then
+					loose[c.label] = true
+					for _, idx in c.cells do
+						buffer.writeu8(less, idx, 0)
+						table.insert(list, idx)
+					end
+				end
+			end
+			state, going = less, list
+		end
+		for idx in Connectivity.thin(grid, going, state) do
 			local label = buffer.readu16(found.labels, idx * 2)
 			local list = thin[label]
 			if list then
@@ -446,8 +469,8 @@ function Connectivity.weakest(grid: VoxelGrid.VoxelGrid, found: Labels, limit: n
 	end
 	for _, c in found.components do
 		local only = thin[c.label]
-		if apart or only then
-			local idx, load = Connectivity.worstBridge(grid, c, limit, if apart then found.labels else nil, only)
+		if loose[c.label] or only then
+			local idx, load = Connectivity.worstBridge(grid, c, limit, if loose[c.label] then found.labels else nil, only, state)
 			if load > worstLoad then
 				worst, worstLoad = idx, load
 			end
