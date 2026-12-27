@@ -2,15 +2,16 @@
  "skin": "NexusWarden",
  "tier": "Basic",
  "kit": "Player",
- "boxes": 111,
- "ornaments": 19,
+ "boxes": 113,
+ "ornaments": 20,
  "glowing": 0,
  "parts": {
   "VisorTop": {"bone": "Head", "cells": 15, "out": 0.55},
   "VisorLow": {"bone": "Head", "cells": 10, "out": 0.55},
-  "LeftFin": {"bone": "Head", "cells": 12, "out": 3.02},
-  "RightFin": {"bone": "Head", "cells": 12, "out": 3.02},
-  "Beam": {"bone": "Head", "cells": 12, "out": 3.57},
+  "LeftThrone": {"bone": "Head", "cells": 9, "out": 3.39},
+  "RightThrone": {"bone": "Head", "cells": 9, "out": 3.39},
+  "ThroneMid": {"bone": "Head", "cells": 9, "out": 3.57},
+  "ThroneLine": {"bone": "Head", "cells": 9, "out": 3.64},
   "LeftLid": {"bone": "LeftUpperArm", "cells": 12, "out": 1.42},
   "RightLid": {"bone": "RightUpperArm", "cells": 12, "out": 1.42},
   "LeftWall": {"bone": "LeftUpperArm", "cells": 12, "out": 1.81},
@@ -30,10 +31,10 @@
  "paints": {
   "ceramic": {"rgb": [170, 177, 186], "material": "SmoothPlastic", "cells": 501, "ornaments": 8},
   "edge": {"rgb": [194, 200, 207], "material": "SmoothPlastic", "cells": 8, "ornaments": 6},
-  "grey": {"rgb": [112, 120, 132], "material": "SmoothPlastic", "cells": 231, "ornaments": 2},
+  "grey": {"rgb": [112, 120, 132], "material": "SmoothPlastic", "cells": 230, "ornaments": 2},
   "suit": {"rgb": [44, 48, 58], "material": "Fabric", "cells": 724, "ornaments": 0},
   "seam": {"rgb": [28, 30, 38], "material": "SmoothPlastic", "cells": 20, "ornaments": 0},
-  "line": {"rgb": [96, 168, 184], "material": "SmoothPlastic", "cells": 9, "ornaments": 3}
+  "line": {"rgb": [96, 168, 184], "material": "SmoothPlastic", "cells": 10, "ornaments": 4}
  },
  "broken": []
 }
