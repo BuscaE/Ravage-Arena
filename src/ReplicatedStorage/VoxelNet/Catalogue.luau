@@ -48,7 +48,7 @@ local EPIC_BODY, EPIC_LOOK, WEAPON = 600, 300, 1000
 -- What has been made and seen in the game, besides the three weapons that everybody has.
 local READY: { [string]: boolean } = {
 	ArenaVeteran = true, DuneStrider = true, Gaoler = true, IronVanguard = true, NexusWarden = true,
-	ForgedSteel = true, WornWarrior = true,
+	ForgedSteel = true, WornWarrior = true, Daybreak = true,
 }
 
 local items: { [string]: Item }, order: { Item } = {}, {}
