@@ -474,10 +474,11 @@ return function(t)
 		world:receive({ type = "equipped", id = 1, stamp = 0, weapon = "Hammer", hand = "RightArm", by = nil })
 		world:render(10); own = world.fighters[1]
 		world:motion({ seq = 1, time = 10, records = {} }, 10); strike(world, "Titan", 10); world:render(ground + 0.1); expect.truthy(own.state.grown > 0)
+		world:motion({ seq = 2, time = ground + 0.78, records = {} }, ground + 0.78) -- heard, and not a word about the blow
 		world:render(ground + 0.8); expect.equal(own.state.grown, nil); world:render(ground + 0.85); expect.equal(own.state.grown, nil, "and not begun again")
 		-- somebody else's changes size when it is seen to, not when it is heard of
 		local other = world.fighters[2]
-		world:motion({ seq = 2, time = 40, records = {} }, 40)
+		world:motion({ seq = 3, time = 40, records = {} }, 40)
 		world:receive({ type = "equipped", id = 2, stamp = Protocol.stamp(39), weapon = "Hammer", hand = "RightArm", by = nil })
 		world:receive({ type = "grown", stamp = Protocol.stamp(40), id = 2, growth = { startTime = 40, weapon = "Hammer", move = "Titan" } })
 		world:render(40.03); expect.equal(other.state.grown, nil)

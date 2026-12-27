@@ -601,6 +601,28 @@ return function(t)
 		world:render(13.7); expect.truthy(own.state.action == nil or own.state.action.kind ~= "Roll", "given up")
 	end)
 
+	t.test("client world: what was begun is not given up while nothing at all is heard from the server, but not for ever either", function()
+		-- until: when the last packet comes before the silence, back: when they come again. Returns when it was given up.
+		local function given(silent, back)
+			local world = watcher()
+			local seq, gone = 0, nil
+			for frame = 0, 60 * 4 do
+				local now = 20 + frame / 60
+				if (now < silent or now >= back) and frame % 3 == 0 then seq += 1; world:motion({ seq = seq, time = now, records = {} }, now) end
+				if frame == 30 then world:render(now); expect.truthy(world:roll(0, now, 1)) end
+				world:render(now)
+				if frame > 30 and not gone and not world.fighters[1].predicted then gone = now - 20.5 end
+			end
+			return gone
+		end
+		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+		local usual = given(math.huge, math.huge)
+		expect.near(usual, ClientWorld.PREDICTION_TIMEOUT, 0.02, "heard, and not answered")
+		expect.near(given(20.55, 20.62), usual, 1e-6, "a packet or two that are lost change nothing")
+		expect.near(given(20.55, 21.45), usual + 0.9 - ClientWorld.QUIET, 0.08, "0.9 s of silence do not count")
+		expect.near(given(20.55, math.huge), usual + ClientWorld.PATIENCE, 0.05, "a server that is gone")
+	end)
+
 	t.test("client world: a roll waits for the body to be free by the server's rule; a committed blow or one leg refuse it", function()
 		local CombatState = require(ReplicatedStorage.VoxelCore.CombatState)
 		local world, own = watcher()

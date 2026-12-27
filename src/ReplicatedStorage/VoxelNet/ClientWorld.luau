@@ -28,6 +28,9 @@ ClientWorld.CATCH_UP = 0.25 -- by how much of its speed the clock of the own bod
 local HURRY = 0.75 -- and at the most: the farther off it is the faster, but it never stands still
 ClientWorld.SIGHT = 60 -- studs: nobody puts his weapon down with somebody alive nearer than this
 ClientWorld.PREDICTION_TIMEOUT = 0.6 -- what the server has neither confirmed nor refused is given up after this
+-- While nothing at all is heard from it, that time does not run: a server that hangs has not refused anything, and answers later.
+ClientWorld.QUIET = 0.15 -- seconds without a packet from which on that is so
+ClientWorld.PATIENCE = 1.5 -- and for how long at the most, for each silence
 ClientWorld.BUFFER = CombatState.BUFFER -- seconds a roll or a blow that was asked for too early waits, as on the server
 
 export type Options = {
@@ -98,11 +101,12 @@ type Fields = {
 	remains: Remains.Remains, -- what came off, until its pieces are here
 	renders: number, -- calls of render, for diagnosis
 	trip: number, -- seconds from a key to the server's answer, on the average
+	heard: number?, waited: number, -- when the last packet came, and for how long since then predictions have been kept for that
 }
 export type ClientWorld = typeof(setmetatable({} :: Fields, ClientWorld))
 
 function ClientWorld.new(options: Options): ClientWorld
-	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, late = 0, riposte = 0, ready = {}, remains = Remains.new(), renders = 0, trip = 0.05 } :: Fields, ClientWorld)
+	return setmetatable({ options = options, fighters = {}, yourId = 0, offset = nil, motionSeq = nil, now = nil, impacts = {}, wanted = nil, late = 0, riposte = 0, ready = {}, remains = Remains.new(), renders = 0, trip = 0.05, heard = nil, waited = 0 } :: Fields, ClientWorld)
 end
 
 local function set(list: { string }): { [string]: boolean }
@@ -586,6 +590,7 @@ function ClientWorld.motion(self: ClientWorld, packet: any, now: number)
 		return
 	end
 	self.motionSeq = packet.seq
+	self.heard, self.waited = now, 0
 	-- How far this client's clock runs ahead of the data it receives. Follows the fastest recent packet, so jitter
 	-- delays nothing and a clock error cancels out.
 	local sample = packet.time - now
@@ -1059,6 +1064,8 @@ function ClientWorld.render(self: ClientWorld, now: number)
 	local passed = math.max(0, now - (self.now or now))
 	self.now = now
 	local shown = now + (self.offset or 0) - ClientWorld.DELAY
+	local kept = if self.heard and now - self.heard > ClientWorld.QUIET then math.min(passed, ClientWorld.PATIENCE - self.waited) else 0
+	self.waited += kept
 	for id, f in self.fighters do
 		catchUp(self, f, now)
 		if not f.view then
@@ -1075,8 +1082,14 @@ function ClientWorld.render(self: ClientWorld, now: number)
 				applyAction(f, action, start)
 			end
 			local p = f.predicted
-			if p and now > p.expires then
-				undo(self, f)
+			if p then
+				p.expires += kept
+				if now > p.expires then
+					undo(self, f)
+				end
+			end
+			if f.guessed and f.guessed.untilTime then
+				f.guessed.untilTime += kept
 			end
 			s.actionT = math.max(0, now - f.startTime)
 			local a = s.action

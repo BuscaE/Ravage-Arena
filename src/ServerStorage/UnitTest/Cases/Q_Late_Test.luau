@@ -248,6 +248,32 @@ return function(t)
 		return string.format("%.2f s off, within 0.25 s after %.2f s, at %.2f of its pace at the slowest", after, back, slowest)
 	end)
 
+	t.test("late: whoever walks, rolls and strikes while the server hangs is not put back, and sees each of it once", function()
+		local told = {}
+		for _, gap in { 0.4, 0.9, 1.4 } do
+			for _, key in { "Roll", "Attack1" } do
+				local P = Game.new(t.here, FAIR)
+				P.place(Vector3.new(0, 0, 20)); P.wish = Vector3.new(0, 0, -1); P.run(0.5)
+				P.hang(gap); P.client.press(key)
+				local begun, was, last, leap = 0, false, P.own().state.frame.Position, 0
+				local kind = if key == "Roll" then "Roll" else "Attack"
+				for _ = 1, math.round((gap + 1.2) * 60) do
+					P.step()
+					local s = P.own().state
+					local is = s.action ~= nil and s.action.kind == kind
+					begun += if is and not was then 1 else 0
+					was, leap, last = is, math.max(leap, (s.frame.Position - last).Magnitude), s.frame.Position
+				end
+				local why = P.bound().guard.why
+				P.stop()
+				expect.equal(begun, 1, `{key} in a hang of {gap} s`); expect.equal(P.puts, 0, `{key}, {gap} s: {why}`)
+				expect.truthy(leap < 0.6, `{key}, {gap} s: {leap} studs in one frame`)
+				table.insert(told, string.format("%.2f", leap))
+			end
+		end
+		return `studs in one frame at most: {table.concat(told, " ")}`
+	end)
+
 	t.test("late: at the same place the own feet are at the same step as the server's, even after the machine has hung", function()
 		local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
 		local told = {}
