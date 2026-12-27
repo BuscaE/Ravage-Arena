@@ -6,13 +6,39 @@ local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
 local ACROSS = CFrame.Angles(0, math.pi / 2, 0)
+local at = Draw.at
 local obstacles: { Schema.Obstacle } = Draw.turned({
 	{ piece = "Container", at = CFrame.new(-11.5, 0, 16) },
 	{ piece = "ContainerWorn", at = CFrame.new(19.7, 0, 4) * ACROSS },
-	{ piece = "Container", at = CFrame.new(-38, 0, 19) * CFrame.Angles(0, math.rad(62), 0) },
-	{ piece = "BarrierBlock", at = CFrame.new(1.5, 0, 4.2) * CFrame.Angles(0, math.rad(25), 0) },
-	{ piece = "BarrierBlock", at = CFrame.new(33, 0, 14) * ACROSS },
 } :: { Schema.Obstacle }, 2)
+-- The yard with its doorways and slits is always there; what stands in it and in the lane round it is another matter every time.
+local plots: { Schema.Plot } = {
+	{ name = "Corner", at = CFrame.new(-38, 0, 19), sides = 2, of = {
+		{ name = "Container", of = { { piece = "Container", at = at(0, 0, 62) } } },
+		{ name = "Generator", of = { { piece = "Generator", at = at(1, 0, 80) } } },
+		{ name = "Blocks", of = { { piece = "BarrierBlock", at = at(-3, -4, 90) }, { piece = "BarrierBlock", at = at(3, 4, 0) } }, mirror = true },
+		{ name = "Free", of = {} },
+	} },
+	-- inside, near the middle
+	{ name = "Yard", at = CFrame.new(1.5, 0, 4.2), sides = 2, of = {
+		{ name = "Block", of = { { piece = "BarrierBlock", at = at(0, 0, 25) } } },
+		{ name = "Generator", of = { { piece = "Generator", at = at(-2, 0.5, 15) } } },
+		{ name = "Barricade", of = { { piece = "Barricade", at = at(-1, 0, 20), breaks = true } } },
+		{ name = "Free", of = {} },
+	} },
+	-- in the lane, behind the yard's short wall
+	{ name = "Lane", at = CFrame.new(33, 0, 14), sides = 2, of = {
+		{ name = "Block", of = { { piece = "BarrierBlock", at = at(0, 0, 90) } } },
+		{ name = "Container", of = { { piece = "ContainerWorn", at = at(5, -6, 90) } } },
+		{ name = "Pipes", of = { { piece = "PipeRun", at = at(1, -3, 70) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "Wall", at = CFrame.new(14, 0, 29), sides = 2, of = {
+		{ name = "Free", of = {} },
+		{ name = "Generator", of = { { piece = "Generator", at = CFrame.identity } } },
+		{ name = "Pipes", of = { { piece = "PipeRun", at = CFrame.identity } } },
+	} },
+}
 
 local DOOR, SPIKES, RAM, PRESS = Vector3.new(14, 8, 1.6), Vector3.new(8, 2.6, 8), Vector3.new(8, 6, 9), Vector3.new(9, 18.5, 9)
 local doors: { Schema.Trap } = Draw.turned({
@@ -34,7 +60,7 @@ end
 
 local layout: Schema.Layout = {
 	name = "ContainerYard", title = "Container Yard",
-	obstacles = obstacles,
+	obstacles = obstacles, plots = plots,
 	traps = {
 		{ name = "Plain", of = doors, least = 2, most = 2, danger = 0.15 },
 		{ name = "Behind Shut Doors", of = { doors[1], doors[2], beds[2], beds[4] }, least = 3, most = 4, danger = 0.55 },

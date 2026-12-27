@@ -487,9 +487,9 @@ return function(t)
 		local plots, layouts = 0, 0
 		for _, d in DEFINITIONS do
 			for _, layout in d.layouts do
-				local names, all, seen, history = {}, {}, {}, {}
+				local names, all, seen, history, wayOf = {}, {}, {}, {}, {}
 				for _, plot in layout.plots or {} do
-					plots += 1
+					plots += 1; wayOf[plot.name] = plot.sides
 					expect.truthy(#plot.of >= 2 and #plot.of <= 4 and not names[plot.name], `{layout.name}: {plot.name}`); names[plot.name] = true
 					for _, props in plot.of do
 						expect.truthy(not all[`{plot.name}={props.name}`], props.name); all[`{plot.name}={props.name}`] = props
@@ -509,10 +509,14 @@ return function(t)
 					expect.equal(report.plain, false)
 					for i, o in layout.obstacles do expect.equal(c.obstacles[i], o, "what is always there") end
 					-- no room comes out bare, and nobody is shut in
-					local closed, free = nil, {}
+					local closed, free, times = nil, {}, {}
 					for _, name in c.props do
 						local plot, side, set = name:match("^(%a+)(%d+)=(%a+)")
-						if all[`{plot}={set}`].closes then expect.truthy(not closed or closed == side, table.concat(c.props, " ")); closed = side end
+						times[`{plot}={set}`] = (times[`{plot}={set}`] or 0) + 1
+						if all[`{plot}={set}`].closes then
+							if not wayOf[plot] then side = plot end -- the sides are not alike: in one place only
+							expect.truthy(not closed or closed == side, table.concat(c.props, " ")); closed = side
+						end
 						if #all[`{plot}={set}`].of == 0 then
 							-- it counts if something else could have stood there without a trap striking it
 							local could = false
@@ -527,13 +531,23 @@ return function(t)
 							free[plot] = (free[plot] or 0) + if could then 1 else 0
 						end
 					end
-					for _, plot in layout.plots do expect.truthy((free[plot.name] or 0) <= math.max((plot.sides or 1) / 2, 1), table.concat(c.props, " ")) end
+					local bare = 0
+					for _, plot in layout.plots do
+						bare += free[plot.name] or 0
+						expect.truthy((free[plot.name] or 0) <= math.max((plot.sides or 1) / 2, 1), table.concat(c.props, " "))
+						expect.truthy((times[`{plot.name}={plot.of[1].name}`] or 0) >= (plot.keeps or 0), table.concat(c.props, " "))
+						for _, props in plot.of do expect.truthy((times[`{plot.name}={props.name}`] or 0) <= (props.most or 99), table.concat(c.props, " ")) end
+					end
+					expect.truthy(bare <= #c.props / 2, table.concat(c.props, " "))
+					local before = history[#history]
+					expect.truthy(not before or Configure.differs(layout, c.props, before.props), `{layout.name}: nothing large differs: {table.concat(c.props, " ")}`)
 					for i, name in c.props do
 						seen[(name:gsub("%d+=", "="):gsub("%*", ""))] = true
 						local last = history[#history]
 						if wish.duel then
-							local plot = name:match("^%a+")
-							for _, other in c.props do if other:match("^%a+") == plot then expect.equal((name:gsub("%d+=", "=")), (other:gsub("%d+=", "="))) end end
+							local plot, side = name:match("^(%a+)(%d+)")
+							local across = (tonumber(side) - 1 + (wayOf[plot] or 0) / 2) % (wayOf[plot] or 1) + 1
+							expect.truthy(table.find(c.props, `{plot}{across}{name:match("=.*")}`), `{name} is not opposite itself`)
 						end
 						if last and not wish.duel then all.places = (all.places or 0) + 1; all.changed = (all.changed or 0) + if name ~= last.props[i] then 1 else 0 end
 					end

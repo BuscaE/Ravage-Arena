@@ -2,7 +2,10 @@
 -- The Fallen Tower: a tower has come down across the whole basin. Nobody sees over it; there are two breaches in it, whose crust gives way
 -- under weight, and the ways round its ends. What still stands sheds stones.
 
+local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
+
+local at = Draw.at
 
 -- Along the tower, from its foot in the north-west to the south-east.
 local LINE = CFrame.new(-34, 0, -22) * CFrame.Angles(0, math.rad(-29), 0)
@@ -16,10 +19,44 @@ local obstacles: { Schema.Obstacle } = {
 	{ piece = "TowerLying", at = lying(75.5) * CFrame.Angles(0, math.rad(-5), 0) },
 	{ piece = "Ruin", at = CFrame.new(18, 0, -26) * CFrame.Angles(0, math.rad(130), 0), id = "RuinNorth" },
 	{ piece = "Ruin", at = CFrame.new(-18, 0, 24) * CFrame.Angles(0, math.rad(-50), 0), id = "RuinSouth" },
-	{ piece = "Boulder", at = CFrame.new(-10, 0, -33) },
-	{ piece = "Boulder", at = CFrame.new(13, 0, 33) },
-	{ piece = "BrokenWall", at = CFrame.new(38, 0, -7) * CFrame.Angles(0, 1.1, 0) },
-	{ piece = "BrokenWall", at = CFrame.new(-37, 0, 6) * CFrame.Angles(0, 1.4, 0) },
+}
+-- The tower and the two ruins are always there. Whether both breaches are open, and what cover there is on either side of it, is another
+-- matter every time.
+local plots: { Schema.Plot } = {
+	{ name = "BreachWest", at = lying(33.5), of = {
+		{ name = "Free", of = {} },
+		{ name = "Barred", of = { { piece = "Barricade", at = at(0, 0, 0), breaks = true } }, closes = true },
+		{ name = "Rubble", of = { { piece = "Rubble", at = at(0, 4, 0) } }, mirror = true },
+	} },
+	{ name = "BreachEast", at = lying(61.5), of = {
+		{ name = "Free", of = {} },
+		{ name = "Barred", of = { { piece = "Barricade", at = at(0, 0, 0), breaks = true } }, closes = true },
+		{ name = "Rubble", of = { { piece = "Rubble", at = at(0, -4, 0) } }, mirror = true },
+	} },
+	{ name = "North", at = CFrame.new(-10, 0, -33), of = {
+		{ name = "Boulder", of = { { piece = "Boulder", at = CFrame.identity } } },
+		{ name = "Wreck", of = { { piece = "Wreck", at = at(0, 0, 15) } } },
+		{ name = "Wall", of = { { piece = "BrokenWall", at = at(0, 0, -20) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "South", at = CFrame.new(13, 0, 33), of = {
+		{ name = "Boulder", of = { { piece = "Boulder", at = CFrame.identity } } },
+		{ name = "Wreck", of = { { piece = "Wreck", at = at(0, 0, -10) } } },
+		{ name = "Wall", of = { { piece = "BrokenWall", at = at(0, 0, 20) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "East", at = CFrame.new(38, 0, -7), of = {
+		{ name = "Wall", of = { { piece = "BrokenWall", at = at(0, 0, 63) } } },
+		{ name = "Boulder", of = { { piece = "Boulder", at = at(1, 0, 40) } } },
+		{ name = "Wreck", of = { { piece = "Wreck", at = at(0, 0, 100) } } },
+		{ name = "Free", of = {} },
+	} },
+	{ name = "West", at = CFrame.new(-37, 0, 6), of = {
+		{ name = "Wall", of = { { piece = "BrokenWall", at = at(0, 0, 80) } } },
+		{ name = "Boulder", of = { { piece = "Boulder", at = at(0, 0, 20) } } },
+		{ name = "Wreck", of = { { piece = "Wreck", at = at(0, 0, 75) } } },
+		{ name = "Free", of = {} },
+	} },
 }
 local CRUST, STONES, FIRE = Vector3.new(10, 2, 8), Vector3.new(10, 10, 10), Vector3.new(6, 7, 6)
 local crust: { Schema.Trap } = {
@@ -39,7 +76,7 @@ local fires: { Schema.Trap } = {
 
 local layout: Schema.Layout = {
 	name = "FallenTower", title = "The Fallen Tower",
-	obstacles = obstacles,
+	obstacles = obstacles, plots = plots,
 	traps = {
 		{ name = "Plain", of = { fires[1], fires[2] }, least = 2, most = 2, danger = 0.15 },
 		{ name = "Thin Crust", of = { crust[1], crust[2], fires[1], fires[2] }, least = 3, most = 4, danger = 0.45 },

@@ -61,6 +61,15 @@ first set of each plot is the layout as it was drawn by hand. Each side of the a
 same; a set may come mirrored; none is offered where one of the drawn traps strikes; and what stood on a plot the last time the layout
 was played comes back last (`Rotation` remembers 40 configurations for that). `Check` judges the whole, on the ground of this one choice.
 
+Bounds of a draw, all of them held by U_Arenas ("plots: ..."):
+- At least one **large** thing is not as it was the last time this layout was played: something that hides a man, or that one has to go
+  round (`Configure.large`, `Configure.differs`). One is to see at the door that the room is another.
+- At most half of the sides of a plot are free, and at most half of all together, unless traps lie on more of them. No room comes out bare.
+- What closes a way (`Props.closes`) can be broken, closes on one side of the arena only, and never in a duel.
+- `Props.most` and `Plot.keeps`: so many at most, so many at least. In the Old Ring two of the four pillars always stand and only one lies.
+- Where one can fall, nothing that comes and goes stands within 5 studs of an edge.
+- No two things that could stand at the same time stand in each other.
+
 `Configure.pick(definition, seed, history, wish)` gives the same configuration for the same seed, always. `wish` says how
 dangerous it may be (0..1, grows with the waves), how many entrances, and the largest body that has to fit. It never takes the
 layout played last in this arena, prefers trap sets and entrances used least lately, and hands the result to `Check`; what fails
@@ -130,6 +139,12 @@ arena changes after it (every five waves, configurable), the run goes on with wa
 
 A wave cannot hang: whoever has not been near a player, hurt or been hurt for 25 s comes to them another way; after 60 s they
 are taken out and the wave is counted without them (and it is written to the log, because it is a fault).
+
+An arena can do something once of its own, in its third wave, seven times out of ten (`Modes/Events`): not beside a great opponent, not
+in a duel, and not below danger 0.25, which leaves the first arena of an easy run alone. It is told 4 s before, by a line and a sound.
+Decided are four, one after the other: **the old engine fires** (Wasteland: eight stones in 25 s from beyond the rim, each with its
+mark 1.5 s ahead where somebody stands at that moment, every third one at an opponent), overload (Nexus), the stands open (Colosseum:
+the bound of six opponents holds, and the pack counts like the wave), the lamps fail (Underground: only if blows and wounds stay readable).
 
 Whoever wants the next wave says "ready" once, from the moment the last one is won; that holds through a change of arena until the
 fight. When all have, the end of a great opponent is as short as any other (3 s) and the breath lasts 3 s more.

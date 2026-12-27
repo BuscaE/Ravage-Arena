@@ -8,14 +8,36 @@ local ColosseumRing = require(script.Parent.Parent.ColosseumRing)
 local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
 
-local polar = Draw.polar
+local polar, at_ = Draw.polar, Draw.at
 
 -- As seen towards one gate; four times.
 local QUARTER: { Schema.Obstacle } = {
-	{ piece = "LowWall", at = polar(45, 32) }, -- behind each pit, before the side door
-	{ piece = "ExecutionPost", at = polar(21, 29) }, { piece = "Gibbet", at = polar(69, 29) },
-	{ piece = "Barricade", at = polar(22, 40, 158), breaks = true },
+	{ piece = "Gibbet", at = polar(69, 29) },
 	{ piece = "Brazier", at = polar(-14, 45) },
+}
+-- The scaffold, the lanes and the gibbets are always there. Whether whoever leaves a lane finds cover, is another matter every time.
+local plots: { Schema.Plot } = {
+	-- behind each pit, before the side door
+	{ name = "Pit", at = polar(45, 32), sides = 4, of = {
+		{ name = "Wall", of = { { piece = "LowWall", at = CFrame.identity } } },
+		{ name = "Pillar", of = { { piece = "Pillar", at = at_(0, 1.5, 0) } } },
+		{ name = "Barricade", of = { { piece = "Barricade", at = at_(0, 1, 180), breaks = true } } },
+		{ name = "Rubble", of = { { piece = "Rubble", at = at_(0, 0, 35) } }, mirror = true },
+	} },
+	-- where a lane ends
+	{ name = "Post", at = polar(21, 29), sides = 4, of = {
+		{ name = "Post", of = { { piece = "ExecutionPost", at = CFrame.identity } } },
+		{ name = "Row", of = { { piece = "ExecutionPost", at = at_(-1.5, 2) }, { piece = "ExecutionPost", at = at_(3, 2) } } },
+		{ name = "Stump", of = { { piece = "Stump", at = at_(1, 1, 30) } } },
+		{ name = "Free", of = {} },
+	} },
+	-- beside the gate
+	{ name = "Gate", at = polar(22, 40), sides = 4, of = {
+		{ name = "Barricade", of = { { piece = "Barricade", at = at_(0, 0, 158), breaks = true } } },
+		{ name = "Column", of = { { piece = "LyingColumn", at = at_(2.5, 0, -8) } } },
+		{ name = "Wall", of = { { piece = "LowWall", at = at_(1, 0, 25) } } },
+		{ name = "Free", of = {} },
+	} },
 }
 
 local PIT, SPIKES, GRILLE = Vector3.new(12, 7, 9), Vector3.new(8, 2.6, 8), Vector3.new(16, 8, 1.6)
@@ -69,7 +91,7 @@ table.insert(obstacles, { piece = "HeadsmanBlock", at = CFrame.new(0, 2.6, 0) })
 local layout: Schema.Layout = {
 	name = "ExecutionGrounds", title = "The Execution Grounds",
 	items = items,
-	obstacles = obstacles, ground = ground,
+	obstacles = obstacles, plots = plots, ground = ground,
 	traps = {
 		{ name = "Plain", of = { lanes[1], lanes[3] }, least = 2, most = 2, danger = 0.25 },
 		{ name = "Four Pits", of = pits, least = 2, most = 4, danger = 0.6 },
