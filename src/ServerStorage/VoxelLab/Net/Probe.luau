@@ -17,6 +17,9 @@
 -- puts all players into this skin, each in a new body, and gives their weapon this look; without names out of both.
 --     return game.ServerStorage.CombatProbe:Invoke("model", 6, "Sample")
 -- puts a player's body in this skin so many studs in front of the first player. Nobody moves it, and it can be cut.
+--     return game.ServerStorage.CombatProbe:Invoke("page", 20, "run-lost")
+-- shows everybody a page of results with made-up numbers and coins for so many seconds (UnitTest/Sessions.PAGES; an unknown name
+-- answers with all of them). Its buttons do nothing. "news": coins of a wave and who fell in the list at the right, in a match.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,6 +27,7 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Census = require(ReplicatedStorage.VoxelNet.Census)
+local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 
 local Probe = {}
@@ -89,9 +93,8 @@ function Probe.charge(arena: any, id: number?): string
 	return `charged: {table.concat(names, ", ")}`
 end
 
-function Probe.run(arena: any, seconds: number?): string
-	assert(RunService:IsStudio(), "the probe is a Studio tool")
-	local duration = seconds or 10
+-- What the clients are asked through.
+local function remoteOf(): RemoteEvent
 	local net = ReplicatedStorage:FindFirstChild(Protocol.FOLDER) :: Instance
 	local remote = net:FindFirstChild("Probe") :: RemoteEvent?
 	if not remote then
@@ -101,7 +104,41 @@ function Probe.run(arena: any, seconds: number?): string
 		remote = made
 		task.wait(1) -- clients connect when it arrives
 	end
-	local probe = remote :: RemoteEvent
+	return remote :: RemoteEvent
+end
+
+function Probe.page(seconds: number?, name: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local Sessions = (require :: any)(game:GetService("ServerStorage").UnitTest.Sessions)
+	local page = Sessions.PAGES[name or "alone"]
+	local names = { "news" }
+	for one in Sessions.PAGES do
+		table.insert(names, one)
+	end
+	table.sort(names)
+	if not page and name ~= "news" then
+		return `there are: {table.concat(names, ", ")}`
+	end
+	local probe = remoteOf()
+	if page then
+		local session = SessionModel.write(Sessions.results(page.mode, page.n, page.change))
+		for _, player in Players:GetPlayers() do
+			probe:FireClient(player, { cmd = "page", seconds = seconds or 20, session = session, me = 1, now = Sessions.NOW, rewards = page.rewards })
+		end
+		return `{name or "alone"} for {seconds or 20} s`
+	end
+	local stage = SessionModel.read((ReplicatedStorage:FindFirstChild(Protocol.FOLDER) :: Instance):GetAttributes()).stage
+	for _, player in Players:GetPlayers() do
+		local news = Sessions.news(player.UserId, player.DisplayName)
+		probe:FireClient(player, { cmd = "page", rewards = news.rewards, fell = news.fell })
+	end
+	return if stage == "Match" then "three lines at the right, for four seconds" else `nothing to be seen: the list stands only in a match, and this is {stage}`
+end
+
+function Probe.run(arena: any, seconds: number?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local duration = seconds or 10
+	local probe = remoteOf()
 
 	local replies: { [Player]: any } = {}
 	-- Bodies change while the reply is in flight, so a client may match any state the server had recently.

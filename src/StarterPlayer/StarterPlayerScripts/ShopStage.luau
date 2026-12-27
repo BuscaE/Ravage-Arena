@@ -1,8 +1,8 @@
 --!strict
--- What stands behind the shop page: a niche with a gate, far above the arena, and in it the body as the game draws it, with
+-- What stands behind the shop page: a niche with a gate, deep under the arena, and in it the body as the game draws it, with
 -- the same kit, skin, ornaments, weapon and poses (a second ClientWorld with one fighter, which the server knows nothing of).
 -- It has its own lamps and walls all round, so that it looks the same whatever hour the arena has.
--- As long as nobody looks, nothing of it is in the world.
+-- As long as nobody looks or is about to, nothing of it is in the world.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
@@ -23,7 +23,7 @@ type Lamp = { place: { number }, color: { number }, bright: number, range: numbe
 type Fields = {
 	folder: Folder, parent: Instance, world: ClientWorld.ClientWorld, feel: CombatFeel.CombatFeel,
 	shown: ShopModel.Shown?, alone: Model?, middle: number, length: number, -- alone: the weapon by itself, and how much of it there is
-	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, since: number, seen: boolean, -- seconds since it was opened, for the lamps; and whether it ever was before
+	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, since: number, -- seconds since it was opened, for the fire
 	tip: Vector3?, -- where the weapon ends while it rests, from the body
 	ambient: Color3?, -- what the arena has, while this has its own
 	body: { occupancy: buffer, cracks: buffer }?,
@@ -32,7 +32,10 @@ local ShopStage = {}
 ShopStage.__index = ShopStage
 export type ShopStage = typeof(setmetatable({} :: Fields, ShopStage))
 
-local AT = CFrame.new(0, 3000, 0) -- where the feet are; the front is towards -Z
+-- Where the feet are; the front is towards -Z. Roblox works out light first around Camera.Focus, and "dynamic lighting may not render at
+-- distances far from the focus": 3000 studs up the lamps came five seconds and more after the picture. So it stands as near as it
+-- can, under the middle of the arena (CombatServer.CENTER), below every floor and out of reach of every lamp there (Q_Shop_Test looks).
+local AT = CFrame.new(0, -56, 120)
 ShopStage.AT = AT
 ShopStage.FIELD = 40 -- degrees: narrower than in the fight, so that a body is seen as it is and not from close by
 local FARTHEST = 26 -- studs from the body: behind that there is a wall. On a window higher than wide the lens gets wider instead
@@ -68,11 +71,9 @@ local GLOW: Lamp = { place = { 0, 4, 13.5 }, color = { 255, 122, 42 }, bright = 
 -- has just this one: that is how one that the server sets meanwhile is told from it.
 local AMBIENT = Color3.fromRGB(113, 112, 114)
 ShopStage.AMBIENT = AMBIENT
--- At the first opening Roblox shows no lamp for half a second and more, it seems because it works out the light of a place only once the
--- camera is there. So it opens in the shade and somebody lights the fire: that flares up behind the gate, and then the lamps come up.
--- Each: seconds after which it begins, and how long it takes. Whoever has seen it before waits for AGAIN of that.
-local FIRE, LAMP, AGAIN = { 0.15, 0.6 }, { 0.4, 0.8 }, 0.5
-local FLARE = 0.35 -- by how much more than it stays the fire burns on its way up; none of that reaches the body
+-- The lamps burn from the moment the menu is there and never change, so that their light is long worked out when somebody looks.
+-- Only the fire behind the gate lives: it flares up for FLARES seconds when the stage opens, and flickers. None of that reaches the body.
+local FLARES, FLARE, FLICKER = 0.9, 0.5, 0.12
 
 local function part(parent: Instance, name: string, frame: CFrame, size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -102,27 +103,15 @@ local function build(folder: Instance): { Light }
 		local holder = part(folder, `Lamp{i}`, CFrame.lookAt(from, Vector3.new(0, 2.8, 0)), Vector3.one * 0.1, DARK, Enum.Material.Slate)
 		holder.Transparency = 1
 		local light = Instance.new("SpotLight")
-		light.Face, light.Angle, light.Range, light.Brightness, light.Shadows = Enum.NormalId.Front, 60, lamp.range, 0, lamp.shadows == true
+		light.Face, light.Angle, light.Range, light.Brightness, light.Shadows = Enum.NormalId.Front, 60, lamp.range, lamp.bright, lamp.shadows == true
 		light.Parent = holder
 		table.insert(lights, light)
 	end
 	local glow = Instance.new("PointLight")
-	glow.Brightness, glow.Range = 0, GLOW.range
+	glow.Brightness, glow.Range = GLOW.bright, GLOW.range
 	glow.Parent = part(folder, "Glow", CFrame.new(GLOW.place[1], GLOW.place[2], GLOW.place[3]), Vector3.one * 0.1, DARK, Enum.Material.Slate)
 	table.insert(lights, glow)
 	return lights
-end
-
--- How far they have come up by now. Returns whether there is nothing more to do.
-local function kindle(lights: { Light }, since: number): boolean
-	for i, light in lights do
-		local lamp = LAMPS[i]
-		local when = if lamp then LAMP else FIRE
-		local up = math.clamp((since - when[1]) / when[2], 0, 1)
-		local smooth = up * up * (3 - 2 * up)
-		light.Brightness = if lamp then lamp.bright * smooth else GLOW.bright * (smooth + FLARE * math.sin(math.pi * up))
-	end
-	return since >= math.max(FIRE[1] + FIRE[2], LAMP[1] + LAMP[2])
 end
 
 -- The lamps in their colours, and those that have two in the one for what is Epic.
@@ -142,7 +131,7 @@ function ShopStage.new(parent: Instance, sound: CombatSound.CombatSound): ShopSt
 	world:receive({ type = "welcome", yourId = ID }) -- as one's own body it runs on this clock and needs no packets
 	return setmetatable({
 		folder = folder, parent = parent, world = world, feel = CombatFeel.new(world, CombatEffects.new(folder), sound), shown = nil, alone = nil, middle = 0, length = 1,
-		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), since = 0, seen = false, tip = nil, ambient = nil, body = nil,
+		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), since = 0, tip = nil, ambient = nil, body = nil,
 	} :: Fields, ShopStage)
 end
 
@@ -233,9 +222,17 @@ function ShopStage.strike(self: ShopStage, now: number)
 	end
 end
 
--- Nothing of it is in the world any more.
+-- While nobody looks. soon: whether somebody is about to (the page that leads here is open): then it stands ready, with its lamps lit.
+-- Otherwise nothing of it is in the world.
+function ShopStage.wait(self: ShopStage, soon: boolean)
+	local parent = if soon then self.parent else nil
+	if not self.open and self.folder.Parent ~= parent then
+		self.folder.Parent = parent
+	end
+end
+
 function ShopStage.close(self: ShopStage)
-	self.open, self.folder.Parent, self.seen = false, nil, true
+	self.open = false
 	if self.ambient then
 		Lighting.Ambient, self.ambient = self.ambient, nil
 	end
@@ -256,13 +253,11 @@ function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vecto
 	if not self.open then
 		self.open, self.folder.Parent, self.turned, self.idle, self.tip = true, self.parent, FIRST, 0, nil
 		self.since = 0
-		kindle(self.lights, 0)
 	end
 	shade(self)
-	if self.since < math.huge then
-		self.since += dt / (if self.seen then AGAIN else 1)
-		self.since = if kindle(self.lights, self.since) then math.huge else self.since
-	end
+	self.since += dt
+	local lives = if GuiService.ReducedMotionEnabled then 0 else FLARE * math.sin(math.pi * math.min(self.since / FLARES, 1)) + FLICKER * math.noise(now * 5 % 1000, 0.5)
+	self.lights[#self.lights].Brightness = GLOW.bright * (1 + lives)
 	if math.abs(stick) > 0.15 then
 		self:turn(stick * HAND * dt)
 	end

@@ -104,6 +104,7 @@ end
 export type Client = {
 	world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, intentRemote: RemoteEvent,
 	helloRemote: RemoteEvent, actions: any, sequence: () -> number,
+	pretend: (page: any) -> (), -- shows results or a list of who fell with made-up numbers
 }
 
 local KEEP_DISTANCE = 3.5 -- studs, within sword reach
@@ -465,6 +466,8 @@ return function(probe: RemoteEvent, client: Client)
 		elseif command.cmd == "thaw" then
 			frozen += 1
 			rawset(world, "render", nil)
+		elseif command.cmd == "page" then
+			client.pretend(command)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "shop" then
