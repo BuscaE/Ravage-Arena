@@ -47,11 +47,17 @@ function Pages.each(here, screens, touched, each, pad)
 	menu("side-next", S.endless(3, { me = { role = "Next", fighter = 0 } }))
 	menu("side-join", S.free(6, { me = { role = "Hall", fighter = 0 } }))
 
+	-- Three have fallen a moment ago, with the longest names there can be.
+	local FELL = {
+		{ name = "Elite Executioner", by = "Edda", byId = 1, edge = true }, { name = "xX_WWWWWWWWWWWW_Xx", id = 5, by = "xX_WWWWWWWWWWWW_Xx", byId = 6, edge = true },
+		{ name = "Gladiator", edge = true },
+	}
 	-- seconds: how long the phase has lasted
 	local function hud(name, state, change, seconds)
 		on(`hud-{name}`, function(key)
 			local h = Hud.new(Instance.new("Folder"), { key = key, glow = function() end, menu = function() end, watch = function() end, ready = function() end })
 			local input = S.input(state, change)
+			for _, one in FELL do h:fell(one, input.now + (seconds or 0.6) - 0.5) end
 			for _ = 1, 120 do input.now += (seconds or 0.6) / 120; h:frame(input, 1 / 60) end
 			return h
 		end)

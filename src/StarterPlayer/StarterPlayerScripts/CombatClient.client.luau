@@ -265,6 +265,10 @@ sessionRemote.OnClientEvent:Connect(function(payload: unknown)
 		menu:refused(why)
 		results:refused(why)
 	end
+	local gone = if type(payload) == "table" then (payload :: any).fell else nil
+	if hud and type(gone) == "table" then
+		hud:fell(gone, workspace:GetServerTimeNow())
+	end
 end)
 
 local gates: { Vector3 } = {}
