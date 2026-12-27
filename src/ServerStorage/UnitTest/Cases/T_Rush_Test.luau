@@ -306,6 +306,97 @@ return function(t)
 		s.done()
 	end)
 
+	-- One move from its beginning to its end; at action time `at` one frame hangs for `long` seconds. solid: a box in its way, or its ground.
+	local function hung(case, more, at: number, long: number, solid): number
+		local s = stage(case, {}, more)
+		local part
+		if solid then
+			part = Instance.new("Part"); part.Size, part.CFrame, part.Anchored, part.Parent = solid.Size, solid.CFrame, true, workspace
+			if t.here then table.insert(t.here.walls, solid) end
+		end
+		s.go()
+		local c = s.beast.character
+		local from, did = c.now.frame.Position, false
+		s.run(6, function()
+			if not did and c.now.actionT >= at then did = true; s.arena:step(long) end
+			return s.beast.machine.action == nil
+		end)
+		expect.truthy(did, "no frame hung")
+		local way = ((c.now.frame.Position - from) * Vector3.new(1, 0, 1)).Magnitude
+		if part then
+			part:Destroy()
+			if t.here then table.remove(t.here.walls, table.find(t.here.walls, solid)) end
+		end
+		s.done()
+		return way
+	end
+
+	t.test("rush: a frame that hangs costs nothing of the way, and walls and edges hold it as well", function()
+		local rows = {}
+		for _, case in {
+			{ of = DROP, more = { wall = 2.8 } }, { of = POUNCE }, { of = RAM },
+			{ of = { kit = "Ravager", weapon = "RavagerFists", move = "Seize" } }, { of = { kit = "Stalker", weapon = "StalkerClaws", move = "Claw" } }, -- a step forward
+		} do
+			local move = Weapons.get(case.of.weapon).moves[case.of.move]
+			local whole = hung(case.of, case.more, 0, DT)
+			expect.truthy(whole > 0.5, case.of.move)
+			for _, at in { move.startup - 0.03, move.startup + 0.3 * move.active } do
+				for _, long in { 0.3, 0.5 } do expect.near(hung(case.of, case.more, at, long), whole, 0.15, `{case.of.move}, {long} s at {at}`) end
+			end
+			table.insert(rows, string.format("%s %.1f", case.of.move, whole))
+		end
+		local move = Weapons.get(RAM.weapon).moves.Ram
+		for _, at in { move.startup - 0.03, move.startup + 0.2, move.startup + 0.35 } do
+			local wall = hung(RAM, nil, at, 0.5, { CFrame = CFrame.new(0, 5, -12), Size = Vector3.new(40, 10, 0.2) })
+			local edge = hung(RAM, nil, at, 0.5, { CFrame = CFrame.new(0, -0.5, 8), Size = Vector3.new(40, 1, 40) })
+			expect.truthy(wall > 6 and wall < 12, `through a thin wall: {wall}`); expect.truthy(edge > 8 and edge < 12, `over the edge: {edge}`)
+		end
+		return table.concat(rows, ", ")
+	end)
+
+	t.test("rush: a barricade gives way before it is there, from the first step of the dash and however long that takes", function()
+		local FROM = Vector3.new(-17.6, 20, 138.5) -- on a pillar of the Old Ring, a barricade right in front of it
+		for _, case in { { turn = 32, long = DT }, { turn = 0, long = DT }, { turn = -8, long = 0.4 }, { turn = -16, long = 0.4 } } do
+			local folder, bodies = Instance.new("Folder"), Instance.new("Folder")
+			folder.Parent, bodies.Parent = workspace, workspace
+			local place = ArenaPlace.build(Configure.of(require(Lab.Arenas.Colosseum), "OldRing"), CFrame.new(0, 20, 120), folder, { light = false })
+			local arena = Arena.new(bodies, { looseCubes = false })
+			arena.walls = { bodies, place.loose }
+			local stands = -1
+			local function step(dt)
+				place:step(dt, arena.fighters)
+				local n = 0
+				for _, s in place.solids do if s.breaks then n += 1 end end
+				if t.here and n ~= stands then -- what can be run into now
+					table.clear(t.here.walls)
+					for _, p in folder:GetDescendants() do
+						if p:IsA("BasePart") and p.CanCollide and not p:IsDescendantOf(place.loose) then table.insert(t.here.walls, { CFrame = p.CFrame, Size = p.Size }) end
+					end
+				end
+				stands = n
+				arena:step(dt)
+			end
+			local to = FROM + CFrame.Angles(0, math.rad(case.turn), 0) * Vector3.new(12.6, 0, -7.9)
+			local beast = arena:spawn({ kit = Kit.get("Stalker"), frame = CFrame.lookAt(FROM, to) })
+			Legs.new(beast.character, { exclude = arena.walls })
+			for _ = 1, 6 do step(DT) end
+			local all = stands
+			local ok, why = arena:request(beast, { kind = "Attack", move = "Drop", pitch = 0 })
+			expect.truthy(ok, why)
+			local c, did = beast.character, false
+			for _ = 1, 400 do
+				local now = not did and c.now.actionT >= Weapons.get(DROP.weapon).moves.Drop.startup + 0.004
+				did = did or now
+				step(if now then case.long else DT)
+				if not beast.machine.action then break end
+			end
+			local way = ((c.now.frame.Position - FROM) * Vector3.new(1, 0, 1)).Magnitude
+			place:clear(); folder:Destroy(); bodies:Destroy()
+			if t.here then table.clear(t.here.walls) end
+			expect.truthy(did and stands < all, `turn {case.turn}: it stands`); expect.truthy(way > 14.5, `turn {case.turn}: {way} studs`)
+		end
+	end)
+
 	t.test("rush: no guard stops it, a roll does, and with a lost leg it is refused", function()
 		local s = stage(RAM, { { at = Vector3.new(0, 0, -12) } })
 		s.arena:request(s.men[1], { kind = "Guard", line = "Left" })
