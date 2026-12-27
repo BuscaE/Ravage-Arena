@@ -375,6 +375,43 @@ return function(t)
 		end)
 	end)
 
+	t.test("falling: whoever cuts a corner of a bridge walks along its edge onto the deck; straight out nobody creeps, and nobody walks over", function()
+		local told = with(Nexus, "TwinDecks", function(s)
+			-- where one stood for a minute in a match, 0.8 before the deck, and wanted past the corner
+			local from, wish = Vector3.new(-21.7, 0, -28.8), Vector3.new(-0.51, 0, 0.68)
+			local told = {}
+			for _, kit in { "Player", "Brute", "Stalker" } do
+				local f, legs = s.put(kit, from, wish)
+				legs:steer(CENTER:VectorToWorldSpace(wish))
+				local began = s.now
+				expect.truthy(s.run(6, function() return s.at(f).Z > -26 end), `{kit} stands at {s.at(f)}`)
+				table.insert(told, string.format("%s %.1f s", kit, s.now - began))
+				expect.equal(doing(f), nil); s.arena:remove(f)
+			end
+			return table.concat(told, ", ")
+		end)
+		return with(Nexus, "TheGrid", function(s) -- every way that leads out over a straight edge, on foot
+			local place, way, far = shore(s)
+			local crept = 0
+			for _, kit in { "Player", "Stalker" } do
+				for angle = -80, 80, 20 do
+					local out = CFrame.Angles(0, math.rad(angle), 0) * way
+					local f, legs = s.put(kit, place + way * (far - 2), out)
+					legs:steer(CENTER:VectorToWorldSpace(out))
+					s.run(2); local at = s.at(f); s.run(2)
+					expect.truthy(f.status.alive and doing(f) ~= "Falling" and s.at(f).Y > -0.5, `{kit} walked over it at {angle} degrees`)
+					if angle == 0 then
+						crept = math.max(crept, ((s.at(f) - at) * FLAT).Magnitude)
+						expect.truthy(math.abs((s.at(f) - place):Dot(way:Cross(Vector3.yAxis))) < 0.8, `{kit} went aside to {s.at(f)}`)
+					end
+					s.arena:remove(f)
+				end
+			end
+			expect.truthy(crept < 0.05, `it creeps {crept} studs in 2 s`)
+			return told
+		end)
+	end)
+
 	t.test("falling: a shelf of 4 is taken in stride, one of 9 is not", function()
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local arena = Arena.new(folder, { looseCubes = false }); arena.walls = { folder }
