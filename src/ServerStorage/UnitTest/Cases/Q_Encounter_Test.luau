@@ -307,7 +307,7 @@ return function(t)
 		local f = S.fighters[1]
 		local root = { CFrame = f.character.now.frame + Vector3.new(0, 3, 0), Parent = true, AssemblyLinearVelocity = Vector3.zero }
 		local binding = PlayerBinding.new({ arena = S.arena, replicator = S.replicator, kit = "Player", loadout = LOADOUT })
-		local b = { player = "me", fighter = f, model = { PrimaryPart = root }, guard = MovementGuard.new(root.CFrame.Position, 0), voxels = f.character.structure.grid.count, bornAt = 0, awakeAt = 0, known = true }
+		local b = { player = "me", outfit = {}, fighter = f, model = { PrimaryPart = root }, guard = MovementGuard.new(root.CFrame.Position, 0), voxels = f.character.structure.grid.count, bornAt = 0, awakeAt = 0, known = true }
 		binding.bound.me, binding.byId[f.id] = b, b
 		S.replicator:assign("me", f.id)
 		S.join("me", 0.05)

@@ -164,6 +164,9 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - `DamageProfile.fells`: whoever is struck lies on their back (`Knockdown`), except from a weight of 2 on.
 - **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
   `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
+- **A barricade does not**: `ArenaPlace.step`, before the bodies move, breaks what a dash or a throw is about to run into, from its first step on.
+- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. A wall or an edge
+  then ends the dash up to one such step (2 to 3 studs) early, never late.
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
@@ -224,6 +227,15 @@ way; whoever is more than 4 studs off then is put where the body is. A body whos
 (`Follow.alone`). When it is let go of, the server says where that was and which way it looked (`held` without a hand, `from`,
 protocol 7), together with the fall: the way of a throw is told from the body's own facing, and in the hand that turns half
 round in a tenth of a second. A client that went by its own picture, one long frame old, threw the capsule 32 studs away.
+
+**Over an edge** (`VoxelCore/Falling`): whoever has no ground within 2.5 studs under their feet falls, every body by the same rule
+and with the gravity of throws. `Legs` does it for opponents (option `falls`; the labs have no floor), `Follow` for players on the
+server and `Mover` on their own screen. `character.fell` tells the arena, which breaks off what they are doing (stagger "Falling")
+and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge, and
+so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
+clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. `Hazards` takes whoever is 54 studs
+down, which in the Nexus is under the dark ground, for whoever struck or threw them last (3 s), and clears away what else falls there.
+`FallEye` keeps the camera up.
 
 **What comes off a body** (`Remains`, `Pieces`): the message about a cut is on the client before the engine's parts are. It
 says how many pieces came off (`pieces`) and which of the cells that went are in them (`fates`, one bit each); the client

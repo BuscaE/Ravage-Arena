@@ -294,6 +294,29 @@ return function(t)
 		table.insert(cases, { name = "kick without arms", length = 1.2, missing = { "LeftArm", "RightArm" }, script = { { 0.1, ask("Attack", "Kick") } } })
 		return cases
 	end)
+	-- As CombatState says it when the ground is gone and when there is some again.
+	local function reel(move, duration, yaw)
+		return function(f)
+			local a = f.machine.action
+			f.machine.action = { id = (if a then a.id else 0) + 1000, kind = "Stagger", move = move, weapon = f.state.weapon or "", limb = "", pitch = 0, startup = 0, duration = duration, yaw = yaw,
+				from = a, fromT = if a then f.now - f.machine.since else nil }
+			f.machine.since = f.now
+		end
+	end
+	smoothly("over the edge, and down again", function()
+		local cases = {}
+		for _, w in { "Longsword", "Katana", "Hammer", false } do
+			local weapon = w or nil
+			local first = if w then ARSENAL[w][1] else "Kick"
+			for i, before in { go(0, 1), ask("Attack", first), if w then ask("GuardUp", "Left") else go(1, 0), suffer({ kind = "Hit", duration = 0.5, yaw = 0 }) } do
+				table.insert(cases, { name = `{w}, after {i}`, weapon = weapon, length = 2.2, script = {
+					{ 0.1, before }, { 0.45, go(0, 0) }, { 0.45, reel("Falling", 8, if i == 4 then 0 else nil) }, { 1.2, reel("Landing", 0.6) } } })
+			end
+			table.insert(cases, { name = `{w}, on one leg`, weapon = weapon, missing = { "LeftLeg" }, length = 1.6, script = { { 0.1, reel("Falling", 8, 1.5) } } })
+		end
+		table.insert(cases, { name = "Ravager", kit = "Ravager", length = 1.6, script = { { 0.1, reel("Falling", 8, 0) } } })
+		return cases
+	end)
 	smoothly("without a weapon", function()
 		local cases = {}
 		for name, missing in { ["both arms"] = {}, ["left arm"] = { "RightArm" }, ["right arm"] = { "LeftArm" }, ["no arms"] = { "RightArm", "LeftArm" } } do
