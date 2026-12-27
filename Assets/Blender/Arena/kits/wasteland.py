@@ -162,7 +162,7 @@ def wreck():
 
 
 def siege_engine():
-    p = Piece("SiegeEngine", "The engine that still stands: 16 wide, 16 high, loaded, on a shelf of rock. It throws towards -Z: Arm and Load turn about Axle, and "
+    p = Piece("SiegeEngine", "The engine that still stands: 16 wide, 16 high, loaded, on the stump of a bastion. It throws towards -Z: Arm and Load turn about Axle, and "
               "where Load has gone up it lets go. Seen from below and afar; nobody gets to it.")
     # The arm across the bed: the weight hangs high in front, the cup lies low behind, so that the arm comes up over the frame when it throws.
     axle, slant, long, short = v(2.4, 11.4, 0), 36, 10.6, 4
@@ -178,8 +178,8 @@ def siege_engine():
     p.box("CupEnd", (4.2, 1.9, 0.7), on(long + 1.1, 1.6), IRON, "Metal", rotation=lie, group="Arm")
     p.box("Weight", (4.5, 4.4, 3.6), on(-short - 0.4), BURNT, "Metal", rotation=lie, group="Arm")
     p.box("WeightStrap", (4.8, 1, 3.9), on(-short - 0.4, 0.6), IRON, "Metal", rotation=lie, group="Arm")
-    p.box("Stone", (3, 2.8, 2.9), on(long - 1, 2.7), PALE, "Slate", rotation=lie @ turn("Y", 24), group="Load")
-    p.box("StoneCorner", (2.4, 3.3, 2.3), on(long - 1, 2.75), ROCK, "Slate", rotation=lie @ turn("Y", 60) @ turn("Z", 14), group="Load")
+    p.box("Stone", (4, 3.7, 3.8), on(long - 1, 3.2), STONE, "Slate", rotation=lie @ turn("Y", 24), group="Load")
+    p.box("StoneCorner", (3.1, 4.3, 3.1), on(long - 1, 3.25), PALE, "Slate", rotation=lie @ turn("Y", 60) @ turn("Z", 14), group="Load")
     p.moves = {group: {"about": tuple(axle), "axis": (1, 0, 0), "turn": -128} for group in ("Arm", "Load")}
     # The frame that carries it, and the bed on its wheels.
     p.box("Bed", (16, 1.5, 6.4), (0, 2.2, 0), BURNT, "Metal")
@@ -203,11 +203,14 @@ def siege_engine():
     p.box("Mouth", (2.6, 2.2, 0.8), (-5.2, 4.6, -2.3), BLACK, "Metal")
     p.box("Fire", (1.9, 1.4, 0.3), (-5.2, 5, -2.65), EMBER, "Neon", **FLAT)
     p.box("Grate", (0.3, 1.8, 0.3), (-5, 4.8, -2.8), BLACK, "Metal")
-    # The shelf it stands on.
-    p.box("Shelf", (21, 9, 15), (0, -9, 1), DARK, "Slate")
-    p.box("ShelfEdge", (13, 7, 7), (-3.6, -4.1, -5), ROCK, "Slate", rotation=turn("Y", 9) @ turn("Z", 4))
+    # What is left of a bastion under it. The walls before it hide the foot.
+    p.box("Stump", (20, 21, 15), (0, -21, 0.5), STONE, "Slate")
+    p.box("Course", (20.6, 1.2, 15.6), (0, -3.6, 0.5), SEAM, "Slate")
+    p.box("Merlon", (3.6, 2.6, 2.6), (-8, 0, -5.4), STONE, "Slate")
+    p.box("Torn", (6, 5, 6), (8.4, -4.6, -5.6), STONE, "Slate", rotation=turn("Y", 12) @ turn("Z", -34))
+    p.box("Soot", (8, 7, 0.3), (-2.4, -6.6, -7.05), SOOT, "Slate", rotation=turn("Z", 7))
     p.points["Axle"] = tuple(axle)
-    p.points["Load"] = on(long - 1, 2.7)
+    p.points["Load"] = on(long - 1, 3.2)
     p.points["Smoke"] = (-6.1, 15.9, 0.3)
     p.finish()
 

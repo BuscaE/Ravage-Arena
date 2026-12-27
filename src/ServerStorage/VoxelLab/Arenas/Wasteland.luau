@@ -56,6 +56,7 @@ put(2, { { "Cliff", -9.5, 0.2, 2 }, { "Cliff", 9.5, 0.6, -3 } })
 put(3, { { "FortWall", -9.5, 0, 1 }, { "Cliff", 10, 0.6, -3 } })
 put(7, { { "Cliff", -9.5, 0.6, 3 }, { "FortWall", 9.5, 0, -1 } })
 
+put(7, { { "SiegeEngine", 6, 20, 0 } }) items[#items].at *= CFrame.new(0, 19, 0) -- TRIAL
 local definition: Schema.Definition = {
 	name = "Wasteland", title = "The Wasteland", light = "Wasteland",
 	items = items, entrances = entrances,
