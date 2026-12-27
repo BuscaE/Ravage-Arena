@@ -211,6 +211,17 @@ return function(t)
 		expect.truthy(W.stage("Hall")); expect.equal(#W.there, 0); expect.equal(a.alive and b.alive, true)
 	end)
 
+	t.test("session: the last one goes in the very moment in which the match begins: the arena is free again", function()
+		for _, mode in { "Endless", "Duel" } do
+			local W = world(nil, if mode == "Duel" then function(io) return Duel.new(io, { goal = 2, seconds = 120 }, { begin = function() end, ended = function() end, fresh = function() end }) end else nil)
+			local a, b, c = W.join(1), W.join(2), W.join(3); W.run(0.2)
+			W.ask(a, { kind = "open", mode = mode, open = mode == "Duel" }); W.run(0.1)
+			if mode == "Duel" then W.ask(b, { kind = "join" }); W.ask(a, { kind = "start" }) end
+			expect.truthy(W.stage("Match")); expect.equal(W.ask(a, { kind = "leave" }), true); W.ask(b, { kind = "leave" })
+			W.run(1); expect.equal(W.state.stage, "Hall", mode); expect.equal(W.ask(c, { kind = "open", mode = "Endless" }), true)
+		end
+	end)
+
 	t.test("session: somebody loses the connection and is back a moment later: a place in the run, and the same line in the result", function()
 		local W = world()
 		local a, b = W.join(1), W.join(2); W.run(0.2)

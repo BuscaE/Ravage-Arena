@@ -38,7 +38,7 @@ type Fields = {
 	io: Io, auto: SessionModel.Ask?, stage: SessionModel.Stage, ends: number, since: number,
 	people: { Someone }, seats: { [number]: Seat }, joined: number, -- counts who joins, for the order
 	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, phase: string, tally: Tally.Tally,
-	invites: { SessionModel.Invite },
+	invites: { SessionModel.Invite }, met: boolean, -- the course has begun with somebody in it
 	matches: number, part: Report.Part?, -- how many have begun; what the next report is about, once there is a fight
 	done: { [number]: { best: number, record: boolean, wave: number } }, -- for whom the match has ended
 	results: SessionModel.Results?, dirty: boolean, nextTell: number,
@@ -59,7 +59,7 @@ local RETURN = 1.5 -- seconds a fallen body lies there when no match says otherw
 function Session.new(io: Io, auto: SessionModel.Ask?): Session
 	return setmetatable({
 		io = io, auto = auto, stage = "Hall", ends = 0, since = 0, people = {}, seats = {}, joined = 0, match = nil, course = nil, courseEnds = 0, phase = "",
-		invites = {}, tally = Tally.new(), matches = 0, part = nil, done = {}, results = nil, dirty = true, nextTell = 0,
+		invites = {}, met = false, tally = Tally.new(), matches = 0, part = nil, done = {}, results = nil, dirty = true, nextTell = 0,
 	} :: Fields, Session)
 end
 
@@ -180,7 +180,7 @@ local function begin(self: Session)
 	end
 	self.since, self.courseEnds, self.phase = self.io.now(), 0, ""
 	self.matches += 1
-	self.part = nil
+	self.part, self.met = nil, false
 	local course: Course.Course
 	course = self.io.course(match, {
 		tally = self.tally,
@@ -336,6 +336,14 @@ local function play(self: Session, dt: number)
 			self.tally:enter(p.id, p.name)
 			self.done[p.id] = nil
 		end
+	end
+	if not self.met then
+		-- all of them have gone in the moment in which it began: a course that has never seen anybody would wait for ever
+		if #those(self, "In") == 0 then
+			toHall(self)
+			return
+		end
+		self.met = true
 	end
 	course:step(dt)
 	watch(self, course, dt)
