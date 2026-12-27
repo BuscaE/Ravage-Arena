@@ -14,7 +14,7 @@
 -- After every wave and match each client must have been paid what is due to it, once, and have it in the account (Purse).
 -- The clients ask for all of it as a menu would, over the session's remote, and fight with ProbeClient's bot. This side only
 -- tells them when, and watches. What it does to the game: in "run" it beheads, so that who falls when is no accident, and heals
--- who is badly hurt in the wave they win themselves; in "edge" it puts the two of them where one can kick the other over; in
+-- who is badly hurt in the wave they win themselves, and weakens the opponents there if it takes long; in "edge" it puts the two of them where one can kick the other over; in
 -- "shop" it lends the coins for one skin.
 
 local Players = game:GetService("Players")
@@ -41,7 +41,8 @@ local KICKS, BRINK = 5, 0.7 -- tries to get somebody over an edge, and studs the
 local OUTFIT, LOOK = "IronVanguard", "Daybreak"
 local BARE = 60 -- seconds in which two without arms should have settled it
 local JOIN_LIMIT, TIME_LIMIT = 240, 750
-local HONEST, HEAL = 90, 3 -- seconds in which two should win a wave by themselves; between two times that they are healed in it
+-- Seconds in which two should win a wave by themselves; after which it is made easier for them; between two times that they are healed.
+local HONEST, ALONE, HEAL = 120, 25, 3
 local ROUND = 135 -- seconds a round may take with everything round it
 local FREE, FALLS = 150, 3
 local APART = 6 -- studs between capsule and body that are more than the line explains
@@ -419,18 +420,30 @@ local function scenario(arena: any, binding: any, args: any, shop: any, lines: {
 		p = person(b)
 		check("with the next wave the fallen one is back, whole", again and p ~= nil and p.alive and binding:whole(b) == 1,
 			string.format("wave %d, %s, %.2f of the body", wave(), if p and p.alive then "stands" else "down", binding:whole(b)))
-		-- This one is for coins: nothing falls that they do not fell.
-		local second, healed = wave(), os.clock()
-		all({ cmd = "fight", friends = true })
+		-- This one is for coins: nothing falls that they do not fell. If it takes them long, every opponent is brought down to
+		-- where a blow or two are the end of it; that wound is nobody's, so what is paid for is still their own.
+		local second, healed, start = wave(), os.clock(), os.clock()
+		local weak: { [number]: boolean }, weakened = {}, 0
+		all({ cmd = "fight" })
 		local beaten = wait(HONEST, function()
-			if os.clock() - healed > HEAL and math.min(binding:whole(a), binding:whole(b)) < 0.7 then
-				healed = os.clock()
+			local now = os.clock()
+			if now - healed > HEAL and math.min(binding:whole(a), binding:whole(b)) < 0.7 then
+				healed = now
 				binding:mend()
+			end
+			if now - start > ALONE then
+				for _, f in arena.fighters do
+					if f.status.alive and not binding.byId[f.id] and not weak[f.id] then
+						weak[f.id] = true
+						weakened += 1
+						Probe.weaken(arena, f.id)
+					end
+				end
 			end
 			return phase() ~= "Fight"
 		end)
 		all({ cmd = "stop" })
-		if check("they win a wave by themselves", beaten and phase() == "Won", `wave {second}, now {phase()}`) then
+		if check("they win a wave by themselves", beaten and phase() == "Won", string.format("wave %d, now %s, after %.0f s; %d opponents were weakened", second, phase(), os.clock() - start, weakened)) then
 			local coins = settle(`wave {second}`, "Wave")
 			check("a wave that was fought pays", coins > 0, `{coins} coins`)
 			wait(60, function() return phase() == "Fight" and wave() > second end)

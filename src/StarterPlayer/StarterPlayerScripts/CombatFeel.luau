@@ -28,7 +28,7 @@ local HEAVY = 0.5 -- heft from which on a blade does not just cut but falls in
 
 type Track = { -- what has already been shown of a fighter's current action
 	start: number, swung: boolean, touched: { [number]: boolean }, tip: Vector3?, heavy: number,
-	model: Model?, trail: Trail?, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
+	model: Model?, trail: { Trail }, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
 	edge: number?, away: number, gone: boolean, -- it falls: from what height, how many sounds of that have been heard, and whether it was the end
 }
 type Fields = {
@@ -48,30 +48,36 @@ function CombatFeel.new(world: ClientWorld.ClientWorld, effects: CombatEffects.C
 	} :: Fields, CombatFeel)
 end
 
--- color: that of an Epic look. All the rest is the same for every look: the trail shows where the weapon cuts.
-local function trailFor(model: Model, weapon: Weapons.Weapon, color: ColorSequence?): Trail
+-- stripes: those of an Epic look, which share the width of the usual one. All the rest is the same for every look: the trail
+-- shows where the weapon cuts.
+local function trailFor(model: Model, weapon: Weapons.Weapon, stripes: { ColorSequence }?): { Trail }
 	local near, far = Weapons.reach(weapon, 0)
 	local heft = weapon.heft or 0.5
 	-- a blade draws its whole outer half, a hammer its head
 	local drawn = (far - near) * (if heft > 0.8 then 0.35 else 0.6)
 	local handle = model.PrimaryPart :: BasePart
-	local ends = {}
-	for i, z in { far - drawn, far } do
+	local colors = stripes or { Styles.PLAIN.trail }
+	local function edge(share: number): Attachment
 		local a = Instance.new("Attachment")
-		a.Position = Vector3.new(0, 0, -z)
+		a.Position = Vector3.new(0, 0, -(far - drawn * (1 - share)))
 		a.Parent = handle
-		ends[i] = a
+		return a
 	end
-	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1 = ends[1], ends[2]
-	trail.Lifetime = 0.09 + 0.08 * heft
-	trail.MinLength = 0.05
-	trail.LightEmission, trail.LightInfluence = 0.5, 0.2
-	trail.Color = color or Styles.PLAIN.trail
-	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
-	trail.Enabled = false
-	trail.Parent = handle
-	return trail
+	local trails, inner = {}, edge(0)
+	for i, color in colors do
+		local outer = edge(i / #colors)
+		local trail = Instance.new("Trail")
+		trail.Attachment0, trail.Attachment1 = inner, outer
+		trail.Lifetime = 0.09 + 0.08 * heft
+		trail.MinLength = 0.05
+		trail.LightEmission, trail.LightInfluence = 0.5, 0.2
+		trail.Color = color
+		trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		trail.Enabled = false
+		trail.Parent = handle
+		trails[i], inner = trail, outer
+	end
+	return trails
 end
 
 -- A push on the camera along a direction in the world: the head goes with it.
@@ -269,7 +275,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 	local t = self.tracks[id]
 	if not t then
 		t = {
-			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon,
+			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon, trail = {},
 			edge = nil, away = 0, gone = false,
 			heavy = Feedback.weight(f.grid.count * f.grid.voxelSize ^ 3),
 		} :: Track
@@ -279,7 +285,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 		local weapon = f.weapon and Weapons.all[s.weapon]
 		t.model = f.weapon
 		local style = Styles.of(f.look, s.weapon, s.weapon)
-		t.trail = if weapon then trailFor(f.weapon, weapon, style and style.trail) else nil
+		t.trail = if weapon then trailFor(f.weapon, weapon, style and style.trail) else {}
 	end
 	local place = s.frame.Position + Vector3.yAxis * 3
 	if s.weapon ~= t.weapon then
@@ -322,8 +328,8 @@ local function follow(self: CombatFeel, id: number, f: any)
 			end
 		end
 	end
-	if t.trail then
-		t.trail.Enabled = live
+	for _, trail in t.trail do
+		trail.Enabled = live
 	end
 end
 

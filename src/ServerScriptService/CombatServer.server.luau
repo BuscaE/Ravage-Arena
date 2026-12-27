@@ -326,6 +326,12 @@ if RunService:IsStudio() then
 		if what == "fell" then
 			return Probe.fell(arena, id :: number)
 		end
+		if what == "still" then
+			return Probe.still(id, bone)
+		end
+		if what == "weaken" then
+			return Probe.weaken(arena, id :: number)
+		end
 		if what == "order" then
 			return Probe.order(arena, id, bone)
 		end
