@@ -1503,11 +1503,11 @@ end
 -- for (DamageProfile.depth), or was held by the bone of a head.
 local function stuck(self: World, attack: Attack.Attack): number?
 	local depth, damage = attack.profile.depth, attack.profile.damage
-	local at = nil :: number?
+	local at, holder = nil :: number?, nil :: BladeSweep.Hits?
 	for s, hits in if attack.profile.kind == "Cut" then self.contacts[attack] else {} do
 		local held = lodged(s, hits, damage, attack.light == true)
-		if held then
-			at = math.min(at or math.huge, held)
+		if held and held < (at or math.huge) then
+			at, holder = held, hits
 		end
 	end
 	for s, hits in if depth then self.contacts[attack] else {} do
@@ -1535,10 +1535,15 @@ local function stuck(self: World, attack: Attack.Attack): number?
 		for _, idx in through do
 			left -= if firm then firm[buffer.readu8(grid.bone, idx)] or 1 else 1
 			if left <= 0 then
-				at = math.min(at or math.huge, hits.at[idx] or 0)
+				if (hits.at[idx] or 0) < (at or math.huge) then
+					at, holder = hits.at[idx] or 0, hits
+				end
 				break
 			end
 		end
+	end
+	if holder then
+		holder.held = true
 	end
 	return at
 end

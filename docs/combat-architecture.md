@@ -201,7 +201,7 @@ hips, chest to hips, and the last leg that carries (`Integrity.holds`). A cut th
 has just lost a leg cannot answer for a moment. A way counts as unhurt while three quarters of it stand (of a leg 0.6) and
 nothing has gone into the skull, so what was cut halfway protects nobody a second time, and neck and skull are one wound. There is
 no counter: all of it is read from the voxels. Heavy blows go through at once, arms and the first leg come off as ever, opponents
-hold nothing.
+hold nothing. Whatever holds a blade, neck, skull or the flesh of something large, is told to everybody as `Stuck`.
 
 `Integrity.evaluate` returns one `Status` per mutation batch:
 ```lua
