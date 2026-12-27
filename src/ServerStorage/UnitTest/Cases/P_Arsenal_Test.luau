@@ -264,6 +264,20 @@ return function(t)
 		done()
 	end)
 
+	t.test("light: whatever cuts or stabs within 0.3 s of a player's key, and nothing else", function()
+		local list = {}
+		for id, w in Weapons.all do
+			for name, m in w.moves do
+				local quick = w.slots ~= nil and not m.ultimate and m.profile.kind == "Cut" and m.startup < 0.3
+				expect.equal(m.light == true, quick, `{id}/{name}, live after {m.startup} s`)
+				if quick then table.insert(list, name) end
+			end
+		end
+		table.sort(list)
+		expect.truthy(table.find(list, "Stab") and table.find(list, "Dart"), "thrusts too")
+		return table.concat(list, ", ")
+	end)
+
 	t.test("natural weapons: a shield strikes only while it is on its arm", function()
 		expect.equal(table.concat(Weapons.natural(nil, {}), ","), "Kick")
 		expect.equal(table.concat(Weapons.natural({ "Kick" }, { Shield = true }), ","), "Kick,Shield")
