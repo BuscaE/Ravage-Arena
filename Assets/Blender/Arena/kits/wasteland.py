@@ -161,6 +161,57 @@ def wreck():
     p.finish()
 
 
+def siege_engine():
+    p = Piece("SiegeEngine", "The engine that still stands: 16 wide, 16 high, loaded, on a shelf of rock. It throws towards -Z: Arm and Load turn about Axle, and "
+              "where Load has gone up it lets go. Seen from below and afar; nobody gets to it.")
+    # The arm across the bed: the weight hangs high in front, the cup lies low behind, so that the arm comes up over the frame when it throws.
+    axle, slant, long, short = v(2.4, 11.4, 0), 36, 10.6, 4
+    lie = turn("X", slant)
+
+    def on(along, up=0.0, aside=0.0):
+        """A place on the arm: studs from the axle towards the cup, above the beam, to the side."""
+        return tuple(axle + lie @ v(aside, up, along))
+    p.box("Beam", (1.3, 1.5, long + short), on((long - short) / 2), SOOT, "Wood", rotation=lie, group="Arm")
+    for k, along in enumerate((3.4, 7)):
+        p.box(f"Band{k + 1}", (1.6, 1.8, 0.7), on(along), IRON, "Metal", rotation=lie, group="Arm")
+    p.box("Cup", (4, 0.8, 4), on(long - 1, 1), IRON, "Metal", rotation=lie, group="Arm")
+    p.box("CupEnd", (4.2, 1.9, 0.7), on(long + 1.1, 1.6), IRON, "Metal", rotation=lie, group="Arm")
+    p.box("Weight", (4.5, 4.4, 3.6), on(-short - 0.4), BURNT, "Metal", rotation=lie, group="Arm")
+    p.box("WeightStrap", (4.8, 1, 3.9), on(-short - 0.4, 0.6), IRON, "Metal", rotation=lie, group="Arm")
+    p.box("Stone", (3, 2.8, 2.9), on(long - 1, 2.7), PALE, "Slate", rotation=lie @ turn("Y", 24), group="Load")
+    p.box("StoneCorner", (2.4, 3.3, 2.3), on(long - 1, 2.75), ROCK, "Slate", rotation=lie @ turn("Y", 60) @ turn("Z", 14), group="Load")
+    p.moves = {group: {"about": tuple(axle), "axis": (1, 0, 0), "turn": -128} for group in ("Arm", "Load")}
+    # The frame that carries it, and the bed on its wheels.
+    p.box("Bed", (16, 1.5, 6.4), (0, 2.2, 0), BURNT, "Metal")
+    p.box("Sill", (8.6, 0.9, 10), (2.4, 3, 0), SOOT, "Wood")
+    p.cylinder("Axle", 8.2, 1.2, tuple(axle), IRON, "Metal", axes())
+    for k, x in enumerate((-0.8, 5.6)):
+        for j, way in enumerate((-1, 1)):
+            p.box(f"Leg{2 * k + j + 1}", (1, 10.2, 1.2), (x + 0.02 * way, 7.7, way * 2), SOOT, "Wood", rotation=turn("X", -way * 23))
+        p.box(f"Head{k + 1}", (1.5, 2.8, 1.9), (x, 10.6, 0), IRON, "Metal")
+    p.box("Brace", (0.9, 8, 0.9), (7, 6.6, 0), SOOT, "Wood", rotation=turn("Z", 24))
+    for k, (x, z) in enumerate(((-6, -3.7), (0.4, -3.7), (6.2, -3.7), (-6, 3.7), (6.2, 3.7))):
+        p.cylinder(f"Wheel{k + 1}", 0.9, 4.4, (x, 2.1, z), BURNT, "Metal", FRONT)
+        if z < 0:
+            p.cylinder(f"Hub{k + 1}", 0.5, 1.5, (x, 2.1, z - 0.5), IRON, "Metal", FRONT)
+    # Under steam: the boiler, its stack, and the fire, which nobody can stand beside.
+    p.post("Boiler", (5, 6.6), (-5.2, 3.6, 0), IRON, "Metal")
+    p.post("Dome", (3.6, 1.2), (-5.2, 10.1, 0), BURNT, "Metal")
+    p.post("Hoop", (5.4, 0.8), (-5.2, 8.2, 0), BURNT, "Metal")
+    p.post("Stack", (1.7, 4.6), (-5.7, 13, 0.3), BURNT, "Metal", rotation=turn("Z", 7))
+    p.post("StackRim", (2.5, 0.8), (-6, 15.3, 0.3), IRON, "Metal", rotation=turn("Z", 7))
+    p.box("Mouth", (2.6, 2.2, 0.8), (-5.2, 4.6, -2.3), BLACK, "Metal")
+    p.box("Fire", (1.9, 1.4, 0.3), (-5.2, 5, -2.65), EMBER, "Neon", **FLAT)
+    p.box("Grate", (0.3, 1.8, 0.3), (-5, 4.8, -2.8), BLACK, "Metal")
+    # The shelf it stands on.
+    p.box("Shelf", (21, 9, 15), (0, -9, 1), DARK, "Slate")
+    p.box("ShelfEdge", (13, 7, 7), (-3.6, -4.1, -5), ROCK, "Slate", rotation=turn("Y", 9) @ turn("Z", 4))
+    p.points["Axle"] = tuple(axle)
+    p.points["Load"] = on(long - 1, 2.7)
+    p.points["Smoke"] = (-6.1, 15.9, 0.3)
+    p.finish()
+
+
 def furnace():
     p = Piece("Furnace", "A blast furnace, 14 across, 20 high; its last charge still glows in the mouth.")
     p.post("Base", (14, 3), (0, 0, 0), SEAM, "Slate")
@@ -256,5 +307,5 @@ def ruin():
     p.finish()
 
 
-PIECES = (cliff, fort_wall, fort_gate, cleft, ash_floor, skyline, slag_fall, crater_rim, broken_wall, boulder, wreck, furnace, tower_lying, tower_foot, fire_vent,
+PIECES = (cliff, fort_wall, fort_gate, cleft, ash_floor, skyline, slag_fall, crater_rim, broken_wall, boulder, wreck, siege_engine, furnace, tower_lying, tower_foot, fire_vent,
           crumbling_ground, drum, ruin)
