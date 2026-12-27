@@ -105,7 +105,7 @@ end
 
 -- The parts of the game --------------------------------------------------------------------------------------------
 PlayerBinding.setupCollisions()
-local arena: any = Arena.new(structures, { hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })
+local arena: any = Arena.new(structures, { hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false, spread = true })
 local replicator = Replicator.new({
 	send = function(client: any, payload: buffer)
 		worldRemote:FireClient(client, payload)

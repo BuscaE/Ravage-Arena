@@ -49,6 +49,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | S.Arena [main] | fighters and the order of one simulation step; reports events |
 | S.Grabs [destruction] | taking hold of a body, carrying it, letting go of it: every way in which it ends |
 | S.Harm [main] | shapes and attacks without a hand: what hazards hand to the arena |
+| R.Work [destruction] | counts what one step had to look at: the same on every computer, so tests can hold it to a limit (T_Work) |
 | S.Legs [movement] | Locomotion for fighters the server drives: walls, ledges, distance to others |
 | S.AI.* [ai] | archetypes, what an opponent has noticed, tactics, brain, spawning |
 | N.Protocol [netcode] | byte layouts, encode/decode, ids |
@@ -62,6 +63,7 @@ load with volume (size^3), so a limit of `BridgeStrength / voxelSize` voxels is 
 | N.Shoulder, N.Veil, P.CombatVeil [systems] | where the lens is, and what becomes see-through in front of it |
 | N.InStep [systems] | the own feet at the same step as the server's |
 | UnitTest.*, Bench [qa] | acceptance tests, invariants, benchmarks |
+| UnitTest.StepClock [destruction] | where the time of one long server frame went, by function; used by the scenario `leaps` |
 
 ## Contracts
 
@@ -197,8 +199,25 @@ A plan lists parts. Each has a region, the fraction of it that must remain, a wo
 boxes whose connection strength is the smallest number of voxels that would have to go to separate them. A link weaker than
 its fraction of the intact strength breaks at that weakest place, wherever the damage put it, and connectivity then sees a
 real separation. A search that finds a link strong enough also finds separate voxel paths that prove it. Each structure
-remembers those cells per link; while all of them exist the proof holds and the search is skipped. This is exact, not an
-approximation, and tested against the full search. `Integrity.evaluate` returns one `Status` per mutation batch:
+remembers those paths per link; while all of them exist the proof holds and the search is skipped. When some are cut, only for
+those another way is looked for, and a link that is severed is never searched again. This is exact, not an approximation, and
+tested against the full search.
+
+**A head cut in two is a dead head.** A part can name flesh that must also hang together by itself (`whole`): what counts is its
+largest piece, which has to be `keep` of all of it. Two halves that only the neck or a helmet joins are two halves; the cause is
+then `HeadSplit`, and the halves are pushed apart. A skull that is still whole holds the first cutting blow that would part it side
+by side (`Integrity.sticks`): the blade stops in it and leaves a cleft, the second one kills. So it is for everybody on two legs,
+the player too, for the Ravager and for the Stalker; the Colossus lives in its chest.
+
+**A player's body holds the first light cut** (`Plan.holds`, given in `Kit`; a skin does not change it). Light is a property of the
+cut (`Weapons.Move.light`), whoever strikes it. Its edge stops when half of a way that the body cannot live without is left: head to
+hips, chest to hips, and the last leg that carries (`Integrity.holds`). A cut that takes one leg leaves the other unhurt: whoever
+has just lost a leg cannot answer for a moment. A way counts as unhurt while three quarters of it stand (of a leg 0.6) and
+nothing has gone into the skull, so what was cut halfway protects nobody a second time, and neck and skull are one wound. There is
+no counter: all of it is read from the voxels. Heavy blows go through at once, arms and the first leg come off as ever, opponents
+hold nothing. Whatever holds a blade, neck, skull or the flesh of something large, is told to everybody as `Stuck`.
+
+`Integrity.evaluate` returns one `Status` per mutation batch:
 ```lua
 export type Status = {
 	revision: number, alive: boolean, cause: string?,
@@ -388,6 +407,12 @@ One connected component = one assembly: parts are greedy boxes of equal colour w
 (`docs/presentation-results.md` has the comparison). `Config.MaxFragments` pieces at most, for `FragmentLifetime`
 seconds; pieces of up to `CrumbVoxels` cells go first and after `CrumbLifetime`.
 
+What is cut is cut in the step of the blow. Only the parts of a piece or a corpse may come later: with `Arena.new(…, spread = true)`,
+as the game's server has it, one step builds `Config.BuildParts` of them, `BuildMore` more in every further step that has work left, at
+most `BuildMost`. A corpse of 227 parts is there after about nine steps. Until then clients show the piece that they cut out of their own
+copy of the body. Velocity, impulse and network owner are given when it enters the world. Without `spread`, as in tests, all is built
+at once.
+
 ### Replication
 Live bodies exist as parts on the server only (container: a server-created `Camera`; verified not to replicate in this
 engine build, and guarded at run time). Clients build their own body from kit + occupancy bitmap and pose it with
@@ -464,7 +489,9 @@ the shield one sees and 0.1 studs more on every side, so that a blade is stopped
 - It leaves open the side of the weapon hand, also from straight ahead (`Weapons.open`), and the back. That is geometry, not a rule: the
   lines are fitted so that such blades meet the body first (`tools/guardfit/shield.luau`).
 - It does not hold heavy blows (`CombatState.holds`). They go into its voxels, which crack and break as any iron, and push it aside: for
-  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready.
+  0.75 s he is open, long enough for the next light blow of whoever recoils 0.4 s and is ready. Unless the shield is raised into the
+  blow in time: that is a parry, as with a blade. Raised `High` 0.12 to 0.2 s before Smash and Swing are live (Chop: 0.16 to 0.2) it
+  costs him nothing; a frame later the blow is in the iron already. A kick and an ultimate go through even then.
 
 Four blows of a longsword at a Sentinel, voxels lost without his guard and with it: Slash 59 and 0, Backslash 72 and 35, Chops with a
 Slash among them 47 and 160 (the shield is gone).

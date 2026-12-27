@@ -70,6 +70,16 @@ need another form, not another colour. `--views hides` measures how much of the 
 ornaments hide, and names those that do. `--views kick` shows whether what hangs on a leg stays believable when it swings. `--quick` is for drafts. `kind="cloth"` is what hangs or is carried behind (2 cells deep, a blanket or a shield too); `near=` lets a plate that
 stands off still hold on to the cells under it, so that it goes with them and hides no wound.
 
+**Colours that glow.** Roblox burns pale Neon out to white, and no render here shows it: (110,255,160) stood in Studio as white, (168,110,255) as pinkish white.
+Choose the weakest channel near 0 and the strongest between about 170 and 200, and let it look too dark in the renders. Seen in the Colosseum and the Underground:
+
+| wanted | right | too much of it | too little |
+|---|---|---|---|
+| green (Worldbreaker) | 0,170,80 | 60,220,120 is turquoise | 0,120,55 is dull by day |
+| violet (PhantomEdge) | 100,30,200 | 130,60,230 is magenta | 75,20,150 is blue |
+
+Only where nearly white is wanted (Daybreak) may it be paler; both exporters then say so (`SKIN_NOTE`, `LOOK_NOTE`), and write it all the same.
+
 Look at the camera view first: its owner sees nothing else for the whole match. Looks of weapons: `../Weapons/README.md`.
 
 ## Making a new species

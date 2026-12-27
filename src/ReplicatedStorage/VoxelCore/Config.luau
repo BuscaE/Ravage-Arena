@@ -41,6 +41,10 @@ return {
 	-- Parts that the chunks of one body have together, and those of all bodies that burst within ShatterWindow seconds: each
 	-- gets at most ShatterShare of what is left of that, so five in a row get 300, 240, 144, 86 and 52.
 	ShatterParts = 300, ShatterPartsTogether = 900, ShatterShare = 0.4, ShatterWindow = 5,
+	-- Parts of pieces and corpses that the server builds in a step (World options.spread), at 0.12 ms each: few in the step of the cut, which
+	-- has the blow to work out as well, more in every further one that something waits, up to the most. A limb is there at once, a corpse
+	-- of 230 parts after 7 steps, a burst of 300 after 8.
+	BuildParts = 16, BuildMore = 8, BuildMost = 48,
 	CrumbVoxels = 4, CrumbLifetime = 2.5, -- pieces this small are gone soon
 	MaxDrops = 8, DropLifetime = 60, -- weapons lying around
 	MaxLooseCubesPerCut = 12, -- destroyed voxels shown as loose cubes; the remainder is counted, not shown

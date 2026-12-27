@@ -352,7 +352,7 @@ return function(t)
 					local idx, l = Connectivity.worstBridgeInFull(g, c, 4)
 					if l > load then voxel, load = idx, l end
 				end
-				local worst, worstLoad = Connectivity.weakest(g, found, 4, false)
+				local worst, worstLoad = Connectivity.weakest(g, found, 4)
 				expect.equal(worst, voxel, "voxel"); expect.equal(worstLoad, load, "load")
 				for _, c in found.components do
 					if c ~= body then

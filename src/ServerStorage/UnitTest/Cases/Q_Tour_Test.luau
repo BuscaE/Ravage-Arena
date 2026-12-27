@@ -20,7 +20,7 @@ return function(t)
 		for n = start, start + 10000 do
 			local venue = Venue.new(n)
 			local first = venue:draw()
-			table.insert(venue.history, { arena = first.name, layout = "", trapSet = "", entrances = {} })
+			table.insert(venue.history, { arena = first.name, layout = "", trapSet = "", entrances = {}, props = {} })
 			if first.name == from and (venue:draw()).name == to then return n end
 		end
 		error(`nobody ever goes from {from} to {to}`, 0)

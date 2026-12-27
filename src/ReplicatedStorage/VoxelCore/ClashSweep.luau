@@ -25,6 +25,7 @@ export type Participant = {
 	-- other at 100 studs/s are 3 studs further with every frame: nobody sees whether they touched or missed by a hand.
 	room: ((other: number) -> number)?,
 	against: ((attacker: number) -> boolean)?, -- Guard: can it be braced against this attacker at all
+	timed: ((attacker: number) -> boolean)?, -- Guard: what this attacker does is stopped by a parry only
 	flesh: boolean?, -- Swing: made with a limb, other swings go into it instead of meeting it
 }
 export type Wall = { id: number, alpha: number, point: Vector3? }
@@ -201,6 +202,9 @@ function ClashSweep.resolve(participants: { Participant }, walls: { Wall }?): ({
 			end
 			if at then
 				local kind: Kind = if b.kind == "Swing" then "Clash" elseif b.parry and b.parry(at) then "Parried" else "Blocked"
+				if kind == "Blocked" and b.timed and b.timed(a.id) then
+					continue
+				end
 				table.insert(events, { alpha = at, kind = kind, a = a.id, b = b.id })
 			end
 		end

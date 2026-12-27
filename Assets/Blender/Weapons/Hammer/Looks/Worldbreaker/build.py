@@ -10,7 +10,7 @@ from weaponkit import AXIS_X, AXIS_Y, AXIS_Z, Weapon, axes, point_along_blade, t
 
 CLAW, KNUCKLE = (184, 188, 186), (84, 90, 94)
 ROCK, CRUST, NIGHT = (46, 52, 57), (62, 69, 73), (16, 19, 22)
-GREEN = (110, 255, 160)
+GREEN = (0, 170, 80)
 HAFT, STRAP = (54, 56, 64), (34, 40, 42)
 HEAD, MIDDLE = -3.0, 0.32
 
