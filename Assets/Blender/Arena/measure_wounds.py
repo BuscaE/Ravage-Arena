@@ -99,6 +99,24 @@ def graded(rgb, l):
     return tuple(min(max(grey + (c - grey) * (1 + l["saturation"]), 0), 1) for c in rgb)
 
 
+# What Neon turns into on the screen, channel by channel, measured in Studio in the Pump Hall: of a wound (255, 92, 36) came (248, 120, 0), of
+# (200, 130, 0) came (248, 224, 0), of (180, 160, 0) came (248, 248, 0). So the bright gets brighter and the dark goes out. The line through 92 -> 120 and
+# 130 -> 224 also foretells what seven other colours were seen as (README of ../Framework, "Colours that glow").
+GAIN = (224 - 120) / (130 - 92)
+OUT = (120 - GAIN * 92) / 255
+SIGN = (248 / 255, 248 / 255, 0)  # signal yellow of the traps, on the screen
+
+
+def neon(rgb):
+    """The colour on the screen, 0 to 1, of Neon with that colour (0 to 255) in the file."""
+    return tuple(min(max(GAIN * c / 255 + OUT, 0), 1) for c in rgb)
+
+
+def apart(one, two):
+    """CIE 1976, on screen colours: what the measurements in Studio are given in, and the rules for trails."""
+    return math.dist(lab(one), lab(two))
+
+
 def shown(rgb, l, sun, fire, in_linear):
     """The colour on the screen of a paint that is lit by that share of the sun and of a fire."""
     reach = max(0, 1 - NEAR / l["range"]) ** 2 * l["bright"]

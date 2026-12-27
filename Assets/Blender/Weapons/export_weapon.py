@@ -193,6 +193,8 @@ def export_look(weapon, look):
         wound[f"{paint[0]},{paint[1]},{paint[2]} {paint[3]}"] = round(distance, 1)
         if dresskit.burns_out(paint):
             print("LOOK_NOTE", dresskit.burns_out(paint))
+        if dresskit.like_a_sign(paint):
+            broken.append(dresskit.like_a_sign(paint))
         least = dresskit.FAR_NEON if paint[3] == "Neon" else dresskit.FAR
         if distance < least:
             broken.append(f"{paint} is {distance:.1f} from a wound ({place}), needed are {least}")

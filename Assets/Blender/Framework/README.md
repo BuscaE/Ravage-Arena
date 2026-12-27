@@ -59,7 +59,7 @@ A skin is other paint on the cells of a kit and ornaments on top, which only the
 each, `../Characters/Player/Skins/<Id>/build.py`, on `dresskit.py`; it checks the rules and refuses to write what breaks one.
 
 ```
-../blender.sh dresskit.py -- 58,40,34 255,236,170:Neon                       # how far colours are from an open wound: 20, Neon 30
+../blender.sh dresskit.py -- 58,40,34 255,236,170:Neon                       # how far colours are from an open wound: 20, Neon 40 on the screen
 ../blender.sh ../Characters/Player/Skins/IronVanguard/build.py -- --draft    # writes the module in spite of broken rules, to look at it
 ../blender.sh ../Characters/Player/Skins/IronVanguard/build.py               # module, Source/<Id>.blend, Documentation/Skin_Report.json
 ../blender.sh dressviews.py -- --out sheet.jpg Player+IronVanguard:Longsword # in the game's camera and poses, from afar, beside all opponents, cut apart
@@ -70,15 +70,21 @@ need another form, not another colour. `--views hides` measures how much of the 
 ornaments hide, and names those that do. `--views kick` shows whether what hangs on a leg stays believable when it swings. `--quick` is for drafts. `kind="cloth"` is what hangs or is carried behind (2 cells deep, a blanket or a shield too); `near=` lets a plate that
 stands off still hold on to the cells under it, so that it goes with them and hides no wound.
 
-**Colours that glow.** Roblox burns pale Neon out to white, and no render here shows it: (110,255,160) stood in Studio as white, (168,110,255) as pinkish white.
-Choose the weakest channel near 0 and the strongest between about 170 and 200, and let it look too dark in the renders. Seen in the Colosseum and the Underground:
+**Colours that glow.** Neon does not show the colour in the file: what is bright gets brighter, what is dark goes out, and no render here shows it. Measured on the
+screen in Studio, in the Pump Hall:
 
-| wanted | right | too much of it | too little |
-|---|---|---|---|
-| green (Worldbreaker) | 0,170,80 | 60,220,120 is turquoise | 0,120,55 is dull by day |
-| violet (PhantomEdge) | 100,30,200 | 130,60,230 is magenta | 75,20,150 is blue |
+| in the file | on the screen | |
+|---|---|---|
+| 255,92,36 | 248,120,0 | a wound |
+| 200,130,0 | 248,224,0 | gold (BrimstoneTyrant) |
+| 180,160,0 | 248,248,0 | exactly the yellow of the signs before a trap |
 
-Only where nearly white is wanted (Daybreak) may it be paler; both exporters then say so (`SKIN_NOTE`, `LOOK_NOTE`), and write it all the same.
+`measure_wounds.neon` is the line through the first two, channel by channel. It also foretells what was only looked at: (110,255,160) white, (168,110,255) pinkish white,
+(60,220,120) turquoise, (130,60,230) magenta, (75,20,150) blue, and the two that are right, (0,170,80) green and (100,30,200) violet. Between those points it is a guess.
+
+So Neon is judged by its colour **on the screen** (CIE 1976, as measured there): at least 40 from a wound, at least 10 from the signs. `dresskit.py -- 200,130,0:Neon` says both. (200,120,0)
+is the last gold that passes, 44; (200,115,0) has 36. Choose the weakest channel near 0 and the strongest between about 170 and 200, and let it look too dark in the renders. Only where
+nearly white is wanted (Daybreak) may it be paler; both exporters then say so (`SKIN_NOTE`, `LOOK_NOTE`), and write it all the same. What light falls on keeps the old rule: 20, CIEDE2000.
 
 Look at the camera view first: its owner sees nothing else for the whole match. Looks of weapons: `../Weapons/README.md`.
 

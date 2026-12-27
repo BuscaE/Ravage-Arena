@@ -32,7 +32,8 @@ BUDGET = {"Basic": 30, "Epic": 60}  # ornaments
 GLOWS = {"Basic": 0, "Epic": 12}  # of them Neon
 MOST = 16  # cells under one ornament: more, and one blow would strip a whole chest
 TOUCH, RIM = 0.35, 0.3  # cells: so near an ornament lies on a cell; its rim does not count, or it would hang on cells it hardly covers
-FAR, FAR_NEON = 20, 30  # CIEDE2000 from an open wound
+FAR = 20  # CIEDE2000 from an open wound, for what light falls on
+FAR_NEON, FAR_SIGN = 40, 10  # CIE 1976 on the screen, for Neon: from a wound, and from the signal yellow of the traps
 PALE, BRIGHT = 60, 210  # Neon whose weakest channel is above the first, or its strongest above the second, stands there white in Roblox
 CHIN, CROWN, KNEE = 25, 28, 8  # heights of the Player in cells: nothing on a shoulder above the first, a crest from the second on
 FLICKER = 0.02  # cells: faces that lie closer than this and look the same way fight for the pixel
@@ -274,6 +275,8 @@ class Skin:
             distance, where = nearest(paint)
             report["paints"][name], report["wound"][name] = {"rgb": paint[:3], "material": paint[3], "cells": users[0], "ornaments": users[1]}, round(distance, 1)
             least = FAR_NEON if paint[3] == "Neon" else FAR
+            if like_a_sign(paint):
+                broken.append(f"{name} {like_a_sign(paint)}")
             if distance < least:
                 broken.append(f"{name} {paint[:3]} is {distance:.1f} from a wound ({where}), needed are {least}")
         report["broken"] = broken
@@ -421,8 +424,19 @@ def burns_out(paint):
 _light = {}
 
 
+def like_a_sign(paint):
+    """What to say of a Neon colour that is on the screen the yellow of the signs before a trap; None: it is not."""
+    if paint[3] == "Neon" and measure_wounds.apart(measure_wounds.neon(paint[:3]), measure_wounds.SIGN) < FAR_SIGN:
+        return f"Neon {tuple(paint[:3])} is on the screen the yellow of the trap signs"
+    return None
+
+
 def nearest(paint):
-    """The distance of a paint from an open wound in the worst light of all four arenas (CIEDE2000), and where that is."""
+    """The distance of a paint from an open wound in the worst light of all four arenas (CIEDE2000), and where that is. Of Neon: that of the two colours
+    on the screen (CIE 1976), because Neon does not show the colour in the file."""
+    if paint[3] == "Neon":
+        screen = measure_wounds.neon(paint[:3])
+        return measure_wounds.apart(screen, measure_wounds.neon(measure_wounds.paints("colosseum", ())[1])), "on the screen %d,%d,%d" % tuple(round(c * 255) for c in screen)
     if not _light:
         for arena, (name, kit, looks) in measure_wounds.ARENAS.items():
             _light[arena] = measure_wounds.light(name)
@@ -431,9 +445,6 @@ def nearest(paint):
     for arena in measure_wounds.ARENAS:
         l = _light[arena]
         wound = measure_wounds.lab(measure_wounds.graded([c / 255 for c in _light["wound"]], l))
-        if paint[3] == "Neon":
-            best = min(best, (measure_wounds.ciede2000(measure_wounds.lab(measure_wounds.graded([c / 255 for c in paint[:3]], l)), wound), arena))
-            continue
         for place, faces in measure_wounds.PLACES.items():
             for sun, fire in faces:
                 for linear in (True, False):
@@ -446,4 +457,4 @@ if __name__ == "__main__":  # dresskit.py -- 58,40,34 92,60,46:Neon ...   what a
     for text in sys.argv[sys.argv.index("--") + 1:]:
         rgb, _, material = text.partition(":")
         one = (*(int(v) for v in rgb.split(",")), material or "Metal")
-        print("%-16s %s  %s" % (text, "%.1f  %s" % nearest(one), burns_out(one) or ""))
+        print("%-16s %s  %s" % (text, "%.1f  %s" % nearest(one), burns_out(one) or like_a_sign(one) or ""))
