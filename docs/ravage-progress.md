@@ -2,6 +2,26 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Leaps on every screen, the shop's counter, every layout can come first (2026-12-27, merged: `443955e`; whole suite 17 running)
+| what | where | result |
+|---|---|---|
+| whole suite on `cbc2046` | local | 1048 of 1053; red: guard pose (I_Weapons), S_Minds "the same Raider"; Q_Encounter "at the breath" and P_Landing "Kick" (both faults of the test, repaired); cost of ten spike fields (busy computer) |
+| Drop, Pounce, Ram, dash through a barricade, 24 in all (new session phase `leaps`), good and slow line | Studio, two clients | the same way and end on the server and both screens, no capsule put back; 69 of 71 checks each. Red: Studio's data store message (twice), standing pose 0.279 studs against 0.25 (good line), place after a push by Drop up to 0.66 studs apart (slow line) |
+| the dash through a barricade before the repair | local, by destruction | stopped at it on the own screen: 1.4 to 2.2 of 9 studs lost at 60 ms, put back 5 to 10 times at 150 ms |
+| Colossus 7 studs behind, standing and in a Sweep; a Ravager's corpse at the feet | Studio, solo | player and way ahead visible |
+| iPhone 7: announcement, READY after a won wave | Studio's device simulator | nothing covers the body, READY on the Feint button |
+| walking over the edge in The Core with the camera that leans out | Studio, solo, once | in sight for 1.2 s, 45 studs down, at most 36 studs/s |
+| 60 simulated servers: which layout comes first | local, by modes | 7 of 13 never (arena and layout from one number); since `8513db1` all 13 |
+| every mode with two real clients on `443955e` | Studio | 61 of 61 checks; The Slagworks, The Core, The Fallen Arena came by themselves |
+| the counter from the client's side, over the real remote, without a store | Studio, solo | gift of 150, every wrong ask refused or ignored, 5 answers and one "slow" to 20 asks, an own kill counts for the task of the day. **A paid wave has not been seen yet:** opponents held still by the probe were taken out, and such a wave pays nothing |
+| ArenaVeteran, DuneStrider (`6fb01a8`) | Studio, solo, own body in the Underground | accepted: told apart at a glance, the own blade stays clear |
+| six Chops of the Longsword against a Gladiator held still | Studio, solo, once | 298 of 1377 voxels lost, all limbs on, alive; four Backslashes then took the head. Combat measures blows per opponent |
+| rewards, counter, outfits: 41 deliberate breaks | local, by shop | all noticed. Never run against a real store or a real purchase; no page yet |
+
+Decided: IronVanguard may be sold, Daybreak only when it has its own effect; no cap on Endless's coins for now (somebody who never falls earns all Basic skins in about two hours on Normal: goes into the proposal for the user); The Grid's 23 studs in a duel stay; the direction at the start of a cut is not sent (4 of 48 blows disagree at 80 ms, 6 at 160).
+
+Open: guards (`ra/animation`: clean of the body, but Left covers a late guard worse), first meetings and S_Minds (`ra/ai`), fall on the arena's own ground only, edge kill (`ra/hazards`), the red lines above (`ra/destruction`), shop page (`ra/systems`), ArenaVeteran and DuneStrider (`ra/skins`), audit of the second mission (`ra/modes`).
+
 ## Bodies fall over edges (2026-12-27, merged: `d57d282`, refused blows `a68d376`; not accepted yet, no whole suite has run on it)
 | what | where | result |
 |---|---|---|
