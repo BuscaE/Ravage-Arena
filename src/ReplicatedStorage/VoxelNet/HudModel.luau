@@ -30,7 +30,8 @@ type Fields = {
 	known: { [number]: Known }, foe: number?,
 	phase: string, since: number, -- of the course, and when this screen saw it begin
 	fell: number?, -- when the own fighter was first seen dead
-	news: { { fell: SessionModel.Fell, at: number } }, -- the last ones who fell, in that order
+	news: { { fell: SessionModel.Fell, at: number } }, -- the last ones who fell
+	coins: { line: string, since: number, at: number?, row: number }?, -- what a wave has brought; at: since when it stands there
 }
 
 local HudModel = {}
@@ -51,7 +52,7 @@ HudModel.HINTS = table.freeze({
 local FOE_RANGE, FOE_LEAD = 80, 12 -- studs; how much nearer another must be to take the line over
 
 function HudModel.new(): HudModel
-	return setmetatable({ known = {}, foe = nil, phase = "", since = 0, fell = nil, news = {} } :: Fields, HudModel)
+	return setmetatable({ known = {}, foe = nil, phase = "", since = 0, fell = nil, news = {}, coins = nil } :: Fields, HudModel)
 end
 
 -- The parts of a fighter as ClientWorld keeps it, worked out again only when its body has changed.
@@ -343,6 +344,7 @@ end
 
 HudModel.KILLS = 3
 local STANDS, LEAVES = 4, 0.5 -- seconds a line of these is there, the last of them going
+local WAITS = 8 -- seconds after which coins that found no place are not told any more; the results count them anyway
 local LONG = 14 -- letters of a player's name that such a line has room for; the opponents' all have it
 
 local function short(name: string, id: number?): string
@@ -357,11 +359,16 @@ end
 function HudModel.told(self: HudModel, fell: SessionModel.Fell, now: number)
 	table.insert(self.news, { fell = fell, at = now })
 end
+-- A wave has brought coins (Earned). They come in the same moment as the last kill, and that is the event: they stand below.
+function HudModel.paid(self: HudModel, line: string, now: number)
+	self.coins = { line = line, since = now, at = nil, row = 0 }
+end
 
 -- The lines that stand there now, the newest first. most: how many there is room for.
 function HudModel.kills(self: HudModel, state: State?, me: number, now: number, most: number): { Kill }
 	if not state or state.stage ~= "Match" then
 		table.clear(self.news)
+		self.coins = nil
 		return {}
 	end
 	while self.news[1] and now - self.news[1].at >= STANDS do
@@ -381,14 +388,36 @@ function HudModel.kills(self: HudModel, state: State?, me: number, now: number, 
 	end
 	local kills: { Kill } = {}
 	for i = #news, 1, -1 do
-		local fell = news[i].fell
+		local fell, strength = news[i].fell, math.clamp((STANDS - (now - news[i].at)) / LEAVES, 0, 1)
 		local name, what = short(fell.name, fell.id), if fell.edge then "over the edge" elseif fell.by then "felled" else "fell"
 		table.insert(kills, {
 			line = if fell.by then `{short(fell.by, fell.byId)}  {what}  {name}` else `{name}  {what}`,
-			mine = fell.byId == me, own = fell.byId == me or fell.id == me, strength = math.clamp((STANDS - (now - news[i].at)) / LEAVES, 0, 1),
+			mine = fell.byId == me, own = fell.byId == me or fell.id == me, strength = strength,
 		})
 	end
 	return kills
+end
+
+-- The line of the coins and its row, after `kills` lines about who fell and with `room` rows in all. It never takes a row from
+-- those: without a free one it waits, and has its whole time afterwards. It does not move up when they go, for that would look
+-- like news.
+function HudModel.gain(self: HudModel, now: number, kills: number, room: number): (Kill?, number)
+	local coins = self.coins
+	if not coins then
+		return nil, 0
+	end
+	if kills >= room then
+		coins.at, coins.row = nil, 0
+		self.coins = if now - coins.since < WAITS then coins else nil
+		return nil, 0
+	end
+	local at = coins.at or now
+	if now - at >= STANDS then
+		self.coins = nil
+		return nil, 0
+	end
+	coins.at, coins.row = at, math.min(math.max(coins.row, kills + 1), room)
+	return { line = coins.line, mine = true, own = true, strength = math.clamp((STANDS - (now - at)) / LEAVES, 0, 1) }, coins.row
 end
 
 -- What stands under the picture while somebody watches. watched: the fighter the camera follows, nil when nobody is there.

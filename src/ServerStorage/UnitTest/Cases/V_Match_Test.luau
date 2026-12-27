@@ -13,8 +13,8 @@ return function(t)
 	local Studio = game:GetService("StudioTestService")
 	local DT = 1 / 15
 
-	-- lie: what becomes of what the shop tells a client; nil: nothing of it arrives.
-	local function play(parts, seconds, lie)
+	-- lie: what becomes of what the shop tells a client; nil: nothing of it arrives. poor: they fell only whom the test has weakened.
+	local function play(parts, seconds, lie, poor)
 		local G, report, mail, clients, now = nil, nil, {}, {}, 0
 		local args = Studio.GetTestArgs
 		Studio.GetTestArgs = function() return { combat = true, match = true, clients = 2, parts = parts, layout = "OldRing" } end
@@ -37,7 +37,7 @@ return function(t)
 				if m.cmd == "ready" then if G.binding:fighterOf(player) then say(player, { kind = "ready" }) end
 				elseif m.cmd == "ask" then table.insert(mail, { player = player, remote = SessionModel.REMOTE, message = m.ask })
 				elseif m.cmd == "shop" then c.listens = true; table.insert(mail, { player = player, remote = CounterModel.REMOTE, message = m.ask })
-				elseif m.cmd == "fight" then c.fights = true elseif m.cmd == "stop" then c.fights = false
+				elseif m.cmd == "fight" then c.fights, c.friends = true, m.friends == true elseif m.cmd == "stop" then c.fights = false
 				elseif m.cmd == "snapshot" then say(player, "snapshot") end
 			elseif remote == SessionModel.REMOTE then
 				if type(m) == "table" and m.refused then say(player, { kind = "refused", what = m.refused, why = m.why }) end
@@ -49,12 +49,13 @@ return function(t)
 			G = here.serve(told)
 			for id = 1, 2 do
 				local player = { Name = `Player{id}`, DisplayName = `Player{id}`, UserId = -id, Parent = true, Presence = Enum.PlayerPresence.Connected, GetNetworkPing = function() return 0.05 end }
-				clients[player] = { fights = false, listens = false, seen = nil }
+				clients[player] = { fights = false, friends = false, listens = false, seen = nil }
 				G.join(player); G.fire("Hello", player, Protocol.encodeHello())
 			end
 			local struck, hurried = 0, ""
 			local function strike(by, f) -- a blow that only the count knows of, and then they fall
-				G.host:damaged(f, G.binding:fighterOf(by).id); if math.random() < 0.5 then G.probe("fell", f.id) end
+				local sound = f.character.structure.status.integrity.Torso > 0.7
+				G.host:damaged(f, G.binding:fighterOf(by).id); if math.random() < 0.5 and not (poor and sound) then G.probe("fell", f.id) end
 			end
 			while not report and now < seconds do
 				for player in clients do -- in the engine these two are one
@@ -79,7 +80,9 @@ return function(t)
 					for player, c in clients do
 						local own = G.binding:fighterOf(player)
 						if not c.fights or not own or not own.status.alive then continue end
-						if G.net:GetAttribute("Mode") == "Endless" then
+						if c.friends then -- as the bot does: for the other one, whom no blow of it harms, and for nobody else
+							continue
+						elseif G.net:GetAttribute("Mode") == "Endless" then
 							for _, o in G.scene.director.opponents do if o.fighter and o.fighter.status.alive then strike(player, o.fighter); break end end
 						else
 							for other in clients do local f = G.binding:fighterOf(other); if other ~= player and f and f.status.alive then strike(player, f) end end
@@ -109,6 +112,33 @@ return function(t)
 		expect.equal(#find(lines, "PASS it is worn in the hall"), 1); expect.equal(#find(lines, "PASS worn in the hall: Player2 sees every ornament that still holds: 28"), 1); expect.equal(#find(lines, "PASS it is taken off again"), 1)
 		expect.equal(#find(lines, "is paid what is due, once"), 8)
 		return find(lines, "paid for waves")[1]
+	end)
+
+	t.test("match session: who fights poorly wins that wave as well, because the opponents are weakened, and is paid for whom they felled", function()
+		local lines = play({ "run" }, 200, nil, true); clean(lines)
+		local won = find(lines, "PASS they win a wave by themselves")[1]; expect.truthy(won and not string.find(won, " 0 opponents", 1, true), won); expect.equal(#find(lines, "PASS a wave that was fought pays"), 1)
+		return won
+	end)
+
+	t.test("probe: whatever it has weakened lives, stands and keeps its limbs, and to a small one a blow or two are the end", function()
+		local Arena, Probe = require(ServerStorage.VoxelLab.Arena), require(ServerStorage.VoxelLab.Net.Probe)
+		local notes, SMALL = {}, { Gladiator = true, Raider = true, Assassin = true } -- these are what the first waves bring
+		for _, kit in { "Gladiator", "Raider", "Assassin", "Champion", "Ravager" } do
+			local folder = Instance.new("Folder"); folder.Parent = workspace
+			local arena = Arena.new(folder, { looseCubes = false })
+			local ok, why = pcall(function()
+				local him = arena:spawn({ kitName = kit, frame = CFrame.identity, side = 2 }); local me = arena:spawn({ kitName = "Player", weapon = "Longsword", loadout = { "Longsword" }, side = 1, frame = CFrame.lookAt(Vector3.new(0, 0, -4), Vector3.zero) })
+				him.character.drive = function() return CFrame.identity, 0 end; me.character.drive = function() return CFrame.lookAt(Vector3.new(0, 0, -4), Vector3.zero), 0 end
+				local function run(seconds) for _ = 1, math.round(seconds * 60) do arena:step(1 / 60) end end
+				run(0.2); local arms, legs = him.status.arms, him.status.legs; Probe.weaken(arena, him.id); run(0.2)
+				expect.truthy(him.status.alive, `{kit}: {him.status.cause}`); expect.equal(him.status.arms, arms, kit); expect.equal(him.status.legs, legs, kit)
+				if not SMALL[kit] then return end
+				local blows = 0; while him.status.alive and blows < 4 do local begun = arena:request(me, { kind = "Attack", move = if blows % 2 == 0 then "Slash" else "Backslash", pitch = 0 }); blows += if begun then 1 else 0; run(1.2) end
+				expect.truthy(not him.status.alive and blows <= 2, `{kit}: {blows} blows`); table.insert(notes, `{kit} {blows}`)
+			end)
+			arena:clear(); folder:Destroy(); if not ok then error(`{kit}: {why}`, 0) end
+		end
+		return table.concat(notes, ", ")
 	end)
 
 	t.test("match session: a duel pays both what is due, and a payment that a client hears of twice is found out", function()

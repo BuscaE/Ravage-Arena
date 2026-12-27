@@ -7,6 +7,8 @@ local Mind = require(script.Parent.Mind)
 local Footwork = {}
 
 local FLAT = Mind.FLAT
+local BEHIND = 0.15 -- rad off its front from which it does not keep up with somebody
+local STAYS, WHEELS = 1, 1 -- seconds that may go on before it begins to wheel round, and until it does so as fast as it can
 local FOLLOWS = 0.35 -- share of its turnRate during a blow
 local CALM_TURN = 1.6 -- rad/s, with nobody about
 local RUSHED = 6 -- studs/s towards it
@@ -136,7 +138,12 @@ function Footwork.steer(self: Mind.Mind, dt: number): (Vector3, Vector3)
 		local difference = (to - from + math.pi) % (2 * math.pi) - math.pi
 		local action = self.fighter.machine.action
 		local rate = if self.idle then math.min(self.archetype.turnRate, CALM_TURN) else self.archetype.turnRate
-		local stiff = self.archetype.stiff or 1
+		local stiff, wheels = self.archetype.stiff or 1, self.archetype.wheels
+		if wheels then
+			-- to walk round it has to be worth something, and must not be the end of it
+			self.behind = if math.abs(difference) > BEHIND and not self.idle then math.min(self.behind + dt, STAYS + WHEELS) else math.max(self.behind - dt, 0)
+			rate *= 1 + (wheels - 1) * math.clamp((self.behind - STAYS) / WHEELS, 0, 1)
+		end
 		if action and action.kind == "Attack" then
 			-- a committed blow barely follows, and one that is over even less if it leaves the body stiff
 			local move = Weapons.get(action.weapon).moves[action.move]

@@ -54,7 +54,8 @@ ArenaLight.LIGHTS = {
 			BloomEffect = { Intensity = 0.5, Size = 20, Threshold = 1.6 },
 			ColorCorrectionEffect = { Contrast = 0.08, Saturation = 0.06, Brightness = 0 },
 		},
-		lamp = { color = Color3.fromRGB(216, 232, 236), brightness = 2.6, range = 44, angle = 88 },
+		lamp = { color = Color3.fromRGB(216, 232, 236), brightness = 1.2, range = 44, angle = 88 }, -- with 2.6 everything white under it lost its shape
+		glow = { color = Color3.fromRGB(255, 206, 150), brightness = 0.9, range = 34 }, -- the furnace stands beside a starting place: colours are to stay what they are
 	},
 	-- An even white light from above on pale decks, and nothing of it below them: whoever stands is seen, and so is every gap.
 	Nexus = {

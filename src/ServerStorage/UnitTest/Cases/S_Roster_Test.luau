@@ -210,8 +210,44 @@ return function(t)
 		expect.truthy(circling.maul >= 2 and circling.maul > circling.slam, report)
 		expect.equal(others, 0, "neither guards nor rolls")
 		expect.equal(back, 0, "never a step back")
-		expect.truthy(rest / rests >= 1.8, report)
+		expect.truthy(rest / rests >= 0.8, report) -- besides the 0.75 to 0.95 s that every blow takes to be over; at the first meeting twice that
 		return report
+	end)
+
+	-- Whoever keeps close and walks round a giant gets some seconds at its back out of that, and not the whole fight.
+	t.test("giants: nobody walks round them for ever", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local rows = {}
+		for _, case in { { "Ravager", 3.6 }, { "Colossus", 4.4 } } :: { { any } } do
+			local arena: any = Arena.new(folder, {})
+			local blows, clock, last, longest = 0, 0, 0, 0
+			local director: any = Director.new(arena, { seed = 3, visible = function() return true end, onRequest = function(_, intent, ok)
+				if ok and intent.kind == "Attack" then
+					blows += 1
+					longest, last = if blows > 1 then math.max(longest, clock - last) else 0, clock
+				end
+			end })
+			local foe = director:add({ kind = case[1], frame = CFrame.identity })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.new(0, 0, -5.5), weapon = "Longsword" })
+			local angle = 0
+			target.character.drive = function(dt)
+				angle += 7 / case[2] * dt -- a player's walk
+				local middle = foe.fighter.character.now.frame.Position * FLAT
+				return CFrame.lookAt(middle + Vector3.new(math.sin(angle), 0, -math.cos(angle)) * case[2], middle)
+			end
+			for _ = 1, 30 * 60 do
+				clock += 1 / 60
+				director:step(1 / 60)
+				arena:step(1 / 60)
+			end
+			director:clear(); arena:clear()
+			local row = string.format("%s: %d blows in 30 s, at most %.1f s between two", case[1], blows, longest)
+			table.insert(rows, row)
+			expect.truthy(blows >= 4 and longest <= 9 and clock - last <= 9, row)
+		end
+		folder:Destroy()
+		return table.concat(rows, "; ")
 	end)
 
 	-- Somebody who rolls aside from what comes and stays there: his next blow is for whoever is beside him.
@@ -378,6 +414,51 @@ return function(t)
 		expect.truthy((moves.Pounce or 0) >= 2 and claws >= 2 and first > 3, report)
 		expect.truthy(out / n > 0.45 and fastest > 12, report)
 		return report
+	end)
+
+	t.test("Stalker: with a wall near by it goes up there now and then, and comes down on whoever is far enough off", function()
+		local walls = t.here and t.here.walls
+		if not walls then return "needs the walls of the local runner" end
+		local HIGH, FAR, GAP = 14, 17.5, 9 -- a hall around the one it hunts, whose walls are a leap away from them
+		for i = 0, 3 do
+			table.insert(walls, { CFrame = CFrame.new(0, 0, -GAP) * CFrame.Angles(0, i * math.pi / 2, 0) * CFrame.new(0, HIGH / 2, -FAR), Size = Vector3.new(2 * FAR + 2, HIGH, 2) })
+		end
+		local rows, seldom = {}, 0
+		for _, style in { "Still", "Wanderer" } do
+			local drops, landed, first, others = 0, 0, math.huge, 0
+			for seed = 1, 2 do
+				local r = Bouts.fight({ kind = "Stalker", style = style, seed = seed, seconds = 45, distance = GAP, ring = 24, sparring = true, walls = true })
+				for _, b in r.blows do
+					if b.own and b.move == "Drop" then
+						drops += 1
+						landed += if b.landed then 1 else 0
+						first = math.min(first, b.at)
+					elseif b.own then
+						others += 1
+					end
+				end
+			end
+			table.insert(rows, string.format("%s: %d times down from a wall in 90 s, %d of them on somebody, the first after %.1f s, %d other blows", style, drops, landed, first, others))
+			if style == "Still" then
+				seldom = if first > 8 and drops <= 7 and others >= 6 then drops else 0
+			end
+		end
+		local report = table.concat(rows, "; ")
+		expect.truthy(seldom >= 2, report)
+		return report
+	end)
+
+	t.test("great opponents: everybody gets a look at them before they strike, however good they are", function()
+		local rows = {}
+		for _, kind in { "Ravager", "Stalker", "Colossus" } do
+			for _, skill in { 0.5, 1 } do
+				local r = Bouts.fight({ kind = kind, style = "Still", seed = 3, seconds = 9, distance = 8, sparring = true, spawn = { skill = skill } })
+				local first = r.first or math.huge
+				table.insert(rows, string.format("%s %.1f s", kind, first))
+				expect.truthy(first >= 3 and first < 8, `{kind}, skill {skill}: strikes after {first} s`)
+			end
+		end
+		return table.concat(rows, ", ")
 	end)
 
 	-- Somebody at its feet, somebody before it, and somebody who keeps behind it.

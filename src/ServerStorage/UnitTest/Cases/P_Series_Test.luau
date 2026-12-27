@@ -190,6 +190,91 @@ return function(t)
 		expect.truthy(not kicked, "forgotten on the screen"); expect.equal(P.world.wanted, nil); P.S.destroy()
 	end)
 
+	t.test("series: the heavy key means the heavy blow while another runs, a quick key whatever follows", function()
+		local function during(weapon, move, key)
+			local w = Weapons.all[weapon]
+			local m = w.moves[move]
+			return CombatState.meant(w, key, { id = 1, kind = "Attack", weapon = weapon, move = move, limb = "RightArm", pitch = 0, startup = m.startup, duration = m.startup + m.active + m.recovery })
+		end
+		local seen = {}
+		for name, w in Weapons.all do
+			if w.slots then
+				for id, m in w.moves do
+					expect.equal(during(name, id, "Heavy"), w.slots.Heavy, `{name}: heavy during {id}`)
+					for _, key in { "Primary", "Secondary" } do
+						local meant = during(name, id, key)
+						expect.truthy(#m.next == 0 and meant == w.slots[key] or table.find(m.next, meant), `{name}: {key} during {id} is {meant}`)
+					end
+				end
+				table.insert(seen, name)
+			end
+		end
+		expect.truthy(#seen >= 7, "every weapon with keys")
+		expect.equal(during("Longsword", "Chop", "Primary"), "Slash"); expect.equal(during("Katana", "Kesa", "Primary"), "Rise"); expect.equal(during("Hammer", "Swing", "Primary"), "Smash")
+		expect.equal(CombatState.meant(Weapons.all.Longsword, "Secondary", nil), "Backslash")
+	end)
+
+	-- Whoever presses heavy while a blow runs that no heavy one can follow gets it all the same, as soon as it can begin.
+	for _, line in { { "Longsword", "Chop", "Chop" }, { "Katana", "Kesa", "Crosscut" }, { "Katana", "Crosscut", "Crosscut" }, { "Hammer", "Smash", "Smash" } } do
+		local weapon, first, heavy = line[1], line[2], line[3]
+		t.test(`series: {weapon}: a heavy blow asked for early in a {first} waits until that is over, on both sides`, function()
+			local a, b = Weapons.all[weapon].moves[first], Weapons.all[weapon].moves[heavy]
+			for _, latency in { 0, 0.06, 0.12 } do
+				for _, stops in { false, true } do
+					local what = `{first}, {latency * 1000} ms{if stops then ", stopped after the key" else ""}`
+					local P = player(weapon, latency)
+					P.frame(); P.strike(first)
+					local m, blow, began, pressed, stopped = P.fighter.machine, nil, P.S.clock, false, false
+					local since, start, ends, from = nil, nil, nil, nil
+					P.watch(length(weapon, first) + b.startup + 0.1, function(state)
+						blow = blow or m.action
+						-- as the blade begins to come down: that is long before the end
+						if not pressed and P.S.clock - began >= a.startup + 0.02 then pressed = true; expect.truthy(not P.strike(heavy), what) end
+						if stops and pressed and not stopped and P.S.arena.clock - m.since >= a.startup + a.active - 0.02 then
+							stopped = true
+							CombatState.interrupt(m, { kind = "Clash", at = a.startup + a.active - 0.02 }, P.S.arena.clock)
+						end
+						if blow and m.action and m.action.id == blow.id then ends = m.since + (if first == heavy then length(weapon, first) else m.action.duration) end
+						if blow and m.action and m.action.id > blow.id then since = since or m.since; expect.equal(m.action.move, heavy, what); expect.near(m.action.startup, b.startup, 1e-6, "its whole windup") end
+						if blow and state.action and state.action.move == heavy and P.own().startTime > began + a.startup and not start then start, from = P.own().startTime, state.actionT end
+					end)
+					expect.equal(#P.refusals, 0, what)
+					expect.truthy(since, `{what}: it never came`)
+					expect.truthy(since - ends > -1e-6 and since - ends < 0.03, `{what}: {since - ends} s after the end`)
+					expect.truthy(from and from < 0.025, `{what}: the screen shows it from {from} s of it on`)
+					expect.truthy(math.abs(since - P.S.arena.clock + P.S.clock - start) <= math.max(0, latency - 0.06) + 0.025, `{what}: {since - P.S.arena.clock + P.S.clock - start} s apart`)
+					P.S.destroy()
+				end
+			end
+		end)
+	end
+
+	t.test("series: a waiting heavy blow is given up for a guard, a roll or a quick blow, on both sides; the guard does not come out of a recovery", function()
+		local chop = Weapons.all.Longsword.moves.Chop
+		for _, instead in { "guard", "roll", "Slash" } do
+			local P = player("Longsword", 0.06)
+			P.frame(); P.strike("Chop"); P.watch(chop.startup + chop.active + 0.04)
+			expect.truthy(not P.strike("Chop")); expect.equal(P.world.wanted.move, "Chop")
+			P.watch(0.08)
+			expect.equal(P.fighter.machine.buffered.intent.move, "Chop")
+			if instead == "guard" then
+				local seq = P.press({ kind = "GuardUp", move = 0, pitch = 0 })
+				expect.truthy(not P.world:raise(0, P.S.clock, seq), "the blow is not over"); expect.equal(P.world.wanted, nil)
+			elseif instead == "roll" then
+				P.roll(0)
+			else
+				P.strike(instead)
+			end
+			local first, again = P.fighter.machine.action.id, false
+			P.watch(1.2, function(state)
+				local a = P.fighter.machine.action
+				again = again or (a ~= nil and a.id > first and a.move == "Chop") or (state.action ~= nil and state.action.move == "Chop" and state.action.id > first)
+			end)
+			expect.truthy(not again, `{instead}: the Chop came all the same`)
+			P.S.destroy()
+		end
+	end)
+
 	t.test("series: the server gives back what the request took, never more, and nothing to those who need none", function()
 		local caps = { alive = true, limbs = { RightArm = true, LeftArm = true, RightLeg = true, LeftLeg = true }, weapon = "Longsword", hand = "RightArm" }
 		local slash, chop = Weapons.all.Longsword.moves.Slash, Weapons.all.Longsword.moves.Chop

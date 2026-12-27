@@ -78,6 +78,17 @@ local function harden(site: Site, trap: Trap.Trap, bodies: { any })
 	end
 end
 
+-- What of it comes and goes and is in the way at this moment, higher over its ground than a step (at: the middle of the lower face, in the world).
+function Site.walls(site: Site, trap: Trap.Trap): { { at: CFrame, size: Vector3 } }
+	local out = {}
+	for _, p in site.solids do
+		if trap.at:PointToObjectSpace(p.CFrame.Position).Y + p.Size.Y / 2 > STEP then -- the lid of a pit is deep, and level with the ground
+			table.insert(out, { at = p.CFrame * CFrame.new(0, -p.Size.Y / 2, 0), size = p.Size })
+		end
+	end
+	return out
+end
+
 -- Writes down where it is in its life. Call after every change, and as long as it waits. bodies: all that live.
 function Site.write(site: Site, trap: Trap.Trap, bodies: { any })
 	local model = site.model
@@ -91,6 +102,7 @@ function Site.write(site: Site, trap: Trap.Trap, bodies: { any })
 	end
 	model:SetAttribute("Heading", trap.heading)
 	model:SetAttribute("Strength", trap.strength)
+	model:SetAttribute("Held", trap.held)
 	model:SetAttribute("Gone", if trap.gone then trap.since else nil)
 	model:SetAttribute("Since", trap.began)
 	harden(site, trap, bodies)

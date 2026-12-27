@@ -109,7 +109,7 @@ function Character.new(world: World.World, kit: Kit, frame: CFrame, resolution: 
 	structure.reach = Rig.reach(rig, structure.bones, grid.voxelSize, -center.Position) + (kit.shift or 0)
 	-- Without its head a body on its feet still folds up; one cut in two or without legs simply falls.
 	structure.collapses = function(status: Integrity.Status): boolean
-		if not kit.fall or status.cause ~= "HeadLost" or self.now.air > 0.3 then
+		if not kit.fall or (status.cause ~= "HeadLost" and status.cause ~= "HeadSplit") or self.now.air > 0.3 then
 			return false
 		end
 		for name, limb in kit.limbs or {} do

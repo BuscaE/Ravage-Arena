@@ -1,0 +1,20 @@
+{
+ "look": "Stonecrusher",
+ "weapon": "Hammer",
+ "parts": 30,
+ "glowing": 0,
+ "outline_moves": 0.091,
+ "outline_where": "at z -2.92, x",
+ "handle_beyond": 0.044,
+ "wound": {
+  "140,126,100 Fabric": 23.5,
+  "168,154,122 Fabric": 24.2,
+  "182,178,166 Slate": 24.9,
+  "162,158,148 Slate": 25.1,
+  "150,146,138 Slate": 25.5,
+  "92,74,56 Wood": 27.3,
+  "112,114,120 Metal": 28.3,
+  "88,84,80 Slate": 29.1,
+  "58,60,66 Metal": 41.3
+ }
+}

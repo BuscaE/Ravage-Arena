@@ -135,6 +135,43 @@ return function(t)
 		return dead
 	end
 
+	-- Voxels that each of two blows of a player takes from an opponent who stands there and does nothing.
+	local function twice(kit: string, move: string, gap: number, side: number): { number }
+		local arena, done = stage()
+		local a = arena:spawn({ kitName = "Player", weapon = "Longsword", loadout = { "Longsword" }, frame = CFrame.new(0, 0, gap) })
+		local v = arena:spawn({ kitName = kit, frame = CFrame.Angles(0, math.pi, 0) })
+		local stand, look = v.character.now.frame, math.atan2(side, gap)
+		v.character.drive = function() return stand, 0 end
+		local legs = Legs.new(a.character, { others = function() return { v.character } end })
+		local function step(n: number) for _ = 1, n do legs:steer(Vector3.zero, look); arena:step(DT) end end
+		local grid, taken = v.character.structure.grid, {}
+		step(6)
+		while #taken < 2 and v.status.alive do
+			for _ = 1, 240 do if a.machine.action or v.machine.action then step(1) end end
+			a.character.now.frame = CFrame.new(0, 0, gap) * CFrame.Angles(0, look, 0); step(10)
+			a.character.now.frame = CFrame.new(0, 0, gap) * CFrame.Angles(0, look, 0)
+			local before = grid.count
+			assert(arena:request(a, { kind = "Attack", move = move, pitch = 0 }))
+			repeat step(1) until not a.machine.action or a.machine.action.kind ~= "Attack"
+			step(1)
+			table.insert(taken, before - grid.count)
+		end
+		done()
+		return taken
+	end
+	t.test("longsword: whoever wears iron gets the heavy blow, a helmet holds the first Chop and the second one opens it", function()
+		local told = {}
+		for _, kit in { "Gladiator", "Sentinel", "Executioner" } do
+			for _, at in { { 3.1, 0.2 }, { 4, 0.2 } } do
+				local taken = twice(kit, "Chop", at[1], at[2])
+				expect.truthy(taken[1] < 37, `{kit} at {at[1]}: the first one takes {taken[1]} voxels through a whole helmet`)
+				expect.truthy(taken[2] and taken[2] >= 37, `{kit} at {at[1]}: the second one takes {taken[2]} voxels`)
+				table.insert(told, `{kit} {table.concat(taken, " + ")}`)
+			end
+		end
+		return table.concat(told, "; ")
+	end)
+
 	t.test("spear: the Sweep kills whoever stands where the Sentinel wants them, and nobody inside its head", function()
 		for _, distance in { 5, 5.4 } do
 			for _, beside in { -0.3, 0.3 } do
@@ -225,6 +262,20 @@ return function(t)
 		cut("LeftUpperArm")
 		expect.equal(f.character.now.weapon, nil); expect.equal(dropped, 1)
 		done()
+	end)
+
+	t.test("light: whatever cuts or stabs within 0.3 s of a player's key, and nothing else", function()
+		local list = {}
+		for id, w in Weapons.all do
+			for name, m in w.moves do
+				local quick = w.slots ~= nil and not m.ultimate and m.profile.kind == "Cut" and m.startup < 0.3
+				expect.equal(m.light == true, quick, `{id}/{name}, live after {m.startup} s`)
+				if quick then table.insert(list, name) end
+			end
+		end
+		table.sort(list)
+		expect.truthy(table.find(list, "Stab") and table.find(list, "Dart"), "thrusts too")
+		return table.concat(list, ", ")
 	end)
 
 	t.test("natural weapons: a shield strikes only while it is on its arm", function()

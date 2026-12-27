@@ -6,10 +6,11 @@ camera  what its owner sees for the whole match: the game's camera behind the le
 turn    from the front, the side, behind and behind above, standing
 far     as others see it from 40 studs, from the front and from behind, beside the plain body with the plain weapon
 line    beside all opponents, front and back
-cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back
+cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back; beside it what came off, its glow gone dark
 kick    a kick from behind and from the side, begun, at its longest and drawn back: what hangs on a leg moves most there
 outline every skin and every opponent in black from behind, as from 30 studs, and how far apart the outlines of the closest ones are
 hilt    a weapon alone: both flats, the edge, hilt and point near by
+guards  numbers: how much of the own blade and of an opponent at 8 studs guard, grip and pommel hide, for the plain weapon and all its looks
 arms    the weapon and all its looks in black, flat and on edge, four times as large as from 30 studs, and how far apart their handles are
 hides   no picture: how much of the own blade and of an opponent the ornaments take from the player's view, beyond what the body hides anyway
 
@@ -42,6 +43,7 @@ from charkit import render, soft  # noqa: E402
 
 SWAP4 = stance.SWAP.to_4x4()
 BEHIND, ABOVE, ASIDE, DOWN, FIELD = 11.0, 6.7, -1.75, 20, 70  # VoxelNet/Shoulder: studs behind, up, to the right; degrees
+EYE = Vector((-ASIDE, BEHIND * math.cos(math.radians(DOWN)), ABOVE + BEHIND * math.sin(math.radians(DOWN))))
 OPPONENTS = ("Raider:Katana", "Gladiator:Gladius", "Assassin:TwinBlades*2", "Sentinel:Spear", "Champion:Longsword", "Executioner:Cleaver", "Brute:Hammer")
 QUICK = "--quick" in sys.argv
 RUN, GUARD, BLOW = {"z": 12}, "GuardUp", {"Longsword": "Slash", "Katana": "Kesa", "Hammer": "Swing"}
@@ -154,19 +156,15 @@ def tree(objects):
 
 
 def hides(fighter, weapon, kit, shot):
-    name, eye = weapon.partition("+")[0], Vector((-ASIDE, BEHIND * math.cos(math.radians(DOWN)), ABOVE + BEHIND * math.sin(math.radians(DOWN))))
-    blow = BLOW.get(name, "Slash")
-    stages = [("standing", [], 1.0), ("running", [(0, "Move", None, RUN)], 1.3), ("guard left", [(0, GUARD, "Left")], 0.6),
-              ("guard right", [(0, GUARD, "Right")], 0.6), ("guard high", [(0, GUARD, "High")], 0.6)]
-    stages += [(f"{blow} {t:.2f}", [(0, "Attack", blow)], t) for t in (0.1, 0.2, 0.3, 0.4, 0.5)]
+    name, eye, todo = weapon.partition("+")[0], EYE, stages(weapon.partition("+")[0])
     marks = [Vector((x, 0, -0.8 - 0.1 * i)) for i in range(31) for x in (-0.2, 0, 0.2)]
-    for (label, _, _), moment in zip(stages, poses(fighter, name, [(e, t) for _, e, t in stages]), strict=True):
+    for (label, _, _), moment in zip(todo, poses(fighter, name, [(e, t) for _, e, t in todo]), strict=True):
         made = actor(kit, None, moment)
         body, worn = (tree([o for o in made if o.name.startswith("Dress") == w]) for w in (False, True))
         single = [(o.name[5:].partition(".")[0], tree([o])) for o in made if o.name.startswith("Dress")]
         clouds = {"blade": [stance.SWAP @ (moment["grip"] @ m) for m in marks]}
-        for ahead in (8, 16, 32):  # an opponent straight ahead, as wide and high as a player
-            clouds[f"opponent at {ahead}"] = [Vector((0.2 * i - 1.5, -ahead, 0.25 * j)) for i in range(16) for j in range(1, 24)]
+        for ahead in (8, 16, 32):
+            clouds[f"opponent at {ahead}"] = opponent(ahead)
         line = []
         for what, points in clouds.items():
             by, whose = [0, 0], {}
@@ -293,12 +291,19 @@ LOSSES = (  # what is off, and where a blow went in: middle in cells, radius
 )
 
 
+COLD = (46, 45, 50, "Slate")  # what glowed on a skin, on whatever has come off
+
+
 def cut(fighter, weapon, kit, shot):
+    dark = {**kit, "dress": [{**d, "look": COLD} if d["look"][3] == "Neon" else d for d in kit.get("dress", ())]}
     [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
     for name, gone, blows in LOSSES:
         struck = {c for c in kit["cells"] for m, r in blows if sum((a + 0.5 - b) ** 2 for a, b in zip(c, m)) < r * r}
         made = actor(kit, None if name == "arm" else weapon, moment, gone=gone, blow=struck)
         a, e = math.radians(160 if name != "back" else 205), math.radians(20)
+        if gone:
+            aside = Vector((math.cos(a), math.sin(a), 0)) * (1.5 if "Right" in gone[0] else -1.7 if "Left" in gone[0] else -2.4)
+            made += actor(dark, None, moment, at=Matrix.Translation(aside - Vector((0, 0, 0.6))), gone=[b for b in kit["bones"] if b not in gone])
         way = -Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
         look(Vector((0, 0, 3.4)) - way * 40, way, 520, 640, shot("cut_" + name), scale=8.6)
         clear(made)
@@ -312,26 +317,84 @@ def hilt(weapon, shot):
     turns = Matrix.Rotation(math.radians(90), 4, "Z")  # the point to the right
     for ob in made:
         ob.matrix_world = turns @ Matrix.Translation(-middle) @ ob.matrix_world
-    look(Vector((0, 0, 40)), (0, 0.0001, -1), 1560, 660, shot("hilt_flat"), scale=long * 1.06)
-    look(Vector((0, -40, 0)), (0, 1, 0), 1560, 200, shot("hilt_edge"), scale=long * 1.06)
+    look(Vector((0, 0, 40)), (0, 0.0001, -1), 1560, max(660, round(1560 * (high.x - low.x) / long)), shot("hilt_flat"), scale=long * 1.06)
+    look(Vector((0, -40, 0)), (0, 1, 0), 1560, max(200, round(1560 * (high.z - low.z) / long)), shot("hilt_edge"), scale=long * 1.06)
     grip = turns @ Vector((0, -middle.y - 0.45, -middle.z))
-    for name, at, wide in (("near", grip, 2.6), ("blade", Vector((long * 0.12, 0, 0)), 2.6), ("point", Vector((long / 2 - 0.9, 0, 0)), 2.6)):
+    for name, at, wide in (("near", grip, 2.6), ("blade", Vector((long * 0.12, 0, 0)), 2.6), ("point", Vector((long / 2 - 0.9, 0, 0)), max(2.6, 1.15 * (high.x - low.x)))):
         way = Vector((0.25, 0.5, -0.85)).normalized()
         look(at - way * 40, way, 520, 460, shot("hilt_" + name), scale=wide)
     clear(made)
 
 
-def arms(weapon, shot):
+def armoury(weapon):
+    """Its name as the game knows it and with every look it has; its hit boxes, and the z at which blade or head begins."""
     sys.path.insert(0, os.path.join(HERE, "..", "Weapons"))
     import export_weapon  # noqa: PLC0415
 
-    weapon, fine = weapon.partition("+")[0], 2 * STUD
-    folder = os.path.join(stance.CORE, "WeaponLooks")
+    folder, boxes = os.path.join(stance.CORE, "WeaponLooks"), export_weapon.hit_boxes(weapon)
     looks = [f[:-5] for f in sorted(os.listdir(folder)) if f.endswith(".luau") and not f.startswith("Sample")
              and f'weapon = "{weapon}"' in open(os.path.join(folder, f), encoding="utf-8").read()]
-    begin, low, high, wide = export_weapon.blade_begins(export_weapon.hit_boxes(weapon)), -4.7, 1.9, 2.9
+    return (weapon, *looks), boxes, export_weapon.blade_begins(boxes)
+
+
+def stages(name):
+    """(label, events, seconds): what a player does most, and the usual blow."""
+    blow = BLOW.get(name, "Slash")
+    return [("standing", [], 1.0), ("running", [(0, "Move", None, RUN)], 1.3), ("guard left", [(0, GUARD, "Left")], 0.6),
+            ("guard right", [(0, GUARD, "Right")], 0.6), ("guard high", [(0, GUARD, "High")], 0.6),
+            *((f"{blow} {t:.2f}", [(0, "Attack", blow)], t) for t in (0.1, 0.2, 0.3, 0.4, 0.5))]
+
+
+def opponent(ahead):
+    """Points of somebody straight ahead, as wide and high as a player."""
+    return [Vector((0.2 * i - 1.5, -ahead, 0.25 * j)) for i in range(16) for j in range(1, 24)]
+
+
+def guards(fighter, weapon, kit, shot):
+    """What guard, grip and end hide of the own blade or head and of an opponent, and what the whole weapon hides of the opponent. Only what the
+    body does not hide anyway. Whether it is blade or hand is told by the place where the line of sight goes in."""
+    weapon = weapon.partition("+")[0]
+    names, boxes, begin = armoury(weapon)
+    marks = [place @ Vector([(t - 0.5) * s for s, t in zip(size, (i / 4, 0.5, k / 12))]) for size, place in boxes for i in range(5) for k in range(13)]
+    hand = begin + (0.4 if max(m.z for m in marks) > begin + 1 else 0)  # a head also reaches a little towards the hand
+    marks = [m for m in marks if m.z <= begin]
+    todo = stages(weapon)
+    most = {name: [0, 0, 0] for name in names}
+    for (label, _, _), moment in zip(todo, poses(fighter, weapon, [(e, t) for _, e, t in todo]), strict=True):
+        made, line = actor(kit, None, moment), []
+        body, space = tree(made), SWAP4 @ moment["grip"] @ SWAP4
+        home = space.inverted()
+        blade, other = ([p for p in points if body.ray_cast(EYE, (p - EYE).normalized(), (p - EYE).length - 0.05)[0] is None]
+                        for points in ([stance.SWAP @ (moment["grip"] @ m) for m in marks], opponent(8)))
+        for name in names:
+            parts = stance.weapon_objects(weapon if name == weapon else f"{weapon}+{name}", space)
+            whole = tree(parts)
+
+            def hidden(p, by_hand):
+                way, at = (p - EYE).normalized(), EYE
+                while (p - at).length > 0.05:
+                    spot = whole.ray_cast(at, way, (p - at).length - 0.05)[0]
+                    if spot is None:
+                        return False
+                    if not by_hand or (stance.SWAP @ (home @ spot)).z > hand:
+                        return True
+                    at = spot + way * 0.002
+                return False
+            share = [100 * sum(hidden(p, True) for p in blade) / len(marks), *(100 * sum(hidden(p, h) for p in other) / len(opponent(8)) for h in (True, False))]
+            most[name] = [max(m, s) for m, s in zip(most[name], share)]
+            line.append(f"{name} " + "/".join(f"{s:.0f}" for s in share))
+            clear(parts)
+        print(f"GUARDS {label:12} hand hides own blade / opponent at 8 / whole weapon hides opponent, %: " + "; ".join(line))
+        clear(made)
+    print("GUARDS most         " + "; ".join(f"{n} " + "/".join(f"{s:.0f}" for s in share) for n, share in most.items()))
+
+
+def arms(weapon, shot):
+    weapon, fine = weapon.partition("+")[0], 2 * STUD
+    names, _, begin = armoury(weapon)
+    low, high, wide = (-4.7, 2.5, 3.9) if weapon == "Hammer" else (-4.7, 1.9, 2.9)
     drawn = {}
-    for name in (weapon, *looks):
+    for name in names:
         made = stance.weapon_objects(weapon if name == weapon else f"{weapon}+{name}", Matrix())
         views = []
         for axis, room in ((0, wide), (2, 1.3)):  # the flat side, the edge; along the weapon runs Y
@@ -342,12 +405,16 @@ def arms(weapon, shot):
             views.append(soft._raster(polygons, round((high - low) * fine), round(room * fine))[0] >= 0)
         drawn[name] = views
         clear(made)
-    names, hand = list(drawn), round((high - begin) * fine)
+    hand = round((high - begin) * fine)
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             p, q = drawn[a][0][:, :hand], drawn[b][0][:, :hand]
             p2, q2 = drawn[a][0][:, hand:], drawn[b][0][:, hand:]
             print(f"ARMS {a} and {b}: handle and guard differ in {100 * (p ^ q).sum() / (p | q).sum():.0f} % of what they cover, blade or head in {100 * (p2 ^ q2).sum() / (p2 | q2).sum():.0f} %")
+    plain = drawn[weapon][0]
+    for name in names[1:]:
+        flat = drawn[name][0]
+        print(f"ARMS {name} covers {100 * flat[:, hand:].sum() / plain[:, hand:].sum():.0f} % of what the plain blade or head covers, all of it {100 * flat.sum() / plain.sum():.0f} %")
     sheet = np.concatenate([np.concatenate(drawn[n][::-1], axis=0) for n in names[::-1]], axis=0)
     out = bpy.data.images.new("arms", sheet.shape[1], sheet.shape[0])
     out.pixels.foreach_set(np.dstack([np.where(sheet, 0.02, 0.62)] * 3 + [np.ones(sheet.shape)]).astype(np.float32).ravel())
@@ -389,7 +456,7 @@ def main():
         elif view == "arms":
             arms(weapon, shot)
         else:
-            {"camera": camera, "turn": turned, "kick": kick, "far": far, "line": line, "cut": cut, "hides": hides, "outline": outline}[view](name, weapon or None, kit, shot)
+            {"camera": camera, "turn": turned, "kick": kick, "far": far, "line": line, "cut": cut, "hides": hides, "guards": guards, "outline": outline}[view](name, weapon or None, kit, shot)
         if args.out.endswith(".jpg"):
             wide = [p for p in views[view] if "line_" in p or "hilt_flat" in p or "hilt_edge" in p]
             strips += wide

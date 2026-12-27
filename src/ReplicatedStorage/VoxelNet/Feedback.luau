@@ -108,7 +108,7 @@ local function danger(heft: number, burns: boolean?): Danger
 end
 local STONE, IRON, PRICK, BURN = danger(1), danger(0.8), danger(0.4), danger(0.3, true)
 Feedback.DANGERS = table.freeze({
-	Spikes = PRICK, SpikePit = PRICK, RingGate = IRON, Bulkhead = IRON, Barrier = IRON, Drum = IRON, Sweep = IRON, Press = STONE,
+	Spikes = PRICK, SpikePit = PRICK, RingGate = IRON, Bulkhead = IRON, Barrier = IRON, Drum = IRON, Sweep = IRON, Press = STONE, HighPress = STONE,
 	Crusher = STONE, FallingPillar = STONE, FallingStone = STONE, CrumblingGround = STONE, Ruin = STONE,
 	Steam = BURN, FireVent = BURN, ElectricFloor = BURN,
 } :: { [string]: Danger })

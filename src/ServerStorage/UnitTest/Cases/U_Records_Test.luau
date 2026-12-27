@@ -97,4 +97,20 @@ return function(t)
 		for id = 1, 8 do expect.equal(W.data[`User_{id}`].best.Normal, id + 1); expect.equal(W.data[`User_{id}`].runs, 2) end
 		W = world(); W.fails = math.huge; W.records:note(1, run(1)); co = coroutine.create(function() done = W.records:finish(10) end); coroutine.resume(co); W.run(9); done = nil; W.run(3); expect.equal(done, false)
 	end)
+
+	t.test("records: the real store is told whose data it is, and that of a player of a test is nobody's", function()
+		if not t.here then return "only with a stand-in: the real store is not touched" end
+		local service, kept = game:GetService("DataStoreService"), {}
+		local get = service.GetDataStore
+		service.GetDataStore = function()
+			return { UpdateAsync = function(_, key, change) local new, users = change(nil); kept[key] = { new, table.concat(users or {}, " ") } end }
+		end
+		local ok, store = pcall(function() return Records.open().io.store end)
+		service.GetDataStore = get
+		expect.truthy(ok and store)
+		for _, id in { 1, -1, 12, -12 } do
+			store.update(`User_{id}`, function() return id end)
+			expect.equal(kept[`User_{id}`][1], id); expect.equal(kept[`User_{id}`][2], if id > 0 then `{id}` else "", `whose User_{id} is`)
+		end
+	end)
 end

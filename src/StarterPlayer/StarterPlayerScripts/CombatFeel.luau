@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
 local Contact = require(ReplicatedStorage.VoxelNet.Contact)
 local Feedback = require(ReplicatedStorage.VoxelNet.Feedback)
+local Giant = require(ReplicatedStorage.VoxelNet.Giant)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Styles = require(ReplicatedStorage.VoxelNet.Styles)
 local Falling = require(ReplicatedStorage.VoxelCore.Falling)
@@ -24,11 +25,14 @@ local SHAKE, SHAKE_FADE, SHAKE_REACH = 16, 2.4, 45 -- radians/s^2 of a full quak
 local BACK, ABOVE, WIDEN = 13, 6, 5 -- studs the camera goes back and up while the own weapon is a giant's, and per second how fast
 local GUESSED = 0.6 -- power of a contact the server has not measured yet
 local WAIT = 0.12 -- seconds a weapon hangs at what will most likely stop it, unless the server's word is here before
+local TOUCH, SETTLE = 0.5, 0.15 -- studs over the ground at which a weapon is on it; seconds after its active window in which it may still come there
+local CRACKED, WIDER = 1.2, 3.5 -- studs that the ground cracks there; and up to how many times that under the head of a giant weapon
+local SPLIT = 0.5 -- how far they go where a giant's comes down, as a share of the ring
 local HEAVY = 0.5 -- heft from which on a blade does not just cut but falls in
 
 type Track = { -- what has already been shown of a fighter's current action
 	start: number, swung: boolean, touched: { [number]: boolean }, tip: Vector3?, heavy: number,
-	model: Model?, trail: Trail?, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
+	model: Model?, trail: { Trail }, ground: Styles.Wave?, landed: boolean, airborne: boolean, beats: { [string]: number }, crashed: boolean, weapon: string?,
 	edge: number?, away: number, gone: boolean, -- it falls: from what height, how many sounds of that have been heard, and whether it was the end
 }
 type Fields = {
@@ -48,30 +52,41 @@ function CombatFeel.new(world: ClientWorld.ClientWorld, effects: CombatEffects.C
 	} :: Fields, CombatFeel)
 end
 
--- color: that of an Epic look. All the rest is the same for every look: the trail shows where the weapon cuts.
-local function trailFor(model: Model, weapon: Weapons.Weapon, color: ColorSequence?): Trail
+-- style: the stripes of an Epic look share the width of the usual one. All the rest is the same for every look: the trail shows
+-- where the weapon cuts.
+local FADING = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
+local LAID = 0.2 -- how much light there is in a trail that is laid on what is behind it
+local function trailFor(model: Model, weapon: Weapons.Weapon, style: Styles.Style?): { Trail }
 	local near, far = Weapons.reach(weapon, 0)
 	local heft = weapon.heft or 0.5
 	-- a blade draws its whole outer half, a hammer its head
 	local drawn = (far - near) * (if heft > 0.8 then 0.35 else 0.6)
 	local handle = model.PrimaryPart :: BasePart
-	local ends = {}
-	for i, z in { far - drawn, far } do
+	local colors = style and style.trail or { Styles.PLAIN.trail }
+	local lines = style and style.lines
+	local function edge(share: number): Attachment
 		local a = Instance.new("Attachment")
-		a.Position = Vector3.new(0, 0, -z)
+		a.Position = Vector3.new(0, 0, -(far - drawn * (1 - share)))
 		a.Parent = handle
-		ends[i] = a
+		return a
 	end
-	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1 = ends[1], ends[2]
-	trail.Lifetime = 0.09 + 0.08 * heft
-	trail.MinLength = 0.05
-	trail.LightEmission, trail.LightInfluence = 0.5, 0.2
-	trail.Color = color or Styles.PLAIN.trail
-	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
-	trail.Enabled = false
-	trail.Parent = handle
-	return trail
+	local trails, inner, share = {}, edge(0), 0
+	for i, color in colors do
+		local line = lines and lines[i]
+		share = if i == #colors then 1 else share + (if line then line.width else 1 / #colors)
+		local outer = edge(share)
+		local trail = Instance.new("Trail")
+		trail.Attachment0, trail.Attachment1 = inner, outer
+		trail.Lifetime = 0.09 + 0.08 * heft
+		trail.MinLength = 0.05
+		trail.LightEmission, trail.LightInfluence = if line then LAID else 0.5, 0.2
+		trail.Color = color
+		trail.Transparency = if line then line.clear else FADING
+		trail.Enabled = false
+		trail.Parent = handle
+		trails[i], inner = trail, outer
+	end
+	return trails
 end
 
 -- A push on the camera along a direction in the world: the head goes with it.
@@ -124,7 +139,11 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 	effects:burst("chips", point, direction, r.chips, if kind == "ArmorBreak" then CombatEffects.IRON else fleshOf(blow.on and world.fighters[blow.on]) or CombatEffects.IRON)
 	effects:burst("dust", point, Vector3.yAxis, r.dust)
 	effects:ring(point, r.ring, r.flat)
-	effects:flash(point, r.flash)
+	-- a parry looks the same with every weapon: both have to know it at once
+	effects:flash(point, r.flash, if style and kind ~= "Parried" then style.flash else nil)
+	if style and style.ground and r.flat then
+		effects:crack(point, away, r.ring * SPLIT, style.ground, world.options.parent)
+	end
 	local yours = world.yourId
 	if loose then
 		return
@@ -262,6 +281,25 @@ local function steps(self: CombatFeel, f: any, t: Track)
 	end
 end
 
+-- Whether a blow falls from above: one that goes across only skims the ground.
+local function falls(move: Weapons.Move): boolean
+	local arc = move.arc
+	return not move.ultimate and math.sin(arc.roll) * (arc.from - arc.to) > 1.5
+end
+
+-- Of a look that the ground answers to: once a blow, where the weapon comes down on it.
+local function land(self: CombatFeel, f: any, t: Track, weapon: Weapons.Weapon)
+	local box = Giant.boxes(weapon.boxes, f.scale, f.shaft)[1]
+	local head, size = f.weapon.PrimaryPart.CFrame * box.offset, box.size
+	local camera, ground = workspace.CurrentCamera, f.state.frame.Position.Y
+	local low = head.Y - (math.abs(head.RightVector.Y) * size.X + math.abs(head.UpVector.Y) * size.Y + math.abs(head.LookVector.Y) * size.Z) / 2
+	if low - ground < TOUCH and f.state.air <= 0.05 and t.ground then
+		t.landed = true
+		local there = Vector3.new(head.X, ground, head.Z)
+		self.effects:crack(there, if camera then (camera.CFrame.Position - there).Magnitude else 0, CRACKED * math.min(f.scale, WIDER), t.ground, self.world.options.parent)
+	end
+end
+
 local function follow(self: CombatFeel, id: number, f: any)
 	local s = f.state
 	local a = s.action
@@ -269,7 +307,8 @@ local function follow(self: CombatFeel, id: number, f: any)
 	local t = self.tracks[id]
 	if not t then
 		t = {
-			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon,
+			start = -1, swung = false, touched = {}, tip = nil, airborne = false, beats = {}, crashed = false, weapon = s.weapon, trail = {},
+			ground = nil, landed = false,
 			edge = nil, away = 0, gone = false,
 			heavy = Feedback.weight(f.grid.count * f.grid.voxelSize ^ 3),
 		} :: Track
@@ -279,7 +318,8 @@ local function follow(self: CombatFeel, id: number, f: any)
 		local weapon = f.weapon and Weapons.all[s.weapon]
 		t.model = f.weapon
 		local style = Styles.of(f.look, s.weapon, s.weapon)
-		t.trail = if weapon then trailFor(f.weapon, weapon, style and style.trail) else nil
+		t.trail = if weapon then trailFor(f.weapon, weapon, style) else {}
+		t.ground = style and style.ground
 	end
 	local place = s.frame.Position + Vector3.yAxis * 3
 	if s.weapon ~= t.weapon then
@@ -289,7 +329,7 @@ local function follow(self: CombatFeel, id: number, f: any)
 		end
 	end
 	if f.startTime ~= t.start then
-		t.start, t.swung, t.touched, t.tip, t.crashed = f.startTime, false, {}, nil, false
+		t.start, t.swung, t.touched, t.tip, t.crashed, t.landed = f.startTime, false, {}, nil, false, false
 	end
 	steps(self, f, t)
 
@@ -305,6 +345,9 @@ local function follow(self: CombatFeel, id: number, f: any)
 			self.sound:play("swing", place, 0.35 + 0.45 * heft, 1.45 - 0.75 * heft)
 		end
 		local handle = f.weapon and f.weapon.PrimaryPart
+		if t.ground and handle and not t.landed and a.weapon == s.weapon and since > 0 and since < move.active + SETTLE and not a.stopAt and falls(move) then
+			land(self, f, t, weapon)
+		end
 		if own and handle then
 			self.seen:swing(f.startTime, a.id)
 			local tip = (handle.CFrame * weapon.boxes[1].offset).Position
@@ -322,8 +365,8 @@ local function follow(self: CombatFeel, id: number, f: any)
 			end
 		end
 	end
-	if t.trail then
-		t.trail.Enabled = live
+	for _, trail in t.trail do
+		trail.Enabled = live
 	end
 end
 

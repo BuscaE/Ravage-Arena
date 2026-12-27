@@ -105,11 +105,12 @@ local Strikes: { [string]: { Strike } } = {
 		{ move = "Maul", pitch = -0.4, yaw = 0, near = 3.4, far = 7.2, weight = 1, beside = true },
 		{ move = "Seize", pitch = 0, yaw = 0, near = 4, far = 7.8, weight = 0.25, beside = false, grab = true },
 	},
-	-- Every one of them costs a leg or an arm of whoever stands there, none of them the life.
+	-- None of them kills whoever is whole. High claws rake the chest and take an arm at the end of their reach; low ones and the
+	-- teeth take a leg, and the second leg is the end: so they come seldom.
 	StalkerClaws = {
-		{ move = "Claw", pitch = 0.1, yaw = 0, near = 2.6, far = 6.2, weight = 2 },
-		{ move = "Claw", pitch = -0.2, yaw = 0, near = 2.6, far = 6.4, weight = 1 }, -- a leg
-		{ move = "Bite", pitch = -0.2, yaw = 0, near = 2.6, far = 7.2, weight = 1 },
+		{ move = "Claw", pitch = 0.6, yaw = 0, near = 2.6, far = 6.6, weight = 2.5 },
+		{ move = "Claw", pitch = 0.1, yaw = 0, near = 3.4, far = 6.4, weight = 0.8 },
+		{ move = "Bite", pitch = -0.2, yaw = 0, near = 2.6, far = 7.2, weight = 0.6 },
 	},
 	-- All of them kill. The foot is for its feet; one step out from there the arms come down.
 	ColossusFists = {

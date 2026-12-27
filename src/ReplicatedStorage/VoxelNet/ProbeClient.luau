@@ -11,7 +11,14 @@ local Stats = game:GetService("Stats")
 local Protocol = require(script.Parent.Protocol)
 local Census = require(script.Parent.Census)
 local CounterModel = require(script.Parent.CounterModel)
+local Feedback = require(script.Parent.Feedback)
+local Still = require(script.Parent.Still)
+local Weapons = require(script.Parent.Parent.VoxelCore.Weapons)
 local SessionModel = require(script.Parent.SessionModel)
+
+-- Where an effect is shown for a photograph, seen from the player: beside the head and above the shoulder, or their own body would
+-- cover it from the camera behind them; what lies on the ground, beside their feet.
+local BESIDE, GROUND = Vector3.new(1.5, 5.5, -3.5), Vector3.new(4.5, 0, -6)
 
 local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, seconds: number)
 	local reliable, reliableBytes, packets, motionBytes = 0, 0, 0, 0
@@ -104,6 +111,8 @@ end
 export type Client = {
 	world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, intentRemote: RemoteEvent,
 	helloRemote: RemoteEvent, actions: any, sequence: () -> number,
+	pretend: (page: any) -> (), -- shows results or a list of who fell with made-up numbers
+	feel: any, waves: any, roots: { Instance }, -- what a photograph has to stop, and where all that shines is
 }
 
 local KEEP_DISTANCE = 3.5 -- studs, within sword reach
@@ -163,6 +172,14 @@ return function(probe: RemoteEvent, client: Client)
 	end
 
 	local frozen = 0 -- counts photographs, so that an old one does not go off in a new one
+	local still: any = nil -- what shines in the one that is being taken (Still)
+	local function thaw()
+		frozen += 1
+		if still then
+			still:release()
+			still = nil
+		end
+	end
 	local mode = "idle"
 	local friends = false -- goes for those on its own side, whom no blow of it can harm, and for nobody else
 	local aim, nextAttack, lowerGuard = 0, 0, math.huge
@@ -444,27 +461,65 @@ return function(probe: RemoteEvent, client: Client)
 				camera.CFrame = CFrame.lookAt(command.at + Vector3.new(0, 18, 30), command.at)
 			end
 		elseif command.cmd == "freeze" then
-			-- The picture stands still at one moment of a move, for a photograph: when fighter `id` is `at` seconds into
-			-- `move`, or, without a move, after `at` seconds. The game goes on behind it. "thaw" lets it run again.
-			frozen += 1
-			local mine, began = frozen, os.clock()
-			local till = began + 12
-			local connection: RBXScriptConnection
-			connection = RunService.RenderStepped:Connect(function()
-				local f = if command.id then world.fighters[command.id] else nil
+			-- The picture stands still at one moment, for a photograph, with everything that shines. When fighter `id` is `at`
+			-- seconds into `move`; `own`: this client makes that move itself, and without `at` it is the end of the blow. Or
+			-- `at` seconds after a blow of the kind `blow`, which is only shown here, in front of this fighter, and harms
+			-- nobody. Or just after `at` seconds. The game goes on behind it. "thaw" lets it run again.
+			thaw()
+			local mine, passed, struck, told = frozen, 0, false, false
+			local id = if command.own then world.yourId else command.id
+			local from: number?, shows: number = nil, 0
+			local shines = Still.new(world, client.feel, client.waves, client.roots, function(now: number): boolean
+				from = from or now
+				local f = if id then world.fighters[id] else nil
 				local action = f and f.state.action
-				local due = if command.move then action ~= nil and action.move == command.move and f.state.actionT >= command.at else os.clock() - began >= command.at
-				if mine ~= frozen or os.clock() > till then
+				if command.move then
+					if not action or action.move ~= command.move then
+						return false
+					end
+					local weapon = Weapons.all[action.weapon]
+					shows = f.state.actionT
+					return shows >= (command.at or action.startup + (if weapon then weapon.moves[action.move].active else 0))
+				end
+				shows = now - (from :: number)
+				return not command.blow and shows >= (command.at or 0)
+			end)
+			still = shines
+			local connection: RBXScriptConnection
+			connection = RunService.RenderStepped:Connect(function(dt: number)
+				if mine ~= frozen then
 					connection:Disconnect()
-				elseif due then
-					connection:Disconnect()
-					rawset(world, "render", function() end)
-					probe:FireServer({ kind = "frozen", at = if action then f.state.actionT else os.clock() - began })
+					return
+				end
+				passed += dt
+				if shines:frame(dt) then
+					if not told then
+						told = true
+						probe:FireServer({ kind = "frozen", at = shows })
+					end
+				elseif not shines.held and passed > 12 then
+					thaw()
+					probe:FireServer({ kind = "frozen", why = "it did not come to it" })
+				elseif not struck and shines.now and passed > 0.3 then
+					struck = true
+					if command.own then
+						client.actions.attack(command.move)
+					elseif command.blow then
+						local own = world.fighters[world.yourId]
+						local at = if own then own.state.frame else CFrame.identity
+						local seen = client.feel.seen
+						client.feel.seen = Feedback.seen() -- or the second picture would be of a blow that it has shown already
+						shows = command.at or 0.05
+						shines:blow({ type = "impact", kind = command.blow, stamp = 0, point = at * (if Feedback.KINDS[command.blow].flat then GROUND else BESIDE), direction = at.RightVector, power = 1,
+							by = world.yourId, on = world.yourId, swing = -1, weapon = own and own.state.weapon }, shows)
+						client.feel.seen = seen
+					end
 				end
 			end)
 		elseif command.cmd == "thaw" then
-			frozen += 1
-			rawset(world, "render", nil)
+			thaw()
+		elseif command.cmd == "page" then
+			client.pretend(command)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
 		elseif command.cmd == "shop" then

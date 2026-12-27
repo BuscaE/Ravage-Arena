@@ -1,6 +1,7 @@
 -- What one blow does to a standing Player, by move, pitch, yaw off the middle and gap: the source of the strike tables in
 -- Strikes. tools/ai/run.sh strikes out.txt 6 kit=Gladiator weapon=Gladius tempo=1.4 walk=0; python tools/ai/strikes.py out.txt
 -- target=Brute: what a blow does to somebody else than the Player. walk: 0 = they stand; else the share of their speed at which they come, and the gap is the one when the blow is live.
+-- only=Sweep+Strike: these moves. limit=0.9: with that much volume at most in one blow, to try it out.
 -- yaws=-90,90: other angles than the usual ones. far=14: gaps up to there.
 local SHARD, SHARDS = __K__, __N__
 local Lab = game:GetService("ServerStorage").VoxelLab
@@ -14,9 +15,13 @@ local kit, weapon, tempo, walk = "__kit__", "__weapon__", tonumber("__tempo__"),
 local moves = {}
 for _, id in Weapons.get(weapon).openers do table.insert(moves, id) end
 table.sort(moves)
+if not ("__only__"):find("^__") then moves = ("__only__"):split("+") end
+if tonumber("__limit__") then
+	for _, id in moves do (Weapons.get(weapon).moves[id].profile.impact :: any).limit = tonumber("__limit__") end
+end
 local i = 0
 for _, move in moves do for _, pitch in (if ("__pitch__"):find("^__") then { -0.6, -0.4, -0.2, 0 } else { tonumber("__pitch__") :: number }) do for _, yaw in (if ("__yaws__"):find("^__") then { -35, -20, 0, 20 } else (("__yaws__"):split(",") :: { any })) do
-	yaw = tonumber(yaw) :: number for gap = 2.6, tonumber("__far__") or 8.6, tonumber("__step__") or 0.6 do
+	yaw = tonumber(yaw) :: number for gap = tonumber("__near__") or 2.6, tonumber("__far__") or 8.6, tonumber("__step__") or 0.6 do
 	i += 1
 	if i % SHARDS ~= SHARD - 1 then continue end
 	local arena = Arena.new(folder(), { hidden = folder() })

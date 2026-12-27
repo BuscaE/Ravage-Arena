@@ -41,6 +41,7 @@ type Fields = {
 	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
 	hung: boolean, -- in somebody's hand: see hang
 	still: boolean, -- its feet stay where they are, whatever the player asks for; it turns
+	away: boolean, -- the camera looks at something else, and the body goes on looking where it did
 	due: Vector3?, late: number, -- a ride: where it should have the capsule by now, and seconds since it ended
 	opened: { [BasePart]: number }, -- what it has gone through before the server said so, and how many seconds ago
 }
@@ -284,7 +285,7 @@ local function input(self: Mover, dt: number)
 	-- the control scripts have just asked for this frame's walk, relative to the camera
 	self.wish = if self.still then Vector3.zero else humanoid.MoveDirection * MovementFrame
 	local camera = workspace.CurrentCamera
-	if camera then
+	if camera and not self.away then
 		self.face = Locomotion.yawOf(camera.CFrame.LookVector, self.state.yaw)
 	end
 	if self.hung or driven(self) then
@@ -436,7 +437,7 @@ function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ 
 	local self: Mover = setmetatable({
 		provide = unfallen(provide), ignore = ignore, others = others, born = born, ground = ground, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0, opened = {},
+		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, away = false, due = nil, late = 0, opened = {},
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)

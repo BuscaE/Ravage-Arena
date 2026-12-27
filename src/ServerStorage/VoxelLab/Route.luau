@@ -24,6 +24,7 @@ local KEEP = 0.8 -- seconds the side holds after the way was last blocked, so th
 local HOLD = 2 -- steps by which the other side must be better meanwhile: behind a pillar there may stand a barricade
 local TURN, MOST = math.rad(18), 7 -- a step to the side, and how many of them it tries
 local ELBOW = 0.92 -- share of the radius that has to pass as well, left and right
+local APART = 1.1 -- studs between two of its rays at most: the thinnest that stands about, a post, is 1.2 wide
 
 function Route.new(options: Options): Route
 	return setmetatable({ options = options, clock = 0, lookAt = 0, side = 1, keep = 0, turned = 0 } :: Fields, Route)
@@ -36,7 +37,17 @@ end
 
 local function passes(self: Route, from: Vector3, way: Vector3, far: number): boolean
 	local free, elbow = self.options.free, Vector3.new(-way.Z, 0, way.X) * self.options.radius * ELBOW
-	return free(from, from + way * far) and free(from + elbow, from + elbow + way * far) and free(from - elbow, from - elbow + way * far)
+	if not free(from, from + way * far) then
+		return false
+	end
+	local each = math.ceil(elbow.Magnitude / APART) -- on either side of the middle: one for a man, three for a giant
+	for i = each, 1, -1 do
+		local aside = elbow * (i / each)
+		if not free(from + aside, from + aside + way * far) or not free(from - aside, from - aside + way * far) then
+			return false
+		end
+	end
+	return true
 end
 
 -- Steps by which it has to turn to pass on that side, or nil.
