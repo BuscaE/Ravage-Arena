@@ -1,8 +1,9 @@
 --!strict
 -- Matches between real clients, run from the edit datamodel (tools/multiplayer.py match [parts]):
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { combat = true, match = true, clients = 2 })
--- args.parts = any of "run", "duel", "left", "bare", "dressed", "edge", "free", "gone" (nil = all, in this order). args.layout pins an arena.
---   run: a shared Endless run: one falls and is back with the next wave, both fall and it is over.
+-- args.parts = any of "run", "shop", "duel", "left", "bare", "dressed", "edge", "free", "gone" (nil = all, in this order). args.layout pins an arena.
+--   run: a shared Endless run: one falls and is back with the next wave, which both win by fighting; then both fall and it is over.
+--   shop: one of them buys a skin and wears it in the hall, and the other one sees it.
 --   duel: one opens a duel, the other joins, both are ready; it is fought to its end.
 --   left: the same two go again, and in the first round one leaves the match, not the server.
 --   dressed: the same two in outfits; one loses an arm, then they fight. Both screens must show what still holds, no more.
@@ -10,9 +11,11 @@
 --     costs nobody a limb, everybody is told, and whoever fell is back in time.
 --   free: the other one opens a Free For All; it is watched until FALLS have fallen and come back, or for FREE seconds.
 --   gone: in the middle of it one leaves the server.
+-- After every wave and match each client must have been paid what is due to it, once, and have it in the account (Purse).
 -- The clients ask for all of it as a menu would, over the session's remote, and fight with ProbeClient's bot. This side only
--- tells them when, and watches. Two things it does to the game: in "run" it beheads, so that who falls when is no accident, and in "edge" it puts the
--- two of them where one can kick the other over.
+-- tells them when, and watches. What it does to the game: in "run" it beheads, so that who falls when is no accident, and heals
+-- who is badly hurt in the wave they win themselves; in "edge" it puts the two of them where one can kick the other over; in
+-- "shop" it lends the coins for one skin.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +23,7 @@ local RunService = game:GetService("RunService")
 local LogService = game:GetService("LogService")
 local StudioTestService: any = game:GetService("StudioTestService")
 
+local Catalogue = require(ReplicatedStorage.VoxelNet.Catalogue)
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Dress = require(ReplicatedStorage.VoxelCore.Dress)
 local Kit = require(ReplicatedStorage.VoxelCore.Kit)
@@ -29,12 +33,14 @@ local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeF
 local Obstacles = require(game:GetService("ServerStorage").VoxelLab.Obstacles)
 local PlayerBinding = require(game:GetService("ServerStorage").VoxelLab.Net.PlayerBinding)
 local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
+local Purse = require(script.Parent.Purse)
 
-local PARTS = { "run", "duel", "left", "bare", "dressed", "edge", "free", "gone" }
+local PARTS = { "run", "shop", "duel", "left", "bare", "dressed", "edge", "free", "gone" }
 local KICKS = 5 -- tries to get somebody over an edge
 local OUTFIT, LOOK = "IronVanguard", "Daybreak"
 local BARE = 60 -- seconds in which two without arms should have settled it
-local JOIN_LIMIT, TIME_LIMIT = 90, 540
+local JOIN_LIMIT, TIME_LIMIT = 90, 600
+local HONEST, HEAL = 90, 3 -- seconds in which two should win a wave by themselves; between two times that they are healed in it
 local ROUND = 135 -- seconds a round may take with everything round it
 local FREE, FALLS = 150, 3
 local APART = 6 -- studs between capsule and body that are more than the line explains
@@ -43,7 +49,7 @@ local STAYS, FARTHER = 2.5, 18 -- studs a body may move before the fight begins,
 
 type Fall = { who: string, at: number, back: number?, hurt: boolean, distance: number? }
 
-local function scenario(arena: any, binding: any, args: any, lines: { string }, failed: { number })
+local function scenario(arena: any, binding: any, args: any, shop: any, lines: { string }, failed: { number })
 	local began = os.clock()
 	local function note(text: string)
 		table.insert(lines, text)
@@ -72,6 +78,12 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	local refused: { [Player]: string } = {}
 	local shots: { [Player]: any } = {}
 	local seen: { [Player]: any } = {} -- how a fall looked there
+	local purse = Purse.new()
+	local over = shop.over
+	shop.over = function(self: any, report: any)
+		purse:report(report)
+		over(self, report)
+	end
 	remote.OnServerEvent:Connect(function(player: Player, message: any)
 		if type(message) ~= "table" then
 			return
@@ -83,6 +95,8 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			shots[player] = message
 		elseif message.kind == "fall" then
 			seen[player] = message
+		elseif message.kind == "shop" then
+			purse:told(player.UserId, message.told)
 		end
 	end)
 
@@ -233,6 +247,38 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	end)
 	local a, b = list[1], list[2]
 
+	-- The shop --------------------------------------------------------------------------------------------------------
+	for _, player in list do
+		remote:FireClient(player, { cmd = "shop", ask = { kind = "account" } })
+	end
+	local function known(player: Player): boolean
+		local view = purse:person(player.UserId).view
+		return view ~= nil and view.state ~= "loading" and view.coins ~= nil
+	end
+	local open = wait(20, function() return known(a) and known(b) end)
+	task.wait(1) -- the gift for somebody new
+	for _, player in { a, b } do
+		local view = purse:person(player.UserId).view
+		check(`{player.Name} has an account`, open and known(player), if view then `{view.state}, {view.coins and view.coins.Arena} Arena Coins` else "nothing came")
+		purse:begin(player.UserId)
+	end
+	local paid = { Wave = 0, Match = 0 } :: { [string]: number }
+	-- Each of the two has been paid what is due since the last time. kind: what of the two it was. The coins of both.
+	local function settle(at: string, kind: string): number
+		task.wait(1.5)
+		local sum = 0
+		local settled = purse:settle({ a.UserId, b.UserId })
+		for _, player in { a, b } do
+			local s = settled[player.UserId]
+			if player.Parent then -- else nobody was there to be told
+				check(`{at}: {player.Name} is paid what is due, once`, s.ok, s.text)
+				sum += s.got
+			end
+		end
+		paid[kind] += sum
+		return sum
+	end
+
 	-- Two clients into one match: `first` opens it, `second` is refused what only the host may do, both are ready.
 	-- arena: which one they vote for.
 	local function meet(first: Player, second: Player, match: any, arena_: string?): boolean
@@ -367,10 +413,27 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 			return phase() ~= "Fight"
 		end)
 		check("the wave is won", won and phase() ~= "Results" and phase() ~= "Lost", `wave {first}, now {phase()}`)
+		settle(`wave {first}, which nobody fought to its end`, "Wave")
 		local again = wait(40, function() return phase() == "Fight" and wave() > first end)
 		p = person(b)
 		check("with the next wave the fallen one is back, whole", again and p ~= nil and p.alive and binding:whole(b) == 1,
 			string.format("wave %d, %s, %.2f of the body", wave(), if p and p.alive then "stands" else "down", binding:whole(b)))
+		-- This one is for coins: nothing falls that they do not fell.
+		local second, healed = wave(), os.clock()
+		all({ cmd = "fight", friends = true })
+		local beaten = wait(HONEST, function()
+			if os.clock() - healed > HEAL and math.min(binding:whole(a), binding:whole(b)) < 0.7 then
+				healed = os.clock()
+				binding:mend()
+			end
+			return phase() ~= "Fight"
+		end)
+		all({ cmd = "stop" })
+		if check("they win a wave by themselves", beaten and phase() == "Won", `wave {second}, now {phase()}`) then
+			local coins = settle(`wave {second}`, "Wave")
+			check("a wave that was fought pays", coins > 0, `{coins} coins`)
+			wait(60, function() return phase() == "Fight" and wave() > second end)
+		end
 		behead(a)
 		task.wait(1)
 		check("the other goes on alone", state().stage == "Match" and phase() == "Fight", phase())
@@ -486,7 +549,11 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end
 		check("the count of falls is right", deaths == #falls and kills <= deaths, `{kills} kills, {deaths} falls counted, {#falls} seen`)
 		all({ cmd = "stop" })
-		return phase() == "Fight"
+		if want.gone then
+			return phase() == "Fight" -- it goes on in the next part
+		end
+		ask(b, { kind = "leave" })
+		return wait(10, function() return state().stage == "Results" end)
 	end
 
 	local function gone(): boolean
@@ -552,6 +619,9 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 					seen += 1
 					if not theirs or not theirs.alive or theirs.occupancy ~= buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)) then
 						table.insert(wrong, tostring(f.id))
+					end
+					if theirs and theirs.skin ~= (f.skin or "") then
+						table.insert(amiss, `{f.id} wears "{theirs.skin}" and not "{f.skin or ""}"`)
 					end
 					local holds = holding(f)
 					ornaments += holds
@@ -628,6 +698,61 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		local over = wait(10, function() return state().stage == "Results" end)
 		Probe.wear(binding)
 		return over
+	end
+
+	-- One buys what can be bought: too dear, then with enough coins, then no second time; it is worn at once, and off again.
+	local function buy(): boolean
+		if not hall() then
+			return false
+		end
+		local price = Catalogue.ITEMS[OUTFIT].price :: number
+		local id, mine = a.UserId, purse:person(a.UserId)
+		local function coins(): number
+			return if mine.view and mine.view.coins then mine.view.coins.Arena or 0 else 0
+		end
+		-- What came of it: "done", or why not.
+		local function told(what: any): string
+			local n = #mine.answers
+			task.wait(0.6) -- no faster than the counter listens
+			remote:FireClient(a, { cmd = "shop", ask = what })
+			wait(8, function() return #mine.answers > n end)
+			local answer = mine.answers[n + 1]
+			return if not answer then "no answer" elseif answer.kind ~= what.kind or answer.item ~= what.item then `an answer to {answer.kind} {answer.item}` else answer.why or "done"
+		end
+		if mine.view and mine.view.owned[OUTFIT] then
+			failed[2] += 1
+			note(`NOT TESTED a purchase: {a.Name} has {OUTFIT} from another time`)
+		else
+			local why = told({ kind = "buy", item = OUTFIT, seen = 1 })
+			check("a price that nobody asks for is refused", why == "price", why)
+			if coins() < price then
+				why = told({ kind = "buy", item = OUTFIT, seen = price })
+				check("too few coins are refused", why == "coins", `{why}, with {coins()} coins`)
+				shop.accounts:put(id, { kind = "earn", id = "MatchSession:loan", currency = "Arena", coins = price })
+				purse:moved(id, price)
+				task.wait(1)
+			end
+			local before = coins()
+			why = told({ kind = "buy", item = OUTFIT, seen = price })
+			check(`{a.Name} buys {OUTFIT}`, why == "done" and coins() == before - price and mine.view ~= nil and mine.view.owned[OUTFIT] == true, `{why}; {before} coins before, {coins()} after, it costs {price}`)
+			purse:moved(id, coins() - before)
+			why = told({ kind = "buy", item = OUTFIT, seen = price })
+			check("nobody pays twice", why == "owned" and coins() == before - price, `{why}, {coins()} coins`)
+		end
+		local why = told({ kind = "wear", slot = "Body", item = OUTFIT })
+		wait(5, function()
+			local f = binding:fighterOf(a)
+			return f ~= nil and f.skin == OUTFIT
+		end)
+		local f = binding:fighterOf(a)
+		check("it is worn in the hall", why == "done" and f ~= nil and f.status.alive and f.skin == OUTFIT, `{why}, {f and f.skin}`)
+		compare("worn in the hall")
+		why = told({ kind = "wear", slot = "Body", item = "" })
+		check("it is taken off again", why == "done" and wait(5, function()
+			local plain = binding:fighterOf(a)
+			return plain ~= nil and plain.status.alive and plain.skin == nil
+		end), why)
+		return true
 	end
 
 	-- A place on the ground a stud before an edge with nothing beyond, looking over it; nil: this arena has none.
@@ -753,17 +878,23 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return ended
 	end
 
-	local parts = { run = run, duel = duel, left = left, bare = bare, dressed = dressed, edge = edge, free = free, gone = gone } :: { [string]: () -> boolean }
+	local parts = { run = run, shop = buy, duel = duel, left = left, bare = bare, dressed = dressed, edge = edge, free = free, gone = gone } :: { [string]: () -> boolean }
 	for _, name in PARTS do
 		if want[name] then
 			local s0 = os.clock()
 			parts[name]() -- whatever it leaves behind, the next one begins in the hall
 			all({ cmd = "stop" })
+			settle(name, if name == "run" then "Wave" else "Match")
 			compare(name)
 			note(string.format("-- %s: %.0f s", name, os.clock() - s0))
 		end
 	end
 
+	if (want.duel or want.free or want.gone) and paid.Match == 0 then
+		failed[2] += 1
+		note("NOT TESTED a match that pays: in none of them both have wounded each other")
+	end
+	note(`paid for waves {paid.Wave}, for matches {paid.Match}`)
 	check("nobody was hurt while nobody can be", #hurtWhileSafe == 0, if #hurtWhileSafe > 0 then `{#hurtWhileSafe} times, first {hurtWhileSafe[1]}` else nil)
 	local late = {}
 	local longest = 0
@@ -788,7 +919,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 	note("way: " .. table.concat(path, " > "))
 end
 
-return function(arena: any, binding: any, args: any)
+return function(arena: any, binding: any, args: any, _: any, shop: any)
 	local lines: { string } = {}
 	local failed = { 0, 0 } -- failed, not tested
 	local began, done = os.clock(), false
@@ -806,6 +937,6 @@ return function(arena: any, binding: any, args: any)
 		StudioTestService:EndTest(table.concat(lines, "\n"))
 	end
 	task.delay(TIME_LIMIT, finish, `FAIL time limit of {TIME_LIMIT} s reached; checks after the last line did not run`)
-	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, lines, failed)
+	local ok, why = (xpcall :: any)(scenario, debug.traceback, arena, binding, args, shop, lines, failed)
 	finish(if ok then nil else `FAIL the scenario itself broke; checks after the last line did not run: {why}`)
 end

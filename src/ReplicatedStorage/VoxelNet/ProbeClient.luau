@@ -10,6 +10,7 @@ local LogService = game:GetService("LogService")
 local Stats = game:GetService("Stats")
 local Protocol = require(script.Parent.Protocol)
 local Census = require(script.Parent.Census)
+local CounterModel = require(script.Parent.CounterModel)
 local SessionModel = require(script.Parent.SessionModel)
 
 local function measure(probe: RemoteEvent, world: any, worldRemote: RemoteEvent, motionRemote: UnreliableRemoteEvent, seconds: number)
@@ -375,7 +376,7 @@ return function(probe: RemoteEvent, client: Client)
 			fighters[tostring(id)] = {
 				alive = f.alive, occupancy = occupancy, missing = table.concat(missing, ","),
 				weapon = f.state.weapon, hand = f.state.hand, corner = if f.view then f.corner else nil, poses = poses,
-				clock = f.state.time, own = id == world.yourId, hung = hung,
+				clock = f.state.time, own = id == world.yourId, hung = hung, skin = f.kit.skin or "",
 			}
 		end
 		local models, blades = {}, 0
@@ -407,6 +408,8 @@ return function(probe: RemoteEvent, client: Client)
 			end
 		end)
 	end
+
+	local shopRemote, shopHeard = (probe.Parent :: Instance):FindFirstChild(CounterModel.REMOTE) :: RemoteEvent?, false
 
 	probe.OnClientEvent:Connect(function(command: any)
 		if type(command) == "number" then
@@ -464,6 +467,16 @@ return function(probe: RemoteEvent, client: Client)
 			rawset(world, "render", nil)
 		elseif command.cmd == "ask" then
 			(sessionRemote :: RemoteEvent):FireServer(command.ask)
+		elseif command.cmd == "shop" then
+			-- An ask of the shop; from the first one on whatever it tells this client is passed on.
+			local shop = shopRemote :: RemoteEvent
+			if not shopHeard then
+				shopHeard = true
+				shop.OnClientEvent:Connect(function(message: any)
+					probe:FireServer({ kind = "shop", told = message })
+				end)
+			end
+			shop:FireServer(command.ask)
 		elseif command.cmd == "fight" then
 			mode, friends = "fight", command.friends == true
 		elseif command.cmd == "stop" then
