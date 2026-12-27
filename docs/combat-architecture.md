@@ -164,6 +164,9 @@ shortly before it starts. It goes through other bodies and strikes each of them 
 - `DamageProfile.fells`: whoever is struck lies on their back (`Knockdown`), except from a weight of 2 on.
 - **A wall ends it**: the driver of the body reports less than half of the way it should have made, `stopAt` is set, and the body stands there for
   `crash` seconds, with one impact `Wall`. `Anim/Daze` shows it, out of `stopAt` and `duration` alone. At an edge it only stops.
+- **A barricade does not**: `ArenaPlace.step`, before the bodies move, breaks what a dash or a throw is about to run into, from its first step on.
+- A long frame costs nothing of the way: the arena never steps further than `Config.MaxStep`, so the fight slows down instead. A wall or an edge
+  then ends the dash up to one such step (2 to 3 studs) early, never late.
 - With a leg lost it is refused ("needs all legs").
 - It can be struck all the way (`CombatState.evading` spares only rolls, the dashes of ultimates and whoever falls). Whatever breaks a leap
   while it is in the air becomes `Dropped`, and then `Knockdown`.
@@ -329,6 +332,10 @@ another line stays up on the way and cannot parry again. An attacker with latenc
 
 - A kick (any profile marked `unblockable`) goes past a raised guard, and the stagger ends the guard: the answer to somebody
   who only guards. It still meets a live swing.
+- Without an arm that could hold a weapon the same button kicks in earnest: `Weapon.armless` names the move that takes the place
+  of all others (`Kick`/`Drive`: 18 cells instead of 6, 0.42 s of warning instead of 0.3, and whoever it harms goes down, not twice
+  running). `CombatState.choose` decides, for the server and for the client's prediction. Who has only dropped the weapon keeps
+  the ordinary kick, and nobody can ask for the other.
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need

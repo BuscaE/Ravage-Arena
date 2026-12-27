@@ -11,6 +11,10 @@
 -- puts an opponent of that kind so many studs in front of the first player, looking at them; it belongs to no wave.
 --     return game.ServerStorage.CombatProbe:Invoke("order", <fighter id>, "Seize")
 -- has a fighter begin a move now, whatever its mind would do ("calm" keeps the minds quiet).
+--     return game.ServerStorage.CombatProbe:Invoke("wear", "Sample", "SampleSword")
+-- puts all players into this skin, each in a new body, and gives their weapon this look; without names out of both.
+--     return game.ServerStorage.CombatProbe:Invoke("model", 6, "Sample")
+-- puts a player's body in this skin so many studs in front of the first player. Nobody moves it, and it can be cut.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -203,6 +207,34 @@ function Probe.bring(arena: any, director: any, studs: number, kind: string?): s
 	return "no player stands"
 end
 
+function Probe.wear(binding: any, skin: string?, look: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local names, looks = {}, {}
+	if look then
+		looks[(require :: any)(ReplicatedStorage.VoxelCore.WeaponLooks:FindFirstChild(look)).weapon] = look
+	end
+	for _, player in Players:GetPlayers() do
+		binding:dress(player, { skin = skin, looks = looks })
+		binding:respawn(player)
+		local f = binding:fighterOf(player)
+		table.insert(names, `{player.Name}: {if f then f.skin or "plain" else "no body"}`)
+	end
+	return table.concat(names, ", ")
+end
+
+function Probe.model(arena: any, studs: number?, skin: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	for _, f in arena.fighters do
+		if f.kitName == "Player" and f.status.alive then
+			local frame = f.character.now.frame
+			local at = frame.Position + frame.LookVector * (studs or 6)
+			local m = arena:spawn({ kitName = "Player", skin = skin, frame = CFrame.lookAt(at, frame.Position), weapon = "Longsword" })
+			return `{m.id} {m.skin or "plain"}`
+		end
+	end
+	return "no player stands"
+end
+
 function Probe.order(arena: any, id: number?, move: string?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
 	for _, f in arena.fighters do
@@ -214,6 +246,18 @@ function Probe.order(arena: any, id: number?, move: string?): string
 	return "nobody of that number"
 end
 
+-- Whether a bone lies along Z, as the neck of a beast does, rather than upright.
+local function lies(rig: any, bone: string): boolean
+	local index = rig.index[bone]
+	for _, b in rig.bones do
+		if b.parent == index then
+			local way: Vector3 = b.pivot - rig.bones[index].pivot
+			return math.abs(way.Z) > math.abs(way.Y)
+		end
+	end
+	return false
+end
+
 function Probe.cut(arena: any, id: number?, bone: string?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
 	local lines = {}
@@ -222,18 +266,23 @@ function Probe.cut(arena: any, id: number?, bone: string?): string
 		local grid = c.structure.grid
 		if f.id == id and bone then
 			local cells: { number } = {}
-			local low, high = math.huge, 0
+			local low: number, high: number = math.huge, 0
+			local lying = lies(c.rig, bone)
+			local function along(idx: number): number -- how far along the bone
+				local _, y, z = grid:coords(idx)
+				return if lying then z else y
+			end
 			for _, idx in grid:occupied() do
 				if buffer.readu8(grid.bone, idx) == c.rig.index[bone] then
 					table.insert(cells, idx)
-					local _, y = grid:coords(idx)
-					low, high = math.min(low, y), math.max(high, y)
+					local at = along(idx)
+					low, high = math.min(low, at), math.max(high, at)
 				end
 			end
+			local middle = math.floor((low :: number + high :: number) / 2)
 			local hits: any = { map = {}, at = {}, order = {}, duplicates = 0 }
 			for _, idx in cells do
-				local _, y = grid:coords(idx)
-				if y == (low + high) // 2 then
+				if along(idx) == middle then
 					hits.map[idx] = c.now.frame.RightVector * 20
 					table.insert(hits.order, idx)
 				end

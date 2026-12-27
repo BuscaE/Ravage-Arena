@@ -31,7 +31,7 @@ guard numbers borrowed, no ultimate, the Cleaver does 200 damage. Each comes int
 2. **Ornaments are parts, not cells.** Block, Wedge or Cylinder in the space of the kit (I-pose), one bone each, with the list `on` of the body cells they lie on (an ornament on an ornament
    takes over its cells). Only clients build them, without collision, touch or query.
 3. **An ornament goes as soon as one cell under it is gone, wounded or cracked**: the list of changed cells that `ClientWorld.body` hands to the view anyway. It flies off as a small client
-   piece (at most 6 at once, 1.5 s) or bursts into chips. No wound is ever covered, and a skin comes apart like armour in a fight. None covers more than about 4 x 4 cells, or one blow would
+   piece (at most 12 at once, 8 s, the last half second fading; anchored when at rest) or bursts into chips. No wound is ever covered, and a skin comes apart like armour in a fight. None covers more than about 4 x 4 cells, or one blow would
    strip a whole chest.
 4. `kit.name` stays `"Player"`: movement, HUD and watching ask for it.
 
@@ -55,14 +55,15 @@ return { id = "IronVanguard", kit = "Player",
 	paint = { 12, 1, 5, 3, ... }, -- count, paint: over the filled cells of the kit in its order
 	dress = { { name = "Crest1", bone = "Head", shape = "Wedge", size = { ... }, cf = { ... }, color = { ... }, material = "Fabric", on = { 5021, 3, ... } }, ... } } -- on: first cell, count
 ```
+A cell is named by its number in the kit: `x + 19 * (y + 30 * z)`, from 0, air counted too. `size` and `cf` are studs, measured from the lowest corner of the kit; it faces -Z, its left arm is at low x.
 `VoxelCore/Dress` (pure) turns it into `Kit.get("Player", skin)`: the same kit with other paint, kept once made. An unknown id gives the plain body, never an error.
-`StarterPlayerScripts/Adorn` builds, removes and re-hangs ornaments, inside the view's model, so that `CombatVeil` fades them along with the own body.
+`VoxelNet/Adorn` builds, removes and re-hangs ornaments, inside the view's model, so that `CombatVeil` fades them along with the own body.
 ### How the screens learn of it
-`Protocol` goes from 7 to 8: `Spawn` gets `skin` and `look` (of the weapon in hand), `Equipped` gets `look`; one byte each, ids are added to `WORDS` (117 of 254 used). A look belongs to a
+`Protocol` goes from 7 to 8: `Spawn` gets `skin` and `look` (of the weapon in hand), `Equipped` gets `look`; one byte each when empty. Ids travel spelled out until the collection stands; then they are added to `WORDS` (117 of 254 used). A look belongs to a
 **place** of the loadout: whoever picks up a foreign Longsword carries it as it looks.
 | case | what happens |
 |---|---|
-| lost arm, corpse | the server's piece has the right colours by itself, and one more attribute, `Skin`. Once it is complete (`Pieces` waits for that) the client reads its `V_` names and hangs those ornaments on it whose cells are all in it. They sit in a folder of their own, never inside the piece (its parts are counted), and go with it. Until it arrives `Remains` draws the cells without ornaments |
+| lost arm, corpse | the server's piece has the right colours by itself, and one more attribute, `Skin`. Once it is complete (`Pieces` waits for that) the client reads its `V_` names and hangs those ornaments on it whose cells are all in it. They sit in a folder of their own, never inside the piece (its parts are counted), and go with it. Until it arrives they hang on the drawing of `Remains` |
 | dropped weapon, death, spectating | nothing special: built by the server with its look; the same fighters, the same pieces |
 | coming back, new round, `mend` between waves; joining late | a new body takes what is worn now, whole again; `Spawn` has the cells that are left, so what should be gone is not built |
 | change of skin | in hall and lobby at once (a new body, at most every 2 s); in a match with the next body, and the shop says so |
@@ -80,15 +81,15 @@ attacked must see the same wave, as wide as it is. A weapon look keeps the outli
 
 ## 3. The data
 **Catalogue** `VoxelNet/Catalogue.luau`, shared, the only place with items and prices: `IronVanguard = { kind = "Body", tier = "Basic", currency = "Arena", price = 900, title = ..., about =
-..., ready = true }`. Kinds: Body, Look (with `weapon`), Weapon, Emote. `free = true`: everybody has it for ever. `ready = false`: shown to nobody. Currencies and packs are tables beside it:
-a third currency is one more line, and accounts keep coins by name. A pack with `product = 0` is "coming soon".
+..., ready = true }`. Kinds: Body, Look (with `weapon`), Weapon, Emote. No price: everybody has it. `ready = false`: shown to nobody. Currencies and packs are tables beside it:
+a third currency is one more line, and accounts keep coins by name. A pack without a `product` is "not available yet"; while `DECIDED` is false a test allows none to have one.
 
 **Account** in the store `Accounts` (`AccountsStudio` in Studio; where nothing can be saved it lasts as long as the server, and the shop says so), key `User_<UserId>`, apart from `Records`:
 ```lua
 { version = 1, coins = { Arena = 640, Premium = 0 }, owned = { IronVanguard = <when> },
   worn = { body = "IronVanguard", looks = { Longsword = "Daybreak" }, loadout = { "Longsword", "Katana", "Hammer" }, emotes = { "Salute" } },
-  receipts = { [PurchaseId] = { pack = "P600", at = <when> } }, done = { <ids of the last 60 changes> },
-  day = { date = 20814, versus = 120, tasks = { ... } }, marks = { ["Normal:5"] = true } }
+  receipts = { [PurchaseId] = { pack = "Premium600", currency = "Premium", coins = 600, at = <when> } }, done = { <ids of the last 60 changes> },
+  day = { date = 20814, paid = { versus = 120 } }, marks = { ["Normal:5"] = true } }
 ```
 What must change together is under one key [4]. It never holds the id of another user, so Roblox's deletion by `User_{UserId}` finds everything [8]. Unknown fields are kept, an older version
 is raised when read, a newer one is not written to.
@@ -103,13 +104,13 @@ a match, with `Records`; a server may do 60 + 40 a player each minute, the game 
 | something fails | what happens |
 |---|---|
 | the store does not answer at joining | they play with the free things; the shop shows no balance and sells nothing. Defaults are never written |
-| at "buy" | nothing taken, nothing given: "The shop cannot write right now." Item and coins change in the same write or not at all |
+| at "buy" | tried for 8 s, then: "The shop cannot write right now." Item and coins change in the same write or not at all. If it had come through after all, the shop sells nothing until the account has been read again, and then shows both |
 | coins of a match | kept and tried again while the server runs; at its end they can be lost, and that is logged |
 
 **Receipts** in `Shop/Till`, the only place with `ProcessReceipt`. (`BindReceiptHandler` is the newer way [1] and one line away; the documented promises, and Roblox's check for sales outside
 the game, speak of `ProcessReceipt`.) Product unknown: `NotProcessedYet` and a warning. Else one `UpdateAsync`: if `PurchaseId` is in `receipts` it is done; if not, coins and receipt are
 entered in the same write. Only after it `PurchaseGranted`, and only then are the coins shown. So a receipt that comes again, or on two servers, adds nothing, and whoever leaves in the
-middle still gets it.
+middle still gets it. After "not yet" the receipt stays in the queue: the coins come as soon as the store answers, and Roblox's next call finds the receipt there.
 - **The write fails right after paying:** tried again for two minutes (the callback may take its time [1]), then `NotProcessedYet`. Nothing was given, so nothing is taken back. Roblox asks
   again at the next purchase or the next joining, and what is not settled is not lost [1]. The player reads: "Paid. Your coins come as soon as the store answers."
 - **Without a `ProcessReceipt` a purchase counts as settled and the coins are lost [1].** So products are made only after the version with the till has been published, and unlisted at first
@@ -213,11 +214,12 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 ## 9. Order of work
 | step | what | who |
 |---|---|---|
-| 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests | shop |
+| 1a | format, `Dress`, `Kit.get(name, skin)`, `Adorn`, the fields in `Protocol`, a sample skin of five blocks written by hand; tests. **Built**: `Looks/Sample`, `WeaponLooks/SampleSword`, `V_Dress`, `V_Adorn`, `V_Wear`. To look at it in Studio: `CombatProbe:Invoke("wear", "Sample", "SampleSword")` and `Invoke("model", 6, "Sample")`, then `Invoke("cut", id, bone)`. The sample goes with 1b | shop |
 | 1b | `Framework/dresskit.py` (repaint, ornaments, check of all rules, report, picture from behind) and **IronVanguard** | modeller |
 | 1c | **Daybreak** for the Longsword; `Styles` with trail, hit and AirSlash | modeller; shop |
 | **gate** | in Studio: whole, struck, arm off, arm on the ground, dead, watched, back; two clients; eight of them, frame time | lead looks, shop measures |
-| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, `Rewards`, `Counter` (the asks), all against stand-ins | shop |
+| 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts`. Nothing calls them yet | shop |
+| 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), what the menu needs; joined to `CombatServer` | shop, modes |
 | 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
 | 4 | the other 4 Basic characters and 6 Basic weapon skins | modeller |
 | 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |

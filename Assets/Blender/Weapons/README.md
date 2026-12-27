@@ -36,3 +36,10 @@ bottom front edge to the top back edge; a cylinder lies along X. Both were check
 
 Hit boxes are not part of the model: they live in `VoxelCore/Weapons.luau`, and `I_Weapons_Test` fails if one leaves
 the visible blade, head or haft. Change a blade and its boxes together.
+
+## Looks
+
+Another look for a weapon: `<Weapon>/Looks/<Id>/build.py`, then `export_weapon.py -- <Weapon>+<Id>`, which writes `VoxelCore/WeaponLooks/<Id>.luau` and
+`Documentation/Look_Report.json`. Whoever is attacked has to see the same weapon: the exporter refuses a look whose blade or head leaves the plain outline by more than
+0.1 studs, whose guard or haft reaches 0.25 further, that does not cover the hit boxes, or whose colours come near an open wound.
+Pictures: `../blender.sh ../Framework/dressviews.py -- --views camera,far,hilt --out sheet.jpg Player:Longsword+Daybreak`.
