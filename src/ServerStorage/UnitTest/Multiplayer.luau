@@ -28,6 +28,7 @@ local Locomotion = require(ReplicatedStorage.VoxelCore.Locomotion)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 local Checks = require(script.Parent.MultiplayerChecks)
 local Leaps = require(script.Parent.Leaps)
+local StepClock = require(script.Parent.StepClock)
 local Support: any = require(script.Parent.Support)
 
 local JOIN_LIMIT = 240 -- seconds a joining Studio client is given to start: 55 to 86 were needed on a busy computer
@@ -1014,11 +1015,13 @@ local function scenario(arena: any, binding: any, args: any, scene: any, run: { 
 				(ServerStorage:FindFirstChild("CombatProbe") :: BindableFunction):Invoke("charge")
 			end,
 			film = function(length: number, ids: { number }, barricade: any, toward: Vector3, dash: boolean, begin: () -> ()): Leaps.Film
-				local film: Leaps.Film = { server = {}, gone = nil, screens = {}, step = nil }
-				local steps: { number } = {}
-				stepTimes = steps
+				local film: Leaps.Film = { server = {}, gone = nil, screens = {}, slow = nil, heavy = nil }
+				local clock = StepClock.start(arena)
 				local filming = RunService.Heartbeat:Connect(function()
 					local now = workspace:GetServerTimeNow()
+					local frame = clock.cut()
+					film.slow = if not film.slow or frame.length > film.slow.length then frame else film.slow
+					film.heavy = if not film.heavy or frame.scripts > film.heavy.scripts then frame else film.heavy
 					for _, f in arena.fighters do
 						if table.find(ids, f.id) then
 							local s = f.character.now
@@ -1036,8 +1039,7 @@ local function scenario(arena: any, binding: any, args: any, scene: any, run: { 
 				begin()
 				task.wait(length)
 				filming:Disconnect()
-				stepTimes = nil
-				film.step = if #steps > 0 then math.max(table.unpack(steps)) else nil
+				clock.stop()
 				for _, player in { hero, third } do
 					local reply = await(player, "film", 5)
 					if reply then
