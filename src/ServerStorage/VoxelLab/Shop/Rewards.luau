@@ -5,30 +5,13 @@
 -- (docs/ravage-shop-plan.md, part 5).
 
 local CounterModel = require(game:GetService("ReplicatedStorage").VoxelNet.CounterModel)
+local Report = require(script.Parent.Parent.Modes.Report)
 local Account = require(script.Parent.Account)
 
 type Change = Account.Change
 type Reward = CounterModel.Reward
--- What one of them has done in this wave or match and in no other.
-export type Share = {
-	id: number, -- UserId
-	felled: number, monsters: number, helped: number, falls: number, limbs: number, parries: number, rounds: number,
-	blows: number, hits: number, -- struck, and wounded somebody with it; one long cut can count more than once
-	victims: { [number]: number }, -- players it has felled, by UserId
-	wounded: { [number]: boolean }, -- players
-	present: number, stood: number, -- seconds of the fighting: took part, had a living body
-	alive: boolean, left: boolean,
-}
-export type Report = {
-	match: number, -- the how manieth on this server
-	kind: "Wave" | "Match", mode: string, difficulty: string, format: string,
-	wave: number?, boss: boolean?, -- Endless
-	counted: number?, -- Endless: the best wave of the run by now, the one that is fought included; one that was not earned does not raise it
-	won: boolean, earned: boolean, -- earned: nobody had to be taken out
-	why: string?, winner: number?, -- of a match
-	seconds: number,
-	shares: { Share },
-}
+type Report = Report.Report
+type Share = Report.Share
 export type Io = {
 	put: (id: number, change: Change) -> (string?, number?), -- Accounts.put
 	of: (id: number) -> Account.Account?,
@@ -103,7 +86,8 @@ function Rewards.wave(wave: number, boss: boolean, difficulty: string): (number,
 	return math.round(math.min(Rewards.FIRST + wave, Rewards.MOST) * times), if boss then math.round(Rewards.GREAT * times) else 0
 end
 
--- What a match against players pays this one: for playing, for winning; or why nothing. Before the limit of the day.
+-- What a match against players pays this one: for playing, for winning; or why nothing. Before the limit of the day. Nothing
+-- in it asks how many `hits` somebody has: one long cut can count more than once.
 function Rewards.match(report: Report, share: Share): (number, number, string?)
 	if share.left then
 		return 0, 0, "left"
@@ -143,7 +127,7 @@ end
 
 -- A wave that this one has earned something with.
 local function earned(report: Report, share: Share): boolean
-	return report.kind == "Wave" and report.won and report.earned and share.felled + share.helped > 0
+	return report.kind == "Wave" and report.won and report.earned == true and share.felled + share.helped > 0
 end
 
 -- What counts for the tasks: so much more, and as far as this.
@@ -199,12 +183,11 @@ function Rewards.take(self: Rewards, report: Report): { [number]: Reward }
 					earn("mark", mark.coins, `mark{mark.wave}`, `{report.difficulty}:{mark.wave}`)
 				end
 			end
-		elseif report.kind == "Match" then
+		elseif report.kind == "Match" and report.won then -- else the server went down in the middle of it
 			local again = rival(self, report, share)
-			local played, more, why = Rewards.match(report, share)
-			if again then
-				played, more = math.floor(played * Rewards.RIVAL.share), math.floor(more * Rewards.RIVAL.share)
-			end
+			local full, extra, why = Rewards.match(report, share)
+			local part = if again then Rewards.RIVAL.share else 1
+			local played, more = math.floor(full * part), math.floor(extra * part)
 			local daily = { source = "versus", most = Rewards.DAY }
 			local got = earn("match", played, "match", nil, daily) + earn("won", more, "won", nil, daily)
 			reward.why = why or (if got < played + more then "day" elseif again then "again" else nil)

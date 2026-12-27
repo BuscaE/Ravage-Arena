@@ -10,6 +10,7 @@ local CounterModel = require(ReplicatedStorage.VoxelNet.CounterModel)
 local Account = require(script.Parent.Account)
 local Accounts = require(script.Parent.Accounts)
 local Rewards = require(script.Parent.Rewards)
+local Report = require(script.Parent.Parent.Modes.Report)
 
 type Item = Catalogue.Item
 type Message = CounterModel.Message
@@ -164,7 +165,7 @@ function Counter.paid(self: Counter, id: number, word: string, pack: Catalogue.P
 end
 
 -- A wave or a match is over (the session's report).
-function Counter.over(self: Counter, report: Rewards.Report)
+function Counter.over(self: Counter, report: Report.Report)
 	for id, reward in self.rewards:take(report) do
 		post(self, id, { reward = reward })
 	end

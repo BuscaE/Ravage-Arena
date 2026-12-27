@@ -94,6 +94,7 @@ return function(t)
 		local got, W = duel(hit(2), hit(1)); expect.equal(lines(got[1]), "match 12, won 8"); expect.equal(lines(got[2]), "match 12")
 		got, W = duel(hit(2), { present = 120 }); expect.equal(got[1].coins, 0); expect.equal(got[1].why, "blood"); expect.equal(got[2].why, "idle"); expect.equal(W.coins(1), 0)
 		got = duel(hit(2), hit(1, { left = true }), { why = "Left" }); expect.equal(got[2].why, "left"); expect.equal(got[2].coins, 0); expect.equal(got[1].coins, 20, "whoever stays is not robbed by it")
+		got, W = duel(hit(2, { limbs = 3 }), hit(1), { won = false, why = "Closed", winner = 0 }); expect.equal(next(got), nil, "the server went down"); expect.equal(W.accounts[1].day.did.limbs, 3)
 		got = duel(hit(2, { present = 20 }), hit(1, { present = 20 })); expect.equal(got[1].coins, 5, "20 seconds"); expect.equal(got[2].coins, 3)
 	end)
 

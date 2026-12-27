@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 
 local CounterModel = require(game:GetService("ReplicatedStorage").VoxelNet.CounterModel)
+local Report = require(script.Parent.Parent.Modes.Report)
 local PlayerBinding = require(script.Parent.Parent.Net.PlayerBinding)
 local Account = require(script.Parent.Account)
 local Accounts = require(script.Parent.Accounts)
@@ -75,8 +76,10 @@ function Shop.serve(self: Shop, remote: RemoteEvent, binding: PlayerBinding.Play
 	end
 	Players.PlayerAdded:Connect(join)
 	Players.PlayerRemoving:Connect(function(player)
-		byId[player.UserId] = nil
-		counter:leave(player.UserId)
+		if byId[player.UserId] == player then
+			byId[player.UserId] = nil
+			counter:leave(player.UserId)
+		end
 	end)
 	for _, player in Players:GetPlayers() do
 		join(player)
@@ -95,7 +98,7 @@ function Shop.step(self: Shop)
 end
 
 -- A wave or a match is over (Host's report).
-function Shop.over(self: Shop, report: Rewards.Report)
+function Shop.over(self: Shop, report: Report.Report)
 	local counter = self.counter
 	if counter then
 		counter:over(report)
