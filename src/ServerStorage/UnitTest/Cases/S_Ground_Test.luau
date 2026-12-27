@@ -77,12 +77,12 @@ return function(t)
 		return table.concat(rows, "; ")
 	end)
 
-	-- In its way lies a trap that rests, as large as a press; behind it the other. walls: boxes on the ground, for whoever knows them.
 	-- What the map says where the trap fills the only opening: through it.
 	local function opening(fighter: any, wish: Vector3): Vector3
 		local at = fighter.character.now.frame.Position
 		return if at.Z < 20 or math.abs(at.X) < 1 then wish else (Vector3.new(0, 0, 28) - at * FLAT).Unit * wish.Magnitude
 	end
+	-- In its way lies a trap that rests, as large as a press; behind it the other. walls: boxes on the ground, for whoever knows them.
 	local function past(kind: string, seed: number, giants: boolean, walls: { any }?): (number?, number)
 		local danger, gap = square(Vector3.new(0, 0, 24), 4.5, function() return nil end, giants)
 		local inside, took = 0, nil :: number?
