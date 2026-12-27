@@ -268,19 +268,26 @@ return function(t)
 		for _, case in { { BLOWS[1], true }, { BLOWS[3], false } } do
 			local blow, stops = case[1], case[2]
 			local move = moveOf(blow)
-			local s = stage(blow.kit, { Vector3.new(0, 0, -5.4) })
-			local man = s.men[1]
-			assert(s.arena:request(s.monster, { kind = "Attack", move = blow.move, pitch = blow.pitch }))
-			s.run(0.2)
-			assert(s.arena:request(man, { kind = "GuardUp" }))
-			s.run(move.startup + move.active)
-			if stops then
-				expect.truthy(s.lost[man] < 30, `{blow.move}: {s.lost[man]} voxels through a guard`)
-			else
-				expect.truthy(s.lost[man] >= 100, `{blow.move}: only {s.lost[man]}, nothing holds it`)
+			local function lost(guards: boolean): number
+				local s = stage(blow.kit, { Vector3.new(0, 0, -5.4) })
+				local man = s.men[1]
+				assert(s.arena:request(s.monster, { kind = "Attack", move = blow.move, pitch = blow.pitch }))
+				s.run(0.2)
+				if guards then
+					assert(s.arena:request(man, { kind = "GuardUp" }))
+				end
+				s.run(move.startup + move.active)
+				local n = s.lost[man]
+				s.done()
+				return n
 			end
-			table.insert(rows, `{blow.move} {s.lost[man]}`)
-			s.done()
+			local behind, open = lost(true), lost(false)
+			if stops then
+				expect.truthy(behind < open / 2, `{blow.move}: {behind} voxels through a guard, {open} without`)
+			else
+				expect.truthy(behind >= open * 0.8 and open >= 30, `{blow.move}: only {behind} of {open}, nothing holds it`)
+			end
+			table.insert(rows, `{blow.move} {behind} of {open}`)
 		end
 		return "voxels lost behind a guard: " .. table.concat(rows, ", ")
 	end)

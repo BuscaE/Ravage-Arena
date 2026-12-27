@@ -53,11 +53,16 @@ function WeaponModel.parts(specs: { PartSpec }): { { part: BasePart, offset: CFr
 	return list
 end
 
+-- What a weapon in this look is made of; nil: it has only its hit boxes.
+function WeaponModel.specs(id: string, look: string?): { PartSpec }?
+	local module = models and models:FindFirstChild(id)
+	return dressed(id, look) or if module then (require :: any)(module).parts else nil
+end
+
 -- One assembly around an invisible, anchored handle whose CFrame is the grip.
 -- look: one that is not made for this weapon is none.
 function WeaponModel.build(id: string, collisionGroup: string?, look: string?): Model
-	local specs = dressed(id, look)
-	local module = models and models:FindFirstChild(id)
+	local specs = WeaponModel.specs(id, look)
 	local model = Instance.new("Model")
 	model.Name = "Weapon"
 	model:SetAttribute("WeaponId", id)
@@ -65,7 +70,7 @@ function WeaponModel.build(id: string, collisionGroup: string?, look: string?): 
 	local handle = Instance.new("Part")
 	handle.Name, handle.Size, handle.Transparency = "Handle", Vector3.one * 0.1, 1
 	handle.Anchored = true
-	for _, item in if specs then WeaponModel.parts(specs) elseif module then WeaponModel.parts((require :: any)(module).parts) else plain(id) do
+	for _, item in if specs then WeaponModel.parts(specs) else plain(id) do
 		local p = item.part
 		p.Name = "Part"
 		p.CFrame = item.offset

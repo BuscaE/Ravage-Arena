@@ -3,7 +3,8 @@
 -- pictures of it (tools/look.sh). Outside Studio only: `here` is t.here of the local runner.
 
 local Client = game:GetService("StarterPlayer").StarterPlayerScripts
-local MenuModel = require(game:GetService("ReplicatedStorage").VoxelNet.MenuModel)
+local VoxelNet = game:GetService("ReplicatedStorage").VoxelNet
+local MenuModel = require(VoxelNet.MenuModel)
 local S = require(script.Parent.Sessions)
 
 local Pages = {}
@@ -16,6 +17,7 @@ local PADS = { Ready = "L1", Menu = "Select", WatchNext = "R1", WatchBefore = "L
 function Pages.each(here, screens, touched, each, pad)
 	local Menu, Hud, Results, Curtain = require(Client.CombatMenu), require(Client.CombatHud), require(Client.CombatResults), require(Client.CombatCurtain)
 	local function on(name, build)
+		if here.only and not string.find(name, here.only, 1, true) then return end
 		for _, size in screens do
 			workspace.CurrentCamera.ViewportSize = size
 			here.input.PreferredInput = if touched(size) then Enum.PreferredInput.Touch elseif pad then Enum.PreferredInput.Gamepad else Enum.PreferredInput.KeyboardAndMouse
@@ -27,7 +29,7 @@ function Pages.each(here, screens, touched, each, pad)
 
 	local function menu(name, state, set)
 		on(name, function(key)
-			local m = Menu.new(Instance.new("Folder"), { ask = function() end, key = function() return key("Menu") end })
+			local m = Menu.new(Instance.new("Folder"), { ask = function() end, shop = function() end, key = function() return key("Menu") end })
 			m:set(true)
 			if set then set(m) end
 			for _ = 1, 120 do m:frame(state, 1, S.NOW, 1 / 60) end
@@ -38,7 +40,7 @@ function Pages.each(here, screens, touched, each, pad)
 	menu("choose-together", S.hall(3), function(m) m.pick.open, m.pick.difficulty = true, "Hard" end)
 	menu("choose-ffa", S.hall(3), function(m) m.pick.mode = "FreeForAll" end)
 	menu("choose-duel", S.hall(1), function(m) m.pick.mode, m.pick.hazards = "Duel", true end)
-	menu("choose-refused", S.hall(1), function(m) m:refused("running") end)
+	menu("choose-refused", S.hall(1), function(m) m:refused("running"); m.gift = 150 end)
 	menu("gather", S.gather("FreeForAll", 8))
 	menu("gather-endless", S.gather("Endless", 3, { me = { role = "In", vote = "Nexus" } }))
 	menu("gather-alone", S.gather("Duel", 1))
@@ -89,16 +91,64 @@ function Pages.each(here, screens, touched, each, pad)
 	hud("duel-round", S.duel({ phase = "Round", won = 2 }))
 	hud("hall", S.hall(2), { without = true, input = { strip = "Choose your fight" } })
 
-	local function result(name, state)
+	-- The shop. everything: as it will be when all of the catalogue is ready.
+	local Shop, ShopModel, Catalogue = require(Client.CombatShop), require(VoxelNet.ShopModel), require(VoxelNet.Catalogue)
+	local function shop(name, tab, set, change, everything)
+		on(`shop-{name}`, function(key)
+			local item = Catalogue.item
+			if everything then Catalogue.item = function(id) return if type(id) == "string" then Catalogue.ITEMS[id] else nil end end
+			local s = Shop.new(Instance.new("Folder"), { ask = function() end, pay = function() end, closed = function() end, turn = function() end, strike = function() end, key = function() return key("Menu") end })
+			s:set(true)
+			local account = { state = "open", coins = { Arena = 12850, Premium = 1300 }, owned = { ArenaVeteran = true, ForgedSteel = true, Spear = true }, body = "ArenaVeteran", looks = { Longsword = "ForgedSteel" },
+				loadout = { "Longsword", "Katana", "Hammer" }, emotes = { "Salute" }, tasks = {
+					{ title = "Strike off ten limbs", count = 4, goal = 10, coins = 50 }, { title = "Parry eight blows", count = 8, goal = 8, coins = 50 }, { title = "Fell a great opponent", count = 0, goal = 1, coins = 50 } } }
+			for k, v in change or {} do account[k] = v end
+			if account.state == "loading" then account.coins = nil end
+			s:receive({ account = account })
+			s.model:open(tab)
+			local ok, why = pcall(function()
+				if set then set(s) end
+				for _ = 1, 30 do s:frame(true, 1 / 60) end
+			end)
+			Catalogue.item = item
+			if not ok then error(why, 0) end
+			return s
+		end)
+	end
+	shop("bodies", "Body", nil, nil, true)
+	shop("body-dear", "Body", function(s) s.model:choose("BrimstoneTyrant") end, { coins = { Arena = 120, Premium = 40 } }, true)
+	shop("body-sure", "Body", function(s) s.model:choose("EclipseRegent"); s.model:press(s.model:view(true, os.clock()).actions[1].press, os.clock()) end, nil, true)
+	shop("body-next", "Body", function(s) s.model:choose("ArenaVeteran") end, { coins = { Arena = 350, Premium = 0 }, owned = {}, body = "" })
+	shop("body-now", "Body", function(s) s.model:choose("IronVanguard") end)
+	shop("looks", "Look", function(s) s.model:choose("Daybreak") end, nil, true)
+	shop("looks-held", "Look", function(s) s.held = true end, { state = "unsaved" }, true)
+	shop("weapons", "Weapon", function(s) s.model:choose("Cleaver") end, { coins = { Arena = 0, Premium = 0 } }, true)
+	shop("weapons-now", "Weapon")
+	shop("emotes", "Emote", function(s) s.model:choose("ComeOn") end, nil, true)
+	shop("emotes-now", "Emote")
+	shop("coins", "Coins")
+	shop("loading", "Body", nil, { state = "loading" })
+	shop("refused", "Look", function(s)
+		s.model:choose("WornWarrior")
+		local ask = s.model:press(s.model:press({ kind = "sure", ask = { kind = "buy", item = "WornWarrior", seen = 300 } }, 0) or { kind = "ask", ask = { kind = "buy", item = "WornWarrior", seen = 300 } }, 0)
+		s:receive({ answer = { kind = ask.kind, item = ask.item, why = "price" } })
+	end, nil, true)
+
+	local function result(name, state, earned, parts, why)
 		on(`results-{name}`, function()
 			local r = Results.new(Instance.new("Folder"), { ask = function() end })
-			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), 1 / 60) end
+			for _ = 1, 150 do r:frame(MenuModel.results(state, 1, S.NOW), earned or "", parts or "", why or "", 1 / 60) end
 			return r
 		end)
 	end
-	result("alone", S.results("Endless", 1))
-	result("run", S.results("Endless", 4))
-	result("free", S.results("FreeForAll", 8))
+	result("alone", S.results("Endless", 1), "+1,284 Arena Coins", "Wave cleared 940, Great opponent 144, Further than ever 100, Task of the day 100")
+	result("run", S.results("Endless", 4), "+184 Arena Coins", "Wave cleared 184")
+	local NOTHING = require(VoxelNet.CounterModel).NOTHING
+	result("free", S.results("FreeForAll", 8), "", "", NOTHING.day)
+	result("nothing", S.results("Endless", 1), "", "", NOTHING.idle)
+	-- the longest of both, for one alone and beside a table
+	result("lost", S.results("Endless", 1), "+1,284 Arena Coins", "Wave cleared 1,284", NOTHING.lost)
+	result("run-lost", S.results("Endless", 4), "+1,284 Arena Coins", "Wave cleared 1,284", NOTHING.lost)
 	result("free-outside", S.results("FreeForAll", 5, { me = { role = "Hall" }, winner = 2 }))
 	result("duel", S.results("Duel", 2, { winner = 2 }))
 

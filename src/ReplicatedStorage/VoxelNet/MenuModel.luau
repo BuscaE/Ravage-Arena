@@ -21,6 +21,7 @@ export type View = {
 	cards: { Card }, picked: number, -- Choose
 	rows: { Row }, seats: { Seat }, places: { Place }, empty: number, -- Gather; empty: seats that are free
 	actions: { Action },
+	shop: boolean, -- whether there is a way into the shop from here
 }
 -- What a player has set for the next match, kept as long as they are here.
 export type Pick = { mode: string, difficulty: string, open: boolean, hazards: boolean, formats: { [string]: string } }
@@ -50,7 +51,7 @@ end
 
 -- How high, in points of the canvas, that is and what can be pressed on it. A phone is wide for its height, so the width says how
 -- large everything is and some height is left: that goes to the buttons until a finger hits them.
-MenuModel.PRESS, MenuModel.FINGER = 40, 40
+MenuModel.PRESS, MenuModel.FINGER = 40, 44
 local ROWS, EDGE = 4, 8 -- so many times on a page what can be pressed stands over other such things; and what stays free
 function MenuModel.measure(screen: Vector2, touch: boolean): (number, number)
 	local press, high, scale = MenuModel.PRESS, MenuModel.CANVAS.Y, MenuModel.scale(screen)
@@ -207,9 +208,20 @@ function MenuModel.enters(state: State): string
 	return if state.match and state.match.mode == "Endless" then "You come in with the next wave" else "You come in at once"
 end
 
+-- In no match that has begun, as the server sees it (Host.plays): what one carries can be changed.
+function MenuModel.resting(state: State, me: number): boolean
+	local own = SessionModel.person(state, me)
+	return own == nil or own.role ~= "In" or not (state.stage == "Loading" or state.stage == "Match")
+end
+-- Nobody can come and strike this player: time to look at other things.
+function MenuModel.idle(state: State, me: number): boolean
+	local own = SessionModel.person(state, me)
+	return own ~= nil and (MenuModel.resting(state, me) or (state.stage == "Match" and not own.alive))
+end
+
 function MenuModel.view(state: State, me: number, now: number, pick: Pick): View
 	local view: View = {
-		page = "None", title = "", below = "", clock = nil, cards = {}, picked = 1, rows = {}, seats = {}, places = {}, empty = 0, actions = {},
+		page = "None", title = "", below = "", clock = nil, cards = {}, picked = 1, rows = {}, seats = {}, places = {}, empty = 0, actions = {}, shop = MenuModel.idle(state, me),
 	}
 	local own, match = SessionModel.person(state, me), state.match
 	if not own then

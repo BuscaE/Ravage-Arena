@@ -11,6 +11,7 @@ local Adaptation = require(script.Parent.Adaptation)
 local Body = require(script.Parent.Body)
 local Mind = require(script.Parent.Mind)
 local Perception = require(script.Parent.Perception)
+local Personalities = require(script.Parent.Personalities)
 local Tactics = require(script.Parent.Tactics)
 
 local Defence = {}
@@ -290,6 +291,10 @@ function Defence.raise(self: Mind.Mind, now: number)
 	end
 end
 
+local function watch(self: Mind.Mind): number
+	return Personalities.all[self.personality].watch or 1
+end
+
 -- While the guard is up: holds it as long as something may come, then lets go, perhaps to strike back.
 function Defence.hold(self: Mind.Mind, view: Mind.View, now: number)
 	local temper = self.temper
@@ -305,7 +310,7 @@ function Defence.hold(self: Mind.Mind, view: Mind.View, now: number)
 	-- against somebody who strikes and strikes it stays up for the next one, if it has seen through that
 	local theirs = view.seen.weapon and select(2, Weapons.reach(Weapons.get(view.seen.weapon), 2.5)) or 0
 	local hold = GUARD_HOLD + (if view.distance < theirs then self.archetype.insight * PRESSED * math.min(Mind.pressure(self, now), 1) else 0)
-	if not action.releasedAt and ((now >= self.wardUntil and now - self.threatAt > hold) or now - self.guardSince > GUARD_MOST) then
+	if not action.releasedAt and ((now >= self.wardUntil and now - self.threatAt > hold) or now - self.guardSince > GUARD_MOST * watch(self)) then
 		if self.io.request({ kind = "GuardDown" }) and self.rng:NextNumber() < temper.punish then
 			self.punishUntil = now + 0.8
 			self.nextAttack = now
@@ -343,7 +348,7 @@ function Defence.ward(self: Mind.Mind, view: Mind.View, now: number): boolean
 	if self.rng:NextNumber() >= ward then
 		return false
 	end
-	self.wardUntil = now + self.rng:NextNumber(0.6, 1.4)
+	self.wardUntil = now + self.rng:NextNumber(0.6, 1.4) * watch(self)
 	self.wardAt = self.wardUntil + pause
 	if self.io.request({ kind = "GuardUp", move = line, pitch = pitch }) then
 		self.guardSince = now

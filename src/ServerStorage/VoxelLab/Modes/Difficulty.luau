@@ -12,6 +12,7 @@ export type Profile = {
 	purse: Rising, -- what a wave for one player may cost (Waves.KINDS has the prices)
 	skill: Rising, -- how good they are, 0..1 (AI/Skill); below 0 for the first waves: as bad as can be
 	great: Rising, -- how good a great opponent is: a scale of its own, whoever is new to the game meets the first one in wave 5
+	alone: number, -- up to this wave a great opponent comes alone, however much is left in the purse
 	elite: Rising, -- share of masters among them
 	together: Rising, -- how many stand at once against one player
 	attackers: Rising, -- how many go in at one player at the same time
@@ -38,9 +39,9 @@ Difficulty.ORDER = { "Easy", "Normal", "Hard" }
 
 Difficulty.all = {
 	Easy = {
-		title = "Easy", about = "They come one by one and forgive mistakes. For a while.",
+		title = "Easy", about = "Few at a time, long breaths, and a monster every fifth wave. It still gets hard.",
 		breath = 14, rotate = 5,
-		purse = rises(2, 0.5, 10), skill = rises(-0.12, 0.024, 0.8), great = rises(-0.12, 0.03, 0.8), elite = rises(-0.36, 0.02, 0.3),
+		purse = rises(2, 0.5, 10), skill = rises(-0.12, 0.024, 0.8), great = rises(-0.12, 0.03, 0.8), alone = 10, elite = rises(-0.36, 0.02, 0.3),
 		together = rises(1, 0.12, 4), attackers = turns(1, 1, 1), danger = rises(0.05, 0.04, 0.5),
 		unlock = { Gladiator = 1, Raider = 2, Assassin = 4, Brute = 6, Sentinel = 7, Executioner = 9, Champion = 12, Ravager = 5, Stalker = 5, Colossus = 10 },
 		tempers = { Balanced = { 5, 2 }, Cowardly = { 2, 0.5 }, Defensive = { 2, 1 }, Aggressive = { 0, 1 }, Tactical = { 0, 1 }, Berserker = { 0, 1 } },
@@ -48,15 +49,15 @@ Difficulty.all = {
 	Normal = {
 		title = "Normal", about = "The arena as it is meant to be.",
 		breath = 10, rotate = 5,
-		purse = rises(2, 0.6, 12), skill = rises(-0.05, 0.045, 0.95), great = rises(0, 0.035, 0.9), elite = rises(-0.22, 0.02, 0.5),
+		purse = rises(2, 0.6, 12), skill = rises(-0.05, 0.045, 0.95), great = rises(0.06, 0.035, 0.9), alone = 5, elite = rises(-0.22, 0.02, 0.5),
 		together = rises(1.5, 0.2, 5), attackers = turns(1, 1, 1), danger = rises(0.25, 0.035, 0.8),
 		unlock = { Gladiator = 1, Raider = 2, Assassin = 3, Brute = 4, Sentinel = 6, Executioner = 8, Champion = 11, Ravager = 5, Stalker = 5, Colossus = 10 },
 		tempers = { Balanced = { 5, 1 }, Cowardly = { 1, 0.3 }, Defensive = { 1.5, 1 }, Aggressive = { 0.5, 1.5 }, Tactical = { 0.5, 2 }, Berserker = { 0, 1.5 } },
 	},
 	Hard = {
-		title = "Hard", about = "They know what they are doing, and they come together.",
+		title = "Hard", about = "Better opponents sooner, more of them at once, hardly a breath.",
 		breath = 7, rotate = 5,
-		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.08, 0.05, 1), elite = rises(-0.04, 0.03, 0.7),
+		purse = rises(2.4, 0.8, 15), skill = rises(0.08, 0.07, 1), great = rises(0.2, 0.045, 1), alone = 5, elite = rises(-0.04, 0.03, 0.7),
 		together = rises(2, 0.3, 6), attackers = turns(1, 15, 2), danger = rises(0.3, 0.055, 1),
 		unlock = { Gladiator = 1, Raider = 1, Assassin = 3, Brute = 4, Sentinel = 6, Executioner = 7, Champion = 9, Ravager = 5, Stalker = 5, Colossus = 10 },
 		tempers = { Balanced = { 3, 0.5 }, Cowardly = { 0, 0 }, Defensive = { 1, 0.7 }, Aggressive = { 2, 2 }, Tactical = { 1, 3 }, Berserker = { 0.5, 2 } },
