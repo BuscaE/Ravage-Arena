@@ -1,0 +1,21 @@
+{
+ "look": "PhantomEdge",
+ "weapon": "Katana",
+ "parts": 30,
+ "glowing": 6,
+ "outline_moves": 0.084,
+ "outline_where": "at z -1.77, x",
+ "handle_beyond": 0.217,
+ "wound": {
+  "186,190,216 Glass": 26.9,
+  "92,88,122 SmoothPlastic": 38.8,
+  "62,56,86 SmoothPlastic": 46.5,
+  "62,56,86 Fabric": 46.5,
+  "168,110,255 Neon": 46.7,
+  "46,42,66 SmoothPlastic": 50.0,
+  "38,34,54 Fabric": 51.8,
+  "38,34,54 SmoothPlastic": 51.8,
+  "28,26,38 Leather": 53.2,
+  "28,26,38 SmoothPlastic": 53.2
+ }
+}
