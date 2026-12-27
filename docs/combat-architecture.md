@@ -297,6 +297,9 @@ What comes within 5 studs of the lens is gone altogether, wherever in the pictur
 3.2 times as wide (`Veil.wide`, by its height). Corpses and what was struck off get the same window (`CombatVeil.lies`), only that nothing
 beside the player fades by half; the camera goes through all of it, a corpse in its way would push it to the ground. Ornaments of a skin are
 no cells of the body, they are told to the window by `Adorn` (`hung`, `follow`).
+What shines by itself is as clear as the parts around it, so no heart hangs in the air. A weapon in a hand clears like the body, and like
+the arm not while it strikes. Only what stands on this side of the player, measured level, clears: from above, the chest of a giant in
+front of them is nearer to the lens than they are.
 
 **HUD, menu, results** (`HudModel`, `MenuModel`). They know the state of the session (`SessionModel.read`) and nothing else, so every page
 can be laid out and drawn without Studio: `UnitTest/Pages` lists them, `Q_Screens_Test` looks for letters that are too small, cut off or
@@ -306,6 +309,7 @@ A `ScreenGui` begins below Roblox's own bar (58 points) and between the notches.
 not in `ViewportSize`; what points at the world, like the marks of the gates, is reckoned with the whole screen and moved by `from`. The
 runner has both (`GetInsetArea`, two of the phones with a notch). On a phone nothing to read or press may lie on the own body
 (`Q_Screens_Test`): what is announced stands right under the line at the top, or in its place while a great opponent has a bar.
+It takes that place too when both would say the same. The mark of a gate goes under whatever there is to read where it would stand.
 For a finger the menu gives its buttons what height the screen has left, up to 40 points (`MenuModel.measure`).
 Being ready for the next wave (`HudModel.ready`) is offered while at least 2 s are won by it. A gamepad and two thumbs have no button left for
 it: the one for a feint says it as long as the own body does nothing, and on a phone it reads READY then. `InputContext.Sink` is not used for that, its reference leaves open whether it

@@ -345,7 +345,7 @@ return function(t)
 			{ at = CFrame.new(0, 2.5, -5.5) * CFrame.Angles(lean, 0, 0), size = Vector3.new(8, 1, math.sqrt(250)) },
 		}
 		return with(function(place, folder)
-			expect.equal(#place.ground, 3); expect.equal(#folder:GetChildren(), 4)
+			expect.equal(#place.ground, 3); expect.equal(#place.floor, 4); expect.equal(#folder:GetChildren(), 5, "the ground, the model, the splinters")
 			for i, slab in high.ground do
 				local top = place.ground[i].CFrame * CFrame.new(0, slab.size.Y / 2, 0)
 				expect.near((top.Position - (place.center * slab.at).Position).Magnitude, 0, 1e-3, "its upper face")
