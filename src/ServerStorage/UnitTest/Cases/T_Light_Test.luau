@@ -5,7 +5,8 @@
 return function(t)
 	local expect = t.expect
 	local SS, Core = game:GetService("ServerStorage"), game:GetService("ReplicatedStorage").VoxelCore
-	local Arena, Integrity, Kit, Weapons = require(SS.VoxelLab.Arena), require(Core.Integrity), require(Core.Kit), require(Core.Weapons)
+	local Arena, Holding, Integrity, Kit, VoxelGrid, Weapons = require(SS.VoxelLab.Arena), require(Core.Holding), require(Core.Integrity), require(Core.Kit),
+		require(Core.VoxelGrid), require(Core.Weapons)
 
 	-- Blows one after the other at somebody who stands still: { move, pitch, side, gap }. What each has left of them.
 	local function blows(kit, weapon, list, prepare)
@@ -27,7 +28,7 @@ return function(t)
 			for _ = 1, 240 do arena:step(1 / 60); if not a.machine.action then break end end
 			local left = {}
 			for _, bound in s.body.bound do
-				left[bound.part.name] = if bound.intact > 0 then (Integrity.strength(s.grid, bound.from, bound.stem, bound.intact)) / bound.intact else 1
+				left[bound.part.name] = if bound.way then (Integrity.strength(s.grid, bound.from, bound.stem, #bound.way.paths)) / #bound.way.paths else 1
 			end
 			table.insert(out, { taken = before - s.grid.count, alive = v.status.alive, cause = v.status.cause, legs = v.status.legs, left = left })
 			if not v.status.alive then break end
@@ -106,5 +107,70 @@ return function(t)
 		for _, look in game:GetService("ReplicatedStorage").VoxelCore.Looks:GetChildren() do
 			if require(look).kit == "Player" then expect.equal(Kit.get("Player", look.Name).body.holds, true, look.Name) end
 		end
+	end)
+
+	t.test("light: what follows a cut cell by cell finds the same as a search from the beginning after every cell", function()
+		local kit = Kit.get("Player")
+		local told, held = {}, 0
+		for seed = 1, 24 do
+			local rng = Random.new(seed)
+			local grid = kit.build(1, 0.3, 100)
+			local body = Integrity.bind(kit.body, grid, 1)
+			-- What does not belong to the way is not there for the other search either: no way leads through an arm.
+			local function bare(b)
+				local other = table.clone(grid)
+				other.state = buffer.create(grid.cells)
+				buffer.copy(other.state, 0, grid.state)
+				for _, idx in grid:occupied() do if buffer.readu8(b.way.place, idx) == 0 then buffer.writeu8(other.state, idx, 2) end end
+				return other
+			end
+			for _, b in body.bound do
+				if not b.way then continue end
+				expect.equal(#b.way.paths, (Integrity.strength(bare(b), b.from, b.stem, 999)), `{b.part.name}: undamaged`)
+				-- a slab through the body at some height and slant, cut from one side to the other
+				local low, high = 1e6, -1e6
+				for _, idx in b.from do local _, y = grid:coords(idx); low = math.min(low, y) end
+				for _, idx in b.stem do local _, y = grid:coords(idx); high = math.max(high, y) end
+				if low < high then low, high = high, low end
+				local at, slant, turned = rng:NextNumber(high - 2, low + 2), rng:NextNumber(-0.8, 0.8), rng:NextNumber(-0.6, 0.6)
+				local side, met = if rng:NextNumber() < 0.5 then 1 else -1, {}
+				for _, idx in grid:occupied() do
+					local x, y, z = grid:coords(idx)
+					if math.abs(y - at - (x - grid.sx / 2) * slant - (z - grid.sz / 2) * turned) < 1 and buffer.readu8(grid.region, idx) < VoxelGrid.PLATE then table.insert(met, idx) end
+				end
+				table.sort(met, function(p, q)
+					local px, _, pz = grid:coords(p)
+					local qx, _, qz = grid:coords(q)
+					if px + pz * 0.3 == qx + qz * 0.3 then return p < q end
+					return (px + pz * 0.3) * side < (qx + qz * 0.3) * side
+				end)
+				local turn = buffer.create(grid.cells * 2)
+				for n, idx in met do buffer.writeu16(turn, idx * 2, n) end
+				local want = math.ceil(#b.way.paths / 2)
+				local got, paths = Holding.falls(b.way, grid, b.way.paths, met, turn, want)
+				local other, truth = bare(b), nil
+				for n, idx in met do
+					buffer.writeu8(other.state, idx, 2)
+					if (Integrity.strength(other, b.from, b.stem, want)) < want then truth = n; break end
+				end
+				expect.equal(got, truth, `{b.part.name}, seed {seed}, {#met} cells`)
+				if got then
+					held += 1
+				else -- the paths it hands on are real ones: enough, whole, no cell on two of them
+					local seen, whole = {}, 0
+					for _, path in paths do
+						local good = true
+						for i = 2, #path do
+							good = good and table.find(grid.offsets, path[i] - path[i - 1]) ~= nil and other:isOccupied(path[i])
+							if i < #path then good = good and not seen[path[i]]; seen[path[i]] = true end
+						end
+						whole += if good then 1 else 0
+					end
+					expect.truthy(whole >= want, `{b.part.name}, seed {seed}: {whole} good paths of {#paths}, {want} wanted`)
+				end
+			end
+		end
+		expect.truthy(held >= 20, `only {held} of these cuts went through half of anything`)
+		return `{held} cuts through half of a link, 96 looked at`
 	end)
 end
