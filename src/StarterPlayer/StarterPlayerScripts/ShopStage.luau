@@ -69,7 +69,9 @@ local GLOW: Lamp = { place = { 0, 4, 13.5 }, color = { 255, 122, 42 }, bright = 
 -- has just this one: that is how one that the server sets meanwhile is told from it.
 local AMBIENT = Color3.fromRGB(113, 112, 114)
 ShopStage.AMBIENT = AMBIENT
-local WAKES = 3 -- frames after which the lamps go on: the engine has to have seen the camera arrive, or it does not work them out
+-- Frames after which the lamps go on, while the page is still dark. Lamps that were there before the camera gave no light at the very
+-- first opening in Studio, until something changed; why is not known, so they change once the camera has come.
+local WAKES = 3
 
 local function part(parent: Instance, name: string, frame: CFrame, size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
