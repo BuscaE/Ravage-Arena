@@ -24,6 +24,7 @@ function Game.new(here, link)
 	local random = Random.new(link.seed or 7)
 	local clock = 0
 	workspace.Gravity = 196.2
+	workspace.CurrentCamera.CameraType = Enum.CameraType.Custom -- all tests have the same one, and the last may have ended while it was held
 	workspace:SetAttribute("PlainFloor", not link.arena)
 	workspace:SetAttribute("Layout", if link.layout == nil then "OldRing" else link.layout or nil)
 	workspace:SetAttribute("Auto", link.auto or (if link.waves then "Endless" else "Free")) -- a test brings its own opponents
@@ -64,6 +65,7 @@ function Game.new(here, link)
 
 	-- The two capsules.
 	local seen = nil -- the last capsule the client has drawn a frame with
+	local mine = nil -- which of the server's capsules the client has by now: until it hears of a new one it reports the last
 	local known, reports, set, frames, era = nil, {}, nil, 0, 0 -- era: reports from before a test moved the body are void
 	local function part(model) return model and model:FindFirstChild("HumanoidRootPart") end
 	local function follow() -- the server's capsule goes where the client's was
@@ -84,7 +86,7 @@ function Game.new(here, link)
 			if copy then copy:FindFirstChildOfClass("Humanoid").CameraOffset = Vector3.zero end -- the runner knows no default
 			back.send(function()
 				if C.character then C.character:Destroy() end
-				C.character = copy
+				C.character, mine = copy, model
 				if copy then copy.Parent = workspace end
 			end, true)
 			return
@@ -155,15 +157,17 @@ function Game.new(here, link)
 		local own = part(C.character)
 		local humanoid = own and C.character:FindFirstChildOfClass("Humanoid")
 		local focus = if own then own.CFrame.Position + Vector3.new(0, 1.5, 0) + own.CFrame:VectorToWorldSpace(humanoid.CameraOffset) else Game.CENTRE
-		C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
-		C.camera.CFrame = look + (focus - look.LookVector * P.zoom)
+		if C.camera.CameraType ~= Enum.CameraType.Scriptable then -- one that something else holds it leaves alone
+			C.camera.CameraType, C.camera.Focus = Enum.CameraType.Custom, CFrame.new(focus)
+			C.camera.CFrame = look + (focus - look.LookVector * P.zoom)
+		end
 		onScreen(function() C.frame(seconds, P.wish) end)
 		if C.character ~= seen then -- with a new body the client turns the camera, and the camera script goes on from there
 			seen = C.character
 			P.yaw = math.atan2(-C.camera.CFrame.LookVector.X, -C.camera.CFrame.LookVector.Z)
 		end
 		if frames % REPORT == 0 and part(C.character) then
-			local model, frame, at, then_ = known, part(C.character).CFrame, clock, era
+			local model, frame, at, then_ = mine, part(C.character).CFrame, clock, era
 			out.send(function()
 				if model ~= known or then_ ~= era then return end
 				table.insert(reports, { at = at, frame = frame })

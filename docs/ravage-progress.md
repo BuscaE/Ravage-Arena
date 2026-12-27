@@ -2,6 +2,26 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## The first skins are worn, the shop has its books (2026-12-27, accepted: `eaded4b`; merged since: `cbc2046`)
+| what | where | result |
+|---|---|---|
+| whole suite on `eaded4b` (Sentinel's shield, Stalker on walls, window in big bodies) | local | 1001 of 1003; red: guard pose (I_Weapons), S_Minds "the same Raider" (ai). **Accepted, `ravage-arena` stands here** |
+| every mode with two real clients on `81431ff` (great opponent every fifth wave, "ready", shorter gate) | Studio | 60 of 60 checks |
+| duel of two without arms, with the new kick `Drive` | Studio, two clients | won after 11 s and 11 kicks (before: 50 s, 85). Bots: 19 s on average, 16 duels |
+| duel in IronVanguard and Daybreak | Studio, two clients | the same ornaments on both screens and as the server's grid says: 56 whole, 55 with an arm off, 23 on the corpse |
+| ornaments on severed limbs and corpses, every rendered frame | Studio, solo | 0.0000 studs of slip, no frame without them when the engine takes a piece over |
+| 18 ornaments struck off | Studio, solo | on the floor, at rest and anchored after about 1 s, gone after 8 s, none through the floor |
+| eight dressed bodies against eight plain ones | Studio, once each, busy computer | 1559 and 1593 parts, 35 and 34 draw calls, 17.9 and 17.7 ms of render time |
+| change of arena after wave 5 | Studio, solo | Move 2.3 s, then the breath; a Stalker closed wave 5 |
+| menu, two waves and READY on an iPhone 7 (667 x 375) | Studio's device simulator | everything fits; READY and the announcement cover the player: with systems |
+| Stalker goes up a pillar and leaps | Studio, solo | right; one of four leaps was lost on a barricade that gave way too late (repaired `3ab94dd`, seen again with a frame of 0.4 s) |
+| Colossus behind the player | Studio, solo | the player is seen, the arena before him is not: with systems |
+| accounts, till, catalogue against a stand-in store that fails, is late, answers twice | local | 5/5, 7/7, 19/19; never run against a real store or a real purchase |
+
+Decided: the whole haft of the Hammer blocks, also between the fists; turning is limited softly while a blade cuts (being built); whoever is thrown down by an armless kick keeps the weapon for now. All prices in Robux are proposals (`Catalogue.DECIDED = false`), no product exists.
+
+Open: whole suite on `cbc2046` (running), falling over edges (`ra/hazards`), guards clear of the body (`ra/animation`), milder first meetings with monsters and S_Minds (`ra/ai`), READY on phones, the Colossus before the lens and the turning limit (`ra/systems`), "ready" counting from the last blow (`ra/modes`), four more Basic characters (`ra/skins`), rewards and the asks of the shop (`ra/shop`). Frame times on a quiet computer are still unknown.
+
 ## Arenas finished, monsters with minds, the shop planned (2026-12-27, accepted: `b591ea3`; merged since: `97a55a9`)
 | what | where | result |
 |---|---|---|

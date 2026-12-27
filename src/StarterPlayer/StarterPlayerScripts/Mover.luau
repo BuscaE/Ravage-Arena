@@ -2,8 +2,9 @@
 -- Moves the player's own capsule by Locomotion. The player's input arrives as the direction the default controls ask
 -- the Humanoid to walk; the server sees only where the capsule is (MovementGuard).
 --
--- On two legs the Humanoid still does the walking (slopes, steps and falls are its business) at the speed and in the
--- direction Locomotion says. On one leg, and while a roll or a dash carries the body, its state machine is switched off
+-- On two legs the Humanoid still does the walking (slopes and steps are its business) at the speed and in the
+-- direction Locomotion says. Where there is no ground at all the capsule falls as every body does (Falling), on two legs as well.
+-- Walking, a player may go over an edge; a roll, a dash, the step of a blow and a weak push stop there, as on the server (Legs). On one leg, and while a roll or a dash carries the body, its state machine is switched off
 -- and the capsule's velocity is set directly: a planted foot does not slide at all, a hop has its own height and weight,
 -- and a roll goes exactly as far as Locomotion.roll says and stops at a wall. What a velocity makes of a capsule depends on
 -- how long the engine's physics runs in that frame, so a ride steers to where it should be by now, and the Humanoid gets the
@@ -15,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Core = ReplicatedStorage:WaitForChild("VoxelCore")
+local Falling = require(Core.Falling)
 local Locomotion = require(Core.Locomotion)
 local Pose = require(Core.Pose)
 local Breach = require(ReplicatedStorage:WaitForChild("VoxelNet").Breach)
@@ -31,8 +33,11 @@ type Fields = {
 	root: BasePart?, humanoid: Humanoid?,
 	state: Locomotion.State, pushed: Vector3,
 	wish: Vector3, face: number?,
-	footing: number, fall: number, falling: boolean, -- one leg: height of the ground stood on, speed of a fall
-	drift: Vector3, -- horizontal velocity kept while falling
+	footing: number, -- height of the ground stood on
+	fall: Falling.Fall?, lift: number, -- no ground under it; and how far its feet are shown above its frame
+	drift: Vector3, -- horizontal velocity, kept while falling
+	flew: Falling.Flight?, -- of the frame before, while it was thrown or leapt
+	deep: boolean, -- it falls farther than into a shallow place
 	direct: boolean, -- the capsule's velocity is set here, not by the Humanoid
 	hung: boolean, -- in somebody's hand: see hang
 	still: boolean, -- its feet stay where they are, whatever the player asks for; it turns
@@ -48,6 +53,9 @@ local ROOT_HEIGHT = 3 -- root centre above the ground, as the server spawns the 
 local STEP = "Mover"
 local RADIUS = Locomotion.RADIUS -- studs between the middle of the capsule and a wall that stops a roll or a dash
 local STEP_UP, DROP = 1.5, 0.6 -- studs of ground rising or falling away that a hopper takes in its stride
+local SHALLOW, SOON = 5, 0.4 -- studs that no camera stays behind for, and seconds of a fall that far
+local BOTTOM = 90 -- studs of a fall after which the capsule waits for its next body: far below, the engine would destroy it
+local PAST = 0.5 -- studs before an edge at which what the body does by itself stops, as on the server
 local THERE, LATEST = 0.12, 0.25 -- studs from its end at which a ride hands over, and seconds after which it does so anyway
 local FASTEST = 110 -- studs/s
 local PHYSICS = 1 / 240 -- seconds of one step of the engine's physics
@@ -67,7 +75,7 @@ local function bind(self: Mover): (BasePart?, Humanoid?)
 		self.root, self.humanoid = root, humanoid
 		self.state = Locomotion.new(Locomotion.yawOf(root.CFrame.LookVector, 0))
 		self.pushed, self.wish, self.drift = Vector3.zero, Vector3.zero, Vector3.zero
-		self.footing, self.fall, self.falling = root.Position.Y - ROOT_HEIGHT, 0, false
+		self.footing, self.fall, self.lift, self.flew = root.Position.Y - ROOT_HEIGHT, nil, 0, nil
 		self.direct, self.due, self.late, self.hung = false, nil, 0, false
 		humanoid.EvaluateStateMachine = true
 		if self.born then
@@ -122,7 +130,7 @@ end
 -- Whether the capsule's velocity is this module's business now, not the Humanoid's.
 local function driven(self: Mover): boolean
 	local info = self.provide()
-	return mode(self, info) == "Hop" or carried(info) or self.due ~= nil
+	return self.fall ~= nil or mode(self, info) == "Hop" or carried(info) or self.due ~= nil
 end
 
 local function rayParams(self: Mover, root: BasePart): RaycastParams
@@ -183,15 +191,15 @@ local function close(self: Mover, root: BasePart, dt: number)
 end
 
 -- The ground under the capsule that its feet at height `feet` could stand on. The middle decides, as it does for the
--- server; the edges only hold a body that stands half over a drop.
-local function groundUnder(self: Mover, root: BasePart, feet: number): number?
+-- server; the edges only hold a body that stands half over a drop. reach: how far under the feet.
+local function groundUnder(self: Mover, root: BasePart, feet: number, reach: number): number?
 	local params = rayParams(self, root)
 	local position = root.Position
 	local turn = CFrame.Angles(0, self.state.yaw, 0)
 	local best: number? = nil
 	for i, offset in FEET do
 		local from = position + turn:VectorToWorldSpace(offset)
-		local hit = workspace:Raycast(from, Vector3.new(0, feet - STEP_UP - 3 - from.Y, 0), params)
+		local hit = workspace:Raycast(from, Vector3.new(0, feet - math.max(reach, STEP_UP + 3) - from.Y, 0), params)
 		local y = hit and hit.Position.Y
 		if y and y <= feet + STEP_UP then
 			if i == 1 and y >= feet - DROP then
@@ -201,6 +209,49 @@ local function groundUnder(self: Mover, root: BasePart, feet: number): number?
 		end
 	end
 	return best
+end
+
+-- What is left of a travel that the body makes by itself: it ends before an edge, unless the body is over it already. Then it is not
+-- held any more, or, if it only comes to a stop there (stops), as long as one of its feet has ground. over: a push, which may take it
+-- farther.
+local function beforeEdge(self: Mover, root: BasePart, move: Vector3, feet: number, over: Vector3, stops: boolean): Vector3
+	local distance = move.Magnitude
+	if distance < 1e-6 or Falling.over(over, move.Unit) then
+		return move
+	end
+	local params = rayParams(self, root)
+	local way, last = move.Unit, 0
+	local function ground(far: number): boolean
+		local from = root.Position + way * far
+		return workspace:Raycast(from, Vector3.new(0, feet - Falling.REACH - from.Y, 0), params) ~= nil
+	end
+	if not ground(0) then
+		local held = false
+		for _, offset in if stops then FEET else {} do
+			local from = root.Position + move + CFrame.Angles(0, self.state.yaw, 0):VectorToWorldSpace(offset)
+			held = held or workspace:Raycast(from, Vector3.new(0, feet - Falling.REACH - from.Y, 0), params) ~= nil
+		end
+		return if held or not stops then move else Vector3.zero
+	end
+	while last < distance do
+		local next = math.min(last + 1, distance)
+		if not ground(next + PAST) then
+			return way * last
+		end
+		last = next
+	end
+	return move
+end
+
+-- There is no ground: from here on the capsule falls. feet: how high they are now.
+local function drop(self: Mover, root: BasePart, feet: number, velocity: Vector3): Falling.Fall
+	local flew = self.flew
+	local fall = Falling.new(feet, if flew then flew.velocity else velocity, if flew then flew.sinks else 0)
+	self.state = Locomotion.new(self.state.yaw) -- whatever the legs were at is over
+	self.fall, self.lift, self.due, self.flew, self.pushed = fall, 0, nil, nil, Vector3.zero
+	local from = root.Position + fall.drift * SOON
+	self.deep = workspace:Raycast(from, Vector3.new(0, feet - SHALLOW - from.Y, 0), rayParams(self, root)) == nil
+	return fall
 end
 
 -- Render step: read what the player wants; walk on two legs.
@@ -223,6 +274,15 @@ local function input(self: Mover, dt: number)
 		return
 	end
 	dt = math.min(dt, LONGEST)
+	local feet = root.Position.Y - ROOT_HEIGHT
+	local ground = groundUnder(self, root, feet, 0)
+	if not ground or ground < feet - Falling.REACH then
+		drop(self, root, feet, self.drift)
+		return
+	end
+	local info = self.provide()
+	local free = self.wish ~= Vector3.zero and not (info and info.action and info.action.kind == "Attack")
+	local push = Falling.push(self.state) + self.pushed
 	local travel, rode = advance(self, dt, 0)
 	if rode then -- all of it fell between two frames: the capsule is brought there as at the end of any other
 		self.due, self.late = root.Position * MovementFrame + travel, 0
@@ -231,12 +291,50 @@ local function input(self: Mover, dt: number)
 	self.direct = false
 	humanoid.EvaluateStateMachine = true
 	local moved = apart(self, root, travel, dt)
+	if not free then
+		moved = beforeEdge(self, root, moved, feet, push, true)
+	end
 	local speed = moved.Magnitude / math.max(dt, 1e-4)
 	humanoid.WalkSpeed = speed
 	humanoid:Move(if speed > 0.05 then moved.Unit else Vector3.zero, false)
 	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, self.state.yaw, 0)
-	self.footing, self.fall, self.falling = root.Position.Y - ROOT_HEIGHT, 0, false
+	self.footing, self.flew = root.Position.Y - ROOT_HEIGHT, nil
 	self.drift = moved / math.max(dt, 1e-4)
+end
+
+-- Sets the capsule's velocity so that this step takes it so far across and its feet to a height.
+local function set(self: Mover, root: BasePart, dt: number, move: Vector3, feet: number)
+	local velocity = move / math.max(dt, 1e-4)
+	if velocity.Magnitude > FASTEST then
+		velocity = velocity.Unit * FASTEST
+	end
+	local vertical = math.clamp((feet + ROOT_HEIGHT - root.Position.Y) / dt, -80, 30)
+	-- Gravity pulls all the while: so much faster upwards, and at the end of the step it is where it should be. (All of g * dt,
+	-- as it was, threw the capsule 0.9 studs up in a frame of 0.13 s, and it sailed on for three studs at the speed of the dash.)
+	root.AssemblyLinearVelocity = Vector3.new(velocity.X, vertical + workspace.Gravity * (dt + PHYSICS) / 2, velocity.Z)
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, self.state.yaw, 0)
+end
+
+-- Physics step of a fall. Nothing steers it.
+local function sink(self: Mover, root: BasePart, fall: Falling.Fall, dt: number)
+	fall.feet = root.Position.Y - ROOT_HEIGHT -- something may have held the capsule up
+	local params = rayParams(self, root)
+	local move = beforeWall(self, root, fall.drift * dt)
+	local at = root.Position + move
+	local function below(feet: number, reach: number): number?
+		local from = math.max(root.Position.Y, feet + STEP_UP)
+		local hit = workspace:Raycast(Vector3.new(at.X, from, at.Z), Vector3.new(0, feet - reach - from, 0), params)
+		return if hit and hit.Position.Y <= feet + STEP_UP then hit.Position.Y else nil
+	end
+	local landed = Falling.depth(fall) <= BOTTOM and Falling.step(fall, dt, below)
+	local _, air = Falling.shown(fall, below)
+	self.lift, self.footing, self.drift = air, fall.feet, fall.drift
+	if landed then
+		self.fall, self.lift = nil, 0
+		self.state.velocity = if self.state.mode == "Normal" then fall.drift / 2 else Vector3.zero
+	end
+	set(self, root, dt, move, fall.feet)
 end
 
 -- Physics step: hop, roll or dash.
@@ -259,6 +357,10 @@ local function drive(self: Mover, dt: number)
 		humanoid.EvaluateStateMachine = false
 		self.footing = root.Position.Y - ROOT_HEIGHT
 	end
+	if self.fall then
+		sink(self, root, self.fall, math.min(dt, LONGEST))
+		return
+	end
 	-- What is set here holds for as long as the physics runs now, which after a long frame is long: a capsule that is held up
 	-- against less gravity than comes would be thrown into the air.
 	local feet = root.Position.Y - ROOT_HEIGHT - self.state.air
@@ -267,27 +369,26 @@ local function drive(self: Mover, dt: number)
 	local travel, rode = advance(self, math.min(dt, LONGEST), math.min(dt, LONGEST))
 	local riding = rode or carried(info) -- never let go of at the speed of a ride: the Humanoid would slide on for studs
 	local velocity = travel / math.max(dt, 1e-4)
-	local ground = groundUnder(self, root, feet)
-	if ground and not self.falling and ground >= feet - (if riding or self.due then STEP_UP else DROP) then
+	local action = if info then info.action else nil
+	local thrown = riding and Locomotion.airborne(action)
+	local flies = thrown or (riding and self.state.air > 0)
+	local ground = groundUnder(self, root, feet, 0)
+	if ground and ground >= feet - Falling.REACH then
 		self.footing = ground
-	else
-		self.falling = true
-		self.fall -= workspace.Gravity * dt
-		self.footing = feet + self.fall * dt
-		if ground and self.footing <= ground then
-			self.footing, self.falling, self.fall = ground, false, 0
-		end
+	elseif not flies then
+		sink(self, root, drop(self, root, root.Position.Y - ROOT_HEIGHT, velocity), math.min(dt, LONGEST))
+		return
 	end
-	if self.falling and not riding then
-		velocity = self.drift -- nothing stops a falling body mid air
-	else -- a ride goes its own way and no farther, over an edge as well, and leaves the body no more speed than a walk
-		self.drift = if riding then self.state.velocity else velocity
-	end
+	self.drift = if riding then self.state.velocity else velocity -- a ride leaves the body no more speed than a walk
+	self.flew = if flies then Falling.flight(self.flew, self.footing + self.state.air, velocity, dt) else nil
 	local move = apart(self, root, velocity * dt, dt)
+	if riding and not thrown then
+		move = beforeEdge(self, root, move, feet, Vector3.zero, false)
+	end
 	local at = root.Position * MovementFrame
 	self.late = if riding then 0 else self.late + dt
 	local due = if riding then self.due or at else self.due
-	if due and (mode(self, info) == "Hop" or (not riding and (self.falling or (due - at).Magnitude < THERE or self.late > LATEST))) then
+	if due and (mode(self, info) == "Hop" or (not riding and ((due - at).Magnitude < THERE or self.late > LATEST))) then
 		due = nil -- over; what is set now is the speed of the feet
 	end
 	if due then
@@ -296,17 +397,19 @@ local function drive(self: Mover, dt: number)
 	breach(self, root, info, move, dt)
 	move = beforeWall(self, root, move)
 	self.due = if due then at + move else nil
-	velocity = move / math.max(dt, 1e-4)
-	if velocity.Magnitude > FASTEST then
-		velocity = velocity.Unit * FASTEST
+	set(self, root, dt, move, self.footing + self.state.air)
+end
+
+-- An action that says that the body falls says nothing about its legs: whether it does the capsule knows by itself, and earlier.
+local function unfallen(provide: () -> Self?): () -> Self?
+	return function(): Self?
+		local info = provide()
+		if info and info.action and info.action.move == "Falling" then
+			info = table.clone(info);
+			(info :: Self).action = nil
+		end
+		return info
 	end
-	local height = self.footing + ROOT_HEIGHT + self.state.air
-	local vertical = math.clamp((height - root.Position.Y) / dt, -80, 30)
-	-- Gravity pulls all the while: so much faster upwards, and at the end of the step it is where it should be. (All of g * dt,
-	-- as it was, threw the capsule 0.9 studs up in a frame of 0.13 s, and it sailed on for three studs at the speed of the dash.)
-	root.AssemblyLinearVelocity = Vector3.new(velocity.X, vertical + workspace.Gravity * (dt + PHYSICS) / 2, velocity.Z)
-	root.AssemblyAngularVelocity = Vector3.zero
-	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, self.state.yaw, 0)
 end
 
 -- provide: what the client knows about its own fighter (nil before it has one). ignore: never ground. others: where the
@@ -314,9 +417,9 @@ end
 -- before anything moves or turns it.
 function Mover.new(provide: () -> Self?, ignore: { Instance }, others: () -> ({ Vector3 }, { number }), born: ((BasePart) -> ())?): Mover
 	local self: Mover = setmetatable({
-		provide = provide, ignore = ignore, others = others, born = born, root = nil, humanoid = nil,
+		provide = unfallen(provide), ignore = ignore, others = others, born = born, root = nil, humanoid = nil,
 		state = Locomotion.new(0), pushed = Vector3.zero, wish = Vector3.zero, face = nil,
-		footing = 0, fall = 0, falling = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0, opened = {},
+		footing = 0, fall = nil, lift = 0, flew = nil, deep = false, drift = Vector3.zero, direct = false, hung = false, still = false, due = nil, late = 0, opened = {},
 	} :: Fields, Mover)
 	RunService:BindToRenderStep(STEP, Enum.RenderPriority.Input.Value + 2, function(dt: number)
 		input(self, dt)
@@ -346,7 +449,7 @@ function Mover.hang(self: Mover, frame: CFrame?, air: number)
 	end
 	self.state = Locomotion.new(Locomotion.yawOf(frame.LookVector, self.state.yaw))
 	self.state.air, self.pushed, self.drift = air, Vector3.zero, Vector3.zero
-	self.footing, self.fall, self.falling = frame.Position.Y, 0, false
+	self.footing, self.fall, self.lift, self.flew = frame.Position.Y, nil, 0, nil
 	root.CFrame = CFrame.new(frame.Position + Vector3.yAxis * (ROOT_HEIGHT + air)) * CFrame.Angles(0, self.state.yaw, 0)
 end
 
@@ -356,6 +459,11 @@ function Mover.loose(self: Mover, frame: CFrame, air: number)
 	if self.hung then
 		self.hung, self.due, self.late = false, frame.Position * MovementFrame, 0
 	end
+end
+
+-- Whether the body falls, and not only into a shallow place.
+function Mover.plunges(self: Mover): boolean
+	return self.fall ~= nil and self.deep
 end
 
 -- Where a roll would go now: the direction the player asks to walk in, as Pose.Action.yaw; without one, backwards.
@@ -376,6 +484,9 @@ function Mover.read(self: Mover): (CFrame?, number)
 	end
 	local position = root.Position
 	local turn = CFrame.Angles(0, self.state.yaw, 0)
+	if self.fall then
+		return CFrame.new(position.X, position.Y - ROOT_HEIGHT - self.lift, position.Z) * turn, self.lift
+	end
 	if self.direct or self.state.mode == "Hop" then
 		return CFrame.new(position.X, self.footing, position.Z) * turn, self.state.air
 	end
