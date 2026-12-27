@@ -157,7 +157,16 @@ def strip(dump, kit_name, out):
 
     tiles = coloured("tiles", [(Matrix.Translation((x * 1.0, -0.02, z * 1.0)), (1, 0.02, 1), "Block",
                                 (150, 156, 164) if (x + z) % 2 else (122, 128, 137)) for x in range(-3, 4) for z in range(-3, 4)])
-    high = max(HIGH, data["size"][1] * data["voxel"] + 1.4)
+    high, step, per_line = max(HIGH, data["size"][1] * data["voxel"] + 1.4), STEP, PER_LINE
+    if any(s["size"][0] > 1 for s in shots):  # a giant weapon: room for it, so that no figure stands behind the next one's
+        across, up = 0, 0
+        for s in shots:
+            if s["weapon"] != "-":
+                m = Matrix.Translation(-s["ground"].translation) @ s["grip"]
+                for v in weapon_mesh(s["weapon"], *s["size"]).vertices:
+                    at = m @ v.co
+                    across, up = max(across, abs(at.x), abs(at.z)), max(up, at.y)
+        step, high, per_line = max(step, 1.25 * across), max(high, up + 1.5), 4
     for i, s in enumerate(shots):
         here = s["ground"].translation
         armed = (s["weapon"], s["size"])
@@ -174,10 +183,10 @@ def strip(dump, kit_name, out):
         path = coloured("path", ribbon) if ribbon else None
         # tiles stay with the world: sliding feet show against them
         snap = Vector((here.x % 2, 0, here.z % 2))
-        line, column = i // PER_LINE, i % PER_LINE
+        line, column = i // per_line, i % per_line
         for view, (azimuth, tilted) in enumerate(VIEWS):
             row = line * len(VIEWS) + view
-            place = Matrix.Translation((column * STEP, 0, -row * high)) @ Matrix.Rotation(math.radians(tilted), 4, "X") \
+            place = Matrix.Translation((column * step, 0, -row * high)) @ Matrix.Rotation(math.radians(tilted), 4, "X") \
                 @ Matrix.Rotation(math.radians(azimuth), 4, "Z") @ B4 \
                 @ Matrix.Translation(-here)
             for number, m in s["bones"].items():
@@ -189,18 +198,18 @@ def strip(dump, kit_name, out):
                 add(path, place)
         text = bpy.data.curves.new("t", "FONT")
         text.body = f"{s['t']:.2f} {s['label']}{' *' if s['live'] else ''}"
-        text.size = 0.75
-        add(text, Matrix.Translation((column * STEP - 2.6, -4, high - 1.6 - line * len(VIEWS) * high)) @ Matrix.Rotation(math.radians(90), 4, "X"))
+        text.size = 0.75 * step / STEP
+        add(text, Matrix.Translation((column * step - 2.6, -4, high - 1.6 - line * len(VIEWS) * high)) @ Matrix.Rotation(math.radians(90), 4, "X"))
 
     shade(scene)
-    n, rows = min(PER_LINE, len(shots)), len(VIEWS) * math.ceil(len(shots) / PER_LINE)
-    wide, tall = n * STEP, rows * high + 0.4
+    n, rows = min(per_line, len(shots)), len(VIEWS) * math.ceil(len(shots) / per_line)
+    wide, tall = n * step, rows * high + 0.4
     camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
     scene.collection.objects.link(camera)
     scene.camera = camera
     camera.data.type, camera.data.ortho_scale = "ORTHO", max(wide, tall)
     tilt = math.radians(9)
-    centre = Vector(((n - 1) * STEP / 2, 0, high - 1.0 - tall / 2))
+    centre = Vector(((n - 1) * step / 2, 0, high - 1.0 - tall / 2))
     camera.rotation_euler = (math.radians(90) - tilt, 0, 0)
     camera.location = centre + Vector((0, -200 * math.cos(tilt), 200 * math.sin(tilt)))
     camera.data.clip_end = 1000
