@@ -153,6 +153,7 @@ return function(t)
 			S = scene(3, "Worldbreaker"); table.clear(here.walls); floor(Vector3.new(400, 1, 200), Vector3.new(0, -0.5, 94)); S.blow("Quake", 1, nil, { point = at, direction = Vector3.yAxis, power = 0.8 }); S.step()
 			local left = lit(S, "Crack"); expect.truthy(#left > 2 and #left < 10, `{#left}`); for _, p in left do expect.truthy(p.CFrame.Z >= -6, "over nothing") end
 			table.clear(here.walls); floor(nil, Vector3.new(0, -3.5, 0)); for _ = 1, 40 do S.step() end; expect.equal(#lit(S, "Crack"), 0); S.blow("Quake", 1, nil, { point = at, direction = Vector3.yAxis, power = 0.8 }); S.step(); expect.equal(#lit(S, "Crack"), 0, "the ground is three studs lower")
+			floor(nil, Vector3.new(0, 0.2, 0)); S.blow("Quake", 1, nil, { point = at, direction = Vector3.yAxis, power = 0.8 }); S.step(); expect.equal(#lit(S, "Crack"), 0, "on what lies there, over the ground")
 			return string.format("%.1f studs, %.1f of %.0f square studs", widest, area, math.pi * widest ^ 2)
 		end)
 	end)
