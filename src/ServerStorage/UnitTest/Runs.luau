@@ -21,7 +21,7 @@ export type Result = {
 	won: boolean, fell: boolean, -- neither: time was up
 	time: number, limbs: number, most: number, -- seconds; arms and legs lost; opponents that stood at once
 	layout: string?, traps: number, theirs: number, -- times that a trap has hurt the stand-in, and one of those who came
-	cause: string?, blows: number, -- what it died of, and how many blows had reached it by then
+	cause: string?, blows: number, last: string?, -- what it died of, how many blows had reached it by then, and whose was the last: Raider/Chop
 	fallen: number, -- opponents that went over an edge
 	astray: number, gone: number, -- opponents that Encounters would have let in anew, and taken out, because they came near nobody
 }
@@ -131,6 +131,15 @@ function Runs.wave(o: Options): Result
 		if f == fighter and #cells > 0 and r.time - lastBlow > 0.25 then
 			r.blows += 1
 			lastBlow = r.time
+		end
+		if f == fighter and #cells > 0 then
+			r.last = "Trap"
+			for _, other in arena.fighters do
+				if other.id == by then
+					local action = other.machine.action
+					r.last = `{other.kitName}/{if action then action.move or action.kind else "-"}`
+				end
+			end
 		end
 		if by == nil and f == fighter then
 			r.traps += 1

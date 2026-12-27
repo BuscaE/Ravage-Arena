@@ -8,8 +8,8 @@ for name in sys.argv[1:]:
     for line in open(name, encoding='utf8', errors='replace'):
         if line.startswith('ERR') or 'rror' in line[:40]: print(line.strip()[:300])
         if line.startswith('D '):
-            _, d, skill, wave, seed, cause, blows, time = line.split()
-            deaths[d, skill].append((cause, int(blows)))
+            _, d, skill, wave, seed, cause, blows, time, *last = line.split()
+            deaths[d, skill].append((cause, int(blows), last[0] if last else "-"))
         if line.startswith('W '):
             _, d, skill, style, wave, seed, theme, count, end, time, limbs, most = line.split()
             t[d, skill, int(wave)].append((end, float(time), theme, int(count), int(limbs), style))
@@ -38,5 +38,5 @@ for d, skill in sorted({k[:2] for k in t}):
     first = min(k[2] for k in t if k[:2] == (d, skill))
     print(f'  half of the runs end by wave {half} (between {name(draws[100])} and {name(draws[1899])}); mean {mean + alive * wave:.1f}{"+" if alive > 0.1 else ""}')
     if deaths[d, skill]:
-        causes = collections.Counter(c for c, _ in deaths[d, skill])
-        print('  died of ' + ', '.join(f'{c} {n}' for c, n in causes.most_common()) + f"; {sum(b <= 1 for _, b in deaths[d, skill])} of {len(deaths[d, skill])} with the first blow, HeadLost with the first {sum(b <= 1 and c == 'HeadLost' for c, b in deaths[d, skill])}")
+        causes = collections.Counter(x[0] for x in deaths[d, skill])
+        print('  died of ' + ', '.join(f'{c} {n}' for c, n in causes.most_common()) + f"; {sum(x[1] <= 1 for x in deaths[d, skill])} of {len(deaths[d, skill])} with the first blow: " + ', '.join(f'{c} by {l} {n}' for (c, l), n in collections.Counter((x[0], x[2]) for x in deaths[d, skill] if x[1] <= 1).most_common()))

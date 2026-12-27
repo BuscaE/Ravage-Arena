@@ -16,7 +16,7 @@ for wave = tonumber("__from__") :: number, tonumber("__to__") :: number do for _
 		arena = if arenas then arenas[(seed + wave) % #arenas + 1] else nil, look = if arenas then here.look else nil })
 	if not ok then print("ERR " .. tostring(r)) continue end
 	if arenas then print(string.format("L %s %s wave %d seed %d %s: %s, %d times hurt by traps, the others %d times, astray %d, gone %d, over an edge %d", r.layout or "-", name[1], wave, seed, if r.won then "won" elseif r.fell then "fell" else "time", r.cause or "-", r.traps, r.theirs, r.astray, r.gone, r.fallen)) end
-	if r.fell then print(string.format("D %s %s %d %d %s %d %.1f", name[1], skill, wave, seed, r.cause or "-", r.blows, r.time)) end
+	if r.fell then print(string.format("D %s %s %d %d %s %d %.1f %s", name[1], skill, wave, seed, r.cause or "-", r.blows, r.time, r.last or "-")) end
 	print(string.format("W %s %s %s %d %d %s %d %s %.1f %d %d", name[1], skill, style, wave, seed, r.theme, r.count, if r.won then "won" elseif r.fell then "fell" else "time", r.time, r.limbs, r.most))
 end end end end
 end
