@@ -456,7 +456,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	local shown = services.StudioTestService
 	G.net, G.arena, G.binding, G.scene, G.host, G.director = shown.net, shown.arena, shown.binding, shown.scene, shown.host, shown.scene.director
 	local seen, stood = 0, nil
-	local function scene() -- what of the arena is solid now: gates and barricades come and go, and so does the whole of it
+	local function scene() -- what of the arena is solid now: gates, barricades and some dangers come and go, and so does the whole of it
 		local place = G.scene.place
 		if place ~= stood then stood, seen = place, -1 end
 		G.place = place
@@ -464,6 +464,9 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 		local stamp = 0
 		for i, gate in place.gates do stamp += if gate.bar.CanCollide then 2 ^ i else 0 end
 		for i, b in place.barricades do stamp += if b.model then 2 ^ (i + 8) else 0 end
+		for i, trap in if G.scene.hazards then G.scene.hazards.traps else {} do -- some shut the way, some take the ground away
+			stamp += if trap.kind.solid and #trap.kind.solid(trap) > 0 then 2 ^ (i + 30) else 0
+		end
 		if stamp ~= seen then seen = stamp; look(workspaceInstance.Combat) end
 	end
 	scene()
