@@ -21,7 +21,6 @@ local LIKE: { [string]: string } = {
 }
 -- And a move without a clip like this one, until it has its own.
 local MOVE_LIKE: { [string]: string } = {
-	Kick_Drive = "Kick_Kick",
 	Gladius_Cut = "Longsword_Slash", Gladius_Cleave = "Katana_Kesa", Gladius_Stab = "Longsword_Slash",
 	TwinBlades_RightCut = "Katana_Crosscut", TwinBlades_LeftCut = "Katana_Crosscut", TwinBlades_Cross = "Katana_Kesa",
 	TwinBlades_Dart = "Longsword_Slash", Spear_Sweep = "Longsword_Slash",
