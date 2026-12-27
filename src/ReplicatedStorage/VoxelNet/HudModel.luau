@@ -30,7 +30,7 @@ type Fields = {
 	known: { [number]: Known }, foe: number?,
 	phase: string, since: number, -- of the course, and when this screen saw it begin
 	fell: number?, -- when the own fighter was first seen dead
-	news: { { fell: SessionModel.Fell, at: number } }, -- the last ones who fell, in that order
+	news: { { fell: SessionModel.Fell?, paid: string?, at: number } }, -- the last ones who fell, and what the player got for it, in that order
 }
 
 local HudModel = {}
@@ -355,7 +355,11 @@ end
 
 -- Somebody has fallen, as the server says it.
 function HudModel.told(self: HudModel, fell: SessionModel.Fell, now: number)
-	table.insert(self.news, { fell = fell, at = now })
+	table.insert(self.news, { fell = fell, paid = nil, at = now })
+end
+-- A wave has brought coins (Earned): that stands in the same list.
+function HudModel.paid(self: HudModel, line: string, now: number)
+	table.insert(self.news, { fell = nil, paid = line, at = now })
 end
 
 -- The lines that stand there now, the newest first. most: how many there is room for.
@@ -372,7 +376,7 @@ function HudModel.kills(self: HudModel, state: State?, me: number, now: number, 
 		-- the oldest makes room, but not what one has done oneself as long as there is another
 		local out = 1
 		for i, n in news do
-			if n.fell.byId ~= me and n.fell.id ~= me then
+			if n.fell and n.fell.byId ~= me and n.fell.id ~= me then
 				out = i
 				break
 			end
@@ -381,11 +385,15 @@ function HudModel.kills(self: HudModel, state: State?, me: number, now: number, 
 	end
 	local kills: { Kill } = {}
 	for i = #news, 1, -1 do
-		local fell = news[i].fell
+		local fell, strength = news[i].fell, math.clamp((STANDS - (now - news[i].at)) / LEAVES, 0, 1)
+		if not fell then
+			table.insert(kills, { line = news[i].paid or "", mine = true, own = true, strength = strength })
+			continue
+		end
 		local name, what = short(fell.name, fell.id), if fell.edge then "over the edge" elseif fell.by then "felled" else "fell"
 		table.insert(kills, {
 			line = if fell.by then `{short(fell.by, fell.byId)}  {what}  {name}` else `{name}  {what}`,
-			mine = fell.byId == me, own = fell.byId == me or fell.id == me, strength = math.clamp((STANDS - (now - news[i].at)) / LEAVES, 0, 1),
+			mine = fell.byId == me, own = fell.byId == me or fell.id == me, strength = strength,
 		})
 	end
 	return kills

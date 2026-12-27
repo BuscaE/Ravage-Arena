@@ -23,6 +23,9 @@ export type Part = {
 	tip: CellBox?, tipKeep: number?, -- working end (hand, foot)
 	link: Link?,
 	cause: string?, -- Vital: reported when its loss kills
+	-- Flesh that also has to hang together by itself: what counts is its largest piece, which must be `keep` of all of it. Two halves
+	-- that only the neck or a helmet holds together are two halves. split: the cause of death then.
+	whole: CellBox?, split: string?,
 }
 export type Plan = {
 	parts: { Part },
@@ -32,7 +35,7 @@ export type Plan = {
 }
 -- Limp: slower. Crawl: it drags itself. Kneel: it cannot leave its place.
 export type Gait = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel"
-type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number }
+type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number, whole: { number } }
 -- Cells of separate paths that show a link to be strong enough. While all of them are there, it still is.
 export type Proofs = { [Bound]: { number } }
 -- A plan applied to one grid. proofs and thin (see Connectivity.thin) are those of the undamaged grid; each structure keeps
@@ -208,6 +211,7 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 		local entry: Bound = {
 			part = part, total = totals[part.region] or 0,
 			tip = if part.tip then cellsIn(grid, part.tip, resolution) else {},
+			whole = if part.whole then cellsIn(grid, part.whole, resolution) else {},
 			from = from, to = to, need = if link then math.max(1, math.ceil(link.keep * intact - 1e-6)) else 0,
 		}
 		table.insert(bound, entry)
@@ -301,6 +305,152 @@ local function bridging(grid: VoxelGrid.VoxelGrid, b: Bound, cut: { number }): {
 	return list
 end
 
+-- What is left of the flesh that has to hang together, in pieces, the largest first. nil while nothing of it is missing.
+-- gone: cells (1) to do without, as if they had been cut already.
+local function piecesOf(grid: VoxelGrid.VoxelGrid, b: Bound, gone: buffer?): { { number } }?
+	if not gone and remaining(grid, b.whole) == #b.whole then
+		return nil
+	end
+	local open = buffer.create(grid.cells)
+	for _, idx in b.whole do
+		buffer.writeu8(open, idx, if buffer.readu8(grid.state, idx) == 1 and not (gone and buffer.readu8(gone, idx) == 1) then 1 else 0)
+	end
+	local pieces: { { number } } = {}
+	for _, first in b.whole do
+		if buffer.readu8(open, first) == 1 then
+			local piece, head = { first }, 1
+			buffer.writeu8(open, first, 0)
+			while head <= #piece do
+				local idx = piece[head]
+				head += 1
+				for _, off in grid.offsets do
+					if buffer.readu8(open, idx + off) == 1 then
+						buffer.writeu8(open, idx + off, 0)
+						table.insert(piece, idx + off)
+					end
+				end
+			end
+			table.insert(pieces, piece)
+		end
+	end
+	table.sort(pieces, function(x: { number }, y: { number }): boolean
+		return #x > #y or (#x == #y and x[1] < y[1])
+	end)
+	return pieces
+end
+
+-- In how many pieces too small to live on, if enough of them is left together; else nil.
+local function cloven(grid: VoxelGrid.VoxelGrid, b: Bound): { { number } }?
+	local pieces = if #b.whole > 0 then piecesOf(grid, b) else nil
+	if not pieces or #pieces < 2 or #pieces[1] >= b.part.keep * #b.whole then
+		return nil
+	end
+	local left = 0
+	for _, piece in pieces do
+		left += #piece
+	end
+	return if left >= b.part.keep * #b.whole then pieces else nil
+end
+
+-- Whether cells of this region belong to something vital that has to hang together.
+function Integrity.guards(body: Body, region: number): boolean
+	for _, b in body.bound do
+		if b.part.region == region and b.part.kind == "Vital" and #b.whole > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+local SOUND = 0.95 -- of such flesh that must be there for it to count as unhurt
+local SPARED = 0.25 -- of a cut through it that is left standing when it holds the blade
+
+local function middle(grid: VoxelGrid.VoxelGrid, cells: { number }): Vector3
+	local sum = Vector3.zero
+	for _, idx in cells do
+		sum += Vector3.new(grid:coords(idx))
+	end
+	return sum / #cells
+end
+
+-- Bone that is still whole holds a blade once. met: the cells it cuts, in the order of its way. The number of the one at which it would
+-- have made two pieces of something vital that lie side by side: it goes no further, and leaves a cleft. nil: it goes on, also when it
+-- takes the top off, one piece above the other.
+function Integrity.sticks(body: Body, grid: VoxelGrid.VoxelGrid, met: { number }): number?
+	for _, b in body.bound do
+		if b.part.kind ~= "Vital" or #b.whole == 0 or remaining(grid, b.whole) < SOUND * #b.whole then
+			continue
+		end
+		local function parted(count: number): boolean
+			local gone = buffer.create(grid.cells)
+			for i = 1, count do
+				buffer.writeu8(gone, met[i], 1)
+			end
+			local pieces = piecesOf(grid, b, gone)
+			if not pieces or #pieces < 2 or #pieces[1] >= b.part.keep * #b.whole then
+				return false
+			end
+			local between = middle(grid, pieces[2]) - middle(grid, pieces[1])
+			return (between * Vector3.new(1, 0, 1)).Magnitude > math.abs(between.Y)
+		end
+		if parted(#met) then
+			local low, high = 0, #met -- it holds at low and is parted at high
+			while high - low > 1 do
+				local between = (low + high) // 2
+				if parted(between) then
+					high = between
+				else
+					low = between
+				end
+			end
+			-- The last of the cleft stays as it is: a bridge of one voxel would break by itself.
+			local inside = buffer.create(grid.cells)
+			for _, idx in b.whole do
+				buffer.writeu8(inside, idx, 1)
+			end
+			local bone = 0
+			for i = 1, high do
+				bone += buffer.readu8(inside, met[i])
+			end
+			local spared = math.ceil(bone * SPARED)
+			while high > 1 and spared > 0 do
+				spared -= buffer.readu8(inside, met[high])
+				high -= if spared > 0 then 1 else 0
+			end
+			return high
+		end
+	end
+	return nil
+end
+
+-- Has a cut just divided something vital that is still all there? The cause of death, the voxels by which all pieces but the largest
+-- still hold on to the rest of the flesh, which let go now, and those pieces.
+function Integrity.split(body: Body, grid: VoxelGrid.VoxelGrid): (string?, { number }, { { number } })
+	for _, b in body.bound do
+		local pieces = if b.part.kind == "Vital" then cloven(grid, b) else nil
+		if pieces then
+			local inside = buffer.create(grid.cells)
+			for _, idx in b.whole do
+				buffer.writeu8(inside, idx, 1)
+			end
+			local holds: { number } = {}
+			for i = 2, #pieces do
+				for _, idx in pieces[i] do
+					for _, off in grid.offsets do
+						local n = idx + off
+						if buffer.readu8(grid.state, n) == 1 and buffer.readu8(inside, n) == 0 and buffer.readu8(grid.region, n) < PLATE then
+							table.insert(holds, idx)
+							break
+						end
+					end
+				end
+			end
+			return b.part.split or b.part.cause or b.part.name, holds, pieces
+		end
+	end
+	return nil, {}, {}
+end
+
 -- Strength of a link up to what it needs, from its proof while that holds.
 local function linkStrength(grid: VoxelGrid.VoxelGrid, b: Bound, proofs: Proofs?): (number, { number }?)
 	local known = proofs and proofs[b]
@@ -372,8 +522,8 @@ function Integrity.loosePlates(body: Body, held: { [number]: number }): { [numbe
 end
 
 -- One verdict for the grid as it is now. Voxels only ever disappear, so nothing that stopped working works again.
--- held: cells per region, if the caller has counted them.
-function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proofs?, held: { [number]: number }?): Status
+-- held: cells per region, if the caller has counted them. fatal: what Integrity.split found before the pieces fell apart.
+function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proofs?, held: { [number]: number }?, fatal: string?): Status
 	local counts: { [number]: number } = held or {}
 	if not held then
 		for _, idx in grid:occupied() do
@@ -383,7 +533,7 @@ function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proof
 	end
 	local limbs, integrity, plates = {}, {}, {}
 	local arms, legs = 0, 0
-	local cause: string? = nil
+	local cause: string? = fatal
 	for _, b in body.bound do
 		local part = b.part
 		local share = if b.total > 0 then (counts[part.region] or 0) / b.total else 0
@@ -394,12 +544,14 @@ function Integrity.evaluate(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proof
 		local works = share >= part.keep
 			and endWorks(grid, b)
 			and (linkStrength(grid, b, proofs)) >= b.need
+		local split = works and cloven(grid, b) ~= nil
+		works = works and not split
 		limbs[part.name], integrity[part.name] = works, share
 		if works then
 			arms += if part.kind == "Arm" then 1 else 0
 			legs += if part.kind == "Leg" then 1 else 0
 		elseif part.kind == "Vital" and not cause then
-			cause = part.cause or part.name
+			cause = if split then part.split or part.cause or part.name else part.cause or part.name
 		end
 	end
 	if not cause and legs < body.plan.legsToLive then
