@@ -24,6 +24,7 @@ local TEMPER: { [string]: { number } } = {
 }
 local BLUNDERS = 0.96 -- share of its blows that somebody without any skill misjudges, whatever it is
 local LONGEST = { 4.2, 3 } -- seconds for which it does nothing of its own accord while nobody else is there: a beginner takes longer
+local SETS = { 0, 5 } -- how often it turns a slow blow away on purpose: that is what a master is known by
 local WATCHES = 5 -- seconds for which even a beginner looks on at most after somebody has lost a limb
 local LASTS = 1.5 -- the more, the longer that stays so while skill grows
 local FINISHES = 0.15 -- share of the chances to finish somebody that is used without any skill
@@ -72,7 +73,7 @@ function Skill.at(archetype: Archetypes.Archetype, skill: number, elite: boolean
 	a.longest = LONGEST[1] + (LONGEST[2] - LONGEST[1]) * s
 	a.respite = { math.min(a.respite[1], WATCHES), math.min(a.respite[2], WATCHES) }
 	a.kills = math.min(FINISHES + (1 - FINISHES) * s / Skill.AVERAGE, 1)
-	a.sets = if a.sets then likelier(a.sets, s) else nil
+	a.sets = if a.sets then a.sets * between(SETS, s) else nil
 	for move, least in a.from or {} do
 		if s < least then
 			a[move] = nil

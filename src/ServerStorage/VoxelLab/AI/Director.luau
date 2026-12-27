@@ -153,6 +153,23 @@ local function crowded(self: Director, fighter: any, target: any): boolean
 	return false
 end
 
+-- Seconds for which none of the others on this target has struck at it, or has begun to take its measure.
+local function quiet(self: Director, fighter: any, target: any): number
+	local since = -math.huge
+	for _, o in self.opponents do
+		local brain = o.brain
+		if brain and o.fighter ~= fighter and o.fighter.status.alive and brain.target == target then
+			local action = o.fighter.machine.action
+			if action and action.kind == "Attack" then
+				return 0
+			elseif brain.idleSince < math.huge then
+				since = math.max(since, brain.idleSince)
+			end
+		end
+	end
+	return self.clock - since
+end
+
 -- A fighter with several on them is only struck by somebody in front of them.
 local function behind(fighter: any, target: any): boolean
 	local frame = target.character.now.frame
@@ -325,6 +342,9 @@ local function enter(self: Director, o: Opponent)
 		end,
 		crowded = function(target: any): boolean
 			return crowded(self, fighter, target)
+		end,
+		quiet = function(target: any): number
+			return quiet(self, fighter, target)
 		end,
 		spread = function(target: any): (number, number)
 			return spread(self, fighter, target)

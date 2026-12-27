@@ -26,9 +26,10 @@ local CAUGHT = 0.8 -- how surely the wrong expectation misleads
 local AGAIN = 2 -- seconds within which the same blow counts as the same again
 local EVADED = 0.17 -- seconds into a roll at which a blow should arrive: in the middle of what nothing can hit
 local HIGH = 0.6 -- the aim of a shield that waits for a slow blow
-local SETS = { 1.2, 1.9 } -- seconds for which it holds it there
-local WARNS = 0.45 -- seconds for which it has been seen there before it turns anything away
-local AFTER = { 9, 14 } -- seconds until it tries that again once it has worked: never twice in a row
+local SEEN = 0.15 -- the same while the blow is already on its way
+local SETS = { 1.6, 2.4 } -- seconds for which it holds it there
+local WARNS = 0.3 -- seconds for which it has been seen there when a blow begins that it turns away
+local AFTER = { 5, 8 } -- seconds until it tries that again once it has worked: never twice in a row
 local SPECIAL = 0.75 -- chance to roll out of an ultimate, for those who are not even better at it
 local TAUGHT, FORGETS = 0.35, 14 -- what one blow past its shield teaches it, and seconds until half of that is forgotten
 local AMISS = 0.45 -- rad by which a shield is held too high or too low by mistake
@@ -94,6 +95,33 @@ local function clearance(self: Mind.Mind, seen: Perception.Seen, swing: Weapons.
 	return to.Magnitude - far - LUNGE + (params.walk * params.back * STEP - coming) * time
 end
 
+-- Does it turn this blow away on purpose? Only a slow one, and never without having shown it: either its shield has been up high for
+-- a while when the blow begins (set), or the blow takes so long that the shield is seen going up before it goes into it. Only a
+-- guard that is raised anew turns anything away (Arena), and High is the line for it: in front of the body a heavy blow has
+-- touched the iron before.
+local function turns(self: Mind.Mind, own: Weapons.Weapon, seen: Perception.Seen, with: Weapons.Weapon, swing: Weapons.Move, remaining: number, now: number): boolean
+	local often, guard, action = self.archetype.sets, own.guard, self.fighter.machine.action
+	local waited = now < self.setUntil and action ~= nil and action.kind == "Guard" and now - (seen.startup - remaining) - self.guardSince >= WARNS
+	self.setUntil, self.anew = 0, false
+	if not often or not guard or now < self.setAt or (action and action.kind ~= "Guard") or seen.grown > 1 or not Tactics.slow(seen)
+		or not CombatState.holds(own, with, swing, true) or Weapons.open(own, seen.move :: string, seen.side) then
+		return false
+	end
+	local contact = remaining + ARRIVES * swing.active
+	local time = contact - turning(own) -- until the shield has to go into it
+	if waited then
+		if contact < guard.raise then
+			return false
+		end
+	elseif time < SEEN or self.rng:NextNumber() >= often then
+		return false
+	else
+		self.io.request({ kind = "GuardUp", move = "High", pitch = HIGH })
+	end
+	self.guardLine, self.guardPitch, self.guardAt, self.anew = "High", seen.pitch, now + math.max(time, 0), true
+	return true
+end
+
 -- A swing coming this way is judged once: guard it, step out of it, or take the chance.
 function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, now: number)
 	local here = self.fighter.character.now.frame.Position
@@ -101,7 +129,8 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, now: nu
 	if not remaining then
 		return
 	end
-	local swing = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
+	local with = Weapons.get(seen.actionWeapon :: string)
+	local swing = with.moves[seen.move :: string]
 	self.threatAt = now + math.max(remaining, 0) -- the guard stays up past the moment the blow is due
 	-- it has been attacked: no more sizing up, and no more respite
 	self.respiteUntil = math.min(self.respiteUntil, now)
@@ -123,20 +152,9 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, now: nu
 	end
 	-- What no guard stops is got out of, sideways, by everybody who can; whoever only walks on walks on.
 	local own = Body.guards(self)
-	-- What it has set itself for: it draws the shield back and raises it into the blow at the last moment. Only a guard that is
-	-- raised anew turns anything away (Arena). Too late for that: the shield stays where it is.
-	if now < self.setUntil then
-		self.setUntil = 0
-		local with = Weapons.get(seen.actionWeapon :: string)
-		local contact = remaining + ARRIVES * swing.active
-		if own and own.guard and guarding and now - self.guardSince >= WARNS and seen.grown <= 1 and Tactics.slow(seen) and contact >= own.guard.raise
-			and CombatState.holds(own, with, swing, true) and not Weapons.open(own, seen.move :: string, seen.side) then
-			self.pressed, self.pressedAt, self.lastBlow = Mind.pressure(self, now) + 1, now, seen.move
-			self.guardLine, self.guardPitch = "High", seen.pitch -- in front of it a heavy blow has touched the iron before it is turned away
-			self.guardAt = now + math.max(contact - turning(own), 0)
-			self.io.request({ kind = "GuardDown" })
-			return
-		end
+	if own and turns(self, own, seen, with, swing, remaining, now) then
+		self.pressed, self.pressedAt, self.lastBlow = Mind.pressure(self, now) + 1, now, seen.move
+		return
 	end
 	local special = swing.ultimate ~= nil or seen.grown > 1
 	if special then
@@ -159,7 +177,7 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, now: nu
 	-- where a step is enough nobody rolls: it costs no breath, and it is back in time
 	local step = clearance(self, seen, swing, remaining) > 0
 	-- what gets past a shield catches it out until it has seen that a few times; then it steps back, and strikes into the gap
-	local past = own ~= nil and (guarding or roll < guard) and gets(own, seen, Weapons.get(seen.actionWeapon :: string), swing)
+	local past = own ~= nil and (guarding or roll < guard) and gets(own, seen, with, swing)
 	local taught = if past then learnt(self, now) else 0
 	if past then
 		self.gaps, self.gapsAt = self.gaps * 0.5 ^ ((now - self.gapsAt) / FORGETS) + 1, now
@@ -179,6 +197,10 @@ function Defence.answer(self: Mind.Mind, by: any, seen: Perception.Seen, now: nu
 			wait = math.max(wait, remaining + ARRIVES * swing.active - turning(own))
 		end
 		self.guardAt = if self.guardLine then now + wait else nil
+		if self.guardAt and not CombatState.holds(own, with, swing) and CombatState.holds(own, with, swing, true)
+			and remaining + swing.active - wait < (own.guard :: Weapons.Guard).parryWindow then
+			self.guardAt = nil -- a shield turns no heavy blow away by luck, without having shown it
+		end
 	elseif fresh and not step and roll < guard + dodge then
 		self.rollAt, self.rollFrom = now + math.max(remaining + ARRIVES * swing.active - EVADED, 0), by
 	elseif roll < guard + (if fresh or step then dodge else 0) + temper.backstep then
@@ -236,16 +258,22 @@ function Defence.show(self: Mind.Mind, view: Mind.View, now: number, time: numbe
 	end
 end
 
--- Now and then it raises its shield high, for everybody to see, and waits for a slow blow to turn away. Whoever strikes low and
--- quickly instead finds it open.
-local function set(self: Mind.Mind, own: Weapons.Weapon, theirs: Weapons.Weapon, now: number): boolean
-	local often = self.archetype.sets
-	if not often or now < self.setAt or not Tactics.telegraphs(own, theirs) or self.rng:NextNumber() >= often
+-- Now and then, as soon as a blow of the other is over, it raises its shield high, for everybody to see, and waits for a slow one
+-- to turn away. Whoever strikes low and quickly instead finds it open.
+local function set(self: Mind.Mind, view: Mind.View, own: Weapons.Weapon, now: number): boolean
+	local often, seen = self.archetype.sets, view.seen
+	local theirs = if seen.action == "Attack" then Weapons.all[seen.actionWeapon or ""] else nil
+	local move = theirs and theirs.moves[seen.move or ""]
+	if not often or not theirs or not move or seen.actionId == self.setFor or seen.t + now - seen.at < seen.startup + move.active then
+		return false
+	end
+	self.setFor = seen.actionId
+	if now < self.setAt or not Tactics.telegraphs(own, theirs) or self.rng:NextNumber() >= often
 		or not self.io.request({ kind = "GuardUp", move = "High", pitch = HIGH }) then
 		return false
 	end
 	self.setUntil = now + Mind.draw(self.rng, SETS)
-	self.guardSince, self.wardUntil = now, self.setUntil
+	self.guardSince, self.wardUntil, self.wardAt = now, self.setUntil, self.setUntil + self.rng:NextNumber(0.4, 1)
 	return true
 end
 
@@ -257,9 +285,6 @@ function Defence.brace(self: Mind.Mind, view: Mind.View, now: number): boolean
 		return false
 	end
 	local guard = own.guard :: Weapons.Guard
-	if set(self, own, Weapons.get(view.seen.weapon :: string), now) then
-		return true
-	end
 	local openers = Weapons.get(view.seen.weapon :: string).openers
 	local hand = if self.fighter.character.now.hand == "LeftArm" then -1 else 1
 	local line = Weapons.guardAgainst(own, openers[self.rng:NextInteger(1, #openers)], view.seen.side, hand) or guard.default
@@ -325,6 +350,10 @@ function Defence.raise(self: Mind.Mind, now: number)
 	if action and action.kind ~= "Guard" then
 		return
 	end
+	if self.anew and action and not action.releasedAt then
+		self.io.request({ kind = "GuardDown" })
+	end
+	self.anew = false
 	-- a guard covers only its own height, so the same line at another aim is moved too
 	if action and action.move == self.guardLine and math.abs(action.pitch - self.guardPitch) <= 0.02 and not action.releasedAt then
 		return
@@ -350,6 +379,10 @@ function Defence.hold(self: Mind.Mind, view: Mind.View, now: number)
 	else
 		self.move = if math.abs(off) > 0.4 then view.direction * (math.clamp(off, -1, 1) * temper.walk) else Vector3.zero
 	end
+	local own = Body.guards(self)
+	if own and not action.releasedAt and set(self, view, own, now) then
+		return
+	end
 	-- against somebody who strikes and strikes it stays up for the next one, if it has seen through that
 	local theirs = view.seen.weapon and select(2, Weapons.reach(Weapons.get(view.seen.weapon), 2.5)) or 0
 	local hold = GUARD_HOLD + (if view.distance < theirs then self.archetype.insight * PRESSED * math.min(Mind.pressure(self, now), 1) else 0)
@@ -366,7 +399,11 @@ end
 -- Guards while it stands where a blow could come at any moment, with gaps in between that can be read and used.
 function Defence.ward(self: Mind.Mind, view: Mind.View, now: number): boolean
 	local own = Body.guards(self)
-	if not own or not own.guard or not view.seen.weapon or now < self.wardAt then
+	if not own or not own.guard or not view.seen.weapon then
+		return false
+	elseif set(self, view, own, now) then
+		return true
+	elseif now < self.wardAt then
 		return false
 	end
 	local theirs = Weapons.get(view.seen.weapon)
@@ -391,10 +428,6 @@ function Defence.ward(self: Mind.Mind, view: Mind.View, now: number): boolean
 	self.wardAt = now + pause
 	if self.rng:NextNumber() >= ward then
 		return false
-	end
-	if set(self, own, theirs, now) then
-		self.wardAt = self.wardUntil + pause
-		return true
 	end
 	self.wardUntil = now + self.rng:NextNumber(0.6, 1.4) * watch(self)
 	self.wardAt = self.wardUntil + pause

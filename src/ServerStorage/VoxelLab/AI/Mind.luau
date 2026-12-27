@@ -18,6 +18,7 @@ export type Io = {
 	ready: (weapon: string, move: string) -> boolean, -- is its own move off cooldown
 	claim: (target: any) -> boolean, -- may it go for this one now, or do others have the turn
 	release: (pausing: boolean?) -> (), -- pausing: only if it stays unready for a while
+	quiet: (target: any) -> number, -- seconds for which none of the others has struck at it
 	crowded: (target: any) -> boolean, -- others are on the same target: nobody strikes from behind it then
 	spread: (target: any) -> (number, number), -- the side to go to, away from the others on it, and how much (0..1)
 	targets: () -> { any },
@@ -64,6 +65,8 @@ export type Mind = {
 	-- defence
 	gaps: number, gapsAt: number, -- blows of late that its shield did not hold, and when the last one came
 	guardAt: number?, guardLine: string?, guardPitch: number, guardSince: number, threatAt: number, wardUntil: number, wardAt: number,
+	anew: boolean, -- the guard that is due has to be a new one
+	setFor: number, -- the last blow after which it has thought of doing so
 	setAt: number, setUntil: number, -- from when it may wait for a slow blow with its shield high again, and until when it does
 	changeAt: number, nodded: { [any]: boolean }, -- when it thinks about another weapon; who has been shown that they are read
 	braceAt: number, rollAt: number?, rollFrom: any?, rollAside: boolean, -- when the next approach is judged; a roll that is due, and out of whose blow
@@ -111,7 +114,7 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		sloppy = 0, wild = false, spares = false, intent = nil, intentUntil = 0, meetAt = 0, shoveAt = 0, grabAt = 0, rushAt = math.huge, gathers = nil, proven = false, behind = 0, shown = nil, wall = nil, wallBy = 0, climbAt = 0, perched = false, dropAt = math.huge, throwTo = nil, daring = false, balks = 0,
 		charging = temper.charge >= 1, careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
 		gaps = 0, gapsAt = 0,
-		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, setAt = 0, setUntil = 0,
+		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0, setAt = 0, setUntil = 0, setFor = 0, anew = false,
 		changeAt = 0, nodded = {},
 		braceAt = 0, rollAt = nil, rollFrom = nil, rollAside = false, held = nil, counterUntil = 0, bounced = 0, bouncedOff = nil, bouncedAt = 0,
 		warned = {}, plansAt = 0, cornered = false, shoves = false,
@@ -142,10 +145,11 @@ end
 
 local LONGEST = 3.6 -- seconds for which it does nothing of its own accord, for an average hand (Skill)
 
--- Whoever has nobody else to look at is not left waiting for ever, whatever keeps this one back: its nature shows in how it
+-- Whoever is struck at by nobody else is not left waiting for ever, whatever keeps this one back: its nature shows in how it
 -- comes. A great opponent takes its time. more: seconds on top of that.
 function Mind.overdue(self: Mind, target: any, now: number, more: number): boolean
-	return now >= self.idleSince + (self.archetype.longest or LONGEST) + more and not self.archetype.shows and not self.io.crowded(target)
+	return now >= self.idleSince + (self.archetype.longest or LONGEST) + more and not self.archetype.shows
+		and (not self.io.crowded(target) or self.io.quiet(target) >= LONGEST + more)
 end
 
 -- Does it hold its shield high, waiting for a slow blow (Defence)?

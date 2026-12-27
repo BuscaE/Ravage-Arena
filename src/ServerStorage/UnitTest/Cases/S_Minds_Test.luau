@@ -93,6 +93,7 @@ return function(t)
 						end
 						if crowded and opponent.brain then
 							opponent.brain.io.crowded = function() return true end
+							opponent.brain.io.quiet = function() return 0 end
 						end
 						local action = opponent.fighter.machine.action
 						local now = action ~= nil and action.kind == "Attack"
@@ -115,37 +116,32 @@ return function(t)
 		return table.concat(out, "; ")
 	end)
 
-	t.test("a Sentinel turns heavy blows away now and then, never two in a row, and shows it before", function()
-		local blows, parried, unseen, row, most = 0, 0, 0, 0, 0
+	t.test("a Sentinel turns heavy blows away now and then, never two in a row, and never without having shown it", function()
+		local blows, parried, most, least = 0, 0, 0, math.huge
 		for seed = 1, 3 do
-			local high = nil :: number? -- since when his shield has been up there
-			local shown = {} :: { [number]: number } -- blow -> how long the shield had been there when it began
-			local id, n = nil :: number?, 0
+			local high, reeling = nil :: number?, false -- since when his shield has been up there
 			local r = Bouts.fight({ kind = "Sentinel", spawn = { skill = 0.8 }, weapon = "Hammer", style = "Allround", seed = seed, seconds = 45, sparring = true,
 				each = function(clock, opponent, person)
 					local his, action = opponent.fighter.machine.action, person.fighter.machine.action
-					local up = his ~= nil and his.kind == "Guard" and his.move == "High" and not his.releasedAt
-					if action and action.kind == "Attack" and action.id ~= id then
-						id = action.id
-						n += 1
-						shown[n] = if high then clock - high else 0
+					local now = action ~= nil and action.kind == "Stagger" and action.move == "Parried"
+					if now and not reeling then
+						least = math.min(least, clock - (high or clock))
 					end
-					high = if up then high or clock else nil
+					reeling = now
+					high = if his and his.kind == "Guard" and his.move == "High" and not his.releasedAt then high or clock else nil
 				end })
-			n, row = 0, 0
+			local row = 0
 			for _, b in r.blows do
 				if not b.own then
-					n += 1
 					blows += 1
 					parried += if b.parried then 1 else 0
-					unseen += if b.parried and (shown[n] or 0) < 0.15 then 1 else 0
 					row = if b.parried then row + 1 else 0
 					most = math.max(most, row)
 				end
 			end
 		end
-		local report = `{parried} of {blows} turned away, {most} in a row, {unseen} without a warning`
-		expect.truthy(parried >= 2 and parried <= 0.16 * blows and most == 1 and unseen == 0, report)
+		local report = string.format("%d of %d turned away, %d in a row, the shield up high for at least %.2f s before", parried, blows, most, least)
+		expect.truthy(parried >= 2 and parried <= 0.16 * blows and most == 1 and least >= 0.3, report)
 		return report
 	end)
 

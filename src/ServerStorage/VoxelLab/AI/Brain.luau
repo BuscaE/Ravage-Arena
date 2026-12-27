@@ -51,7 +51,7 @@ local UNPROVOKED = 6 -- seconds before it runs somebody down who only keeps away
 -- Somebody new has come near: it takes its guard and looks at them, so that they can look at it.
 local function greet(self: Mind.Mind, view: Mind.View, now: number)
 	local rush = self.archetype.rush -- whoever can run somebody down takes their measure from that far
-	local comes = view.reach + math.max(self.temper.preferred + 1.5, 2.5) -- a cautious one comes no nearer than that by itself
+	local comes = view.reach + math.max(self.temper.preferred, Footwork.WAITING) + 1.5 -- who is cautious, or waits for others, comes no nearer
 	if self.met[view.target] or view.distance > math.max(MEASURE, comes, if rush then rush.far else 0) then
 		return
 	end

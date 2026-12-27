@@ -6,13 +6,14 @@ local Mind = require(script.Parent.Mind)
 
 local Footwork = {}
 
+Footwork.WAITING = 2.5 -- studs beyond its own reach at which it waits for its turn
+
 local FLAT = Mind.FLAT
 local BEHIND = 0.15 -- rad off its front from which it does not keep up with somebody
 local STAYS, WHEELS = 1, 1 -- seconds that may go on before it begins to wheel round, and until it does so as fast as it can
 local FOLLOWS = 0.35 -- share of its turnRate during a blow
 local CALM_TURN = 1.6 -- rad/s, with nobody about
 local RUSHED = 6 -- studs/s towards it
-local WAITING = 2.5 -- studs beyond its own reach at which it waits for its turn
 local USED = 4 -- studs beyond its reach from which its pause can still be used
 local STALK = 5 -- studs beyond its reach up to which it does not run
 local TROT = 1.2 -- how much rather it looks where it runs than at them, when it runs round them
@@ -49,7 +50,7 @@ function Footwork.wanted(self: Mind.Mind, view: Mind.View, turn: boolean, now: n
 		end
 	end
 	if not turn and weapon and self.io.crowded(view.target) then
-		wanted = math.max(wanted, range + (if now < self.probeUntil then WAITING * 0.4 else WAITING)) -- steps up and back, out of reach
+		wanted = math.max(wanted, range + (if now < self.probeUntil then Footwork.WAITING * 0.4 else Footwork.WAITING)) -- steps up and back, out of reach
 	end
 	if view.hopping and not turn then
 		wanted += 1.2 -- on one leg it waits further off, but still has to step in to strike
