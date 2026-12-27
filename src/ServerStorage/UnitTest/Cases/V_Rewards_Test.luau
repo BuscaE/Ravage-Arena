@@ -143,7 +143,7 @@ return function(t)
 		local shown = Rewards.progress(W.accounts[1], 0); expect.equal(#shown, 3); for _, one in shown do expect.equal(one.count, one.goal) end
 		W.date = 1; shown = Rewards.progress(W.accounts[1], 1); for _, one in shown do expect.equal(one.count, 0) end
 		-- a report from before midnight that is written after it
-		local a = Account.apply(W.accounts[1], { kind = "earn", id = "x", currency = "Arena", coins = 1, daily = { source = "versus", most = 5 } }, 86400)
+		local a = Account.apply(W.accounts[1], { kind = "earn", id = "x", currency = "Arena", coins = 1, daily = { source = "versus", most = 5, date = 1 } }, 86400)
 		local b, why, paid = Account.apply(a, { kind = "did", id = "y", currency = "Arena", date = 0, add = { limbs = 99 }, most = {}, tasks = Rewards.tasks(0), all = 50 }, 86400); expect.equal(why, nil); expect.equal(paid, 0); expect.equal(b.day.date, 1); expect.equal(b.day.did.limbs, nil)
 		local seen, n = {}, 0
 		for date = 20000, 20059 do local titles = {}; for _, one in Rewards.tasks(date) do table.insert(titles, one.title) end; seen[table.concat(titles, ", ")] = true end
