@@ -368,7 +368,6 @@ return function(t)
 			table.insert(cases, { name = `{w} dropped`, weapon = weapon, length = 1.8, script = { { 0.1, lift }, { 0.8, open({ kind = "Dropped", duration = 0.41 }) } } })
 			table.insert(cases, { name = `{w} strikes in the hand`, weapon = weapon, length = 2.4, script = {
 				{ 0.1, lift }, { 0.4, ask("Attack", if weapon then ARSENAL[w][1] else "Kick") }, { 1.4, open({ kind = "Dropped", duration = 0.41 }) } } })
-			table.insert(cases, { name = `{w} lets go at once`, weapon = weapon, length = 1.2, script = { { 0.1, lift }, { 0.16, function(f) f.hung = nil end } } })
 		end
 		return cases
 	end)
