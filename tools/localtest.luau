@@ -271,22 +271,27 @@ roblox.implementMethod("Instance", "GetPropertyChangedSignal", function(gui, nam
 	return signal()
 end)
 if workspaceInstance.CurrentCamera then workspaceInstance.CurrentCamera.ViewportSize = roblox.Vector2.new(1280, 720) end
--- What happens to a button, for a test to make happen: t.here.touch(button, "Activated").
-local happenings: { [any]: { [string]: { () -> () } } } = setmetatable({}, { __mode = "k" }) :: any
-for _, name in { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost" } do
-	roblox.implementProperty("GuiObject", name, function(button)
-		return { Connect = function(_, fn)
-			local all = happenings[button] or {}
-			happenings[button] = all
-			all[name] = all[name] or {}
-			table.insert(all[name], fn)
-			return { Disconnect = function() end }
-		end }
-	end, function() end)
+-- What happens to a button, for a test to make happen: t.here.touch(button, "Activated"), or to every input:
+-- t.here.touch(t.here.input, "InputChanged", input).
+local happenings: { [any]: { [string]: { (...any) -> () } } } = setmetatable({}, { __mode = "k" }) :: any
+local function happening(of: any, name: string)
+	return { Connect = function(_, fn)
+		local all = happenings[of] or {}
+		happenings[of] = all
+		all[name] = all[name] or {}
+		table.insert(all[name], fn)
+		return { Disconnect = function() end }
+	end }
 end
-local function touch(button, name)
-	for _, fn in (happenings[button] or {})[name] or {} do fn() end
+for _, name in { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan" } do
+	roblox.implementProperty("GuiObject", name, function(button) return happening(button, name) end, function() end)
 end
+for _, name in { "InputChanged", "InputEnded" } do services.UserInputService[name] = happening(services.UserInputService, name) end
+local function touch(button, name, ...)
+	for _, fn in (happenings[button] or {})[name] or {} do fn(...) end
+end
+local sticks: { [string]: any } = {} -- how far they are pushed, by the name of the InputAction (t.here)
+roblox.implementMethod("InputAction", "GetState", function(a) return sticks[a.Name] end)
 local emitted: { [string]: number } = {}
 roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
 local played: { any } = {}
@@ -554,7 +559,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, seed = chances, first = tonumber(process.env.SEED) or 1 }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, sticks = sticks, only = process.env.ONLY, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])

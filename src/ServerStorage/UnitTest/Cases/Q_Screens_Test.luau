@@ -48,8 +48,9 @@ return function(t)
 				if not within(letters, item.clip, 1) and touch(letters, item.clip, 0) then wrong(`"{letters.text}" is cut off`) end
 				if letters.high / Screen.LINE < READ then wrong(`"{letters.text}" is {letters.high / Screen.LINE} points small`) end
 				-- letters are lower than their line
-				local middle, half = (letters.y0 + letters.y1) / 2, letters.high / Screen.LINE / 2
-				letters.y0, letters.y1, letters.of = middle - half, middle + half, g
+				if #letters.lines > 1 and not within(letters, item, 1) then wrong(`"{letters.text}" is higher than its place`) end
+				local air = (letters.high - letters.high / Screen.LINE) / 2
+				letters.y0, letters.y1, letters.of = letters.y0 + air, letters.y1 - air, g
 				table.insert(texts, letters)
 			end
 			if g:IsA("TextButton") and g.Name ~= "Pick" then

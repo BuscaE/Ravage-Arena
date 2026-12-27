@@ -23,6 +23,7 @@ export type View = {
 	purses: { Purse }?, -- nil: what the player has is not known
 	notice: string, -- for as long as the account is in a state that is not all well
 	cards: { Card }, empty: string,
+	banner: string, -- over the cards: that none of this can be had yet
 	title: string, tier: string, epic: boolean, about: string, source: string, -- of the one that is chosen; source: how one gets it
 	actions: { Action },
 	sure: { title: string, below: string }?, -- a purchase that wants to be confirmed; the actions are its answers then
@@ -36,6 +37,7 @@ type Fields = {
 	tab: string, chosen: { [string]: string }, weapon: string, -- chosen: by tab, looks by weapon; weapon: whose looks are shown
 	sure: Ask?, asking: Ask?, since: number,
 	said: string, grave: boolean, saidAt: number,
+	prices: { [string]: number }, -- of packs, in Robux, as Roblox has told them for this player; by nothing else
 }
 
 local ShopModel = {}
@@ -53,7 +55,7 @@ local PLAIN = "" -- the id of what everybody is without a skin
 
 function ShopModel.new(): ShopModel
 	return setmetatable({
-		account = nil, tab = "Body", chosen = {}, weapon = "Longsword", sure = nil, asking = nil, since = 0, said = "", grave = false, saidAt = -math.huge,
+		account = nil, tab = "Body", chosen = {}, weapon = "Longsword", sure = nil, asking = nil, since = 0, said = "", grave = false, saidAt = -math.huge, prices = {},
 	} :: Fields, ShopModel)
 end
 
@@ -85,7 +87,7 @@ local function done(self: ShopModel, ask: Ask): string
 	elseif ask.kind == "wheel" then
 		return "The wheel has changed."
 	end
-	return if item then `You wear {item.title}.` else "Taken off."
+	return if not item then "Taken off." elseif item.kind == "Look" then `Your weapon is {item.title} now.` else `You wear {item.title}.`
 end
 
 -- What the server has sent. One message holds one thing.
@@ -118,6 +120,17 @@ local function key(self: ShopModel): string
 end
 function ShopModel.choose(self: ShopModel, id: string)
 	self.chosen[key(self)], self.sure = id, nil
+end
+
+-- Packs that are for sale and whose price is not known yet.
+function ShopModel.unpriced(self: ShopModel): { Catalogue.Pack }
+	local list: { Catalogue.Pack } = {}
+	for _, pack in if self.account and self.tab == "Coins" then Catalogue.PACKS else {} do
+		if not self.prices[pack.id] and CounterModel.sells(self.account :: CounterModel.View, pack) == nil then
+			table.insert(list, pack)
+		end
+	end
+	return list
 end
 
 -- What is pressed. Returns what has to be sent to the server now, if anything.
@@ -186,14 +199,14 @@ local function plainCard(account: CounterModel.View?, tab: string, weapon: strin
 	return { id = PLAIN, title = if tab == "Body" then "Recruit" else "As forged", note = state, state = state, epic = false, on = on }
 end
 
-local function packCards(account: CounterModel.View?, chosen: string): { Card }
+local ROBUX = utf8.char(0xE002) -- Roblox's own sign for it, in every one of its fonts
+local function packCards(account: CounterModel.View?, prices: { [string]: number }): { Card }
 	local cards: { Card } = {}
 	for _, pack in Catalogue.PACKS do
 		local open = account ~= nil and CounterModel.sells(account, pack) == nil
 		local premium = not (Catalogue.CURRENCIES[pack.currency] and Catalogue.CURRENCIES[pack.currency].earned)
-		table.insert(cards, {
-			id = pack.id, title = ShopModel.number(pack.coins), note = SHORT[pack.currency] or pack.currency, state = if open then "Within" else "Closed", epic = premium, on = pack.id == chosen,
-		})
+		local state: State = if open then "Within" else "Closed"
+		table.insert(cards, { id = pack.id, title = `{ShopModel.number(pack.coins)} {SHORT[pack.currency] or pack.currency}`, note = if not open then "Not for sale yet" elseif prices[pack.id] then `{ROBUX}{ShopModel.number(prices[pack.id])}` else "", state = state, epic = premium, on = false })
 	end
 	return cards
 end
@@ -235,7 +248,7 @@ end
 local function cardsOf(self: ShopModel): { Card }
 	local account, tab = self.account, self.tab
 	if tab == "Coins" then
-		return packCards(account, "")
+		return packCards(account, self.prices)
 	end
 	local cards: { Card } = {}
 	if tab == "Body" or tab == "Look" then
@@ -254,11 +267,8 @@ local EMPTY: { [string]: string } = { Emote = "No gestures yet. They are being p
 local EARNED = "Earned by playing: waves, matches, the tasks of the day."
 
 local function sourceOf(item: Item): string
-	if not item.price then
-		return "Everybody has it."
-	end
-	local currency = Catalogue.CURRENCIES[item.currency :: string]
-	return if currency and currency.earned then `{currency.title}. {EARNED}` else coinsOf(item.currency :: string)
+	local currency = Catalogue.CURRENCIES[item.currency or ""]
+	return if not currency then "" elseif currency.earned then `{currency.title}. {EARNED}` else `{currency.title}.`
 end
 
 -- resting: the player is in no match that has begun.
@@ -290,7 +300,7 @@ local function actionsOf(self: ShopModel, card: Card, resting: boolean): ({ Acti
 		if open then
 			add("Buy", { kind = "pay", ask = nil, pack = pack }, true, true, false)
 		end
-		return out, if open then "" else "Coins cannot be bought yet."
+		return out, why
 	elseif item and not CounterModel.owns(account, item) then
 		local price, currency = item.price :: number, item.currency :: string
 		local no = offer(`Buy for {ShopModel.number(price)}`, { kind = "buy", item = item.id, seen = price }, true)
@@ -353,7 +363,7 @@ function ShopModel.view(self: ShopModel, resting: boolean, now: number): View
 	local card = chosenOf(self, cards)
 	local notice = if account then CounterModel.NOTICES[account.state] or "" else CounterModel.NOTICES.loading
 	local view: View = {
-		tabs = tabs, weapons = weapons, purses = purses, notice = notice, cards = cards, empty = if #cards == 0 then EMPTY[self.tab] else "",
+		tabs = tabs, weapons = weapons, purses = purses, notice = notice, cards = cards, empty = if #cards == 0 then EMPTY[self.tab] else "", banner = "",
 		title = "", tier = "", epic = false, about = "", source = "", actions = {}, sure = nil, said = "", grave = false,
 		waits = self.asking ~= nil, tasks = if self.tab == "Coins" then tasksOf(account) else {},
 	}
@@ -367,13 +377,17 @@ function ShopModel.view(self: ShopModel, resting: boolean, now: number): View
 	local item = Catalogue.item(card.id)
 	view.title, view.epic = card.title, card.epic
 	if self.tab == "Coins" then
-		view.title, view.tier = `{card.title} {if card.epic then coinsOf("Premium") else coinsOf("Arena")}`, ""
-		view.about = if card.epic then "For Epic characters and weapon skins." else "For Basic skins, weapons and gestures. They can all be earned."
+		view.about = if card.epic then "Premium Coins are for Epic characters and weapon skins." else "Arena Coins are for Basic skins, weapons and gestures. They can all be earned by playing."
+		local sold = false
+		for _, one in cards do
+			sold = sold or one.state ~= "Closed"
+		end
+		view.banner = if sold then "" else "Coins cannot be bought yet"
 	elseif item then
-		view.tier, view.about, view.source = item.tier, item.about, sourceOf(item)
+		view.tier, view.about = item.tier, item.about
+		view.source = if account and CounterModel.owns(account, item) then "" else sourceOf(item)
 	else
 		view.about = if self.tab == "Body" then "Nobody's champion yet." else "Nothing on it that does not have to be there."
-		view.source = "Everybody has it."
 	end
 	local why
 	view.actions, why = actionsOf(self, card, resting)
@@ -398,24 +412,18 @@ function ShopModel.view(self: ShopModel, resting: boolean, now: number): View
 	return view
 end
 
--- What stands on the stage now; nil: nothing does. held: whether a weapon skin is to be seen in the hand.
-function ShopModel.shown(self: ShopModel, held: boolean): Shown?
+-- What stands on the stage now: what is chosen, on what the player wears. held: whether a weapon skin is to be seen in the hand.
+function ShopModel.shown(self: ShopModel, held: boolean): Shown
 	local account, tab = self.account, self.tab
-	if tab == "Coins" then
-		return nil
-	end
 	local card = chosenOf(self, cardsOf(self))
-	if not card then
-		return nil
-	end
 	local function worn(id: string?): string?
 		return if id and id ~= PLAIN then id else nil
 	end
-	local weapon = if tab == "Look" then self.weapon elseif tab == "Weapon" then card.id elseif account then account.loadout[1] or "Longsword" else "Longsword"
+	local weapon = if tab == "Look" then self.weapon elseif tab == "Weapon" and card then card.id elseif account then account.loadout[1] or "Longsword" else "Longsword"
 	return {
-		skin = if tab == "Body" then worn(card.id) elseif account then worn(account.body) else nil,
-		weapon = weapon, look = if tab == "Look" then worn(card.id) elseif account then worn(account.looks[weapon]) else nil,
-		near = tab == "Look" and not held, epic = card.epic,
+		skin = if tab == "Body" and card then worn(card.id) elseif account then worn(account.body) else nil,
+		weapon = weapon, look = if tab == "Look" and card then worn(card.id) elseif account then worn(account.looks[weapon]) else nil,
+		near = tab == "Look" and not held, epic = card ~= nil and card.epic and tab ~= "Coins",
 	}
 end
 

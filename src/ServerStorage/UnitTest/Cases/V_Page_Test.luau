@@ -98,9 +98,9 @@ return function(t)
 		S = page({ state = "unsaved" }); S:choose("IronVanguard"); expect.equal(action(S:view(true, 0), "Buy").can, true, "in Studio it works"); expect.equal(S:view(true, 0).notice, CounterModel.NOTICES.unsaved)
 		expect.equal(Catalogue.DECIDED, false)
 		S:open("Coins"); view = S:view(true, 0)
-		expect.equal(#view.cards, #Catalogue.PACKS); expect.equal(#view.actions, 0); expect.equal(view.said, "Coins cannot be bought yet.")
+		expect.equal(#view.cards, #Catalogue.PACKS); expect.equal(#view.actions, 0); expect.equal(view.banner, "Coins cannot be bought yet")
 		for _, c in view.cards do
-			expect.equal(c.state, "Closed")
+			expect.equal(c.state, "Closed"); expect.equal(c.note, "Not for sale yet")
 			for _, pack in Catalogue.PACKS do expect.truthy(not string.find(`{c.title} {c.note} {view.about} {view.title}`, tostring(pack.proposal), 1, true), "a proposal is nobody's price") end
 		end
 		expect.equal(view.tasks[1].note, "4 of 10"); expect.near(view.tasks[1].share, 0.4, 1e-9); expect.equal(view.tasks[2].done, true)
@@ -154,7 +154,7 @@ return function(t)
 		S:open("Look"); S:of("Katana"); S:choose("PhantomEdge"); shown = S:shown(false)
 		expect.equal(shown.skin, "ArenaVeteran"); expect.equal(shown.weapon, "Katana"); expect.equal(shown.look, "PhantomEdge"); expect.equal(shown.near, true); expect.equal(S:shown(true).near, false)
 		S:open("Weapon"); S:choose("Hammer"); expect.equal(S:shown(false).weapon, "Hammer"); expect.equal(S:shown(false).look, nil)
-		S:open("Coins"); expect.equal(S:shown(false), nil)
+		S:open("Coins"); shown = S:shown(false); expect.equal(shown.skin, "ArenaVeteran"); expect.equal(shown.epic, false)
 	end)
 
 	t.test("page: with the catalogue as it is only what is ready is shown", function()
