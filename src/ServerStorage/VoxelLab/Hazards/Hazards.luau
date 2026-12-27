@@ -12,6 +12,7 @@ export type Place = {
 	configuration: { traps: { Schema.Trap } }, center: CFrame, model: Model?,
 	obstacle: ((any, id: string) -> { model: Model }?)?, count: ((any, id: string, stands: boolean) -> ())?,
 	danger: ((any, id: string, areas: { { at: CFrame, size: Vector3 } }?) -> ())?, -- the ways of opponents lead round it
+	bar: ((any, id: string, boxes: { { at: CFrame, size: Vector3 } }?) -> ())?, -- it stands in their way, or no longer (nil)
 }
 export type Options = {
 	now: (() -> number)?, -- the clock that clients know as well; nil: the server's
@@ -25,6 +26,7 @@ export type Danger = { level: number, way: Vector3, out: number, due: number?, t
 type Fields = {
 	arena: any, options: Options, place: Place?, traps: { Trap.Trap }, sites: { [Trap.Trap]: Site.Site }, folder: Folder?,
 	marked: { [Trap.Trap]: boolean }, -- those that the ways lead round
+	barred: { [Trap.Trap]: boolean }, -- those that shut a way now
 	stats: { steps: number, time: number, worst: number },
 }
 
@@ -42,7 +44,7 @@ local LATE = 0.15 -- seconds at most that a player's body may be behind its play
 local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
 
 function Hazards.new(arena: any, options: Options?): Hazards
-	return setmetatable({ arena = arena, options = options or {}, place = nil, traps = {}, sites = {}, marked = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
+	return setmetatable({ arena = arena, options = options or {}, place = nil, traps = {}, sites = {}, marked = {}, barred = {}, folder = nil, stats = { steps = 0, time = 0, worst = 0 } } :: Fields, Hazards)
 end
 
 local function clock(self: Hazards): number
@@ -90,6 +92,7 @@ function Hazards.clear(self: Hazards)
 	table.clear(self.traps)
 	table.clear(self.sites)
 	table.clear(self.marked)
+	table.clear(self.barred)
 end
 
 -- Whom a danger can meet.
@@ -112,6 +115,14 @@ local function write(self: Hazards, trap: Trap.Trap)
 	if place and place.danger and coming ~= (self.marked[trap] or false) then
 		self.marked[trap] = coming
 		place:danger(trap.id, if coming then trap:areas() else nil)
+	end
+	-- What is solid of it at this moment, as the legs meet it: later than its state says if somebody stood in it, and never at all if so.
+	if place and place.bar and site and not trap.of then
+		local boxes = Site.walls(site, trap)
+		if (#boxes > 0) ~= (self.barred[trap] or false) then
+			self.barred[trap] = #boxes > 0
+			place:bar(trap.id, if #boxes > 0 then boxes else nil)
+		end
 	end
 	if place and place.count and trap.of and trap.kind.solid then
 		place:count(trap.of, not trap.gone and (not trap.began or trap.state == "Warning"))

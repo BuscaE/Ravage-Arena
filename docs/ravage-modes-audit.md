@@ -1,7 +1,7 @@
 # The second mission, demand by demand
 
-Arenas, variations, traps, Endless, Free For All, Duel: what the user asked for on 2026-12-26 against what the code does at `443955e`
-(what has changed since is said in the line). In the mission's order and in our own words; the mission itself is not in the repository.
+Arenas, variations, traps, Endless, Free For All, Duel: what the user asked for on 2026-12-26 against what the code does on
+2026-12-27: `443955e`, and what `ra/hazards` (`3ef281b`) and `ra/modes` have repaired since, which is said in the line. In the mission's order and in our own words; the mission itself is not in the repository.
 
 **How to read it.** `met`: the code does it and a test tries exactly that, or somebody has looked at it in Studio. `partly`: what is
 missing stands there. `missing`. `otherwise`: decided differently, with the place where that is written. A name like `U_Arenas` is a test
@@ -49,7 +49,7 @@ real network and no real store.
 | screens that float in the air (holograms) | partly | `Console` has a lit screen; nothing hangs in the air |
 | raised and hanging platforms, bridges, generators, middle mechanism, doors by themselves | met | Core, Twin Decks, The Grid; `Core`, `Generator`; the doors are entrances only, not in the fight |
 | **moving platforms** | **missing** | no kind of it. Plan, section 5: "last, only if it is stable" |
-| floor that is charged | partly | `ElectricFloor`; test "floor" with a man only, no monster in it |
+| floor that is charged | met | `ElectricFloor`; U_Hazards "floor", and since `3ef281b` "floor, fire and crust: monsters are met as well" with Brute, Stalker, Ravager, Colossus |
 | energy barrier, stops bodies and flying blows, never without warning | partly | `Barrier` is solid while it stands, and `Arena` stops a flying blow at everything solid; that a flying blow meets **this** barrier no test tries. Man and Brute are tested |
 | beam that sweeps | met | `Sweep`; "sweep": man, Brute, Ravager, Colossus; a roll goes under it |
 | more of the same kind | met | the edge: U_Falling, progress "Bodies fall over edges"; repaired further on `ra/hazards` |
@@ -74,9 +74,9 @@ real network and no real store.
 | ruins, burnt ground, dead machines, rock, smoke | met | kit `wasteland.py`; `ArenaLight.smoke`; Studio list 1 |
 | broken walls, tower, wrecks, rock, higher ground | met | the three layouts; shelf 4 high, crater 4 deep |
 | broken bridges | missing | none |
-| fire that comes and goes | partly | `FireVent`; test with a man only |
+| fire that comes and goes | met | `FireVent`; U_Hazards "fire", and with four monsters as above |
 | ruins that drop stones | met | `Ruin`; "ruin"; at most three times |
-| ground that gives way and can be recognised | partly | `CrumblingGround`; "crust" with a man only |
+| ground that gives way and can be recognised | met | `CrumblingGround`; U_Hazards "crust", and with four monsters as above; whether one recognises it: Studio list 2 |
 | things that explode, with a warning | met | `Drum`: 1.6 s of hissing, sets off the next one, credit; "drum" with a Colossus beside it |
 | pits and steep drops | partly | a slope and two heights; nobody can fall to death here (only in the Nexus) |
 | more of the same kind | missing | none beyond those named |
@@ -97,7 +97,7 @@ real network and no real store.
 | 4.4 several zones to come from: gates, side doors, machine doors, ruined ways, from above | met | `Gate`, `Door`, galleries 6 high, clefts |
 | ... hidden or underground ways | missing | see Colosseum |
 | chosen by configuration, number, wave, where players stand and look, safety | met | `Gates.pick`, `Fight.entrances`; Q_Encounter "gates: one in view and not far" |
-| **chosen by size of who comes** | partly, **a fault** | 51 of 100 great opponents were called to a door of 6 by 9 for men (measured: 3951 of 7680 draws, 12 of 13 layouts) and walked through its frame: a Colossus is 13.5 wide and 17 high. No test saw it, because each looks only whether the arena *has* a large gate. Since `ee8f558` `Gates` can choose by size (Q_Encounter "gates: a great opponent comes through one it fits through"); `Scene` says which gates are large as soon as `ra/hazards` is merged |
+| **chosen by size of who comes** | met since `32518a6`; it was **a fault** | 51 of 100 great opponents were called to a door of 6 by 9 for men (measured: 3951 of 7680 draws, 12 of 13 layouts) and walked through its frame: a Colossus is 13.5 wide and 17 high. No test saw it, because each looked only whether the arena *has* a large gate. Q_Encounter "scene: in every arena a great opponent stands behind a gate it fits through" fails without the repair |
 | nobody appears in players, traps, walls, others | met | `Check` rules Entrance, Overlap; `Places.choose` keeps 6 studs; Q_Encounter "places" |
 | 4.5 drawn from what fits, checked before it is used | met | `Check.faults`; one test per rule in U_Arenas |
 | refuses: overlap, shut entrances, no way, ground nobody reaches, traps under starts, too much danger, no way out | met | rules Overlap, Entrance, Reach, Narrow, Refuge, Start, Danger, Safe, Escape |
@@ -128,7 +128,7 @@ real network and no real store.
 | ... whom it is for | missing | every trap is for everybody; no field for it. I would leave it so: section 6.1 wants the same |
 | ... look and sound as properties | partly | one set per kind in `HazardView`, not per place. All sounds are recordings of the fight used again (clash, crush, snap, quake); no trap has its own |
 | 6.1 players, men, monsters | met | see the kinds above |
-| **monsters are not spared because they are large** | partly | Press waits while a body of weight 5 or more stands on it (Colossus), RingGate from 3 on (Ravager, Colossus). "Too heavy" is a reason, but the effect is what the mission forbids. ElectricFloor, FireVent, CrumblingGround have never been tried with a monster |
+| **monsters are not spared because they are large** | partly | decided on 2026-12-27 from this line: the Press falls on giants too, the RingGate is being settled; hazards builds it. Until then Press waits while a Colossus stands on it, RingGate from weight 3 on (Ravager, Colossus) |
 | 6.2 seen and heard before, clear ground, steady times, nothing unseen | met | sign of danger, ticks that get faster; at least 1.0 s and never less than the way out (`Trap.wayOut`); U_Trap "not what is fair", "motion" (4 tests) |
 | 6.3 server decides about state, hit, credit, breaking, rest | met | traps run in `Hazards` on the server; clients get attributes; no remote names a trap |
 | 6.4 no loose physics, anchored, few fragments, cleaned away | met | nothing is moved by the server per frame; rubble is one solid; splinters go after 5 s; P_Place "fifty times, it leaves nothing" |
@@ -213,9 +213,9 @@ real network and no real store.
 ## Part 12: coming in and finding the way
 | demand | verdict | what shows it, or what is missing |
 |---|---|---|
-| not the same check for everybody; size, room, obstacles, way, players, traps | partly | `Check` knows the largest body that is expected; **which gate it then takes was not looked at** (see 4.4) |
+| not the same check for everybody; size, room, obstacles, way, players, traps | partly | `Check` knows the largest body that is expected; which gate it then takes was not looked at until `32518a6` (see 4.4) |
 | room for the way in | met | rooms behind every entrance; P_Doors, P_Place "clear for the Colossus" (main gates of the Colosseum) |
-| giants never in walls | partly | the same fault, repaired with `Scene` |
+| giants never in walls | met since `32518a6` | the same fault. In walls inside of the arena: `Grid`, see the measurement |
 | nobody stuck; round things, narrow, giants, heights, traps, what breaks | partly, **a fault** | `Grid`, `Guide`, `Route`; U_Arenas "grid" (3 tests), P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured now: two of 13 have places where somebody stops for good, see "Does everybody who comes find the player" |
 | no way: another entrance, or not this configuration | met | `Encounters` brings them in elsewhere; `Check` refuses |
 
@@ -242,7 +242,7 @@ real network and no real store.
 ## Part 16: phases
 | demand | verdict | what shows it, or what is missing |
 |---|---|---|
-| 0 to 10 | as above | phase 1 "load and unload again and again": P_Place, fifty times. Phase 3 "that they really play differently": **missing**. Phase 4 "every trap with different bodies": three kinds open (Part 6). Phase 7 "again and again": Q_Tour |
+| 0 to 10 | as above | phase 1 "load and unload again and again": P_Place, fifty times. Phase 3 "that they really play differently": **missing**. Phase 4 "every trap with different bodies": all but Barrier with a giant (Part 6). Phase 7 "again and again": Q_Tour |
 | 11 all together | partly | runs of the whole suite and sessions with two clients; the long run and the review are open |
 
 ## Part 17: tests
@@ -263,14 +263,14 @@ real network and no real store.
 | no campaign, nothing for money that makes stronger, no loss of what works | met | the shop sells looks (`ravage-shop-plan.md`) |
 | own ideas | met | "ready" between waves, shoves that count, opponents who use traps, drums that set off each other |
 | 1 to 5 arenas, configurations, traps, entrances, obstacles vary | met | with the gap that obstacles stay inside a layout |
-| 6, 7 traps and monsters | partly | Press, RingGate, three kinds untried |
+| 6, 7 traps and monsters | partly | Press and RingGate, being built |
 | 8 to 10 alone, together, three difficulties | partly | works; three or four together and Hard are unseen |
 | 11 always harder | partly | stops at wave 40 (Easy), 37 (Normal), 26 (Hard) |
 | 12, 13 company changes, monsters belong to it | met | 7.5; that the same kinds then come for ever is part of 11 |
 | 14 rotation | met | 7.9 |
 | 15, 16 Free For All, Duel | met | with two real clients, which a script led; no person has played either |
 | 17, 18 results, screens | partly | what was earned is not shown |
-| 19 nothing else broken | met | suite 17 at `443955e` was still running when this was written; before: 1048 of 1053 at `cbc2046`, reasons in progress |
+| 19 nothing else broken | met | whole suite at `443955e`: 1146 of 1151, reasons in progress; since then only single tests on `ra/modes` |
 | 20 fast enough | not known | nobody has measured it |
 | final report | missing | the lead's; this file is what it can stand on |
 
@@ -303,11 +303,11 @@ with it, measured on both branches merged: 20 of 20, the slowest in 14.2 s. ASSE
 ## What only Studio can show
 Shortest way each. `Layout` and `Auto` are attributes of the workspace, see the head of `CombatServer`.
 
-1. **Each arena once at eye level, 1 minute each**: does it look like the place it is meant to be, and do its layouts differ at a glance? `Layout` knows
-   only the four of the Colosseum; the others come by vote in Free For All or a duel with two clients. (`Layout` for all 13: line 3 of the list below.)
+1. **Each arena once at eye level, 1 minute each**: does it look like the place it is meant to be, and do its layouts differ at a glance? The attribute
+   `Layout` takes the name of any of the 13 since `32518a6` (a wrong name says which there are).
 2. **Every trap once in play** (16 kinds, about 10 minutes): Execution Grounds (pit, grille), Fallen Arena (stone, pillar), Container Yard (bulkhead, press,
    spikes), Pump Hall (steam, crusher), The Core (floor, barrier, beam), The Slagworks (drum, fire), The Fallen Tower (ruin, crust). Seen, heard, understood?
-3. **A Colossus at the gate**, after `Scene` has its lines: Endless in Broken Colosseum to wave 10. It must come through the large gate.
+3. **A Colossus at the gate**: `Layout` "BrokenColosseum", Endless in Broken Colosseum to wave 10. It must come through the large gate.
 4. **Three or four clients in one run**, one falls, one leaves, change of arena: `tools/multiplayer.py` with more clients.
 5. **Frame times on a quiet computer**: wave 15 on Hard with a great opponent; four clients; note p50, p95, p99 on server and client.
 6. **Hard, first five waves**, by a person. And one run on Normal to its end: in which wave, and by what?

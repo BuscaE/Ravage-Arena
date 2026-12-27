@@ -141,6 +141,82 @@ return function(t)
 		for n = 1, plain.count do expect.equal(plain.cost[n], 0) end
 	end)
 
+	t.test("grid: knows what always stands of every danger, as the danger itself is built: a post that stops the legs is a wall on the map", function()
+		local Site, Trap = require(Lab.Hazards.Site), require(Lab.Hazards.Trap)
+		local ArenaPiece, Footprint = require(Lab.ArenaPiece), require(Lab.Arenas.Footprint)
+		local real = {} -- of each kind one as it lies in a layout
+		for _, d in DEFINITIONS do for _, layout in d.layouts do for _, set in layout.traps do for _, trap in set.of do real[trap.kind] = real[trap.kind] or trap end end end end
+		local empty, folder, framed, count = Grid.new(hall()), Instance.new("Folder"), {}, 0
+		folder.Parent = workspace
+		for _, file in kinds:GetChildren() do
+			local name, one = file.Name, real[file.Name]
+			local spot = { id = "One", kind = name, at = CFrame.Angles(0, 0.4, 0), size = one and one.size or Vector3.new(9, 9, 9), of = one and one.of and "Own", set = one and one.set }
+			local own = if spot.of then ArenaPiece.build(name, spot.at) else nil
+			if own then own.Parent = folder end
+			local site = Site.build(Trap.new(spot, require(file), CFrame.identity, 0), folder, own)
+			local solid = {}
+			for _, p in site.model:GetDescendants() do
+				if p:IsA("BasePart") and p.CanCollide and p.CFrame.Position.Y + p.Size.Y / 2 > Grid.UP and p.CFrame.Position.Y - p.Size.Y / 2 < 7 then table.insert(solid, p) end
+			end
+			local grid = Grid.new(hall({ traps = { spot }, obstacles = if own then { { piece = name, at = spot.at, id = "Own" } } else {} }))
+			local near = 0
+			for n = 1, grid.count do
+				local at = Vector3.new(grid.x[n], 0, grid.z[n])
+				if at.Magnitude > 16 then continue end
+				local room = empty.room[n]
+				for _, p in solid do
+					local q = p.CFrame:PointToObjectSpace(at)
+					room = math.min(room, Vector3.new(math.max(0, math.abs(q.X) - p.Size.X / 2), 0, math.max(0, math.abs(q.Z) - p.Size.Z / 2)).Magnitude)
+				end
+				near += if room < empty.room[n] then 1 else 0
+				expect.near(grid.room[n], room, 0.5, `{name}: room at {at}`)
+			end
+			expect.equal(near > 0, #solid > 0, name)
+			if #solid > 0 then table.insert(framed, name) end
+			count += 1
+			folder:ClearAllChildren()
+		end
+		folder:Destroy()
+		for _, name in { "Press", "Barrier", "Bulkhead", "Crusher" } do expect.truthy(table.find(framed, name), `{name} has a frame`) end
+		return `{#framed} of {count} stand in the way: {table.concat(framed, ", ")}`
+	end)
+
+	t.test("grid: what is shut is no way as long as there is another, however long; else one goes up to it, and on when it opens", function()
+		-- a wall across the hall with a gate in its middle and a gap at its far end
+		local function split(gap) return Grid.new(hall({ ground = floor({ wall(-19, 0, 26, 2), wall(18 - gap / 2, 0, 24 - gap, 2) }) })) end
+		local gate = { { at = CFrame.new(0, 0, 0), size = Vector3.new(12, 8, 1.6) } }
+		local g = split(8)
+		local from, to = Vector3.new(-4, 0, 14), Vector3.new(-4, 0, -14)
+		for _, body in { MAN, STALKER, GIANT } do
+			local open = g:distance(body, from, to)
+			expect.truthy(open < 34, `{open}`)
+			g:bar("gate", gate)
+			local round = g:distance(body, from, to)
+			expect.truthy(round > 55, `{round} studs round it`)
+			local at = from -- a body that goes where it is told
+			for _ = 1, 400 do
+				local next, there = g:way(body, at, to); expect.equal(there, true)
+				local step = ((next or to) - at) * Vector3.new(1, 0, 1)
+				at += if step.Magnitude > 0.5 then step.Unit * 0.5 else step
+				expect.truthy(math.abs(at.X) > 6 or math.abs(at.Z) > 0.8, `through the shut gate at {at}`)
+				if (at - to).Magnitude < 0.6 then break end
+			end
+			expect.truthy((at - to).Magnitude < 0.6, `ends at {at}`)
+			local before = g:way(body, Vector3.new(0, 0, 2.5), to) -- right before it
+			expect.truthy(before and before.Z > 0, `whoever stands before it goes away from it: {before}`)
+			g:bar("gate", nil)
+			expect.near(g:distance(body, from, to), open, 1e-6, "as before")
+		end
+		-- two that shut the same place: it is open when both are
+		g:bar("gate", gate); g:bar("other", gate); g:bar("gate", nil); expect.truthy(g:distance(MAN, from, to) > 55); g:bar("other", nil); expect.truthy(g:distance(MAN, from, to) < 34)
+		-- no other way
+		local s = split(0)
+		s:bar("gate", gate)
+		local next, there = s:way(MAN, Vector3.new(-16, 0, 14), to)
+		expect.equal(there, true); expect.truthy(next and next.X > -16 and next.Z > 0, `up to the gate, by {next}`)
+		expect.truthy(s:distance(MAN, Vector3.new(-16, 0, 14), to), "and through it when it opens")
+	end)
+
 	t.test("guide: turns a wish towards the way and keeps its length; whoever does not go there is left alone; asks seldom", function()
 		local Guide = require(Lab.Arenas.Guide)
 		local asked, corner = 0, Vector3.new(10, 0, 0) -- the way goes to the right, the goal is straight on

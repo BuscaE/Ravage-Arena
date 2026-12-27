@@ -1,8 +1,10 @@
 -- Does everybody who comes find the player? The server script itself plays Endless in one layout; the player stands somewhere else in
 -- every wave, and whoever comes is felled once it is near, or written down if it has not come after LONG seconds.
 --   SEED=n "$LUNE" run tools/localtest.luau --script tools/reach.luau      about three minutes
--- SEED 1 to 13: one layout each, in the order of Venue.ARENAS; 14 to 26: the same with other places, traps and opponents.
+-- SEED 1 to 13: one layout each, in the order of Venue.ARENAS; 14 to 26: the same with other places, traps and opponents. 101 to 113, 114 ...:
+-- in every wave a great opponent, the Ravager, the Colossus and the Stalker by turns, and a Brute.
 local WAVES, NEAR, LONG = 10, 9, 22 -- studs beyond the radius of the body; seconds from the first sight of it, behind its gate
+local GREAT = { "Stalker", "Ravager", "Colossus" }
 local DT, FLAT = 1 / 30, Vector3.new(1, 0, 1)
 
 return function(here)
@@ -17,7 +19,22 @@ return function(here)
 			table.insert(all, only)
 		end
 	end
-	local which, turn = all[(here.first - 1) % #all + 1], (here.first - 1) // #all
+	local great, number = here.first > 100, (here.first - 1) % 100
+	local which, turn = all[number % #all + 1], number // #all
+	if great then
+		local Waves = require(Lab.Modes.Waves)
+		local new = Waves.new
+		Waves.new = function(...)
+			local source = new(...)
+			return function(wave, players)
+				local fight = source(wave, players)
+				local skill = fight.comers[1].skill
+				fight.comers = { { kind = GREAT[wave % #GREAT + 1], elite = false, skill = skill }, { kind = "Brute", elite = false, skill = skill, personality = "Aggressive" } }
+				fight.boss, fight.together, fight.entrances = true, 2, math.max(fight.entrances, 2)
+				return fight
+			end
+		end
+	end
 	here.seed(5 + turn)
 	workspace:SetAttribute("Auto", "Endless")
 	local G = here.serve(function() end)
@@ -45,7 +62,7 @@ return function(here)
 	end
 	G.join(player); G.fire("Hello", player, Protocol.encodeHello())
 
-	local came, slowest, falls, never = 0, 0, 0, {}
+	local came, slowest, falls, never, kinds = 0, 0, 0, {}, {}
 	for wave = 1, WAVES do
 		if not run(60, function() return phase() == "Fight" end) then error(`wave {wave} never begins: {phase()}`, 0) end
 		local middle, spot, guard = scene.place.center.Position, scene.spots[random:NextInteger(1, #scene.spots)], G.binding.bound[player].guard
@@ -66,6 +83,7 @@ return function(here)
 				local took, near = t - since[f], ((place(f) - place(me)) * FLAT).Magnitude < NEAR + (f.character.kit.radius or 1)
 				if near then
 					came, slowest = came + 1, math.max(slowest, took)
+					kinds[f.kitName] = math.max(kinds[f.kitName] or 0, took)
 				elseif took > LONG then
 					local p, q, wants = place(f) - middle, place(me) - middle, o.brain and o.brain.move or Vector3.zero
 					table.insert(never, string.format("\n  %s stands at %.1f %.1f %.1f, the player at %.1f %.1f %.1f; it wants to go %.2f %.2f (%s)", f.kitName, p.X, p.Y, p.Z, q.X, q.Y, q.Z, wants.X, wants.Z, o.brain and o.brain.state or "at its gate"))
@@ -82,5 +100,10 @@ return function(here)
 		end
 	end
 	G.stop()
-	return string.format("%s: %d came, the slowest in %.1f s; %d never%s; %d taken out, the player fell %d times", which.layouts[1].name, came, slowest, #never, table.concat(never), lost, falls)
+	local each = {}
+	for kind, took in kinds do
+		table.insert(each, string.format("%s %.1f", kind, took))
+	end
+	table.sort(each)
+	return string.format("%s: %d came, the slowest in %.1f s (%s); %d never%s; %d taken out, the player fell %d times", which.layouts[1].name, came, slowest, table.concat(each, ", "), #never, table.concat(never), lost, falls)
 end
