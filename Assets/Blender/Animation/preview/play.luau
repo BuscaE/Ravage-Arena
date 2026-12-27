@@ -124,8 +124,17 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 	state.actionT = if machine.action then now - machine.since else 0
 	local corner, poses, grips = Pose.solve(kit, rig, center, state)
 	local hand = state.hand or "RightArm"
-	local l = kit.limbs[hand]
-	local grip = corner * poses[l.tail] * CFrame.new(l.tip * kit.unit) * grips[hand]
+	local function held(name: string): CFrame
+		local l = kit.limbs[name]
+		return corner * poses[l.tail] * CFrame.new(l.tip * kit.unit) * grips[name]
+	end
+	local grip = held(hand)
+	-- one in each hand: the other blade, and the trail behind the one that strikes
+	local off: CFrame? = nil
+	if state.weapon and Weapons.get(state.weapon).dual then
+		local other = if hand == "RightArm" then "LeftArm" else "RightArm"
+		off = if state.missing and state.missing[other] then nil else held(other)
+	end
 	local reach = 1.5
 	if state.weapon then
 		for _, box in Weapons.get(state.weapon).boxes do reach = math.max(reach, box.size.Z / 2 - box.offset.Position.Z) end
@@ -136,7 +145,7 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 		local t = now - machine.since
 		live = t >= a.startup and t <= a.startup + Weapons.get(a.weapon).moves[a.move].active and not (a.stopAt and t > a.stopAt)
 	end
-	local tip = grip * Vector3.new(0, 0, -reach)
+	local tip = (if off and a and a.kind == "Attack" and a.limb ~= hand then off else grip) * Vector3.new(0, 0, -reach)
 	table.insert(out, `T {numbers(now, tip.X, tip.Y, tip.Z)} {if live then 1 else 0} {if state.weapon then 1 else 0}`)
 	if REQUEST.times[nextShot] and now + 1e-6 >= REQUEST.times[nextShot] then
 		nextShot += 1
@@ -144,6 +153,7 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 		table.insert(out, `S {numbers(now)} {label} {if live then 1 else 0} {state.weapon or "-"} {Weapons.scale(giant, state.grown)} {Weapons.shaft(giant, state.grown)}`)
 		table.insert(out, `G {numbers(state.frame:GetComponents())}`)
 		table.insert(out, `W {numbers(grip:GetComponents())}`)
+		if off then table.insert(out, `O {numbers(off:GetComponents())}`) end
 		for bone = 1, #rig.bones do
 			local gone = false
 			for name in lost do

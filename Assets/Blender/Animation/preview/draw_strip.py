@@ -132,6 +132,9 @@ def read(path):
             shots[-1]["ground"] = frame([float(x) for x in rest])
         elif kind == "W":
             shots[-1]["grip"] = frame([float(x) for x in rest])
+            shots[-1]["held"] = [shots[-1]["grip"]]
+        elif kind == "O":  # the same in the other hand
+            shots[-1]["held"].append(frame([float(x) for x in rest]))
         elif kind == "B":
             shots[-1]["bones"][int(rest[0])] = frame([float(x) for x in rest[1:]])
     return trail, shots
@@ -184,7 +187,8 @@ def strip(dump, kit_name, out):
                 add(meshes[number], place @ m)
             add(tiles, place @ Matrix.Translation(here - snap))
             if s["weapon"] != "-":
-                add(weapons[armed], place @ s["grip"])
+                for grip in s["held"]:
+                    add(weapons[armed], place @ grip)
             if path:
                 add(path, place)
         text = bpy.data.curves.new("t", "FONT")
@@ -309,7 +313,8 @@ def compare(dumps, kit_name, out):
                 if armed not in weapons:
                     weapons[armed] = weapon_mesh(s["weapon"], *s["size"])
                     weapons[armed].name = f"weapon {armed}"
-                draw(weapons[armed], s["grip"], camera, centre)
+                for grip in s["held"]:
+                    draw(weapons[armed], grip, camera, centre)
             ribbon = []
             points = [(p, live) for t, p, live, armed in trail if s["t"] - 0.10 <= t <= s["t"] + 1e-6]
             for (a, la), (b, lb) in zip(points, points[1:]):

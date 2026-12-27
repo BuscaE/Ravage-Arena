@@ -60,6 +60,19 @@ SPEAR = dict(
     R=(0.26, -0.64, 0.40), RE=24, RB=(-24, 68, "R"), L=(-0.12, -0.94, 0.18), LE=-107, LT=155,
     RF=(0.12, -0.29, 40, 0), LF=(0.07, 0.27, 4), arc=0, both=0)
 
+# A short blade wants to get close: low and square behind the free arm, the hilt at the hip and the point at their belly.
+GLADIUS = dict(
+    hips=(0.0, -0.17, 0.02), hips_r=(-30, 9, 1), chest=(-10, 13, 1), head=(0, 4, 0),
+    R=(0.34, -0.66, 0.34), RE=24, RB=(6, 12), L=(-0.22, -0.14, 0.60), LE=42, LT=0,
+    RF=(0.14, -0.34, 44, 8), LF=(0.08, 0.30, 6), arc=0, both=0)
+
+# Two blades: folded low over both feet, nearly square, so that either side can go first. Both points lie in front of the
+# chest like the arms of a mantis.
+TWINS = dict(
+    hips=(0.0, -0.21, 0.03), hips_r=(-9, 11, 0), chest=(-6, 15, 0), head=(0, 5, 0),
+    R=(0.30, -0.50, 0.46), RE=36, RB=(26, 22, "D"), L=(0.04, -0.14, 0.64), LE=34, LB=(-30, 40, "U"),
+    RF=(0.11, -0.22, 30, 14), LF=(0.09, 0.21, 8, 4), arc=0, both=0)
+
 # On the right leg alone.
 BALANCE = dict(
     hips=(0.11, -0.07, 0.0), hips_r=(0, 4, 3), chest=(0, 8, -7), head=(0, 3, 0),
