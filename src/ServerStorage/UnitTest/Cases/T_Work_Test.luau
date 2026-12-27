@@ -12,7 +12,7 @@ return function(t)
 	-- The most of everything that any single step of these blows needs. One after the other, on the same body.
 	local function most(by, weapon, moves, kit, held, gap)
 		local folder = Instance.new("Folder"); folder.Parent = workspace
-		local arena = Arena.new(folder, { looseCubes = false, hidden = Instance.new("Folder") })
+		local arena = Arena.new(folder, { looseCubes = false, hidden = Instance.new("Folder"), spread = true })
 		local a = arena:spawn({ kitName = by, weapon = weapon, loadout = if weapon then { weapon } else nil, frame = CFrame.new(0, 0, gap) })
 		local v = arena:spawn({ kitName = kit, weapon = held, loadout = if held then { held } else nil, frame = CFrame.Angles(0, math.pi, 0) })
 		local stand = v.character.now.frame
@@ -38,7 +38,7 @@ return function(t)
 		arena:clear(); folder:Destroy()
 		return need, struck
 	end
-	local LIMIT = { strike = 2000, searches = 16, flow = 2400, label = 12000, bridge = 450, rays = 90, boxes = 0, instances = 60 }
+	local LIMIT = { strike = 2700, searches = 12, flow = 2700, label = 9000, bridge = 520, rays = 170, boxes = 0, instances = 130 }
 	for _, c in {
 		{ "Stalker", nil, { "Pounce" }, "Player", "Longsword", 5 }, { "Ravager", nil, { "Ram" }, "Player", "Longsword", 7 }, { "Colossus", nil, { "Stomp" }, "Player", "Longsword", 6 },
 		{ "Player", "Hammer", { "Smash", "Swing" }, "Raider", "Longsword", 3 }, { "Player", "Hammer", { "Smash", "Swing" }, "Ravager", nil, 4 }, { "Player", "Hammer", { "Smash", "Swing" }, "Colossus", nil, 4 },

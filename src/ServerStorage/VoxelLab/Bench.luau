@@ -312,7 +312,7 @@ function Bench.arena(fighters, seconds, layout, resolution, cast)
 	local arena
 	local ok, err = pcall(function()
 		pcall(PlayerBinding.setupCollisions) -- already registered when the combat server runs
-		arena = Arena.new(folder, { resolution = resolution, hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false })
+		arena = Arena.new(folder, { resolution = resolution, hidden = hidden, collisionGroup = PlayerBinding.VOXEL_GROUP, looseCubes = false, spread = true })
 		arena.listener = { clash = function() clashes += 1 end }
 		local world = arena.world
 		local sweepTime, commitTime = 0, 0
