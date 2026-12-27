@@ -63,7 +63,7 @@ return function(t)
 		expect.equal(next(W.rewards:take(r)), nil); expect.equal(W.coins(1), coins)
 		W.server("s1"):take(r); expect.equal(W.coins(1), coins, "the ids are the same")
 		local m = versus(2, "Duel", 1, { share(1, { wounded = { [2] = true } }), share(2, { wounded = { [1] = true } }) })
-		W.rewards:take(m); coins = W.coins(1); W.rewards:take(m); W.server("s1"):take(m); expect.equal(W.coins(1), coins)
+		W.rewards:take(m); coins = W.coins(1); expect.equal(next(W.rewards:take(m)), nil, "and nobody is told anything again"); W.server("s1"):take(m); expect.equal(W.coins(1), coins)
 		W.server("s2"):take(m); expect.truthy(W.coins(1) > coins, "a match of another server is another one")
 	end)
 

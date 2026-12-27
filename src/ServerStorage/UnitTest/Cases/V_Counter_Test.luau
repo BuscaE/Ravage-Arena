@@ -98,6 +98,17 @@ return function(t)
 		local view = C.view(7); expect.equal(view.coins.Arena, 4100); expect.equal(view.coins.Premium, 4700); expect.equal(view.body, ""); expect.equal(next(view.looks), nil)
 	end)
 
+	test("counter: the page can tell all of it by the same rule", function()
+		local view = { state = "open", coins = { Arena = 900 }, owned = { Bow = true }, body = "", looks = {}, loadout = { "Longsword", "Katana", "Hammer" }, emotes = {}, tasks = {} }
+		local function can(ask, resting) return CounterModel.can(view, ask, resting ~= false) end
+		expect.equal(can({ kind = "buy", item = "IronVanguard", seen = 900 }), nil); expect.equal(can({ kind = "buy", item = "Bow", seen = 200 }), "owned"); expect.equal(can({ kind = "buy", item = "Daybreak", seen = 300 }), "coins", "a currency that is not there is 0")
+		expect.equal(can({ kind = "wear", slot = "Body", item = "IronVanguard" }), "not owned"); expect.equal(can({ kind = "wear", slot = "Longsword", item = "Daybreak" }), "not owned"); expect.equal(can({ kind = "wear", slot = "Longsword", item = "" }), nil)
+		expect.equal(can({ kind = "carry", items = { "Spear", "Katana", "Hammer" } }), nil); expect.equal(can({ kind = "carry", items = { "Spear", "Katana", "Hammer" } }, false), "match"); expect.equal(can({ kind = "wheel", items = { "Bow", "Salute" } }), nil)
+		expect.equal(CounterModel.owns(view, Catalogue.item("Salute")), true); expect.equal(CounterModel.owns(view, Catalogue.item("Spear")), false); expect.equal(CounterModel.wears(view, Catalogue.item("Katana")), true); expect.equal(CounterModel.wears(view, Catalogue.item("Daybreak")), false)
+		view.state = "silent"; expect.equal(can({ kind = "buy", item = "IronVanguard", seen = 900 }), "silent"); expect.equal(can({ kind = "wear", slot = "Longsword", item = "" }), nil, "what is worn can wait for the store")
+		view.coins = nil; expect.equal(can({ kind = "wear", slot = "Longsword", item = "" }), "silent"); expect.equal(can({ kind = "account" }), nil)
+	end)
+
 	test("counter: rubbish does nothing: no error, no answer, no change", function()
 		local C = shop({ [7] = RICH }); C.join(7); C.got[7] = {}
 		local long, deep = string.rep("x", 1e5), {}; for _ = 1, 50 do deep = { deep } end
@@ -109,6 +120,7 @@ return function(t)
 		} do C.W.run(0.6); C.counter:asked(7, odd) end
 		C.W.run(0.6); C.counter:asked(7, nil); C.W.run(5); expect.equal(#C.got[7], 0); expect.equal(C.view(7).coins.Arena, 5000)
 		expect.equal(C.ask(7, { kind = "carry", items = many }), "not three", "a list without an end"); expect.equal(C.ask(7, { kind = "wheel", items = many }), "no emotes")
+		expect.truthy(#CounterModel.ask({ kind = "carry", items = many }).items <= 9, "and no more of it is read than is needed")
 		C.counter:asked(99, { kind = "buy", item = "IronVanguard", seen = 900 }); C.W.run(1); expect.equal(C.W.data.User_99, nil, "nobody of that name is here")
 	end)
 
@@ -145,6 +157,7 @@ return function(t)
 		expect.equal(n, 5); expect.equal(slow, 1); expect.equal(C.buy(8, "Bow"), nil, "nobody else waits for it")
 		C.got[7] = {}; for _ = 1, 100 do for _ = 1, 10 do C.counter:asked(7, 5) end; C.W.run(0.1) end
 		expect.truthy(#C.got[7] <= 25, `{#C.got[7]} answers to a thousand asks in ten seconds`); expect.equal(C.wear(7, "Body", ""), nil, "and whoever stops is heard again")
+		C.W.run(3); C.got[7] = {}; for _ = 1, 20 do C.counter:asked(7, 5) end; C.counter:asked(7, { kind = "wear", slot = "Body", item = "" }); C.W.run(0.1); expect.equal(#C.got[7], 1); expect.equal(C.got[7][1].answer.why, "slow", "rubbish costs as much as an ask")
 	end)
 
 	test("counter: one purchase at a time for a player, however slow the store is; others buy meanwhile", function()
@@ -172,13 +185,14 @@ return function(t)
 	end)
 
 	test("counter: what is worn goes to the body: at once in the hall, with the next one in a match, not twice a second", function()
-		local C = shop({ [7] = RICH }); C.join(7); expect.equal(#C.dressed, 1, "when the account is known"); expect.equal(C.dressed[1].outfit.skin, nil); C.W.run(2)
-		C.buy(7, "IronVanguard"); C.buy(7, "ArenaVeteran"); C.buy(7, "Daybreak"); C.W.run(8); expect.equal(#C.dressed, 1, "buying and earning change no body")
-		expect.equal(C.wear(7, "Body", "IronVanguard"), nil); local d = C.dressed[2]; expect.equal(d.outfit.skin, "IronVanguard"); expect.equal(d.now, true); expect.equal(C.view(7).body, "IronVanguard")
-		C.W.run(3); local n = #C.dressed; for i = 1, 5 do C.counter:asked(7, { kind = "wear", slot = "Body", item = if i % 2 == 1 then "ArenaVeteran" else "" }) end; C.W.run(0.5); expect.equal(#C.dressed, n + 1); C.W.run(2)
+		local C = shop({ [7] = RICH }); C.join(7); C.W.run(2)
+		C.buy(7, "IronVanguard"); C.buy(7, "ArenaVeteran"); C.buy(7, "Daybreak"); C.W.run(8); expect.equal(#C.dressed, 0, "a plain body comes by itself, and buying changes none")
+		expect.equal(C.wear(7, "Body", "IronVanguard"), nil); local d = C.dressed[1]; expect.equal(d.outfit.skin, "IronVanguard"); expect.equal(d.now, true); expect.equal(C.view(7).body, "IronVanguard")
+		C.W.run(3); local n = #C.dressed; for i = 1, 5 do C.counter:asked(7, { kind = "wear", slot = "Body", item = if i % 2 == 1 then "ArenaVeteran" else "" }); C.W.run(0.1) end; expect.equal(#C.dressed, n + 1, "five times in half a second"); C.W.run(2)
 		expect.truthy(#C.dressed <= n + 2); expect.equal(C.dressed[#C.dressed].outfit.skin, "ArenaVeteran", "the last word counts")
 		C.mode[7] = "Endless"; C.wear(7, "Longsword", "Daybreak"); d = C.dressed[#C.dressed]; expect.equal(d.outfit.looks.Longsword, "Daybreak"); expect.equal(d.now, false)
 		expect.equal(C.ask(7, { kind = "carry", items = { "Katana", "Hammer", "Longsword" } }), "match"); C.mode[7] = nil; C.wear(7, "Longsword", ""); expect.equal(C.dressed[#C.dressed].outfit.looks.Longsword, nil)
+		C.counter:leave(7); C.W.run(1); C.dressed = {}; C.join(7); expect.equal(#C.dressed, 1, "whoever comes back is dressed when the account is known"); expect.equal(C.dressed[1].outfit.skin, "ArenaVeteran")
 	end)
 
 	test("counter: a weapon that was not bought is carried where all are open, and a free one stands in for it in Endless", function()

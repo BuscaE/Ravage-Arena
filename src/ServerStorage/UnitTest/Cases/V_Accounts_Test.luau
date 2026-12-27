@@ -83,6 +83,13 @@ return function(t)
 		return `{W.calls} calls`
 	end)
 
+	t.test("accounts: whoever cannot decide what to wear while the store is silent fills no queue; the last word counts", function()
+		local W = world(); W.data.User_7 = start(500); local A = W.server(); A:load(7); W.run(1); W.ask(5, A.buy, A, 7, COAT); W.fails = 6; earn(A, 7, 5); W.run(8)
+		for i = 1, 1001 do A:put(7, if i % 2 == 1 then { kind = "wear", id = A:name(), item = COAT } else { kind = "bare", id = A:name(), what = "Body" }) end
+		earn(A, 7, 5); expect.truthy(#A.people[7].queue <= 4, `{#A.people[7].queue} in the queue`); expect.equal(A:of(7).worn.body, "Coat")
+		W.run(120); expect.equal(W.data.User_7.worn.body, "Coat"); expect.equal(coins(W), 410)
+	end)
+
 	t.test("accounts: where nothing can be saved, one call finds out; the account lasts as long as the server", function()
 		for _, more in { { doubtful = true }, { store = "none" } } do
 			local W = world(); W.fails = math.huge; local A = W.server(more); for id = 7, 9 do A:load(id) end; earn(A, 7, 150); W.run(5)

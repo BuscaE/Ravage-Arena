@@ -320,6 +320,16 @@ local function enter(self: Accounts, id: number, change: Change, hidden: boolean
 	return entry, p
 end
 
+-- What this change puts something on; nil: nothing. The next one for the same place makes it pointless.
+local function place(change: Change): string?
+	if change.kind == "wear" then
+		return change.item.weapon or change.item.kind
+	elseif change.kind == "bare" then
+		return change.what
+	end
+	return if change.kind == "carry" or change.kind == "wheel" then change.kind else nil
+end
+
 -- Something earned or worn. Why it cannot be, if what is known here says so, and the coins that it pays; nil: not known yet.
 -- Returns at once.
 function Accounts.put(self: Accounts, id: number, change: Change): (string?, number?)
@@ -339,6 +349,13 @@ function Accounts.put(self: Accounts, id: number, change: Change): (string?, num
 		end
 		paid = coins
 		person(self, id).known = after
+	end
+	local on = place(change)
+	local queue = person(self, id).queue
+	for i = if on then #queue else 0, 1, -1 do
+		if not queue[i].flying and place(queue[i].change) == on then
+			table.remove(queue, i) -- or somebody who cannot decide fills the queue of a store that is silent
+		end
 	end
 	enter(self, id, change, false)
 	tell(self, id)

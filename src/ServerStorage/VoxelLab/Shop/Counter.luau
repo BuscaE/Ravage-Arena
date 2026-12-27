@@ -62,12 +62,22 @@ local function post(self: Counter, id: number, message: Message)
 	end
 end
 
+-- What a body wears and carries, in one word.
+local function wordFor(outfit: Account.Outfit): string
+	local word = outfit.skin or ""
+	for _, weapon in outfit.loadout do
+		word ..= `|{weapon} {outfit.looks[weapon] or ""}`
+	end
+	return word
+end
+local PLAIN = wordFor({ skin = nil, looks = {}, loadout = Counter.FREE }) -- as bodies come by themselves
+
 -- A player has come, or gone.
 function Counter.join(self: Counter, id: number)
 	if not self.clients[id] then
 		self.clients[id] = {
 			tokens = CounterModel.BURST, at = self.io.now(), slow = false, listens = false, changed = true, mail = {}, buying = false,
-			open = true, restyle = true, worn = "", dressedAt = -math.huge,
+			open = true, restyle = true, worn = PLAIN, dressedAt = -math.huge,
 		}
 		self.io.accounts:load(id)
 	end
@@ -179,10 +189,7 @@ local function restyle(self: Counter, id: number, c: Client, resting: boolean)
 	end
 	c.restyle = false
 	local outfit = Account.outfit(account, Catalogue.item, Counter.FREE, c.open)
-	local worn = outfit.skin or ""
-	for _, weapon in outfit.loadout do
-		worn ..= `|{weapon} {outfit.looks[weapon] or ""}`
-	end
+	local worn = wordFor(outfit)
 	if worn ~= c.worn then
 		c.worn, c.dressedAt = worn, self.io.now()
 		self.io.dress(id, outfit, resting)
