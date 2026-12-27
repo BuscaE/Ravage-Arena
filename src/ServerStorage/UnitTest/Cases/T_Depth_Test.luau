@@ -156,8 +156,15 @@ return function(t)
 			expect.truthy(r.stopped and r.stopped >= 0 and r.stopped < 0.25, `{move} is stopped on its way ({r.stopped})`) -- 0: he bends over it, and it is in his back at once
 			expect.equal(r.alive, true); expect.truthy(r.lost >= 8 and r.lost < 80, `{r.lost} voxels`) -- 25 of the trunk, 10 of an arm
 		end
-		local man = strike("Player", 3.2, 0, "Slash")
+		-- the flesh of a man lets a blade through; the first light cut is another matter (T_Light)
+		local slash = Weapons.all.Longsword.moves.Slash
+		slash.light = nil
+		local ok, man = pcall(strike, "Player", 3.2, 0, "Slash")
+		slash.light = true
+		assert(ok, man)
 		expect.equal(man.kinds.Stuck, nil); expect.equal(man.stopped, nil); expect.equal(man.alive, false)
+		local player = strike("Player", 3.2, 0, "Slash")
+		expect.equal(player.kinds.Stuck, 1); expect.truthy(player.stopped, "stopped halfway"); expect.equal(player.alive, true)
 	end)
 
 	t.test("depth: an arm of the Ravager is never gone with one blow, and after three to five at the same place it is", function()

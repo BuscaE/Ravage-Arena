@@ -15,7 +15,7 @@ local kinds = script.Parent.Parent.Hazards.Kinds
 
 export type Fault = { rule: string, what: string }
 export type Options = {
-	grid: Grid.Grid?, -- of this layout, if there is one: it is the same for every choice of traps and entrances
+	like: Grid.Grid?, -- of another choice of the same layout, if there is one: what can be walked on is not reckoned again (Grid.new)
 	kind: ((name: string) -> { when: string, rolled: boolean? }?)?, -- instead of the files in Hazards/Kinds
 	breathe: (() -> ())?, -- called now and then during the work, for whoever wants to spread it over frames
 }
@@ -130,6 +130,26 @@ end
 local function kindOf(name: string): { when: string, rolled: boolean? }?
 	local file = kinds:FindFirstChild(name)
 	return if file then (require :: any)(file) else nil
+end
+
+-- Does one of these things stand where the danger strikes? For whoever draws, so that less is thrown away; of one that can go several ways
+-- only `faults` can tell.
+function Check.covers(obstacles: { Schema.Obstacle }, trap: Schema.Trap): boolean
+	local areas = HazardMotion.areas(trap.kind, trap.size)
+	if #areas ~= 1 then
+		return false
+	end
+	local danger = smaller(block(trap.at * areas[1].at, areas[1].size))
+	for _, item in obstacles do
+		if item.id == nil or item.id ~= trap.of then
+			for _, b in footprint(item.piece, item.at) do
+				if b.high - item.at.Y > Grid.UP and touch(danger, b) then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 type Danger = { trap: Schema.Trap, struck: boolean, rolled: boolean, ways: { { at: CFrame, size: Vector3 } } }
@@ -302,7 +322,7 @@ function Check.faults(c: Schema.Configuration, wish: Schema.Wish, options: Optio
 
 	-- Ground ----------------------------------------------------------------------------------------------------------
 	local breathe = o.breathe or function() end
-	local grid = o.grid or Grid.new(c, breathe)
+	local grid = Grid.new(c, breathe, o.like)
 	local bodies = { MAN }
 	local largest: Grid.Body = { radius = math.max(wish.largest, MAN.radius), heavy = wish.largest >= BIG }
 	if wish.largest >= BIG then
