@@ -107,13 +107,32 @@ def wires():
 
 
 def hit_boxes(weapon):
-    """Its plain boxes in VoxelCore/Weapons: (size, position)."""
+    """Its boxes in VoxelCore/Weapons: (size, place in grip space). Two ways to write one are known: straight, and chord(wide, thick, from, to)."""
     text = open(os.path.join(OUT, "..", "Weapons.luau"), encoding="utf-8").read()
     block = re.search(rf"\n\t{weapon} = \{{.*?boxes = \{{(.*?)\n\t\t\}}", text, re.S)[1]
-    boxes = [[float(n) for n in re.findall(r"-?[\d.]+", a + "," + b)] for a, b in
-             re.findall(r"size = Vector3\.new\(([^)]*)\), offset = CFrame\.new\(([^)]*)\) \}", block)]
-    assert boxes and len(boxes) == block.count("\n\t\t\t"), f"{weapon}: only boxes that lie straight can be checked here"
-    return [(b[:3], b[3:]) for b in boxes]
+    boxes = []
+    for line in filter(None, (one.strip() for one in block.split("\n"))):
+        n = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", line.replace("Vector3", ""))]
+        if re.fullmatch(r"\{ size = Vector3\.new\([^)]*\), offset = CFrame\.new\([^)]*\) \},", line):
+            boxes.append((n[:3], Matrix.Translation(n[3:6])))
+        elif re.fullmatch(r"chord\([^,]*, [^,]*, point\([^)]*\), point\([^)]*\)\),", line):
+            begins, ends = Vector((n[2], 0, n[3])), Vector((n[4], 0, n[5]))
+            back, up = (begins - ends).normalized(), Vector((0, 1, 0))
+            place = Matrix((up.cross(back), up, back)).transposed().to_4x4()  # as CFrame.lookAt: its -Z looks along the chord
+            place.translation = (begins + ends) / 2
+            boxes.append(([n[0], n[1], (begins - ends).length], place))
+        else:
+            assert line.startswith("--"), f"{weapon}: a hit box written in a way that cannot be checked here: {line}"
+    assert boxes, f"{weapon}: no hit boxes"
+    return boxes
+
+
+def blade_begins(boxes):
+    """The z from which on the outline has to stay: the near end of what is widest. A haft that also hits lies before it and counts as a handle."""
+    ends = [max((place @ Vector((0, 0, side * size[2] / 2))).z for side in (-1, 1)) for size, place in boxes]
+    widest = max(size[0] for size, _ in boxes)
+    begin = max(end for end, (size, _) in zip(ends, boxes) if size[0] > widest - EPS)
+    return begin if begin < max(ends) - EPS else begin - 0.35  # beside a blade's first third of a stud a guard may still reach forward
 
 
 def holds(obj, point):
@@ -134,7 +153,7 @@ def export_look(weapon, look):
     bpy.ops.wm.open_mainfile(filepath=os.path.join(folder, "Source", f"{look}.blend"))
     points, edges = wires()
     boxes, broken = hit_boxes(weapon), []
-    begin = max(at[2] + size[2] / 2 for size, at in boxes) - 0.35  # beside its first third of a stud a guard may still reach forward
+    begin = blade_begins(boxes)
 
     moved, where = abs(min(p.z for p in plain) - min(p.z for p in points)), "at the point"
     tip = max(min(p.z for p in plain), min(p.z for p in points))
@@ -156,11 +175,11 @@ def export_look(weapon, look):
         broken.append(f"guard and handle reach {beyond:.3f} studs further than the plain ones, allowed are {HANDLE}")
 
     objects = sorted(bpy.context.scene.collection.all_objects, key=lambda o: o.get("order", 0))
-    for n, (size, at) in enumerate(boxes, 1):
+    for n, (size, place) in enumerate(boxes, 1):
         for i in range(9):
             for j in range(3):
                 for k in range(41):
-                    p = Vector([c + (t - 0.5) * s * 0.998 for c, s, t in zip(at, size, (i / 8, j / 2, k / 40))])
+                    p = place @ Vector([(t - 0.5) * s * 0.998 for s, t in zip(size, (i / 8, j / 2, k / 40))])
                     if not any(holds(o, p) for o in objects):
                         broken.append(f"hit box {n} is not seen at ({p.x:.3f}, {p.y:.3f}, {p.z:.3f})")
     lines = [part_line(obj) for obj in objects]

@@ -68,6 +68,19 @@ return function(t)
 				if a.of ~= b.instance and not a.of:IsDescendantOf(b.instance) and touch(a, { x0 = b.x0 - AIR, x1 = b.x1 + AIR, y0 = b.y0, y1 = b.y1 }, 0) then wrong(`"{a.text}" touches {b.instance.Name}`) end
 			end
 		end
+		-- the marks of the gates, the line at the top, and what is announced
+		local marks, plates = {}, {}
+		for _, item in Screen.lay(gui) do
+			if gui.Name == "CombatHud" and item.shown and item.inside then
+				local n = item.instance.Name
+				if string.match(n, "^Gate%d$") then table.insert(marks, item) elseif n == "Back" or n == "Bar" then table.insert(plates, item) end
+			end
+		end
+		for _, a in marks do
+			for _, group in { plates, texts } do for _, b in group do if touch(a, b, 1) then wrong(`{a.name} lies on {b.text or b.name}`) end end end
+		end
+		local head, word = gui:FindFirstChild("Header"), gui:FindFirstChild("Word")
+		if fingers and head and word and head.Visible and word.Visible and head.Line.Text == word.Title.Text then wrong(`"{word.Title.Text}" is said twice`) end
 		for i, a in buttons do
 			for k = i + 1, #buttons do
 				if touch(a, buttons[k], 0.5) then wrong(`{a.name} and {buttons[k].name} lie over each other`) end
