@@ -83,14 +83,17 @@ def _raster(polygons, width, height):
     return index, near
 
 
-def render(path, width, height):
+def render(path, width, height, window=None):
+    """window: (width, height, left, bottom) in pixels: a larger picture, of which only width x height from there is drawn."""
     scene, cam = bpy.context.scene, bpy.context.scene.camera
     w, h = width * OVER, height * OVER
+    whole, tall, left, bottom = (v * OVER for v in window or (width, height, 0, 0))
+    cx, cy = whole / 2 - left, tall / 2 - bottom
     faces = _faces()
     turn = np.array(cam.rotation_euler.to_matrix())
     eye = np.array(cam.location)
     perspective = cam.data.type == "PERSP"
-    scale = h / 2 / math.tan(cam.data.angle / 2) if perspective else max(w, h) / cam.data.ortho_scale
+    scale = tall / 2 / math.tan(cam.data.angle / 2) if perspective else max(whole, tall) / cam.data.ortho_scale
     screen, kept = [], []
     for face in faces:
         q = (face[0] - eye) @ turn  # camera space, looking along -z
@@ -100,9 +103,9 @@ def render(path, width, height):
                 q, depth = _clip(q)
                 if q is None:
                     continue
-            screen.append(np.column_stack((w / 2 + q[:, 0] * scale / depth, h / 2 + q[:, 1] * scale / depth, 1 / depth)))
+            screen.append(np.column_stack((cx + q[:, 0] * scale / depth, cy + q[:, 1] * scale / depth, 1 / depth)))
         else:
-            screen.append(np.column_stack((w / 2 + q[:, 0] * scale, h / 2 + q[:, 1] * scale, -depth)))
+            screen.append(np.column_stack((cx + q[:, 0] * scale, cy + q[:, 1] * scale, -depth)))
         kept.append(face)
     index, near = _raster(screen, w, h)
 
@@ -128,12 +131,12 @@ def render(path, width, height):
     which, value = index[seen], near[seen]
     depth = 1 / value if perspective else -value
     reach = depth / scale if perspective else 1 / scale
-    q = np.column_stack(((xs + 0.5 - w / 2) * reach, (ys + 0.5 - h / 2) * reach, -depth))
+    q = np.column_stack(((xs + 0.5 - cx) * reach, (ys + 0.5 - cy) * reach, -depth))
     lit = _sunlit([f[0] for f in kept if not f[3]], q @ turn.T + eye + normal[which] * (0.12 if wide else 0.03), suns[0][0], *((3000, 0.2) if wide else ()))
     pixels = np.empty((h, w, 3))
     pixels[:] = BACKGROUND
     if SCENE:
-        pixels = _place(pixels, q, turn, eye, which, colour, glow, normal, key[which] * lit, seen, scale)
+        pixels = _place(pixels, q, turn, eye, which, colour, glow, normal, key[which] * lit, seen, scale, cx, cy)
     else:
         light = np.where(glow[which], 1.25, soft[which] + key[which] * lit)
         pixels[seen] = colour[which] * light[:, None]
@@ -147,11 +150,11 @@ def render(path, width, height):
     bpy.data.images.remove(image)
 
 
-def _place(pixels, q, turn, eye, which, colour, glow, normal, sunlight, seen, scale):
+def _place(pixels, q, turn, eye, which, colour, glow, normal, sunlight, seen, scale, cx, cy):
     """The colours of a place: coloured sun and shade, lamps, haze and a sky."""
     h, w = seen.shape
     rows, columns = np.mgrid[0:h, 0:w]
-    ray = np.dstack(((columns + 0.5 - w / 2) / scale, (rows + 0.5 - h / 2) / scale, -np.ones((h, w)))) @ turn.T
+    ray = np.dstack(((columns + 0.5 - cx) / scale, (rows + 0.5 - cy) / scale, -np.ones((h, w)))) @ turn.T
     up = np.clip(ray[..., 2] / np.linalg.norm(ray, axis=2), 0, 1)[..., None] ** 0.6
     low, high = (np.array(c) for c in SCENE["sky"])
     pixels[:] = low + (high - low) * up
