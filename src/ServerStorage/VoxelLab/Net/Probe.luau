@@ -26,7 +26,8 @@
 --     return game.ServerStorage.CombatProbe:Invoke("still", nil, "Slash")
 -- every player makes this blow, and their picture stands still at the end of it, trail and all; with a number that many seconds
 -- after it has begun. With a kind of blow (Protocol.IMPACTS: "Clash", "Sever" ...) instead of a move only its effect is shown,
--- in front of the player, 0.05 seconds old or as old as the number says. Take the picture within fifteen seconds: then the
+-- beside the player's head ("Quake": on the ground beside their feet), 0.05 seconds old or as old as the number says. An ultimate
+-- needs a full meter: "charge" first. Take the picture within fifteen seconds: then the
 -- trail goes. Without anything it goes on.
 --     return game.ServerStorage.CombatProbe:Invoke("blows")
 -- begins to write down every blow of a hand as the server reckons it, and from the second call on answers with what has been written since.

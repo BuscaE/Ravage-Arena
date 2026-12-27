@@ -77,16 +77,31 @@ first skin eight times, **before** the others are made.
 ### Epic effects
 One table `VoxelNet/Styles`, by look, read by `CombatFeel`, `CombatEffects` and `CombatWaves` instead of their constants. **Built with Daybreak, the pattern for the others:** `trail`, `sparks`, `wave`
 and `rays`, each only colours. An entry cannot say how large, how long, how many or where: that is the same for every look, so who is attacked sees the same trail and the same wave.
+Since PhantomEdge and Worldbreaker an entry may also share out differently what there is, but never have more of it:
+
+| field | what it is | bound |
+|---|---|---|
+| `lines` | one for each stripe of `trail`: its share of the width, and how clear it is by age | together as wide as the usual trail, never covering more, gone when that is gone; the tip, which shows how far the weapon cuts, as easy to see |
+| `flash` | colour of the flash where two weapons clash and where an ultimate begins | as large and as short as ever. A parry keeps the usual one: both must know it at once |
+| `ghost` | colours of the images of FlashDash. They wear a pointed hood and go out from the feet upwards | no part is ever less clear than in a usual image, and all are gone after the same 0.32 s |
+| `ground` | light in the cracks of the ground, where the weapon comes down | 0.38 s, as long as the flat ring of Titan; 3.8 studs of the 8 that the quake reaches, 1.2 at an ordinary blow, 4.2 at one of the giant hammer; under 10 % of that circle; none in the air, beyond 60 studs, on low graphics or a slow computer |
+| `giant` | which parts of the head move outwards while the weapon is a giant's | 0.06 studs in its own size, sideways only; worked out when the size changes, not per frame; the boxes that hit know nothing of it |
+
+- **PhantomEdge** is quiet: a violet line at either edge of the trail, next to nothing between them. The lines stay as they are for 60 % of their life and then go out. No warm light where it meets iron.
+- **Worldbreaker** is heavy: its trail covers less than two thirds of the usual one, and only the rim shines. Where Smash comes down the ground cracks in green for a moment, with Titan farther.
+  Swing goes over the ground and leaves nothing. Titan's ring keeps its usual colour: it shows how far the quake reaches, which has to look the same with every hammer.
+- **Left out:** small stones that circle the head of a giant Worldbreaker. They would have to be moved in every frame, and they would look as if they hit.
 - **From 15 studs one knows at once which look it is.** The first Daybreak was pale gold and could not be told from bluish white. What tells a look is a full colour, not a bright one.
 - `trail` is one to three stripes side by side, from the hand to the tip. Together they are exactly as wide as the usual trail. Daybreak: nearly white, gold, deep amber.
 - Usual sparks are added to what is behind them, six times over, so they are white whatever their colour is. Sparks and rays of a style are laid on (`CombatEffects.SHINE`), as many and as large.
+- What glows as a part (Neon) burns out to white in pale colours, so `ghost` and `ground` follow the rule for Neon in part 2. A trail with `lines` is laid on, not half light: violet on sand would be pink.
 - `V_Styles_Test` paints every entry beside the usual colours on sand, stone, the floor of the Nexus and sky, with the engine's blending as documented. In CIE 1976 distances:
 
 | rule | limit |
 |---|---|
 | some stripe differs from the usual trail, on each ground | 25 in the first third of its life, 15 up to half |
-| each stripe stands out from each ground | at least 0.8 times as well as the usual trail |
-| brightness beside the usual trail | whole trail 0.85 to 1.2, one stripe 0.7 to 1.35 |
+| each stripe (with `lines`: the tip) stands out from each ground, sparks and rays too | at least 0.8 times as well as the usual ones |
+| brightness beside the usual trail | whole trail 0.85 to 1.2, one stripe 0.7 to 1.35; with `lines` only the upper limits, deep colours are darker |
 | sparks and rays differ from usual ones, on each ground | 40 |
 | distance from the colour of a wound | 30 |
 
@@ -96,7 +111,9 @@ and `rays`, each only colours. An entry cannot say how large, how long, how many
   and as well at eight pictures a second: until the moment comes the world runs in steps of 1/120 s, whatever a frame takes; then the trail is laid down in fixed pieces, each in the colour of its age.
 - `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
   on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
-- PhantomEdge needs `ghost` and Worldbreaker `giant` besides (images of FlashDash, cracks of Titan). They come with those skins, under the same rule.
+- An effect is shown beside the head and above the right shoulder, so that nobody's own body covers it; "Quake" on the ground beside the feet. An ultimate needs a full meter: `Invoke("charge")` first.
+  `Invoke("still", 0.3, "FlashDash")` shows images, `Invoke("still", nil, "Smash")` the cracks of an ordinary blow.
+- `V_Epics_Test` holds each of these fields to its bound, beside the same weapon as it always is.
 - An Epic weapon look without an entry cannot become `ready` (`V_Catalogue_Test`).
 
  A weapon look keeps the outline of blade or head to 0.1 studs; it is free at guard, grip, pommel and haft.
@@ -312,7 +329,7 @@ next one, instead of something for each skin.
 |---|---|---|---|
 | Longsword | ForgedSteel: dark hammered steel, straight black guard | WornWarrior: rag-bound grip, one quillon broken off, dull edge | **Daybreak** (Solar Executioner): a blade split along its middle by pale gold light, a guard of eight rays. Trail from white to pale gold, a short crown of rays at a heavy hit; AirSlash is a rising sun's edge |
 | Katana | Traditional: a guard like a clover leaf in black lacquer, a bent grip of white ray skin, one pale waving line along the edge | CrimsonEdge: dark red lacquer, pale edge; no round guard, but a bow of black iron before the knuckles | **PhantomEdge**: a pane as pale as ice, dark smoke between two violet lines in it; the guard is an open hood with light and no face inside, the pommel goes out in smoke. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
-| Hammer | Ironbreaker: an anvil with horn, waist and foot, a chain round the haft | Stonecrusher: a hewn pale block in iron bands, tied to a crooked branch, a stone at its other end | **Worldbreaker**: a dark globe in four claws, its crust broken into plates with green light beneath; two talons hold the haft, and the claw at its other end is still empty. With Titan the plates move apart and small stones circle it; its blow leaves shining cracks in the ground for a second |
+| Hammer | Ironbreaker: an anvil with horn, waist and foot, a chain round the haft | Stonecrusher: a hewn pale block in iron bands, tied to a crooked branch, a stone at its other end | **Worldbreaker**: a dark globe in four claws, its crust broken into plates with green light beneath; two talons hold the haft, and the claw at its other end is still empty. With Titan the plates move apart; its blow leaves shining cracks in the ground for a moment (0.38 s). No stones circle it, see Epic effects |
 
 Later, each with its weapon: Gladius (LegionIssue, BoneGrip, **Laurels**: gold leaves fly where it hits), TwinBlades (RopeBound, Jade, **TwoMoons**: one dark, one pale, two crescents as
 trails), Spear (Pennant, Harpoon, **LightningRod**: an arc runs along it at a thrust), Cleaver (Butcher, ShipIron, **LastWord**: a falling blade in its frame, one white line downwards).
