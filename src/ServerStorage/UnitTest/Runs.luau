@@ -82,7 +82,12 @@ local function inside(o: Options, source: any, arena: any): any
 	function stage.enter(f: any)
 		who = f
 	end
+	local steps = 0
 	function stage.step()
+		steps += 1
+		if steps % 4 == 0 then
+			task.wait(4 * DT) -- gates go by the clock of the server, which stands still here between two waits
+		end
 		local stamp = 0
 		for i, gate in place.gates do
 			stamp += if gate.bar.CanCollide then 2 ^ i else 0
