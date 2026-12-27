@@ -25,6 +25,8 @@
 -- after it has begun. With a kind of blow (Protocol.IMPACTS: "Clash", "Sever" ...) instead of a move only its effect is shown,
 -- in front of the player, 0.05 seconds old or as old as the number says. Take the picture within fifteen seconds: then the
 -- trail goes. Without anything it goes on.
+--     return game.ServerStorage.CombatProbe:Invoke("blows")
+-- begins to write down every blow of a hand as the server reckons it, and from the second call on answers with what has been written since.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -432,6 +434,76 @@ function Probe.cut(arena: any, id: number?, bone: string?): string
 			.. `weapon {c.now.weapon}, action {action and action.kind} {action and action.move}, {grid.count} voxels, air {math.round(c.now.air * 100) / 100}`)
 	end
 	return table.concat(lines, "\n")
+end
+
+local written: { string }? = nil
+
+function Probe.blows(arena: any): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	if written then
+		local lines = table.concat(written, "\n")
+		table.clear(written)
+		return if lines == "" then "no blow" else lines
+	end
+	local log: { string } = {}
+	written = log
+	local seen: { [any]: { line: string, dealt: { string }, by: any } } = {} -- by the attack, until it is over
+	local step = arena.step
+	local function degrees(x: number?): number
+		return math.round(math.deg(x or 0) * 10) / 10
+	end
+	arena.step = function(self: any, dt: number): any
+		for _, f in self.fighters do
+			local attack, action = f.character.attack, f.character.now.action
+			if attack and not seen[attack] and action then
+				local frame: CFrame = f.character.now.frame
+				local line = `{f.kitName}{f.id} {f.skin or "plain"} {f.character.now.weapon} {f.looks[1] or "as forged"}: {action.move} pitch {degrees(action.pitch)}, late {math.round(f.rtt * 1000)} ms`
+				for _, o in self.fighters do
+					local way: Vector3 = o.character.now.frame.Position - frame.Position
+					if o ~= f and way.Magnitude < 10 then
+						local act, there = o.character.now.action, frame:VectorToObjectSpace(way)
+						line ..= `; {o.kitName}{o.id} {math.round(way.Magnitude * 100) / 100} studs, {degrees(math.atan2(there.X, -there.Z))} to the right, `
+							.. `turned {degrees(math.acos(math.clamp(-frame.LookVector:Dot(o.character.now.frame.LookVector), -1, 1)))} from facing, {act and act.kind or "stands"} {act and act.move or ""}`
+					end
+				end
+				seen[attack] = { line = line, dealt = {}, by = f }
+			end
+		end
+		local reports = step(self, dt)
+		for _, r in reports do
+			for attack, known in seen do
+				if table.find(r.attacks, attack.id) then
+					local on = nil
+					for _, o in self.fighters do
+						on = if o.character.structure.id == r.structure then o else on
+					end
+					local bones: { [string]: number } = {}
+					local grid = on and on.character.structure.grid
+					for _, idx in if grid then r.cells else {} do
+						local name = (on.character.rig.bones[buffer.readu8(grid.bone, idx)] or { name = "?" }).name
+						bones[name] = (bones[name] or 0) + 1
+					end
+					local where = {}
+					for name, n in bones do
+						table.insert(where, `{name} {n}`)
+					end
+					local marks = {}
+					for _, m in r.marks do
+						table.insert(marks, m.kind)
+					end
+					table.insert(known.dealt, `at {math.round((attack.elapsed or 0) * 100) / 100} s on {on and on.kitName}: {r.destroyed} gone, {r.cracked} cracked, {r.detached} come off ({table.concat(where, ", ")}; {table.concat(marks, " ")})`)
+				end
+			end
+		end
+		for attack, known in seen do
+			if known.by.character.attack ~= attack then
+				table.insert(log, known.line .. `\n    stopped at {attack.stoppedAt and math.round(attack.stoppedAt * 1000) / 1000}; ` .. (if #known.dealt > 0 then table.concat(known.dealt, "; ") else "nothing"))
+				seen[attack] = nil
+			end
+		end
+		return reports
+	end
+	return "every blow is written down from now on"
 end
 
 return Probe

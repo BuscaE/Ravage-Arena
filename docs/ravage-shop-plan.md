@@ -92,7 +92,8 @@ and `rays`, each only colours. An entry cannot say how large, how long, how many
 
 - **To look at one:** in the server's window `CombatProbe:Invoke("wear", nil, "Daybreak")`, then `Invoke("still", nil, "Slash")`: every player strikes, and the picture stands at the end of the
   blow, the trail with the colours of its age. `Invoke("still", nil, "Clash")` shows only the effect of such a blow, 0.05 s old (or as old as the first number says); also "Sever", "ArmorBreak"
-  and all other kinds in `Protocol.IMPACTS`. `Invoke("still")` lets it go on. A trail can be held for 15 s, the engine allows no more. It works for every look (`VoxelNet/Still`), in Studio only.
+  and all other kinds in `Protocol.IMPACTS`. `Invoke("still")` lets it go on. A trail can be held for 15 s, the engine allows no more. It works for every look (`VoxelNet/Still`), in Studio only,
+  and as well at eight pictures a second: until the moment comes the world runs in steps of 1/120 s, whatever a frame takes; then the trail is laid down in fixed pieces, each in the colour of its age.
 - `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
   on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
 - PhantomEdge needs `ghost` and Worldbreaker `giant` besides (images of FlashDash, cracks of Titan). They come with those skins, under the same rule.
@@ -157,7 +158,7 @@ Everything below runs against stand-ins; no real store has been written to. Test
 | a test player (id below zero) and the player of the same number | separate keys; nobody's id is written beside the data of a test player; Studio has a store of its own | a player of a test |
 | all of it at random, 120 times, three servers | every coin was earned or paid for, every item paid | whatever two servers |
 
-What remains: if the store fails one server for ten minutes while the same player is paid sixty times on another, an id can still fall out of the list. That is Arena Coins only; receipts are kept for ever.
+What remains: if the store fails one server for ten minutes while the same player is paid sixty times on another, an id can still fall out of the list. That is Arena Coins only; receipts are kept for ever. Accepted by the lead, and in `docs/combat-known-issues.md`.
 
 ## 4. What a client may ask, and what the page gets
 The contract is **`VoxelNet/CounterModel.luau`** (as `SessionModel` is for the session): types, sentences, and `can`, the one rule for server and page. Items, prices, packs: `VoxelNet/Catalogue`.
@@ -206,6 +207,24 @@ comes with step 6: nobody can hurt anybody then; stands, has both arms, does not
   nothing; whoever stays is paid.
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
+
+**What counts for the tasks and marks, and when** (`V_Deeds_Test`: the real session, courses, rewards and accounts, two servers, a bad store; a book beside it is kept by whoever does the deeds):
+
+| question | answer | test |
+|---|---|---|
+| parry fifteen, fell twelve, clear twelve waves | each deed counts once; the coins come with the last one, never again | parry fifteen |
+| one parry, also with two blades on the guard | the arena tells of it once | parry |
+| which modes | parries, limbs and felled in all three; waves, monsters and great opponents are in Endless only. Nothing in the hall or between fights | in every mode |
+| whoever leaves before the end | what they did counts when the wave or match is over, wherever they are by then | in every mode; half on one server |
+| midnight (UTC, the same for all servers) | a wave or match counts for the day on which it ends. The new tasks begin at zero | at midnight |
+| it ends before midnight and is written after it | counts for the day on which it ended. **Was a fault:** a match paid with a limit for the day turned the account to the new day, and the tasks behind it fell away: 50 to 200 coins that the screen had shown were gone | just before midnight |
+| the page at midnight | gets the new tasks by itself. **Was a fault:** it showed yesterday's until something else changed | at midnight |
+| half on one server, half on the next | a whole, paid once, also if a write is late, runs twice or says it failed | half on one server |
+| marks | once for each difficulty, whatever server | a mark is paid once |
+| all of it at random, 16 lives with 8 midnights, the store bad 112 times | store and book agree, to the coin | whatever modes |
+
+What remains: if one server cannot write over midnight while the player has already earned something of the new day on another, the late deeds count for no day (coins of waves and matches are paid all the same). Lost, never double.
+A screen can show "tasks 50" on two servers for one task; the next answer of the store puts the number right.
 
 **What an average player gets** (`tools/coins.luau`; with the gift of 150, without tasks and marks; for each: as measured, and if a run ends where ai wants it to end):
 
@@ -269,8 +288,8 @@ session, actions, the own meter.
 | weapon | Basic | Basic | Epic and its effect |
 |---|---|---|---|
 | Longsword | ForgedSteel: dark hammered steel, straight black guard | WornWarrior: rag-bound grip, one quillon broken off, dull edge | **Daybreak** (Solar Executioner): a blade split along its middle by pale gold light, a guard of eight rays. Trail from white to pale gold, a short crown of rays at a heavy hit; AirSlash is a rising sun's edge |
-| Katana | Traditional: a guard like a clover leaf in black lacquer, a bent grip of white ray skin, one pale waving line along the edge | CrimsonEdge: dark red lacquer, pale edge; no round guard, but a bow of black iron before the knuckles | **PhantomEdge**: a blade like smoke in glass. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
-| Hammer | Ironbreaker: an anvil with horn, waist and foot, a chain round the haft | Stonecrusher: a hewn pale block in iron bands, tied to a crooked branch, a stone at its other end | **Worldbreaker**: a dark globe in four claws, green light in its cracks. With Titan the cracks open and small stones circle it; its blow leaves shining cracks in the ground for a second |
+| Katana | Traditional: a guard like a clover leaf in black lacquer, a bent grip of white ray skin, one pale waving line along the edge | CrimsonEdge: dark red lacquer, pale edge; no round guard, but a bow of black iron before the knuckles | **PhantomEdge**: a pane as pale as ice, dark smoke between two violet lines in it; the guard is an open hood with light and no face inside, the pommel goes out in smoke. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
+| Hammer | Ironbreaker: an anvil with horn, waist and foot, a chain round the haft | Stonecrusher: a hewn pale block in iron bands, tied to a crooked branch, a stone at its other end | **Worldbreaker**: a dark globe in four claws, its crust broken into plates with green light beneath; two talons hold the haft, and the claw at its other end is still empty. With Titan the plates move apart and small stones circle it; its blow leaves shining cracks in the ground for a second |
 
 Later, each with its weapon: Gladius (LegionIssue, BoneGrip, **Laurels**: gold leaves fly where it hits), TwinBlades (RopeBound, Jade, **TwoMoons**: one dark, one pale, two crescents as
 trails), Spear (Pennant, Harpoon, **LightningRod**: an arc runs along it at a thrust), Cleaver (Butcher, ShipIron, **LastWord**: a falling blade in its frame, one white line downwards).
