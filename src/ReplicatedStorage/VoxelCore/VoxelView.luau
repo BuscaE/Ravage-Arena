@@ -136,25 +136,42 @@ local function boxOffset(b: Box, size: number): CFrame
 	return CFrame.new((b.x + b.sx / 2) * size, (b.y + b.sy / 2) * size, (b.z + b.sz / 2) * size)
 end
 
--- Covers exactly the given occupied cells with boxes. The list must be ascending.
-function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { number })
-	if self.mode == "Bare" then
-		return
-	end
-	local todo = buffer.create(grid.cells * 4) -- 0 = done
+-- What cover has yet to do: list is ascending, `at` the place in it that comes next, todo the keys of the cells without a box (0: none).
+export type Covering = { list: { number }, at: number, todo: buffer }
+
+function VoxelView.covering(grid: VoxelGrid.VoxelGrid, list: { number }): Covering
+	local todo = buffer.create(grid.cells * 4)
 	for _, idx in list do
 		buffer.writeu32(todo, idx * 4, Boxes.key(grid, idx))
 	end
+	return { list = list, at = 1, todo = todo }
+end
+
+-- Covers exactly the given occupied cells with boxes. The list must be ascending.
+function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { number })
+	if self.mode ~= "Bare" then
+		self:coverSome(grid, VoxelView.covering(grid, list), math.huge)
+	end
+end
+
+-- Goes on with it for at most so many boxes, each of which is a part and a weld (about 0.12 ms in Studio). True: it is done.
+function VoxelView.coverSome(self: VoxelView, grid: VoxelGrid.VoxelGrid, covering: Covering, most: number): boolean
+	local list, todo = covering.list, covering.todo
 	local px, pxy = grid.px, grid.px * grid.py
 	local size = grid.voxelSize
 	local corner = self.root.CFrame
 	local greedy = self.mode ~= "Voxel"
 
-	for _, idx in list do
+	for at = covering.at, #list do
+		local idx = list[at]
 		local region = buffer.readu32(todo, idx * 4)
 		if region == 0 then
 			continue
+		elseif most <= 0 then
+			covering.at = at
+			return false
 		end
+		most -= 1
 		local sx, sy, sz = 1, 1, 1
 		if greedy then
 			sx, sy, sz = Boxes.grow(todo, px, pxy, idx, region)
@@ -193,6 +210,8 @@ function VoxelView.cover(self: VoxelView, grid: VoxelGrid.VoxelGrid, list: { num
 			end
 		end
 	end
+	covering.at = #list + 1
+	return true
 end
 
 -- Call after cells were destroyed or changed their look. Only boxes that contain one of them are rebuilt.
