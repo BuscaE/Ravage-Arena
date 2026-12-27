@@ -39,7 +39,8 @@ export type Gait = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel"
 type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number, whole: { number } }
 -- Separate paths through a link, each from a cell of its one end to a cell of the other. While all of them are there, it is as strong
 -- as they are many; when some are cut, only for those another way has to be found. Never changed once made: bodies share them.
-export type Proof = { paths: { { number } }, apart: boolean? } -- apart: nothing joins the two ends any more, and nothing will again
+-- cut: cells that every path goes through; once they are gone no path is left. apart: nor does anything else join the two ends any more.
+export type Proof = { paths: { { number } }, cut: { number }?, apart: boolean? }
 export type Proofs = { [Bound]: Proof }
 -- A plan applied to one grid. proofs and thin (see Connectivity.thin) are those of the undamaged grid; each structure keeps
 -- its own copy.
@@ -80,8 +81,9 @@ end
 -- cells between them count. Below limit the second result is one such set of cells, the one nearest to `from`.
 -- Every cell may carry one path. States of the search: 2*cell = entering it, 2*cell+1 = leaving it.
 -- Third result: the paths. known: paths found before; those that still bear are kept, and the search goes on from there. The outcome
--- does not depend on them.
-function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number, known: { { number } }?): (number, { number }?, { { number } })
+-- does not depend on them. behind: cells that a cut found before separates from the rest, 1 each; whoever wants out of there comes through
+-- that cut, so when it is `from` they need not be looked at. A search that ends in a cut adds what lies behind it.
+function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number, known: { { number } }?, behind: buffer?): (number, { number }?, { { number } })
 	local state, mark, region, cells = grid.state, grid.mark, grid.region, grid.cells
 	local offsets = grid.offsets
 	local target = buffer.create(cells)
@@ -160,7 +162,7 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 			end
 			for i = 1, 6 do
 				local n = idx + offsets[i]
-				if buffer.readu8(state, n) ~= 1 or buffer.readu32(parent, n * 8) ~= 0 then
+				if buffer.readu8(state, n) ~= 1 or buffer.readu32(parent, n * 8) ~= 0 or (behind and buffer.readu8(behind, n) == 1) then
 					continue
 				elseif buffer.readu8(target, n) == 1 then
 					local at, free = s, true
@@ -211,6 +213,8 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 				local s = queue[i]
 				if s % 2 == 0 and buffer.readu32(parent, (s + 1) * 4) == 0 then
 					table.insert(list, s // 2)
+				elseif behind then
+					buffer.writeu8(behind, s // 2, 1)
 				end
 			end
 			table.sort(list)
@@ -542,14 +546,22 @@ function Integrity.split(body: Body, grid: VoxelGrid.VoxelGrid): (string?, { num
 end
 
 -- Strength of a link up to what it needs, from its proof while that holds.
-local function linkStrength(grid: VoxelGrid.VoxelGrid, b: Bound, proofs: Proofs?): (number, { number }?, { { number } }?)
+local function linkStrength(grid: VoxelGrid.VoxelGrid, b: Bound, proofs: Proofs?, behind: buffer?): (number, { number }?, { { number } }?)
 	local known = proofs and proofs[b]
 	if known and known.apart then
 		return 0, nil, nil
+	elseif known and known.cut then
+		local gone = true
+		for _, idx in known.cut do
+			gone = gone and (buffer.readu8(grid.state, idx) ~= 1 or buffer.readu8(grid.mark, idx) >= WEAK)
+		end
+		if gone then
+			return 0, {}, {}
+		end
 	elseif known and #known.paths >= b.need and stillBears(grid, known) then
 		return b.need, nil, nil
 	end
-	local flow, cut, paths = Integrity.strength(grid, b.from, b.to, b.need, if known then known.paths else nil)
+	local flow, cut, paths = Integrity.strength(grid, b.from, b.to, b.need, if known then known.paths else nil, behind)
 	if proofs then
 		proofs[b] = { paths = paths }
 	end
@@ -568,7 +580,8 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 	local cells, seen = {}, {}
 	for _, b in body.bound do
 		if b.need > 1 and endWorks(grid, b) then
-			local flow, cut, paths = linkStrength(grid, b, proofs)
+			local behind = buffer.create(grid.cells)
+			local flow, cut, paths = linkStrength(grid, b, proofs, behind)
 			if cut then
 				local best, least, at = cut, neighbours(grid, cut), cut
 				while flow > 0 do
@@ -586,7 +599,7 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 							end
 						end
 					end
-					local f, further, ways = Integrity.strength(grid, at, b.to, flow + 1, rest)
+					local f, further, ways = Integrity.strength(grid, at, b.to, flow + 1, rest, behind)
 					if f > flow or not further then
 						break
 					end
@@ -597,8 +610,8 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 					end
 				end
 				local joining = bridging(grid, b, best)
-				if proofs and flow == 0 and #joining == 0 then
-					proofs[b] = { paths = {}, apart = true }
+				if proofs and (flow > 0 or #joining == 0) then
+					proofs[b] = { paths = proofs[b].paths, cut = best, apart = flow == 0 }
 				end
 				for _, list in { best, joining } do
 					for _, idx in list do
