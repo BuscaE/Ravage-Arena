@@ -118,18 +118,31 @@ middle still gets it. After "not yet" the receipt stays in the queue: the coins 
 - Robux buys coins only: nothing random, no gifts, no trade. That keeps us clear of the rules on odds [7] and on price differences between regions [5]. Refunds: for products Roblox takes
   nothing back; since September 2026 it can tell a web address of our own [9]. Not built now; `receipts` keeps what is needed.
 
-## 4. What a client may ask
-A `RemoteEvent` `Shop` in `CombatNet` with its own bucket (2 a second, 5 at once), charged before anything is read. Asking for nothing but the account is always allowed. The answer goes to
-the asker alone: the own account (coins, owned, worn) or a reason. Others see of somebody only what is in `Spawn`. The client never says what it gets.
-| ask | the server checks |
-|---|---|
-| `buy item, seen` | a string of at most 32 letters in the catalogue; ready, not free, not owned; `seen` is today's price (else "The price has changed"); no other purchase under way; coins, inside the write |
-| `wear slot, item` | the slot exists; the item is owned or free and of that kind; a look belongs to that weapon; `""` takes it off |
-| `loadout three` | exactly three different weapons, each owned, free or open in this mode; not in a match |
-| `emote place` | worn there; nobody can hurt anybody now; stands, has both arms, does nothing else; every 2 s |
+## 4. What a client may ask, and what the page gets
+The contract is **`VoxelNet/CounterModel.luau`** (as `SessionModel` is for the session): types, sentences, and `can`, the one rule for server and page. Items, prices, packs: `VoxelNet/Catalogue`.
+A `RemoteEvent` `Shop` in `CombatNet`, both ways, with its own bucket (2 a second, 5 at once), charged before anything is read. Everything goes to the asker alone; others see of somebody
+only what is in `Spawn`. **The first ask must be `{ kind = "account" }`**: before it the server sends this client nothing.
 
+| ask (`FireServer`) | fields | the server checks (`can`) |
+|---|---|---|
+| `account` | | always allowed |
+| `buy` | `item`, `seen` = the price shown | in the catalogue, ready, not yours, `seen` is today's price, no other purchase under way, enough coins (once more inside the write) |
+| `wear` | `slot` = `"Body"` or a weapon, `item`; `""` takes it off | the slot exists, the item is yours or free and belongs there |
+| `carry` | `items` = three weapons, the first in hand | three different ones; not in a match that has begun. A weapon that is not yours may be chosen: it is used where all are open, and a free one stands in for it in Endless |
+| `wheel` | `items` = up to eight emotes | different ones, yours or free |
+
+| message (`OnClientEvent`), one of | fields |
+|---|---|
+| `account` | `state` (`open`, or a key of `NOTICES`: `loading`, `silent`, `closed`, `unsaved`), `coins` by currency (**nil: not known, show none**), `owned` (id = true; what has no price is not in it, use `owns`), `body` (`""` = plain), `looks` (weapon = look), `loadout` (always three), `emotes`, `tasks` = list of `title, count, goal, coins`. Comes whole whenever something has changed, and before the answer that it belongs to |
+| `answer` | `kind`, `item`, `why` = key of `REASONS`, nil: done. To every `buy`, `wear`, `carry`, `wheel`. An ask of the wrong shape gets none; too many get one `slow` and then silence |
+| `till` | coins for Robux: `word` = key of `TILL` (`granted`, `late`, `refused`), `pack`, `currency`, `coins` |
+| `reward` | for the results and the HUD: `kind` (`Wave`, `Match`, `Gift`), `coins`, `lines` = list of `what` (key of `FOR`), `coins`; `why` = key of `NOTHING` or nil |
+
+For the page: `Catalogue.ORDER` (show only `ready`), `CounterModel.owns`, `wears`, `can(view, ask, resting)`, `sells(view, pack)`. Confirm every purchase before asking. An answer can take 10 s
+when the store is slow; `silent` then says so.
 For a pack the client itself calls `PromptProductPurchase`; the till believes only the receipt. We never write a Robux price: `GetProductInfoAsync` on the client says what this player pays
-(30 to 100 % of the base price, by region [5]). Trying on is local and asks nobody.
+(30 to 100 % of the base price, by region [5]). While the prices are not decided `sells` says `not ready` for all of them. Trying on is local and asks nobody. Playing an emote (`emote place`)
+comes with step 6: nobody can hurt anybody then; stands, has both arms, does nothing else; every 2 s.
 
 ## 5. Arena Coins, and weapons that are for sale
 **What a run yields today** (`tools/ai/runs.luau` at `71ef976`, average stand-in, waves 1 to 9, only 4 seeds each, so rough): 21 to 27 s of fighting a wave. That hand clears about 5 waves on
