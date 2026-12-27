@@ -3,7 +3,6 @@
 -- meets them and no ray stops at them. One goes in the moment one of the cells it lies on is gone, cut open or cracked;
 -- with a limb that comes off go those that lie wholly on it.
 
-local Debris = game:GetService("Debris")
 local Core = script.Parent.Parent.VoxelCore
 local Dress = require(Core.Dress)
 local VoxelGrid = require(Core.VoxelGrid)
@@ -17,8 +16,10 @@ local Adorn = {}
 Adorn.__index = Adorn
 export type Adorn = typeof(setmetatable({} :: Fields, Adorn))
 
-Adorn.FLYING = 6 -- at once; of more the oldest go
-local SECONDS = 1.5 -- one that was struck off is seen
+Adorn.LOOSE = 12 -- that were struck off and lie about; of more the oldest go
+Adorn.SECONDS = 8 -- each lies there, the last half second fading away
+local FADE = 0.5
+local STILL, LOOK = 0.5, 0.2 -- studs/s, and seconds: as slow as that twice in a row, and it is at rest
 local PACE, LIFT = 14, 9 -- studs/s it flies off with, along the blow at the most, and up
 local GROUP = "Voxel" -- as the pieces (PlayerBinding.VOXEL_GROUP): it falls on the ground and runs into nobody
 
@@ -38,17 +39,35 @@ local function weld(part: BasePart, to: BasePart, offset: CFrame)
 	held.Parent = part
 end
 
-local flying: { BasePart } = {}
-local function fly(part: BasePart, velocity: Vector3, parent: Instance)
-	for i = #flying, 1, -1 do
-		if not flying[i].Parent then
-			table.remove(flying, i)
+-- The life of one that was struck off. Once it is at rest it is held there, so that the engine has nothing to do with it.
+local function lie(part: BasePart)
+	local ends, still = os.clock() + Adorn.SECONDS, 0
+	while part.Parent do
+		local left = ends - os.clock()
+		if left <= 0 then
+			part:Destroy()
+		elseif left < FADE then
+			part.LocalTransparencyModifier = 1 - left / FADE
+			task.wait()
+		else
+			still = if part.AssemblyLinearVelocity.Magnitude < STILL then still + 1 else 0
+			part.Anchored = still >= 2
+			task.wait(LOOK)
 		end
 	end
-	if #flying >= Adorn.FLYING then
-		(table.remove(flying, 1) :: BasePart):Destroy()
+end
+
+local loose: { BasePart } = {}
+local function fly(part: BasePart, velocity: Vector3, parent: Instance)
+	for i = #loose, 1, -1 do
+		if not loose[i].Parent then
+			table.remove(loose, i)
+		end
 	end
-	table.insert(flying, part)
+	if #loose >= Adorn.LOOSE then
+		(table.remove(loose, 1) :: BasePart):Destroy()
+	end
+	table.insert(loose, part)
 	part:ClearAllChildren()
 	part.LocalTransparencyModifier = 0
 	part.Massless, part.CanCollide = false, true
@@ -56,7 +75,7 @@ local function fly(part: BasePart, velocity: Vector3, parent: Instance)
 	local along = if velocity.Magnitude > PACE then velocity.Unit * PACE else velocity
 	part.AssemblyLinearVelocity = along + Vector3.yAxis * LIFT
 	part.AssemblyAngularVelocity = Vector3.new(along.Z, 6, -along.X)
-	Debris:AddItem(part, SECONDS)
+	task.spawn(lie, part)
 end
 
 -- On a whole or wounded body that this client draws. nil: its kit has none.
