@@ -329,8 +329,11 @@ return function(t)
 			P.run(0.2)
 			local entry = session.tally.entries[1]
 			expect.equal(entry.limbs, 0, "limbs"); expect.equal(entry.kills, 1)
-			local line = P.client.gui.CombatHud.News.Kill1
-			expect.truthy(line.Visible and line.Line.Text:find("over the edge", 1, true), `on the screen: {line.Line.Text}`)
+			-- The kill and the coins of the wave come in the same moment: the kill stands first and for its whole time, the coins below.
+			local screen = P.client.gui.CombatHud.News
+			local function kill() return screen.Kill1.Visible and screen.Kill1.Line.Text:find("over the edge", 1, true) ~= nil end
+			expect.truthy(kill(), `on the screen: {screen.Kill1.Line.Text}`)
+			expect.truthy(screen.Coins.Visible and screen.Coins.Line.Text:find("Wave cleared", 1, true), `below it: {screen.Coins.Line.Text}`)
 			expect.equal(news[1].edge, true); expect.equal(news[1].by, "me"); expect.equal(news[1].byId, 1); expect.equal(news[1].id, nil); expect.equal(#news, #foes)
 			local mine = nil
 			for _, share in reports[1].shares do mine = if share.id == 1 then share else mine end
@@ -340,6 +343,13 @@ return function(t)
 			host:damaged(body, P.fighter().id, "Spikes"); expect.equal(entry.limbs, 0, "a spike took it")
 			body.status.limbs.LeftArm = false; host:damaged(body, P.fighter().id); expect.equal(entry.limbs, 1, "a blow")
 			host:damaged(body, P.fighter().id); expect.equal(entry.limbs, 1, "once")
+			local stood, below = 0, true
+			expect.truthy(P.run(5, function()
+				stood += 1 / 60
+				if screen.Coins.Visible and screen.Coins.Position.Y.Offset <= screen.Kill1.Position.Y.Offset then below = false end
+				return not kill()
+			end), "the kill goes in the end")
+			expect.truthy(stood > 3.3, `it stood for {stood + 0.2} s`); expect.truthy(below, "the coins are never above it")
 			return `{news[1].by} over the edge {news[1].name}`
 		end, function(e) return if tostring(e):find(": expected ", 1, true) then e else `{e} @@ {debug.traceback(nil, 2):gsub("%s*\n%s*", " < "):sub(1, 900)}` end)
 		P.stop()

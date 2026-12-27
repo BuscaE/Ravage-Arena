@@ -6,7 +6,8 @@
 --   Auto       "Endless", "Endless:Hard" ...: this match begins by itself for whoever is there, without a menu; "Free": no
 --              session at all, everybody has a body and can be hurt; "Menu": nothing begins until somebody asks for it.
 --   PlainFloor true: a bare floor in place of the arena.
---   Layout     the name of a layout of the Colosseum: every match is played in it as it was drawn, the first without a change.
+--   Layout     the name of a layout, of any arena (Arenas/Layouts): every match is played in it as it was drawn, the first
+--              without a change.
 --   Labs       true: the two labs of the first days (VoxelLabServer, ArticulationLabServer) are built as well.
 
 local Players = game:GetService("Players")
@@ -20,11 +21,10 @@ local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Arena = require(Lab.Arena)
 local Archetypes = require(Lab.AI.Archetypes)
-local Colosseum = require(Lab.Arenas.Colosseum)
-local Configure = require(Lab.Arenas.Configure)
 local Host = require(Lab.Modes.Host)
 local Records = require(Lab.Modes.Records)
 local Scene = require(Lab.Modes.Scene)
+local Venue = require(Lab.Modes.Venue)
 local PlayerBinding = require(Lab.Net.PlayerBinding)
 local Replicator = require(Lab.Net.Replicator)
 local RequestGuard = require(Lab.Net.RequestGuard)
@@ -57,7 +57,7 @@ local auto: string = if matches then "Menu" elseif testing then "Free" elseif ar
 
 -- The arena that stands when the server starts. Whoever measures wants the same one every time.
 local layout: any = if matches then args.layout elseif args.combat then "OldRing" else workspace:GetAttribute("Layout")
-local first = Configure.of(Colosseum, layout)
+local first = Venue.drawn(layout)
 
 -- What everybody gets to see ---------------------------------------------------------------------------------------
 local folder = Instance.new("Folder")
@@ -326,11 +326,17 @@ if RunService:IsStudio() then
 		if what == "fell" then
 			return Probe.fell(arena, id :: number)
 		end
+		if what == "page" then
+			return Probe.page(id, bone)
+		end
 		if what == "still" then
 			return Probe.still(id, bone)
 		end
 		if what == "weaken" then
 			return Probe.weaken(arena, id :: number)
+		end
+		if what == "blows" then
+			return Probe.blows(arena)
 		end
 		if what == "order" then
 			return Probe.order(arena, id, bone)

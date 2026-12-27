@@ -49,7 +49,13 @@ function Earned.take(self: Earned, reward: CounterModel.Reward): string?
 			table.insert(self.parts, table.clone(line))
 		end
 	end
-	return if reward.kind == "Wave" and reward.coins > 0 then `+{ShopModel.number(reward.coins)}  {saysOf(reward.lines)}` else nil
+	if reward.kind ~= "Wave" or reward.coins <= 0 then
+		return nil
+	end
+	-- One line in the fight has room for two reasons (waves 5 and 10 can bring four); the results name them all.
+	local first = reward.lines[1]
+	local says = if #reward.lines > 2 and CounterModel.FOR[first.what] then `{CounterModel.FOR[first.what]} and {#reward.lines - 1} more` else saysOf(reward.lines)
+	return `+{ShopModel.number(reward.coins)}  {says}`
 end
 
 -- For the results: how many, for what, and why not more. "" where there is nothing to say.

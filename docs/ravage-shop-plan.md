@@ -44,7 +44,7 @@ account, cannot come apart, breaks "the data module is the import".
   that stands out 4, up or back, behind the line of the shoulders, so that it covers neither arms nor face.
 - Colour: at least 20 from the wound (CIEDE2000, `Arena/measure_wounds.py`, worst light of all four arenas), Neon at least 30. Today's player is no model: skin 14, scarf 13. Copper, tan
   leather and glowing red fail (7 to 15); dark leather, steel, violet, cyan, sulphur pass.
-- Neon only on Epics, at most 12 small parts. Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
+- Neon only on Epics, at most 12 small parts, weakest channel near 0 and strongest 170 to 200, else Roblox shows it white (seen in Studio; Daybreak is meant to be so). Nothing that looks like an opponent's plate and is not one, and nobody's sign: no crimson hood, beaked mask, black bell helm, green tower helm,
   ivory and gold with half a cape.
 - **It must be recognised from behind.** The camera stands there; a skin that is only good from the front is not worth owning.
 ### Format (generated, never edited by hand)
@@ -77,25 +77,43 @@ first skin eight times, **before** the others are made.
 ### Epic effects
 One table `VoxelNet/Styles`, by look, read by `CombatFeel`, `CombatEffects` and `CombatWaves` instead of their constants. **Built with Daybreak, the pattern for the others:** `trail`, `sparks`, `wave`
 and `rays`, each only colours. An entry cannot say how large, how long, how many or where: that is the same for every look, so who is attacked sees the same trail and the same wave.
+Since PhantomEdge and Worldbreaker an entry may also share out differently what there is, but never have more of it:
+
+| field | what it is | bound |
+|---|---|---|
+| `lines` | one for each stripe of `trail`: its share of the width, and how clear it is by age | together as wide as the usual trail, never covering more, gone when that is gone; the tip, which shows how far the weapon cuts, as easy to see |
+| `flash` | colour of the flash where two weapons clash and where an ultimate begins | as large and as short as ever. A parry keeps the usual one: both must know it at once |
+| `ghost` | colours of the images of FlashDash. They wear a pointed hood and go out from the feet upwards | no part is ever less clear than in a usual image, and all are gone after the same 0.32 s |
+| `ground` | light in the cracks of the ground, where the weapon comes down | 0.38 s, as long as the flat ring of Titan; 3.8 studs of the 8 that the quake reaches, 1.2 at an ordinary blow, 4.2 at one of the giant hammer; under 10 % of that circle; none in the air, beyond 60 studs, on low graphics or a slow computer |
+| `giant` | which parts of the head move outwards while the weapon is a giant's | 0.06 studs in its own size, sideways only; worked out when the size changes, not per frame; the boxes that hit know nothing of it |
+
+- **PhantomEdge** is quiet: a violet line at either edge of the trail, next to nothing between them. The lines stay as they are for 60 % of their life and then go out. No warm light where it meets iron.
+- **Worldbreaker** is heavy: its trail covers less than two thirds of the usual one, and only the rim shines. Where Smash comes down the ground cracks in green for a moment, with Titan farther.
+  Swing goes over the ground and leaves nothing. Titan's ring keeps its usual colour: it shows how far the quake reaches, which has to look the same with every hammer.
+- **Left out:** small stones that circle the head of a giant Worldbreaker. They would have to be moved in every frame, and they would look as if they hit.
 - **From 15 studs one knows at once which look it is.** The first Daybreak was pale gold and could not be told from bluish white. What tells a look is a full colour, not a bright one.
 - `trail` is one to three stripes side by side, from the hand to the tip. Together they are exactly as wide as the usual trail. Daybreak: nearly white, gold, deep amber.
 - Usual sparks are added to what is behind them, six times over, so they are white whatever their colour is. Sparks and rays of a style are laid on (`CombatEffects.SHINE`), as many and as large.
+- What glows as a part (Neon) burns out to white in pale colours, so `ghost` and `ground` follow the rule for Neon in part 2. A trail with `lines` is laid on, not half light: violet on sand would be pink.
 - `V_Styles_Test` paints every entry beside the usual colours on sand, stone, the floor of the Nexus and sky, with the engine's blending as documented. In CIE 1976 distances:
 
 | rule | limit |
 |---|---|
 | some stripe differs from the usual trail, on each ground | 25 in the first third of its life, 15 up to half |
-| each stripe stands out from each ground | at least 0.8 times as well as the usual trail |
-| brightness beside the usual trail | whole trail 0.85 to 1.2, one stripe 0.7 to 1.35 |
+| each stripe (with `lines`: the tip) stands out from each ground, sparks and rays too | at least 0.8 times as well as the usual ones |
+| brightness beside the usual trail | whole trail 0.85 to 1.2, one stripe 0.7 to 1.35; with `lines` only the upper limits, deep colours are darker |
 | sparks and rays differ from usual ones, on each ground | 40 |
 | distance from the colour of a wound | 30 |
 
 - **To look at one:** in the server's window `CombatProbe:Invoke("wear", nil, "Daybreak")`, then `Invoke("still", nil, "Slash")`: every player strikes, and the picture stands at the end of the
   blow, the trail with the colours of its age. `Invoke("still", nil, "Clash")` shows only the effect of such a blow, 0.05 s old (or as old as the first number says); also "Sever", "ArmorBreak"
-  and all other kinds in `Protocol.IMPACTS`. `Invoke("still")` lets it go on. A trail can be held for 15 s, the engine allows no more. It works for every look (`VoxelNet/Still`), in Studio only.
+  and all other kinds in `Protocol.IMPACTS`. `Invoke("still")` lets it go on. A trail can be held for 15 s, the engine allows no more. It works for every look (`VoxelNet/Still`), in Studio only,
+  and as well at eight pictures a second: until the moment comes the world runs in steps of 1/120 s, whatever a frame takes; then the trail is laid down in fixed pieces, each in the colour of its age.
 - `rays`: eight short lines at a clash, a severed limb or broken armour, gone after 0.14 s, at most 1.5 studs long. Two emitters for the whole screen, however many fight. None beyond 60 studs,
   on graphics level 1 to 3, or below 35 frames a second. The colours stay on then: they cost nothing.
-- PhantomEdge needs `ghost` and Worldbreaker `giant` besides (images of FlashDash, cracks of Titan). They come with those skins, under the same rule.
+- An effect is shown beside the head and above the right shoulder, so that nobody's own body covers it; "Quake" on the ground beside the feet. An ultimate needs a full meter: `Invoke("charge")` first.
+  `Invoke("still", 0.3, "FlashDash")` shows images, `Invoke("still", nil, "Smash")` the cracks of an ordinary blow.
+- `V_Epics_Test` holds each of these fields to its bound, beside the same weapon as it always is.
 - An Epic weapon look without an entry cannot become `ready` (`V_Catalogue_Test`).
 
  A weapon look keeps the outline of blade or head to 0.1 studs; it is free at guard, grip, pommel and haft.
@@ -157,7 +175,7 @@ Everything below runs against stand-ins; no real store has been written to. Test
 | a test player (id below zero) and the player of the same number | separate keys; nobody's id is written beside the data of a test player; Studio has a store of its own | a player of a test |
 | all of it at random, 120 times, three servers | every coin was earned or paid for, every item paid | whatever two servers |
 
-What remains: if the store fails one server for ten minutes while the same player is paid sixty times on another, an id can still fall out of the list. That is Arena Coins only; receipts are kept for ever.
+What remains: if the store fails one server for ten minutes while the same player is paid sixty times on another, an id can still fall out of the list. That is Arena Coins only; receipts are kept for ever. Accepted by the lead, and in `docs/combat-known-issues.md`.
 
 ## 4. What a client may ask, and what the page gets
 The contract is **`VoxelNet/CounterModel.luau`** (as `SessionModel` is for the session): types, sentences, and `can`, the one rule for server and page. Items, prices, packs: `VoxelNet/Catalogue`.
@@ -206,6 +224,24 @@ comes with step 6: nobody can hurt anybody then; stands, has both arms, does not
   nothing; whoever stays is paid.
 - In a duel each must have wounded the other, or nobody is paid. In Free For All the same victim counts three times. From the fourth match in a row against the same single player on: a third
   (remembered by the server, not saved). At most 600 a day from matches against players.
+
+**What counts for the tasks and marks, and when** (`V_Deeds_Test`: the real session, courses, rewards and accounts, two servers, a bad store; a book beside it is kept by whoever does the deeds):
+
+| question | answer | test |
+|---|---|---|
+| parry fifteen, fell twelve, clear twelve waves | each deed counts once; the coins come with the last one, never again | parry fifteen |
+| one parry, also with two blades on the guard | the arena tells of it once | parry |
+| which modes | parries, limbs and felled in all three; waves, monsters and great opponents are in Endless only. Nothing in the hall or between fights | in every mode |
+| whoever leaves before the end | what they did counts when the wave or match is over, wherever they are by then | in every mode; half on one server |
+| midnight (UTC, the same for all servers) | a wave or match counts for the day on which it ends. The new tasks begin at zero | at midnight |
+| it ends before midnight and is written after it | counts for the day on which it ended. **Was a fault:** a match paid with a limit for the day turned the account to the new day, and the tasks behind it fell away: 50 to 200 coins that the screen had shown were gone | just before midnight |
+| the page at midnight | gets the new tasks by itself. **Was a fault:** it showed yesterday's until something else changed | at midnight |
+| half on one server, half on the next | a whole, paid once, also if a write is late, runs twice or says it failed | half on one server |
+| marks | once for each difficulty, whatever server | a mark is paid once |
+| all of it at random, 16 lives with 8 midnights, the store bad 112 times | store and book agree, to the coin | whatever modes |
+
+What remains: if one server cannot write over midnight while the player has already earned something of the new day on another, the late deeds count for no day (coins of waves and matches are paid all the same). Lost, never double.
+A screen can show "tasks 50" on two servers for one task; the next answer of the store puts the number right.
 
 **What an average player gets** (`tools/coins.luau`; with the gift of 150, without tasks and marks; for each: as measured, and if a run ends where ai wants it to end):
 
@@ -265,12 +301,35 @@ session, actions, the own meter.
 | HollowReaper (Void Reaper) | Nexus | a bone mask broken into shards that float before a dark head, strips of cloth down the back, violet light from inside | the shards close up while guarding; the strips leave short violet wisps in a roll |
 | BloodSovereign | Colosseum | a fan of sword blades behind the neck like a peacock's tail, dark garnet and gunmetal, seven empty settings across the back | with every kill of the match a stone lights up in pale rose: everybody sees who is dangerous |
 | Stormforged | Underground | white ceramic insulators rising from the shoulders, dark coils, green copper on the edges | every few seconds a cyan arc jumps between them; at a parry at once |
+### The pattern of an Epic character: BrimstoneTyrant (plan, not built in the game yet)
+**Shape.** A crater that walks. The head is the vent: seven basalt stones round it, open towards the front. Behind the neck stands the rim, four stones with a notch where the head
+is, on over the shoulders and closed low at the collar. Each stone is cracked across, so a blow takes half of one. Out of the tops stands pale ash, because the owner sees it from
+above and because dark stone is lost in a dark arena. Ash-grey skin, burnt to stone at forearms and shins; torn cloth with sulphur at the hem.
+
+**What glows**, twelve parts, `glow` rgb(180,160,0), 38 from a wound: the vent (what its owner has before the eyes all match), two eyes, three seams between the stones of the back, one
+spot on each shoulder, one crack on each forearm and shin. Never on skin, only between or on stone, and yellow without red: a wound is orange-red and lies in flesh.
+
+**What the code must learn**, once for all five Epics: a named ornament can change its colour while it is worn.
+
+| | what | who |
+|---|---|---|
+| 1 | **Going dark.** Whatever glows on a skin and leaves the body cools in 0.6 s to `cold` and is Slate then, not Neon. Three ways out of `Adorn`: `fly` (struck off), `struck` with `limbs` (the drawing of a severed limb), `piece` (the engine's piece, also a corpse). The piece replaces the drawing in the middle of it: it must not light up again, so a new piece is dark at once | shop |
+| 2 | **Breathing.** All glow of one body between full and 60 % brightness and back in 2.6 s, colour only. It says nothing about health or stamina and is the same for all; each body starts elsewhere in it. Not beyond 60 studs, on graphics level 1 to 3 or below 35 frames a second: then it is simply full | shop |
+| 3 | **Smoke.** One emitter on the ornament `Pool`, 8 particles a second, pale sulphur, at least 0.75 transparent, no higher than 1.5 studs: it stands between its owner's camera and the opponent. It ends with `Pool`, is not on pieces, and is off where the breathing is | shop |
+| 4 | **Data.** `Styles.bodies.BrimstoneTyrant = { cold, breath, smoke = { on = "Pool", colour } }`: colours and names only, all sizes and times are the same for every skin. A test as for weapon looks: an Epic body without an entry cannot become `ready`, every colour far enough from a wound, `on` is an ornament of the skin | shop |
+| 5 | `CombatVeil` sorts parts into those that shine and those that do not by their material when it first sees them. One that has gone dark has to be sorted again | systems |
+| 6 | Shades of the glow side by side in Studio, vent and seams, in the brightest and the darkest arena | lead |
+
+Destruction, combat and animation have nothing to do: cells, bones and hit boxes are those of every player. The other four need the same door: moons and shards that move (`place` of a
+named ornament besides its colour), a stone that lights up with a kill, an arc between two of them. So `Adorn` had better get `tint(name, colour)` now and `place(name, offset)` with the
+next one, instead of something for each skin.
+
 ### Weapon skins, first the player's three
 | weapon | Basic | Basic | Epic and its effect |
 |---|---|---|---|
 | Longsword | ForgedSteel: dark hammered steel, straight black guard | WornWarrior: rag-bound grip, one quillon broken off, dull edge | **Daybreak** (Solar Executioner): a blade split along its middle by pale gold light, a guard of eight rays. Trail from white to pale gold, a short crown of rays at a heavy hit; AirSlash is a rising sun's edge |
-| Katana | Traditional: black lacquer, white ray skin, a pale line along the edge | CrimsonEdge: dark red lacquer, pale edge | **PhantomEdge**: a blade like smoke in glass. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
-| Hammer | Ironbreaker: an anvil, a chain round the haft | Stonecrusher: a hewn pale block in iron bands | **Worldbreaker**: a dark globe in four claws, green light in its cracks. With Titan the cracks open and small stones circle it; its blow leaves shining cracks in the ground for a second |
+| Katana | Traditional: a guard like a clover leaf in black lacquer, a bent grip of white ray skin, one pale waving line along the edge | CrimsonEdge: dark red lacquer, pale edge; no round guard, but a bow of black iron before the knuckles | **PhantomEdge**: a pane as pale as ice, dark smoke between two violet lines in it; the guard is an open hood with light and no face inside, the pommel goes out in smoke. The trail hangs in two thin violet lines; the images of FlashDash wear hoods and fade from the feet up |
+| Hammer | Ironbreaker: an anvil with horn, waist and foot, a chain round the haft | Stonecrusher: a hewn pale block in iron bands, tied to a crooked branch, a stone at its other end | **Worldbreaker**: a dark globe in four claws, its crust broken into plates with green light beneath; two talons hold the haft, and the claw at its other end is still empty. With Titan the plates move apart; its blow leaves shining cracks in the ground for a moment (0.38 s). No stones circle it, see Epic effects |
 
 Later, each with its weapon: Gladius (LegionIssue, BoneGrip, **Laurels**: gold leaves fly where it hits), TwinBlades (RopeBound, Jade, **TwoMoons**: one dark, one pale, two crescents as
 trails), Spear (Pennant, Harpoon, **LightningRod**: an arc runs along it at a thrust), Cleaver (Butcher, ShipIron, **LastWord**: a falling blade in its frame, one white line downwards).

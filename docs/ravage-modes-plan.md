@@ -1,7 +1,7 @@
 # Arenas, configurations, hazards and modes: the plan
 
 The user's mission of 2026-12-26 ("Arena design, game modes, procedural variations, wave progression & environmental hazards"),
-measured against what exists at `c83b360`. The mission's own words count; this says how they become this game. Fighting, bodies,
+measured against what exists at `c83b360`. What has become of it, demand by demand: `ravage-modes-audit.md`. The mission's own words count; this says how they become this game. Fighting, bodies,
 opponents and animation stay in `ravage-plan.md`.
 
 **The sentence everything is judged by:** the game feels different every time somebody enters, even in the same arena.
@@ -118,7 +118,8 @@ grow: a body has the voxels it has.
 | first Ravager, Stalker, Colossus | 15, 20, 30 | 10, 15, 20 | 5, 10, 15 |
 | breath between waves | 14 s | 10 s | 7 s |
 | danger of the arena, at most | 0.5 | 0.8 | 1.0 |
-First numbers, all in `Difficulty`; they are set by measured runs and not by feeling. A great opponent comes every fifth wave from the first one on; the
+These were the first numbers. Those that hold stand in `Difficulty`, set by measured runs: everything comes earlier now, and the first great opponent with
+wave 5 at every difficulty (decided 2026-12-27, `ravage-progress.md`). A great opponent comes every fifth wave from the first one on; the
 arena changes after it (every five waves, configurable), the run goes on with wave, difficulty and records untouched.
 
 A wave cannot hang: whoever has not been near a player, hurt or been hurt for 25 s comes to them another way; after 60 s they
@@ -141,7 +142,7 @@ opponents may, and that is part of the game).
    for private servers. Several matches at once would share one server's frame time with six voxel bodies each. Later, when
    the game is published, the same place sends a group to a server of its own (`TeleportService`, reserved server, `Player.PartyId`)
    and `Session` starts there with the data that came along. Duels and Free For All with strangers need that step; it cannot be tested in Studio alone.
-2. **Rewards are records and marks, no currency**: best wave per difficulty, monsters felled, a mark on the shoulder for milestones. An
+2. **Rewards are records and marks, no currency** (overtaken by the user's third mission: coins and a shop, `ravage-shop-plan.md`; records stay): best wave per difficulty, monsters felled, a mark on the shoulder for milestones. An
    economy does not exist and the user has ruled out excessive progression. Saving: `User_<UserId>`, one store, server only,
    `UpdateAsync`, works without it.
 3. **Matches start when players have loaded** (`Player.Presence`), not when they join.

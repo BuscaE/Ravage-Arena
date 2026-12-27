@@ -1,0 +1,19 @@
+{
+ "look": "Worldbreaker",
+ "weapon": "Hammer",
+ "parts": 30,
+ "glowing": 2,
+ "outline_moves": 0.086,
+ "outline_where": "at z -3.36, x",
+ "handle_beyond": 0.185,
+ "wound": {
+  "184,188,186 Metal": 26.0,
+  "84,90,94 Metal": 31.8,
+  "62,69,73 Slate": 39.6,
+  "54,56,64 Metal": 43.2,
+  "46,52,57 Slate": 45.2,
+  "34,40,42 Leather": 48.8,
+  "16,19,22 SmoothPlastic": 54.0,
+  "0,170,80 Neon": 67.0
+ }
+}

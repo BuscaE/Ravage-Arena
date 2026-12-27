@@ -1,8 +1,8 @@
 --!strict
--- What stands behind the shop page: a niche with a gate, far above the arena, and in it the body as the game draws it, with
+-- What stands behind the shop page: a niche with a gate, deep under the arena, and in it the body as the game draws it, with
 -- the same kit, skin, ornaments, weapon and poses (a second ClientWorld with one fighter, which the server knows nothing of).
 -- It has its own lamps and walls all round, so that it looks the same whatever hour the arena has.
--- As long as nobody looks, nothing of it is in the world.
+-- As long as nobody looks or is about to, nothing of it is in the world.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
@@ -23,7 +23,7 @@ type Lamp = { place: { number }, color: { number }, bright: number, range: numbe
 type Fields = {
 	folder: Folder, parent: Instance, world: ClientWorld.ClientWorld, feel: CombatFeel.CombatFeel,
 	shown: ShopModel.Shown?, alone: Model?, middle: number, length: number, -- alone: the weapon by itself, and how much of it there is
-	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, frames: number, -- since it was opened
+	turned: number, idle: number, strikes: number, open: boolean, lights: { Light }, since: number, -- seconds since it was opened, for the fire
 	tip: Vector3?, -- where the weapon ends while it rests, from the body
 	ambient: Color3?, -- what the arena has, while this has its own
 	body: { occupancy: buffer, cracks: buffer }?,
@@ -32,7 +32,10 @@ local ShopStage = {}
 ShopStage.__index = ShopStage
 export type ShopStage = typeof(setmetatable({} :: Fields, ShopStage))
 
-local AT = CFrame.new(0, 3000, 0) -- where the feet are; the front is towards -Z
+-- Where the feet are; the front is towards -Z. Roblox works out light first around Camera.Focus, and "dynamic lighting may not render at
+-- distances far from the focus": 3000 studs up the lamps came five seconds and more after the picture. So it stands as near as it
+-- can, under the middle of the arena (CombatServer.CENTER), below every floor and out of reach of every lamp there (Q_Shop_Test looks).
+local AT = CFrame.new(0, -56, 120)
 ShopStage.AT = AT
 ShopStage.FIELD = 40 -- degrees: narrower than in the fight, so that a body is seen as it is and not from close by
 local FARTHEST = 26 -- studs from the body: behind that there is a wall. On a window higher than wide the lens gets wider instead
@@ -57,7 +60,6 @@ local WALLS: { { number } } = {
 -- One has to see what one gets: what falls on the body is white, and no more of it than in an arena. In Studio strong
 -- lamps behind the body coloured its face as well, as if nobody asked which way a surface looks; so whatever has a colour is
 -- weak, and the glow behind the gate ends before it reaches the body (Q_Shop_Test adds all of it up).
--- The first is as bright, at this share of its range, as the lamps Underground.
 local LAMPS: { Lamp } = {
 	{ place = { -9, 12, -13 }, color = { 255, 253, 249 }, bright = 2.4, range = 40, shadows = true }, -- from the left above
 	{ place = { 11, 6, -11 }, color = { 226, 232, 244 }, bright = 0.5, range = 34 },
@@ -69,9 +71,9 @@ local GLOW: Lamp = { place = { 0, 4, 13.5 }, color = { 255, 122, 42 }, bright = 
 -- has just this one: that is how one that the server sets meanwhile is told from it.
 local AMBIENT = Color3.fromRGB(113, 112, 114)
 ShopStage.AMBIENT = AMBIENT
--- Frames after which the lamps go on, while the page is still dark. Lamps that were there before the camera gave no light at the very
--- first opening in Studio, until something changed; why is not known, so they change once the camera has come.
-local WAKES = 3
+-- The lamps burn from the moment the menu is there and never change, so that their light is long worked out when somebody looks.
+-- Only the fire behind the gate lives: it flares up for FLARES seconds when the stage opens, and flickers. None of that reaches the body.
+local FLARES, FLARE, FLICKER = 0.9, 0.5, 0.12
 
 local function part(parent: Instance, name: string, frame: CFrame, size: Vector3, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -102,12 +104,11 @@ local function build(folder: Instance): { Light }
 		holder.Transparency = 1
 		local light = Instance.new("SpotLight")
 		light.Face, light.Angle, light.Range, light.Brightness, light.Shadows = Enum.NormalId.Front, 60, lamp.range, lamp.bright, lamp.shadows == true
-		light.Enabled = false
 		light.Parent = holder
 		table.insert(lights, light)
 	end
 	local glow = Instance.new("PointLight")
-	glow.Brightness, glow.Range, glow.Enabled = GLOW.bright, GLOW.range, false
+	glow.Brightness, glow.Range = GLOW.bright, GLOW.range
 	glow.Parent = part(folder, "Glow", CFrame.new(GLOW.place[1], GLOW.place[2], GLOW.place[3]), Vector3.one * 0.1, DARK, Enum.Material.Slate)
 	table.insert(lights, glow)
 	return lights
@@ -130,7 +131,7 @@ function ShopStage.new(parent: Instance, sound: CombatSound.CombatSound): ShopSt
 	world:receive({ type = "welcome", yourId = ID }) -- as one's own body it runs on this clock and needs no packets
 	return setmetatable({
 		folder = folder, parent = parent, world = world, feel = CombatFeel.new(world, CombatEffects.new(folder), sound), shown = nil, alone = nil, middle = 0, length = 1,
-		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), frames = 0, tip = nil, ambient = nil, body = nil,
+		turned = FIRST, idle = 0, strikes = 0, open = false, lights = build(folder), since = 0, tip = nil, ambient = nil, body = nil,
 	} :: Fields, ShopStage)
 end
 
@@ -221,9 +222,17 @@ function ShopStage.strike(self: ShopStage, now: number)
 	end
 end
 
--- Nothing of it is in the world any more.
+-- While nobody looks. soon: whether somebody is about to (the page that leads here is open): then it stands ready, with its lamps lit.
+-- Otherwise nothing of it is in the world.
+function ShopStage.wait(self: ShopStage, soon: boolean)
+	local parent = if soon then self.parent else nil
+	if not self.open and self.folder.Parent ~= parent then
+		self.folder.Parent = parent
+	end
+end
+
 function ShopStage.close(self: ShopStage)
-	self.open, self.folder.Parent = false, nil
+	self.open = false
 	if self.ambient then
 		Lighting.Ambient, self.ambient = self.ambient, nil
 	end
@@ -242,15 +251,13 @@ end
 -- Returns where the camera stands, and its field of view.
 function ShopStage.frame(self: ShopStage, dt: number, now: number, screen: Vector2, at: Vector2, high: number, wide: number, stick: number): (CFrame, number)
 	if not self.open then
-		self.open, self.folder.Parent, self.turned, self.idle, self.frames, self.tip = true, self.parent, FIRST, 0, 0, nil
+		self.open, self.folder.Parent, self.turned, self.idle, self.tip = true, self.parent, FIRST, 0, nil
+		self.since = 0
 	end
 	shade(self)
-	self.frames += 1
-	if self.frames <= WAKES + 1 then
-		for _, light in self.lights do
-			light.Enabled = self.frames > WAKES
-		end
-	end
+	self.since += dt
+	local lives = if GuiService.ReducedMotionEnabled then 0 else FLARE * math.sin(math.pi * math.min(self.since / FLARES, 1)) + FLICKER * math.noise(now * 5 % 1000, 0.5)
+	self.lights[#self.lights].Brightness = GLOW.bright * (1 + lives)
 	if math.abs(stick) > 0.15 then
 		self:turn(stick * HAND * dt)
 	end

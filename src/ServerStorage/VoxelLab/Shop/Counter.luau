@@ -31,7 +31,7 @@ type Client = {
 	open: boolean, -- where it is, every weapon may be used
 	restyle: boolean, worn: string, dressedAt: number, -- the outfit has to be looked at again; the last one handed on, and when
 }
-type Fields = { io: Io, clients: { [number]: Client }, rewards: Rewards.Rewards }
+type Fields = { io: Io, clients: { [number]: Client }, rewards: Rewards.Rewards, date: number }
 
 local Counter = {}
 Counter.__index = Counter
@@ -42,7 +42,7 @@ Counter.PAUSE = 1 -- seconds between two changes of a body that stands there: ea
 local MAIL = 10 -- messages kept for a client whose page is not there yet; of more the oldest go
 
 function Counter.new(io: Io, rewards: Rewards.Rewards): Counter
-	local self: Counter = setmetatable({ io = io, clients = {}, rewards = rewards } :: Fields, Counter)
+	local self: Counter = setmetatable({ io = io, clients = {}, rewards = rewards, date = io.date() } :: Fields, Counter)
 	io.accounts.changed = function(id: number)
 		local c = self.clients[id]
 		if c then
@@ -198,12 +198,16 @@ end
 
 -- Every frame, after the session has decided who plays and before the bodies are made.
 function Counter.step(self: Counter)
+	local date = self.io.date()
+	local turned = date ~= self.date -- midnight: every page gets the tasks of the new day
+	self.date = date
 	for id, c in self.clients do
 		local mode = self.io.plays(id)
 		local open = mode ~= "Endless" -- money cannot win against others, and in the hall everything can be tried
 		if open ~= c.open then
 			c.open, c.restyle = open, true
 		end
+		c.changed = c.changed or turned
 		if c.changed then
 			local gift = self.rewards:welcome(id)
 			if gift then
