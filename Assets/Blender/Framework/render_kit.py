@@ -41,10 +41,15 @@ def read_kit(path):
             "cells": cells, "flesh": flesh}
 
 
+SHINE = None  # what Neon is drawn as, a function of its colour (0 to 255); None: as in the file
+
+
 def dress(mesh, looks):
     """Colours a mesh, one (r, g, b, Enum.Material name) per polygon. The colour is a mesh attribute and there are only
     three materials: a shader per colour would take minutes to compile."""
     kinds = ("Metal", "Neon", "Plain")
+    if SHINE:
+        looks = [(*SHINE(look[:3]), "Neon") if look[3] == "Neon" else look for look in looks]
     for kind in kinds:
         mat = bpy.data.materials.get("Review" + kind)
         if not mat:

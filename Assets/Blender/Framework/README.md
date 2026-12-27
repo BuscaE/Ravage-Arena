@@ -70,7 +70,7 @@ need another form, not another colour. `--views hides` measures how much of the 
 ornaments hide, and names those that do. `--views kick` shows whether what hangs on a leg stays believable when it swings. `--quick` is for drafts. `kind="cloth"` is what hangs or is carried behind (2 cells deep, a blanket or a shield too); `near=` lets a plate that
 stands off still hold on to the cells under it, so that it goes with them and hides no wound.
 
-**Colours that glow.** Neon does not show the colour in the file: what is bright gets brighter, what is dark goes out, and no render here shows it. Measured on the
+**Colours that glow.** Neon does not show the colour in the file: what is bright gets brighter, what is dark goes out. The pictures of `dressviews.py` show it as on the screen; those of all other tools as in the file. Measured on the
 screen in Studio, in the Pump Hall:
 
 | in the file | on the screen | |
