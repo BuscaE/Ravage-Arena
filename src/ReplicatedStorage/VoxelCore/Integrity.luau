@@ -51,7 +51,11 @@ export type Proof = { paths: { { number } }, cut: { number }?, apart: boolean? }
 export type Proofs = { [Bound]: Proof }
 -- What Integrity.holds has found out about a body so far. hurt: a way that is no longer whole, and no voxel grows back. paths: through
 -- what is left of it, to go on from.
-type Known = { hurt: boolean?, whole: number?, paths: { Holding.Path } } -- whole: the revision of the grid in which it was unhurt
+type Known = {
+	hurt: boolean?, whole: number?, -- whole: the revision of the grid in which it was unhurt
+	lost: boolean?, bears: number?, -- the same of whether it still carries at all
+	paths: { Holding.Path },
+}
 export type Ways = { [Bound]: Known }
 -- A plan applied to one grid. proofs and thin (see Connectivity.thin) are those of the undamaged grid; each structure keeps
 -- its own copy.
@@ -511,6 +515,20 @@ local function unhurt(grid: VoxelGrid.VoxelGrid, b: Bound, ways: Ways): boolean
 	return not known.hurt
 end
 
+-- Does it carry at all?
+local function bears(grid: VoxelGrid.VoxelGrid, b: Bound, ways: Ways): boolean
+	local known: Known = ways[b] or { paths = (b.way :: Holding.Way).paths }
+	ways[b] = known
+	if not known.lost and known.bears ~= grid.revision then
+		local good = remaining(grid, b.tip) >= #b.tip * (b.part.tipKeep or 0)
+		if good then
+			good, known.paths = Holding.stands(b.way :: Holding.Way, grid, known.paths, pathsOf(b, 0))
+		end
+		known.lost, known.bears = not good, grid.revision
+	end
+	return not known.lost
+end
+
 -- Bone that is still whole holds a blade once. met: the cells it cuts, in the order of its way. The number of the one at which it would
 -- have made two pieces of something vital that lie side by side: it goes no further, and leaves a cleft. nil: it goes on, also when it
 -- takes the top off, one piece above the other. light: a cut that a body of that kind holds (Integrity.holds): then too, unless its neck
@@ -573,16 +591,6 @@ function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number },
 	for n, idx in met do
 		buffer.writeu16(turn, idx * 2, n)
 	end
-	-- Does it carry at all?
-	local function bears(b: Bound): boolean
-		local known: Known = ways[b] or { paths = (b.way :: Holding.Way).paths }
-		ways[b] = known
-		local good = remaining(grid, b.tip) >= #b.tip * (b.part.tipKeep or 0)
-		if good then
-			good, known.paths = Holding.stands(b.way :: Holding.Way, grid, known.paths, pathsOf(b, 0))
-		end
-		return good
-	end
 	-- With which cell less than that share of it is left (share 0: less than it needs); nil: with none of them.
 	local function until_(b: Bound, share: number): number?
 		local known: Known = ways[b] or { paths = (b.way :: Holding.Way).paths }
@@ -612,7 +620,7 @@ function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number },
 		if not b.way then
 			continue
 		elseif leg then
-			if bears(b) then
+			if bears(grid, b, ways) then
 				spare += 1
 				local at = until_(b, 0)
 				if at then
@@ -649,6 +657,27 @@ function Integrity.holds(body: Body, grid: VoxelGrid.VoxelGrid, met: { number },
 		first = if at then math.min(first or math.huge, at) else first
 	end
 	return first
+end
+
+-- The names of the parts that this body cannot live without and that hold no light cut any more, because something has gone deep into them;
+-- a leg only when it is the last that carries. For whoever wants to see where somebody is wounded, not for damage. Asking changes nothing
+-- about where a blade stops, and costs next to nothing while the revision of the grid stays as it is (World.resolve and World.shatter
+-- advance it: ask between them, not within). Empty for a body that holds no light cuts anyway; of a dead one it says nothing.
+function Integrity.wounds(body: Body, grid: VoxelGrid.VoxelGrid, ways: Ways): { string }
+	local names: { string }, legs = {}, 0
+	if not body.plan.holds then
+		return names
+	end
+	for _, b in body.bound do
+		legs += if b.way and b.part.kind == "Leg" and bears(grid, b, ways) then 1 else 0
+	end
+	for _, b in body.bound do
+		local counts = b.way ~= nil and (b.part.kind ~= "Leg" or legs <= body.plan.legsToLive)
+		if counts and bears(grid, b, ways) and not unhurt(grid, b, ways) then
+			table.insert(names, b.part.name)
+		end
+	end
+	return names
 end
 
 -- Has a cut just divided something vital that is still all there? The cause of death, the voxels by which all pieces but the largest

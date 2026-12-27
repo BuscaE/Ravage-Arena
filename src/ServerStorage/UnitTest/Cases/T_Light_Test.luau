@@ -7,9 +7,11 @@ return function(t)
 	local SS, Core = game:GetService("ServerStorage"), game:GetService("ReplicatedStorage").VoxelCore
 	local Arena, Holding, Integrity, Kit, VoxelGrid, Weapons = require(SS.VoxelLab.Arena), require(Core.Holding), require(Core.Integrity), require(Core.Kit),
 		require(Core.VoxelGrid), require(Core.Weapons)
+	local Work = require(Core.Work)
 
-	-- Blows one after the other at somebody who stands still: { move, pitch, side, gap }. What each has left of them.
-	local function blows(kit, weapon, list, prepare)
+	-- Blows one after the other at somebody who stands still: { move, pitch, side, gap }. What each has left of them. ask: somebody looks
+	-- for their wounds in every step.
+	local function blows(kit, weapon, list, prepare, ask)
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local arena = Arena.new(folder, { looseCubes = false, hidden = Instance.new("Folder") })
 		local a = arena:spawn({ kitName = "Player", weapon = weapon, loadout = { weapon }, frame = CFrame.new(0, 0, 3) })
@@ -17,20 +19,25 @@ return function(t)
 		local stand, s = v.character.now.frame, v.character.structure
 		v.character.drive = function() return stand, 0 end
 		if prepare then prepare(s) end
+		local function step()
+			arena:step(1 / 60)
+			if ask then Integrity.wounds(s.body, s.grid, s.ways) end
+		end
 		local out = {}
 		for _, b in list do
 			local gap, side = b[4] or 3.2, b[3] or 0
 			local at = CFrame.new(0, 0, gap) * CFrame.Angles(0, math.atan2(side, gap), 0)
 			a.character.drive = function() return at, 0 end
-			for _ = 1, 40 do arena:step(1 / 60) end
+			for _ = 1, 40 do step() end
 			local before = s.grid.count
 			expect.truthy(arena:request(a, { kind = "Attack", move = b[1], pitch = b[2] }), `{weapon} {b[1]}`)
-			for _ = 1, 240 do arena:step(1 / 60); if not a.machine.action then break end end
+			for _ = 1, 240 do step(); if not a.machine.action then break end end
 			local left = {}
 			for _, bound in s.body.bound do
 				left[bound.part.name] = if bound.way then (Integrity.strength(s.grid, bound.from, bound.stem, #bound.way.paths)) / #bound.way.paths else 1
 			end
-			table.insert(out, { taken = before - s.grid.count, alive = v.status.alive, cause = v.status.cause, legs = v.status.legs, left = left })
+			table.insert(out, { taken = before - s.grid.count, alive = v.status.alive, cause = v.status.cause, legs = v.status.legs, left = left,
+				wounds = table.concat(Integrity.wounds(s.body, s.grid, {}), " ") })
 			if not v.status.alive then break end
 		end
 		arena:clear(); folder:Destroy()
@@ -58,9 +65,10 @@ return function(t)
 				for i, pair in PAIRS[zone] do
 					local out = blows("Player", w[1], { { w[2], pair[1][1], pair[1][2] }, { w[3], pair[2][1], pair[2][2] } })
 					local first, second = out[1], out[2]
-					local what = `{w[1]} {i}: {first.taken} voxels, {math.round(first.left[LINK[zone]] * 100)} % left`
+					local what = `{w[1]} {i}: {first.taken} voxels, {math.round(first.left[LINK[zone]] * 100)} % left ({first.wounds})`
 					expect.truthy(first.alive, `{what}: dead of the first ({first.cause})`)
 					expect.truthy(first.taken >= 20, `{what}: nobody sees that wound`)
+					expect.truthy(string.find(first.wounds, LINK[zone]), `{what}: told as wounded: "{first.wounds}"`)
 					series += 1; killed += if second and not second.alive then 1 else 0
 					table.insert(told, `{what}, then {if second.alive then "alive" else second.cause}`)
 				end
@@ -79,6 +87,8 @@ return function(t)
 			expect.equal(first.legs, 1, `{w[1]}: legs after the first`)
 			expect.truthy(math.max(first.left.LeftLeg, first.left.RightLeg) >= 0.75, `{w[1]}: the first went on into the last leg, {math.max(first.left.LeftLeg, first.left.RightLeg)}`)
 			expect.truthy(out[2].alive, `{w[1]}: dead of the second`)
+			expect.equal(first.wounds, "", `{w[1]}: wounds with one leg off`)
+			expect.equal(out[2].wounds, if out[2].left.LeftLeg > out[2].left.RightLeg then "LeftLeg" else "RightLeg", `{w[1]}: wounds after the second`)
 			expect.truthy(#out <= 4 and not out[#out].alive, `{w[1]}: {#out} cuts, alive {out[#out].alive}`)
 			table.insert(told, `{w[1]} {#out}`)
 		end
@@ -97,6 +107,45 @@ return function(t)
 		end
 		expect.truthy(both >= 6, `only {both} of 12 took a leg`)
 		return `{both} of 12 took a leg`
+	end)
+
+	t.test("light: to look for wounds changes nothing, costs nothing while nothing changes, and finds none in an opponent", function()
+		for _, list in {
+			{ { "Slash", 0.08, -0.2 }, { "Backslash", 0.13, 0.2 } }, { { "Slash", -0.18, -0.2 }, { "Backslash", 0.1, 0 }, { "Slash", -0.27, 0.2 } },
+			{ { "Slash", -0.8, 0 }, { "Backslash", -0.8, 0 }, { "Slash", -0.8, 0.1 } }, { { "Chop", 0.1, 0.2 }, { "Slash", 0.1, 0 } },
+		} do
+			local plain, asked = blows("Player", "Longsword", list), blows("Player", "Longsword", list, nil, true)
+			expect.equal(#asked, #plain)
+			for i, x in plain do
+				expect.equal(asked[i].taken, x.taken, `{list[i][1]} {i}: voxels`); expect.equal(asked[i].cause, x.cause); expect.equal(asked[i].wounds, x.wounds)
+			end
+		end
+		local kit = Kit.get("Player")
+		local grid = kit.build(1, 0.3, 100)
+		local body, ways = Integrity.bind(kit.body, grid, 1), {}
+		expect.equal(#Integrity.wounds(body, grid, ways), 0, "undamaged")
+		local part = {}
+		for _, b in body.bound do part[b.part.name] = b end
+		local function look() -- the names, and in how many cells ways were looked for
+			for k in Work do Work[k] = 0 end
+			return table.concat(Integrity.wounds(body, grid, ways), " "), Work.flow
+		end
+		-- Single holes in the belly: there are ways around them, which have to be looked for once.
+		local paths = part.Torso.way.paths
+		for i = 1, #paths // 3 do grid:damage(paths[i][#paths[i] // 2], 255) end
+		grid.revision += 1 -- as World.resolve does for every batch
+		local names, cells = look()
+		expect.equal(names, "", "single holes in the belly"); expect.truthy(cells > 0 and cells < 1500, `{cells} cells for the first look`)
+		for _ = 1, 10 do
+			local again, more = look()
+			expect.equal(again, names); expect.equal(more, 0, "cells looked at again")
+		end
+		-- Half of the paths taken out whole: no more than half of the way is left, wherever one looks.
+		for i = 1, math.ceil(#paths / 2) do for _, idx in paths[i] do grid:damage(idx, 255) end end
+		grid.revision += 1
+		expect.equal((look()), "Torso", "half of the belly gone")
+		expect.equal(blows("Raider", "Longsword", { { "Backslash", -0.8, 0 } })[1].wounds, "", "Raider")
+		return `{cells} cells for the first look at {#paths // 3} holes, none for the next ten`
 	end)
 
 	t.test("light: the same cuts go through at once when they are heavy, and into every opponent", function()
