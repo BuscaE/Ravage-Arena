@@ -1,6 +1,6 @@
 --!strict
 -- The Fallen Tower: a tower has come down across the whole basin. Nobody sees over it; there are two breaches in it, whose crust gives way
--- under weight, and the ways round its ends. What still stands sheds stones.
+-- under weight, and the ways round its ends. What still stands sheds stones. One of its three parts may have gone to pieces.
 
 local Draw = require(script.Parent.Parent.Draw)
 local Schema = require(script.Parent.Parent.Schema)
@@ -15,14 +15,19 @@ end
 local obstacles: { Schema.Obstacle } = {
 	{ piece = "TowerFoot", at = LINE },
 	{ piece = "TowerLying", at = lying(19.5) },
-	{ piece = "TowerLying", at = lying(47.5) * CFrame.Angles(0, math.rad(6), 0) },
-	{ piece = "TowerLying", at = lying(75.5) * CFrame.Angles(0, math.rad(-5), 0) },
 	{ piece = "Ruin", at = CFrame.new(18, 0, -26) * CFrame.Angles(0, math.rad(130), 0), id = "RuinNorth" },
 	{ piece = "Ruin", at = CFrame.new(-18, 0, 24) * CFrame.Angles(0, math.rad(-50), 0), id = "RuinSouth" },
 }
--- The tower and the two ruins are always there. Whether both breaches are open, and what cover there is on either side of it, is another
--- matter every time.
+-- The foot of the tower, its first part and the two ruins are always there. Where one sees through the rest of it, whether both breaches are
+-- open, and what cover there is on either side, is another matter every time.
+local MIDDLE: Schema.Obstacle = { piece = "TowerLying", at = CFrame.new(47.5, 0, 0) * CFrame.Angles(0, math.rad(6), 0) }
+local LAST: Schema.Obstacle = { piece = "TowerLying", at = CFrame.new(75.5, 0, 0) * CFrame.Angles(0, math.rad(-5), 0) }
 local plots: { Schema.Plot } = {
+	{ name = "Tower", at = LINE, of = {
+		{ name = "Whole", of = { MIDDLE, LAST } },
+		{ name = "Broken", of = { LAST, { piece = "BrokenWall", at = at(44.5, 1.5, 100) }, { piece = "Boulder", at = at(52, -2, 40) } } },
+		{ name = "Short", of = { MIDDLE, { piece = "BrokenWall", at = at(72, -1, 70) }, { piece = "Boulder", at = at(80, 2, 15) } } },
+	} },
 	{ name = "BreachWest", at = lying(33.5), of = {
 		{ name = "Free", of = {} },
 		{ name = "Barred", of = { { piece = "Barricade", at = at(0, 0, 0), breaks = true } }, closes = true },

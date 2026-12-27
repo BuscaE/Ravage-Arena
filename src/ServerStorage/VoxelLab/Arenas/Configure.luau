@@ -29,6 +29,7 @@ local AGAIN = 12 -- times something else is drawn for the plots if everything la
 type Choice = { seed: number, danger: number, traps: { Schema.Trap }, trapSet: string, entrances: { string }, stands: Stands }
 -- What stands on the plots: names as in Schema.Configuration.props.
 type Stands = { props: { string }, obstacles: { Schema.Obstacle } }
+type Offer = { props: Schema.Props, mirrored: boolean }
 
 local function joined(a: { any }, b: { any }?): { any }
 	local out = table.clone(a)
@@ -297,14 +298,11 @@ local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.
 			end
 			return (times[props] or 0) + #group <= (props.most or sides)
 		end
-		local groups, chosen = sidesOf(plot, wish.duel == true), {} :: { [number]: { props: Schema.Props, mirrored: boolean } }
-		while #groups > 0 do
-			local group = table.remove(groups, random:NextInteger(1, #groups)) :: { number } -- not in order: the first has the most to choose from
-			local list: { { props: Schema.Props, mirrored: boolean } } = {}
+		-- what can stand there without a trap striking it. any: something can, and it is not free anyway.
+		local groups: { { sides: { number }, offers: { Offer }, any: boolean } } = {}
+		for i, group in sidesOf(plot, wish.duel == true) do
+			groups[i] = { sides = group, offers = {}, any = false }
 			for _, props in plot.of do
-				if not may(props, group) then
-					continue
-				end
 				for _, mirrored in if props.mirror then { false, true } else { false } do
 					local try: Stands = { props = {}, obstacles = {} }
 					for _, side in group do
@@ -315,8 +313,24 @@ local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.
 						clear = clear and not Check.covers(try.obstacles, trap)
 					end
 					if clear then
-						table.insert(list, { props = props, mirrored = mirrored })
+						table.insert(groups[i].offers, { props = props, mirrored = mirrored })
+						groups[i].any = groups[i].any or #props.of > 0
 					end
+				end
+			end
+		end
+		local chosen: { [number]: Offer } = {}
+		while #groups > 0 do
+			-- not in order, because the first has the most to choose from; but those that stay free anyway count before all others
+			local next_ = random:NextInteger(1, #groups)
+			for i, one in groups do
+				next_ = if one.any then next_ else i
+			end
+			local taken = table.remove(groups, next_) :: { sides: { number }, offers: { Offer }, any: boolean }
+			local group, list = taken.sides, {} :: { Offer }
+			for _, offer in taken.offers do
+				if may(offer.props, group) then
+					table.insert(list, offer)
 				end
 			end
 			local own = `{plot.name}{group[1]}=`
@@ -324,7 +338,7 @@ local function standsFor(random: Random, layout: Schema.Layout, traps: { Schema.
 			for _, props in plot.of do
 				nothing = if #props.of == 0 then props else nothing
 			end
-			local one = if #list == 0 then { props = nothing, mirrored = false } else drawn(random, list, function(c: { props: Schema.Props, mirrored: boolean }): number
+			local one = if #list == 0 then { props = nothing, mirrored = false } else drawn(random, list, function(c: Offer): number
 				local name = own .. c.props.name
 				-- mirrored it is something else, but not something new
 				local either = since(played, function(p) return table.find(p.props, name) ~= nil or table.find(p.props, name .. "*") ~= nil end)
@@ -448,11 +462,19 @@ function Configure.pick(definition: Schema.Definition, seed: number, history: { 
 			continue
 		end
 		local last, stands = played[#played], standsFor(random, layout, traps, wish, played)
-		for _ = 1, if last then AGAIN else 0 do
-			if Configure.differs(layout, stands.props, last.props) then
-				break
+		local other = not last or Configure.differs(layout, stands.props, last.props)
+		for _ = 1, if other then 0 else AGAIN do
+			if o.breathe then
+				o.breathe()
 			end
 			stands = standsFor(random, layout, traps, wish, played)
+			other = Configure.differs(layout, stands.props, last.props)
+			if other then
+				break
+			end
+		end
+		if not other and report.attempts <= TRIES / 2 then
+			continue -- these traps leave nothing else
 		end
 		local configuration = made(definition, layout, {
 			seed = seed, danger = dangerOf(set, #traps), traps = traps, trapSet = set.name, entrances = group, stands = stands,

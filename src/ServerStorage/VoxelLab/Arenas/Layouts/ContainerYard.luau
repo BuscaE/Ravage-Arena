@@ -9,10 +9,15 @@ local ACROSS = CFrame.Angles(0, math.pi / 2, 0)
 local at = Draw.at
 local obstacles: { Schema.Obstacle } = Draw.turned({
 	{ piece = "Container", at = CFrame.new(-11.5, 0, 16) },
-	{ piece = "ContainerWorn", at = CFrame.new(19.7, 0, 4) * ACROSS },
 } :: { Schema.Obstacle }, 2)
--- The yard with its doorways and slits is always there; what stands in it and in the lane round it is another matter every time.
+-- The long walls of the yard and its doorways are always there. One of its short walls may be low this time, so that one sees in; and what
+-- stands in it and in the lane round it is another matter every time.
 local plots: { Schema.Plot } = {
+	{ name = "Short", at = CFrame.new(19.7, 0, 4) * ACROSS, sides = 2, keeps = 1, of = {
+		{ name = "Container", of = { { piece = "ContainerWorn", at = CFrame.identity } } },
+		{ name = "Blocks", of = { { piece = "BarrierBlock", at = at(-4.6, 0, 4) }, { piece = "BarrierBlock", at = at(4.9, 0.6, -5) } } },
+		{ name = "Pipes", of = { { piece = "PipeRun", at = at(0, 0, 0) } } },
+	} },
 	{ name = "Corner", at = CFrame.new(-38, 0, 19), sides = 2, of = {
 		{ name = "Container", of = { { piece = "Container", at = at(0, 0, 62) } } },
 		{ name = "Generator", of = { { piece = "Generator", at = at(1, 0, 80) } } },

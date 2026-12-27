@@ -87,10 +87,10 @@ real network and no real store.
 | 4.1 identity apart from configuration | met | `Schema.Definition` and `Schema.Configuration`; `ArenaPlace.build` takes any |
 | configuration: traps, kinds, places, entrances, layout | met | `Configure.pick` |
 | ... rhythm of the traps | partly | a site can have its own times; they do not differ between two draws of the same set |
-| ... places of obstacles | partly | differ between layouts. Inside one since `ra/modes-sets`, in Pump Hall only: four plots on each side, three or four sets for each; the other twelve follow |
+| ... places of obstacles | met | differ between layouts, and inside each of the thirteen since `ra/modes-sets`: 57 plots (`Schema.Plot`) with three or four sets each. From one time to the next at least one thing differs that hides somebody or closes a way (`Configure.differs`). Not yet seen in Studio |
 | ... things that can be moved | missing | nothing in the game can be pushed. Decided: not for now (plan, 8.6) |
 | ... things that break | met | barricades, pillars, drums, ruins, crust |
-| ... events of the arena | missing | optional in the mission; no such thing exists |
+| ... events of the arena | partly | one per arena is planned (plan, section 6). The first, the old engine of the Wasteland, is on `ra/modes-events` and tested outside Studio only; three to go |
 | 4.2 at least three layouts per arena, by hand, really different | met | 4, 3, 3, 3; U_Arenas "layouts: as they were drawn they are right". Really different to play: nobody has compared it |
 | several sets of traps and groups of entrances per layout | met | 3 or 4 sets, 5 or 6 groups each |
 | 4.3 more places than are used, a part of them each time, never all | met | a set names its sites and `least` to `most`; U_Arenas "hardly ever the plain one" (200 seeds per layout) |
@@ -197,7 +197,7 @@ real network and no real store.
 | Endless: alone or together, difficulty with words, how many, start | met | `MenuModel` cards |
 | Free For All: kind, how many, arena by vote, start | met | same |
 | Duel: three or five, arena | met | by vote of the two |
-| ... **matchmaking or invitation** | **missing** | nobody can invite anybody: whoever is on the server may join. Matchmaking is decided for later (plan, section 8.1: needs a published game); an invitation inside the server is not, and it needs nothing |
+| ... **matchmaking or invitation** | partly | an invitation to a duel inside the server: the server's side is there (`275cc5f`), the menu for it is being built by systems. Matchmaking is decided for later (plan, section 8.1: needs a published game) |
 | no default menus, one look | met | `Look` |
 | pictures or 3D views of the arenas | partly | a drawn ground plan of a few shapes per arena; no picture |
 | animation, any screen, what is chosen is clear | met | Q_Screens "on a phone every line can be read", "on tablets and monitors" |
@@ -373,12 +373,12 @@ Small and certain first, then what the player meets most often, then the large o
 | 5 | Press falls on giants, RingGate settled; barrier against a flying blow | hazards, being built | small |
 | 6 | what was earned, after a wave and in the results | systems (`Earned` on `ra/systems`), being built | small |
 | 7 | an end to the end of growth: after the limits something still rises slowly (masters, two great ones, the second striker on Normal, times of traps) | ai, asks lead | small |
-| 8 | invitation to a duel inside the server | modes (`SessionModel`, `Session`), systems (menu) | medium |
+| 8 | invitation to a duel inside the server | modes (`275cc5f`): done; systems: menu, being built | small |
 | 9 | numbers: quiet computer, four clients, eight in a Free For All, one hour | lead; destruction explains the long frames | medium |
 | 10 | bots through whole runs on all three difficulties: where do they fall, and by what | ai | medium |
-| 11 | obstacles that change inside a layout, drawn and checked like traps (`Schema.Plot`) | modes: Pump Hall done, twelve to go | medium |
+| 11 | obstacles that change inside a layout, drawn and checked like traps (`Schema.Plot`) | modes (`ra/modes-sets`): all thirteen | done, to be looked at |
 | 12 | review by somebody who has built none of it | lead | medium |
-| 13 | events of the arena from wave 10 on (for example: all traps awake at once, the light goes, a door stays open) | modes with hazards, asks lead | medium |
+| 13 | events of the arena from wave 10 on (for example: all traps awake at once, the light goes, a door stays open) | modes with hazards: the old engine being built, then Overload, The stands open, The lamps fail, each shown to the lead first | medium |
 | 14 | something that can be pushed | decided: not for now (plan, 8.6) | none |
 | 15 | hatch in the sand or the hall's floor as an entrance | variation, models | medium |
 | 16 | moving platform | decided: not for now (plan, 8.6) | none |
