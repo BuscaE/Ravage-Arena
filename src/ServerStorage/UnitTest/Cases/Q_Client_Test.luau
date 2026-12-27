@@ -132,6 +132,14 @@ return function(t)
 		expect.truthy(first, "the blade touched")
 	end)
 
+	local SWING = 44 -- frames: just before a Slash (0.75 s) is over and the body's clock begins anew
+	-- The server lets the swing on screen begin. One it never answers is drawn back after ClientWorld.PREDICTION_TIMEOUT.
+	local function confirmed(world, own)
+		local a = table.clone(own.state.action)
+		a.id = 5
+		world:receive({ type = "action", id = 1, time = own.startTime, startTime = own.startTime, action = a })
+	end
+
 	t.test("client: your blade goes through a friend and whoever is safe without a sound", function()
 		for _, case in { { "Players", nil, false }, { nil, true, false }, { nil, nil, true } } do
 			local world, feel = scene()
@@ -140,8 +148,8 @@ return function(t)
 			local own, other = world.fighters[1], world.fighters[2]
 			own.side, other.side, other.safe = "Players", case[1], case[2]
 			for _, s in other.samples do s.pos = Vector3.new(0, 0, -2.6) end
-			expect.truthy(world:predict("Slash", 0, 10))
-			for i = 1, 60 do world:render(10 + i / 60); feel:frame(1 / 60) end
+			expect.truthy(world:predict("Slash", 0, 10)); confirmed(world, own)
+			for i = 1, SWING do world:render(10 + i / 60); feel:frame(1 / 60) end
 			expect.equal(feel.tracks[1].touched[2] ~= nil, case[3], `{case[1]}, safe {case[2]}`)
 		end
 	end)
@@ -175,7 +183,7 @@ return function(t)
 	end
 
 	t.test("client: your blade hangs at iron until the server speaks, but not for long, and then goes on where it would have been", function()
-		local _, feel, tips, touched, own, other = atIron(nil, 60)
+		local _, feel, tips, touched, own, other = atIron(confirmed, SWING)
 		expect.equal(feel.seen.swings[1].shown[2][1], "Armor", "seen as what it is")
 		local hung = 0
 		for i = touched + 1, #tips do
@@ -183,7 +191,8 @@ return function(t)
 			hung += 1
 		end
 		expect.truthy(hung >= 6 and hung <= 8, `{hung} frames at the plate`)
-		expect.near(own.state.actionT, 1, 1e-3, "the time that was held is made good")
+		expect.equal(own.state.action.kind, "Attack")
+		expect.near(own.state.actionT, SWING / 60, 1e-3, "the time that was held is made good")
 		local flinch = other.state.flinch
 		expect.truthy(flinch and flinch.power > 0 and flinch.power < 0.3, "the Brute feels it, a little")
 		return `{hung} frames`

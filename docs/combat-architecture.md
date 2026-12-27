@@ -345,6 +345,8 @@ another line stays up on the way and cannot parry again. An attacker with latenc
   of all others (`Kick`/`Drive`: 18 cells instead of 6, 0.42 s of warning instead of 0.3, and whoever it harms goes down, not twice
   running). `CombatState.choose` decides, for the server and for the client's prediction. Who has only dropped the weapon keeps
   the ordinary kick, and nobody can ask for the other.
+- A blow that the client showed and the server refuses is drawn back like a feint (0.15 s, only on that screen); a stagger that
+  arrives meanwhile starts from the pose shown. Nothing the player does next waits for it (`P_Refused_Test`).
 
 **With a shield.** `CombatState.guards` says what a body guards with: the plate `Shield` as long as it has that and a free arm to raise it,
 else the weapon in its hand. The action then names the weapon `Shield` and the limb that carries it, so server, clients and replication need
