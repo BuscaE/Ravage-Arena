@@ -1,10 +1,11 @@
 --!strict
 -- Matches between real clients, run from the edit datamodel (tools/multiplayer.py match [parts]):
 --     game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { combat = true, match = true, clients = 2 })
--- args.parts = any of "run", "duel", "left", "bare", "free", "gone" (nil = all, in this order). args.layout pins an arena.
+-- args.parts = any of "run", "duel", "left", "bare", "dressed", "free", "gone" (nil = all, in this order). args.layout pins an arena.
 --   run: a shared Endless run: one falls and is back with the next wave, both fall and it is over.
 --   duel: one opens a duel, the other joins, both are ready; it is fought to its end.
 --   left: the same two go again, and in the first round one leaves the match, not the server.
+--   dressed: the same two in outfits; one loses an arm, then they fight. Both screens must show what still holds, no more.
 --   free: the other one opens a Free For All; it is watched until FALLS have fallen and come back, or for FREE seconds.
 --   gone: in the middle of it one leaves the server.
 -- The clients ask for all of it as a menu would, over the session's remote, and fight with ProbeClient's bot. This side only
@@ -17,13 +18,16 @@ local LogService = game:GetService("LogService")
 local StudioTestService: any = game:GetService("StudioTestService")
 
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
+local Dress = require(ReplicatedStorage.VoxelCore.Dress)
+local Kit = require(ReplicatedStorage.VoxelCore.Kit)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Duel = require(game:GetService("ServerStorage").VoxelLab.Modes.Duel)
 local FreeForAll = require(game:GetService("ServerStorage").VoxelLab.Modes.FreeForAll)
 local Obstacles = require(game:GetService("ServerStorage").VoxelLab.Obstacles)
 local Probe = require(game:GetService("ServerStorage").VoxelLab.Net.Probe)
 
-local PARTS = { "run", "duel", "left", "bare", "free", "gone" }
+local PARTS = { "run", "duel", "left", "bare", "dressed", "free", "gone" }
+local OUTFIT, LOOK = "IronVanguard", "Daybreak"
 local BARE = 60 -- seconds in which two without arms should have settled it
 local JOIN_LIMIT, TIME_LIMIT = 90, 540
 local ROUND = 135 -- seconds a round may take with everything round it
@@ -487,8 +491,21 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return ended
 	end
 
+	-- How many ornaments must be seen on a body: those that lie on sound cells only.
+	local function holding(f: any): number
+		local dress = if f.skin then Kit.get(f.kitName, f.skin).dress else nil
+		local grid, count = f.character.structure.grid, 0
+		for _, ornament in if dress then dress.ornaments else {} do
+			count += if Dress.holds(ornament, function(idx: number): boolean
+				return grid:isOccupied(idx) and buffer.readu8(grid.mark, idx) == 0
+			end) then 1 else 0
+		end
+		return count
+	end
+
 	-- What the clients show against what the server has, while nobody can be hurt.
-	local function compare(at: string)
+	-- onPieces: ornaments that must lie about on severed limbs and corpses, at least.
+	local function compare(at: string, onPieces: number?)
 		table.clear(shots)
 		task.wait(1.5)
 		all({ cmd = "snapshot" })
@@ -503,6 +520,7 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		end)
 		for _, player in present do
 			local shot, wrong, seen = shots[player], {}, 0
+			local ornaments, amiss = 0, {}
 			if not shot then
 				check(`{at}: {player.Name} answers`, false)
 				continue
@@ -514,9 +532,23 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 					if not theirs or not theirs.alive or theirs.occupancy ~= buffer.tostring(Protocol.packOccupancy(f.character.structure.grid)) then
 						table.insert(wrong, tostring(f.id))
 					end
+					local holds = holding(f)
+					ornaments += holds
+					if theirs and theirs.hung ~= holds then
+						table.insert(amiss, `{f.id} shows {theirs.hung} of {holds}`)
+					end
 				end
 			end
 			check(`{at}: {player.Name} sees every body as it is`, #wrong == 0, `{seen} bodies{if #wrong > 0 then ", not " .. table.concat(wrong, ",") else ""}`)
+			if ornaments > 0 or #amiss > 0 then
+				check(`{at}: {player.Name} sees every ornament that still holds`, #amiss == 0,
+					`{ornaments} on bodies, {shot.onPieces} on pieces{if #amiss > 0 then "; " .. table.concat(amiss, ", ") else ""}`)
+			end
+			if onPieces then
+				local first = shots[present[1]]
+				check(`{at}: {player.Name} sees ornaments on what came off`, shot.onPieces >= onPieces and first ~= nil and shot.onPieces == first.onPieces,
+					`{shot.onPieces}, at least {onPieces}, the first client {first and first.onPieces}`)
+			end
 			check(`{at}: no errors at {player.Name}`, #shot.errors == 0, if #shot.errors > 0 then `{#shot.errors}, first: {shot.errors[1]}` else nil)
 		end
 	end
@@ -546,7 +578,38 @@ local function scenario(arena: any, binding: any, args: any, lines: { string }, 
 		return wait(10, function() return state().stage == "Results" end)
 	end
 
-	local parts = { run = run, duel = duel, left = left, bare = bare, free = free, gone = gone } :: { [string]: () -> boolean }
+	-- In outfits: are they the same on both screens, whole, with an arm off and after a fight?
+	local function dressed(): boolean
+		if not hall() then
+			return false
+		end
+		Probe.wear(binding, OUTFIT, LOOK)
+		task.wait(1)
+		if not meet(a, b, { kind = "open", mode = "Duel", format = "Three", open = true }) then
+			return false
+		end
+		wait(15, function() return phase() == "Fight" end)
+		local fa, fb = binding:fighterOf(a), binding:fighterOf(b)
+		check("they fight in what they wear", fa ~= nil and fb ~= nil and fa.skin == OUTFIT and fb.skin == OUTFIT, `{fa and fa.skin}, {fb and fb.skin}`)
+		compare("dressed, whole")
+		if fb then
+			Probe.cut(arena, fb.id, "LeftUpperArm")
+		end
+		compare("dressed, an arm off", 1) -- the bracer
+		all({ cmd = "fight" })
+		wait(12, function() return phase() ~= "Fight" end)
+		all({ cmd = "stop" })
+		if phase() == "Fight" and fb then
+			Probe.cut(arena, fb.id, "Neck")
+		end
+		compare("dressed, one of them dead", 8)
+		ask(b, { kind = "leave" })
+		local over = wait(10, function() return state().stage == "Results" end)
+		Probe.wear(binding)
+		return over
+	end
+
+	local parts = { run = run, duel = duel, left = left, bare = bare, dressed = dressed, free = free, gone = gone } :: { [string]: () -> boolean }
 	for _, name in PARTS do
 		if want[name] then
 			local s0 = os.clock()

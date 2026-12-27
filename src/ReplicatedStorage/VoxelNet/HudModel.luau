@@ -431,15 +431,15 @@ function HudModel.touchScale(viewport: Vector2): number
 end
 
 -- Middle of the bar at the lower edge, in points from the left: the middle of the screen, or as near to it as the touch
--- buttons leave room for. width: of the bar as it is drawn.
-function HudModel.middle(viewport: Vector2, width: number, touch: boolean): number
-	local middle = viewport.X / 2
+-- buttons leave room for. wide: of the part of the screen that is free; width: of the bar as it is drawn.
+function HudModel.middle(viewport: Vector2, wide: number, width: number, touch: boolean): number
+	local middle = wide / 2
 	if touch then
 		local buttons = 0
 		for _, b in HudModel.TOUCH do
 			buttons = math.max(buttons, b.x + b.size / 2)
 		end
-		middle = math.min(middle, viewport.X - buttons * HudModel.touchScale(viewport) - 10 - width / 2)
+		middle = math.min(middle, wide - buttons * HudModel.touchScale(viewport) - 10 - width / 2)
 	end
 	return middle
 end

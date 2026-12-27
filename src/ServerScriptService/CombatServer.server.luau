@@ -7,6 +7,7 @@
 --              session at all, everybody has a body and can be hurt; "Menu": nothing begins until somebody asks for it.
 --   PlainFloor true: a bare floor in place of the arena.
 --   Layout     the name of a layout of the Colosseum: every match is played in it as it was drawn, the first without a change.
+--   Labs       true: the two labs of the first days (VoxelLabServer, ArticulationLabServer) are built as well.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,6 +33,13 @@ local LOADOUT = { "Longsword", "Katana", "Hammer" }
 local AUTO = "Menu" -- the players choose; "Endless", "FreeForAll", "Duel": it begins by itself, for tests
 
 Players.CharacterAutoLoads = false
+
+-- Under the arenas there is nothing but the dark: the floor that every new place comes with, 20 studs below, would catch
+-- whoever falls. The place itself keeps it, and so do the labs, which stand on it (attribute Labs).
+local template = workspace:FindFirstChild("Baseplate")
+if template and workspace:GetAttribute("Labs") ~= true then
+	template:Destroy()
+end
 
 -- Automated multiplayer tests bring dummies whose behaviour is the same every time, and want a floor with nothing on it.
 local args: any = if RunService:IsStudio() then (game:GetService("StudioTestService") :: any):GetTestArgs() else nil

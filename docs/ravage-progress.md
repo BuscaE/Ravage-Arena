@@ -2,6 +2,43 @@
 
 Plan and contracts: `ravage-plan.md`. Newest entry first. Only what was run is written here, with where it ran.
 
+## Bodies fall over edges (2026-12-27, merged: `d57d282`, refused blows `a68d376`; not accepted yet, no whole suite has run on it)
+| what | where | result |
+|---|---|---|
+| kick over the edge of The Grid, first look (`a23f7ed`) | Studio, solo | **wrong:** the Gladiator stood alive on the place's Baseplate, 20 studs below. The local runner has no Baseplate, so no test saw it |
+| the same without the Baseplate (`d57d282`) | Studio, solo, once | y 20 to -34 in 1.26 s, dead, the wave counts him; 31 frames on the screen, none upwards |
+| own body walked over the edge | Studio, solo, once | the camera stays at the edge and looks after it, largest step between two frames 0.8 studs, then the results |
+| a sharp turn while the blade cuts: blows that only the screen or only the server saw, of 48 | local, by combat; `ra/combat` with systems' `a0b5ce1` | 80 ms: 13 without a limit, 4 with 300 degrees/s; 160 ms: 16 and 6 |
+| a blow that the server refuses | local, by combat (P_Refused 4/4) | the leg is drawn back in 0.15 s, at most 0.50 studs a frame (before: 1.83 in one frame at 120 ms each way) |
+| run, duel, free for all with two real clients on `a68d376`, 100 to 150 ms round trip, 0.5 % loss | Studio | 49 of 49 checks; duel in The Grid, free for all in Container Yard |
+| refused kicks with the same lag | Studio, solo | 8 refusals, no error; smoothness not judged, the computer was overloaded (five long frames a second) |
+
+Changed: the game destroys the template's Baseplate when it starts (the place keeps it). The two labs of the first days run only where the workspace's attribute `Labs` is true; by the old measurement one of them sent about 41 KB/s to every client. The traffic without it has not been measured again.
+
+Decided: turning is limited to 300 degrees/s while a blade cuts (`ra/systems`, not merged yet).
+
+Open: an edge kill counts six limbs in the results, landing only on the arena's own ground, a word and a sound for the edge kill (`ra/hazards`); another player's fall with two real clients; sliding off a deck slowly; a refused guard, and whether a blow that the server starts from its buffer jumps into its middle on the own screen (`ra/combat`, a suspicion from the code).
+
+## The first skins are worn, the shop has its books (2026-12-27, accepted: `eaded4b`; merged since: `cbc2046`)
+| what | where | result |
+|---|---|---|
+| whole suite on `eaded4b` (Sentinel's shield, Stalker on walls, window in big bodies) | local | 1001 of 1003; red: guard pose (I_Weapons), S_Minds "the same Raider" (ai). **Accepted, `ravage-arena` stands here** |
+| every mode with two real clients on `81431ff` (great opponent every fifth wave, "ready", shorter gate) | Studio | 59 of 59 checks |
+| duel of two without arms, with the new kick `Drive` | Studio, two clients | won after 11 s and 11 kicks (before: 50 s, 85). Bots: 19 s on average, 16 duels |
+| duel in IronVanguard and Daybreak | Studio, two clients | the same ornaments on both screens and as the server's grid says: 56 whole, 55 with an arm off, 23 on the corpse |
+| ornaments on severed limbs and corpses, every rendered frame | Studio, solo | 0.0000 studs of slip, no frame without them when the engine takes a piece over |
+| 18 ornaments struck off | Studio, solo | on the floor, at rest and anchored after about 1 s, gone after 8 s, none through the floor |
+| eight dressed bodies against eight plain ones | Studio, once each, busy computer | 1559 and 1593 parts, 35 and 34 draw calls, 17.9 and 17.7 ms of render time |
+| change of arena after wave 5 | Studio, solo | Move 2.3 s, then the breath; a Stalker closed wave 5 |
+| menu, two waves and READY on an iPhone 7 (667 x 375) | Studio's device simulator | everything fits; READY and the announcement cover the player: with systems |
+| Stalker goes up a pillar and leaps | Studio, solo | right; one of four leaps was lost on a barricade that gave way too late (repaired `3ab94dd`, seen again with a frame of 0.4 s) |
+| Colossus behind the player | Studio, solo | the player is seen, the arena before him is not: with systems |
+| accounts, till, catalogue against a stand-in store that fails, is late, answers twice | local | 5/5, 7/7, 19/19; never run against a real store or a real purchase |
+
+Decided: the whole haft of the Hammer blocks, also between the fists; turning is limited softly while a blade cuts (being built); whoever is thrown down by an armless kick keeps the weapon for now. All prices in Robux are proposals (`Catalogue.DECIDED = false`), no product exists.
+
+Open: whole suite on `cbc2046` (running), falling over edges (`ra/hazards`), guards clear of the body (`ra/animation`), milder first meetings with monsters and S_Minds (`ra/ai`), READY on phones, the Colossus before the lens and the turning limit (`ra/systems`), "ready" counting from the last blow (`ra/modes`), four more Basic characters (`ra/skins`), rewards and the asks of the shop (`ra/shop`). Frame times on a quiet computer are still unknown.
+
 ## Arenas finished, monsters with minds, the shop planned (2026-12-27, accepted: `b591ea3`; merged since: `97a55a9`)
 | what | where | result |
 |---|---|---|

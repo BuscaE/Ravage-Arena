@@ -12,23 +12,15 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "Framework")))
+sys.path[:0] = [HERE, os.path.normpath(os.path.join(HERE, "..", "Framework"))]
 
 import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
+import moods  # noqa: E402
 import stance  # noqa: E402
 from charkit import render, soft  # noqa: E402
 
 SWAP = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))
-# What ArenaLight says of each arena, as near as this renderer gets: direction to the sun (from ClockTime and GeographicLatitude), its
-# colour, the shade, the haze (colour, share per stud, studs from which on), the sky (horizon, overhead).
-MOODS = {
-    "Colosseum": ((-0.51, 0.70, -0.40), (1.0, 0.93, 0.84), (146, 148, 168), ((206, 184, 160), 0.003, 60), ((214, 192, 168), (120, 138, 164))),
-    "Underground": ((-0.13, 0.99, 0.10), (0.42, 0.44, 0.45), (105, 112, 124), ((62, 70, 74), 0.006, 50), ((24, 28, 32), (14, 16, 18))),
-    "Nexus": ((-0.13, 0.98, 0.16), (0.70, 0.70, 0.67), (118, 119, 124), ((40, 41, 44), 0.004, 70), ((24, 25, 28), (12, 12, 14))),
-    "Wasteland": ((-0.76, 0.59, -0.26), (1.0, 0.92, 0.80), (146, 142, 156), ((198, 166, 138), 0.005, 45), ((206, 174, 144), (134, 118, 116))),
-}
-
 # (kit, weapon, x, z, degrees it is turned to the left of -Z)
 CAST = {
     "start": [("Player", "Longsword", -4, 10, 180), ("Colossus", None, 0, 65, 0)],
@@ -40,10 +32,6 @@ CAST["ways"] = [("Gladiator", "Gladius", -9, 40, 0)]
 
 
 CAST["plan"] = []
-
-
-def linear(rgb, by=1.0):
-    return tuple((c / 255) ** 2.2 * by for c in rgb)
 
 
 def fighter(name, weapon, x, z, turn, y=0.0):
@@ -77,7 +65,6 @@ def main():
     text = open(args.parts, encoding="utf-8").read()
     for ob, line in zip(made, re.findall(r'shape = "\w+".*', text), strict=True):
         ob["dull"] = "shadow = false" in line
-    sun, warm, shade, haze, sky = MOODS[re.search(r"-- ARENA (\w+)", text)[1]]
     if "-- COUNT" not in text:
         raise SystemExit("the parts are not complete")
     cast = [(*c, 12 if c[0] == "Stalker" else 0) for c in CAST.get(args.view, ())]
@@ -93,18 +80,13 @@ def main():
     lamps = []  # point, colour, range, half the angle of a cone straight down (0: to all sides)
     for row in re.findall(r"^-- LAMP (.*)$", text, re.M):
         x, y, z, reach, bright, r, g, b, angle = (float(v) for v in row.split())
-        lamps.append((tuple(SWAP @ Vector((x, y, z))), linear((r * 255, g * 255, b * 255), bright * 0.9), reach, math.radians(angle / 2)))
+        lamps.append((tuple(SWAP @ Vector((x, y, z))), moods.linear((r * 255, g * 255, b * 255), bright * 0.9), reach, math.radians(angle / 2)))
     rooms = []
     for corners in re.findall(r"-- ROOM (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)", text):
         c = [float(v) for v in corners]
         a, b = SWAP @ Vector(c[:3]), SWAP @ Vector(c[3:])
         rooms.append((tuple(min(p, q) for p, q in zip(a, b)), tuple(max(p, q) for p, q in zip(a, b))))
-    soft.SCENE.update(
-        rooms=rooms,
-        sun=tuple(SWAP @ Vector(sun)), warm=warm, shade=linear(shade),
-        haze=(linear(haze[0]), 0 if args.view in ("plan", "above") else haze[1], haze[2]), sky=tuple(map(linear, sky)),
-        lamps=lamps,
-    )
+    moods.set(re.search(r"-- ARENA (\w+)", text)[1], rooms, lamps, args.view not in ("plan", "above"))
     cam = bpy.context.scene.camera
     res = tuple(int(v) for v in args.size.split("x"))
     data = cam.data

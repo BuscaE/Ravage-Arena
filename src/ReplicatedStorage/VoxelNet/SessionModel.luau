@@ -122,9 +122,9 @@ SessionModel.MODES = {
 	},
 } :: { ModeInfo }
 SessionModel.DIFFICULTIES = {
-	{ id = "Easy", title = "Easy", about = "Small groups, long breaths, monsters late. It still gets hard." },
+	{ id = "Easy", title = "Easy", about = "Few at a time, long breaths, and a monster every fifth wave. It still gets hard." },
 	{ id = "Normal", title = "Normal", about = "The arena as it is meant to be." },
-	{ id = "Hard", title = "Hard", about = "Skilled opponents from the first wave, monsters early, hardly a breath." },
+	{ id = "Hard", title = "Hard", about = "Better opponents sooner, more of them at once, hardly a breath." },
 } :: { { id: string, title: string, about: string } }
 
 -- Why an ask was refused, as a sentence to show.

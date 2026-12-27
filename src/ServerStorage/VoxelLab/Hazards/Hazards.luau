@@ -32,8 +32,10 @@ local Hazards = {}
 Hazards.__index = Hazards
 export type Hazards = typeof(setmetatable({} :: Fields, Hazards))
 
-local DEPTH = 16 -- studs; no pit is that deep
-local TAKES = 0.95 -- share of a body that the abyss takes, from below; the rest is the corpse that falls on
+-- Studs. The dark at the bottom of a shaft begins 50 below, so a body falls into it whole and is gone there.
+local DEPTH = 54
+local SUNK = 6 -- studs below that at which whatever else has fallen is taken away
+local TIDY = 6 -- steps between two looks for that
 local GONE = { id = "Abyss", kind = "Cut", damage = 255, minSpeed = 0, mass = 0, impulse = 0, stagger = 0, shove = 0 }
 local LATE = 0.15 -- seconds at most that a player's body may be behind its player
 local RESTS, WAITS = 0.15, 0.5 -- level of a trap that rests, and of one that strikes later than was asked, as shares of a full one
@@ -176,16 +178,39 @@ function Hazards.struck(self: Hazards, blow: Trap.Blow)
 	end
 end
 
--- Whoever has fallen out of the arena does not come back, and whoever pushed them has the credit.
+-- Whoever has fallen out of the arena does not come back, and whoever pushed them has the credit. That goes for bodies as well which no
+-- trap touches. What has come off somebody and fallen as deep is taken away, and so are weapons.
 local function abyss(self: Hazards, world: Trap.Io)
-	local place = self.place
-	local least = if place then place.center.Position.Y - (self.options.depth or DEPTH) else -math.huge
-	for _, body in world.bodies do
-		if body.character.now.frame.Position.Y < least then
-			local most = math.floor(body.character.structure.grid.count * TAKES)
-			world.harm(body, { what = "Abyss", profile = GONE, most = most, inside = function(p: Vector3): number?
+	local place, arena = self.place, self.arena
+	if not place then
+		return
+	end
+	local least = place.center.Position.Y - (self.options.depth or DEPTH)
+	for _, body in arena.fighters do
+		if body.status.alive and body.character.active and body.character.now.frame.Position.Y < least then
+			world.harm(body, { what = "Abyss", profile = GONE, inside = function(p: Vector3): number?
 				return p.Y
 			end })
+		end
+	end
+	if self.stats.steps % TIDY ~= 0 then
+		return
+	end
+	local living: { [any]: boolean } = {}
+	for _, body in arena.fighters do
+		living[body.character.structure] = body.character.active
+	end
+	local structures, drops = arena.world.structures, arena.world.drops
+	for i = #structures, 1, -1 do
+		local s = structures[i]
+		if not living[s] and s.view.root.CFrame.Position.Y < least - SUNK then
+			arena.world:remove(s)
+		end
+	end
+	for _, drop in drops do
+		local part = drop.model.PrimaryPart
+		if part and part.CFrame.Position.Y < least - SUNK then
+			drop.model:Destroy() -- the world forgets it in its next step
 		end
 	end
 end
