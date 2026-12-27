@@ -272,7 +272,7 @@ First five, on a small wheel for keys, pad and touch: **Salute** (blade before t
 | 2 | `Catalogue`, `Account`, `Accounts`, `Till`, all against stand-ins. **Built**: `V_Catalogue`, `V_Account`, `V_Accounts` | shop |
 | 2 | `Rewards` (from the report that `Session` gives for each wave and match), `Counter` (the asks), `CounterModel` (what the page needs), `Shop` (joins them to `CombatServer`; `Shop.open` is the first thing the server does). **Built**: `V_Rewards`, `V_Counter`, `V_Shop`; with real clients: `MatchSession`, parts `run`, `shop`, `duel` | shop, modes |
 | 3 | shop page: five categories, cards with tier, state and price, a stage to try on, every purchase confirmed, inventory, coins in the results | systems (`ShopModel`, `CombatShop`) |
-| 4 | the other 4 Basic characters and 6 Basic weapon skins | modeller |
+| 4 | the other 4 Basic characters and 6 Basic weapon skins. **On sale since 27 December** (`READY` in `Catalogue`): Arena Veteran, Dune Strider, Iron Vanguard, the Gaoler. Not yet: Nexus Warden | modeller |
 | 5 | Epics one by one, each seen in all four arenas: PhantomEdge, Worldbreaker, then the characters | modeller; shop (effects) |
 | 6 | five emotes | animation; shop |
 | 7 | products, one real purchase, saving across servers | user, lead |
