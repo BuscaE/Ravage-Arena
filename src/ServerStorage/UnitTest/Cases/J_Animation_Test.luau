@@ -10,6 +10,7 @@ return function(t)
 	local CombatState = require(Core.CombatState)
 	local Locomotion = require(Core.Locomotion)
 	local Library = require(Core.Anim.Library)
+	local Clip = require(Core.Anim.Clip)
 	local Moves = require(Core.Anim.Moves)
 	local expect = t.expect
 
@@ -346,7 +347,22 @@ return function(t)
 		end
 		table.insert(cases, { name = "hops", missing = { "LeftLeg" }, length = 2.2, script = { { 0.1, go(0, 1) }, { 1.4, go(0, 0) } } })
 		table.insert(cases, { name = "hop kick", missing = { "RightLeg" }, length = 1.3, script = { { 0.1, ask("Attack", "Kick") } } })
+		for _, leg in { "RightLeg", "LeftLeg" } do
+			table.insert(cases, { name = `no arms and no {leg}, kick`, missing = { "RightArm", "LeftArm", leg }, length = 1.4, script = { { 0.1, ask("Attack", "Kick") } } })
+		end
 		return cases
+	end)
+	t.test("the kick of somebody without arms announces itself: knee at the chest and leaning away, on two legs and on one", function()
+		local kick, drive = {}, {}
+		for _, pair in { { "Kick_Kick", "Kick_Drive" }, { "Kick_Leap", "Kick_DriveLeap" } } do
+			expect.truthy(Library.own(pair[2]), pair[2])
+			-- most of the way through the warning; the pelvis' and the torso's pitch, the height of the foot
+			Clip.sample(Library.get(pair[1]), 0.88, kick)
+			Clip.sample(Library.get(pair[2]), 0.88, drive)
+			local back = math.deg(drive[5] + drive[8] - kick[5] - kick[8])
+			expect.truthy(math.abs(back) > 12, `{pair[2]} leans {back} degrees otherwise than {pair[1]}`)
+			expect.truthy(drive[28] > kick[28] + 0.05, `{pair[2]}: foot at {drive[28]}, in {pair[1]} at {kick[28]}`)
+		end
 	end)
 	t.test("two hands: the free one stays on the haft in a guard, and does not jump along it on the way there and back", function()
 		local w = Weapons.get("Hammer")
