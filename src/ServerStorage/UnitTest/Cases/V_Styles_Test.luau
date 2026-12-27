@@ -291,7 +291,8 @@ return function(t)
 				P.go(); expect.equal(#P.held(), 0); for _, e in S.all("ParticleEmitter") do expect.equal(e.TimeScale, 1) end
 				for i, trail in S.feel.tracks[1].trail do expect.equal(trail.Lifetime, life); expect.equal(trail.Color, stripes[i]) end
 				P.play(0.5); expect.truthy(handle.CFrame ~= there, "it goes on"); expect.truthy(next(here.emitted), "with the blow that was due")
-				expect.near(P.take(0.35, "Slash"), 0.35, 2 * Still.STEP, "a time that is asked for"); P.go()
+				expect.near(P.take(0.35, "Slash"), 0.35, 2 * Still.STEP, "a time that is asked for")
+				local begun = 0.35 - a.startup; expect.truthy(begun > 0.02 and begun < life, `{begun}`); local young = #P.held(); expect.truthy(young > 0 and young <= 3 * (math.ceil(begun / Still.STEP) + 2), `{young} pieces: nothing of what the blade did before it`); P.go()
 				table.insert(notes, string.format("%.3f s a frame: %.3f s, %d pieces", frame, at_, count))
 			end)
 		end
