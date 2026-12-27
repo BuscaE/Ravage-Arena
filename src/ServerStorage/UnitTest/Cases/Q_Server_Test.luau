@@ -147,6 +147,7 @@ return function(t)
 		local P = play()
 		local ok, why = pcall(function()
 			P.run(1); expect.equal(P.state().stage, "Hall", "nobody here"); expect.equal(P.phase(), "Empty")
+			local reports = 0; P.game.host.options.report = function() reports += 1; if reports == 1 then error("broken on purpose", 0) end end -- whoever listens may fail
 			local a = P.join("a")
 			local function shown(c) local f = c.world.fighters[c.world.yourId]; return f ~= nil and f.view ~= nil and f.alive end
 			expect.truthy(P.run(3, function() return P.phase() == "Breath" end), "the first breath")
@@ -197,6 +198,7 @@ return function(t)
 			P.game.probe("fell", a.world.yourId); P.game.probe("fell", b.world.yourId)
 			expect.truthy(P.run(5, function() return P.phase() == "Lost" end), "lost")
 			expect.truthy(P.run(10, function() return P.state().stage == "Results" end), "a result")
+			expect.equal(reports, reached, "told of every wave, the lost one too")
 			local r = P.state().results
 			expect.equal(r.why, "Fallen"); expect.equal(r.wave, reached); expect.equal(#r.lines, 2); expect.truthy(r.seconds > 30)
 			for _, line in r.lines do expect.equal(line.falls, if line.name == "b" then 2 else 1, line.name) end
@@ -226,12 +228,14 @@ return function(t)
 		local ok, why = pcall(function()
 			local a, b = P.join("a"), P.join("b")
 			local c -- a third one, later
+			local reports = {}; P.game.host.options.report = function(report) table.insert(reports, report) end
 			expect.truthy(P.run(5, function() return P.phase() == "Ready" and body(a) ~= nil and body(b) ~= nil end), "both stand there")
 			local state = P.state(); expect.equal(state.match.mode, "Duel"); expect.equal(state.match.hazards, false); expect.equal(state.course.goal, 2)
 			expect.truthy((at(body(a)) - at(body(b))).Magnitude > 20, "far apart"); expect.equal(P.game.binding:fighterOf(a.player).safe, true)
 			expect.truthy(P.run(6, function() return P.phase() == "Fight" end)); P.run(0.1); expect.equal(P.game.binding:fighterOf(a.player).safe, false)
 			-- before the next one b runs, rolls and strikes, and gets nowhere; guard and weapon are free
 			c = P.join("c"); P.run(1); expect.equal(P.role(c), "Queue"); expect.equal(body(c), nil)
+			expect.equal(P.game.host:plays(a.player), "Duel"); expect.equal(P.game.host:plays(c.player), nil)
 			P.game.probe("fell", b.world.yourId); expect.truthy(P.run(1, function() return P.phase() == "Round" end)); expect.equal(P.state().course.won, a.player.UserId)
 			local first = a.world.yourId
 			expect.truthy(P.run(6, function() return P.phase() == "Ready" end)); P.run(1); expect.truthy(body(a) and body(b) and a.world.yourId ~= first, "both anew")
@@ -253,6 +257,8 @@ return function(t)
 			P.game.probe("fell", b.world.yourId)
 			expect.truthy(P.run(8, function() return P.state().stage == "Results" end), "it is over")
 			local r = P.state().results; expect.equal(r.why, "Goal"); expect.equal(r.winner, a.player.UserId); expect.equal(r.lines[1].rounds, 2); expect.equal(#r.lines, 2)
+			local told = reports[1]; expect.equal(#reports, 1); expect.equal(told.winner, a.player.UserId); expect.equal(told.won, true); expect.equal(#told.shares, 2)
+			expect.equal(told.shares[1].blows, 0); expect.equal(told.shares[2].blows, 1, "what is refused before the fight is no blow"); expect.equal(told.shares[2].falls, 2); expect.equal(P.game.host:plays(a.player), nil)
 			-- somebody has waited: the next one is theirs
 			expect.truthy(P.run(20, function() return P.role(c) == "In" end), "the third one's turn")
 			return `{#P.game.arena.fighters} bodies at the end`
@@ -284,6 +290,7 @@ return function(t)
 				arena:remove(other); P.run(0.2)
 			end
 			expect.truthy(taken > 0, "a limb was taken"); expect.equal(tally[a.player.UserId].limbs, taken); expect.equal(tally[a.player.UserId].kills, dead)
+			expect.truthy(tally[a.player.UserId].hits > 0); expect.equal(tally[b.player.UserId].hits, 0); expect.equal(next(tally[a.player.UserId].wounded), nil, "that was no player")
 			-- a guard raised as the blow comes
 			local met, impact = 0, arena.listener.impact
 			arena.listener.impact = function(e) met += if e.kind == "Parried" and e.on == me.id then 1 else 0; impact(e) end
