@@ -17,7 +17,8 @@ local limbs: { [string]: BodyPlan.Limb } = {
 }
 local parts: { BodyPlan.Part } = {
 	{ name = "Torso", kind = "Vital", region = TORSO, keep = 0.5, link = { from = CHEST, to = HIPS, keep = 0.25 }, cause = "TorsoSplit" },
-	{ name = "Head", kind = "Vital", region = HEAD, keep = 0.5, link = { from = span("Head", 0, 0.6, "Z"), to = CHEST, keep = BodyPlan.LINK_KEEP }, cause = "HeadLost" },
+	{ name = "Head", kind = "Vital", region = HEAD, keep = 0.5, link = { from = span("Head", 0, 0.6, "Z"), to = CHEST, keep = BodyPlan.LINK_KEEP }, cause = "HeadLost",
+		whole = span("Head"), split = "HeadSplit" },
 	{ name = "Jaw", kind = "Other", region = JAW, keep = 0.5 },
 	{ name = "Tail", kind = "Other", region = TAIL, keep = 0.5 },
 }

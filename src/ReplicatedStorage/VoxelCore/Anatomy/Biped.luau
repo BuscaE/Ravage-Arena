@@ -26,7 +26,8 @@ return {
 	},
 	parts = {
 		{ name = "Torso", kind = "Vital", region = TORSO, keep = 0.5, link = { from = CHEST, to = HIPS, keep = 0.25 }, cause = "TorsoSplit" },
-		{ name = "Head", kind = "Vital", region = HEAD, keep = 0.5, link = { from = span("Head", 0.4, 1), to = CHEST, keep = BodyPlan.LINK_KEEP }, cause = "HeadLost" },
+		{ name = "Head", kind = "Vital", region = HEAD, keep = 0.5, link = { from = span("Head", 0.4, 1), to = CHEST, keep = BodyPlan.LINK_KEEP }, cause = "HeadLost",
+			whole = span("Head"), split = "HeadSplit" },
 		limb("LeftArm", "Arm", LEFT_ARM, "LeftHand", CHEST), limb("RightArm", "Arm", RIGHT_ARM, "RightHand", CHEST),
 		limb("LeftLeg", "Leg", LEFT_LEG, "LeftFoot", HIPS), limb("RightLeg", "Leg", RIGHT_LEG, "RightFoot", HIPS),
 	},
