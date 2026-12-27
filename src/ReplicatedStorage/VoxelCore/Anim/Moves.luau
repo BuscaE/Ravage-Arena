@@ -472,8 +472,19 @@ local function braced(handYaw: number, handPitch: number): (number, number)
 	return turn, 0.05 + 0.20 * math.min(low, 0.7) + 0.07 * math.min(high, 1)
 end
 
+-- A blow turned away (a flinch below 0) throws the weapon at whoever struck it: how far now, against the way of the blow.
+local function flick(scene: Scene): Vector3
+	local f = scene.state.flinch
+	if not f or f.power >= 0 then
+		return Vector3.zero
+	end
+	return Vector3.new(math.sin(f.yaw), 0, -math.cos(f.yaw)) * -f.power * Strain.pulse(scene.state.time - f.at, 0.06)
+end
+
 local function guard(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local k = scene.k
+	local thrown = flick(scene)
+	local shoved = thrown * 0.2 * k.leg
 	local w = Weapons.get(action.weapon)
 	local g = w.guard :: Weapons.Guard
 	local strapped = w.strapped ~= nil -- a shield: it goes with the forearm, and the other hand has a weapon of its own
@@ -488,12 +499,12 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 		ground(scene, out, legs)
 		-- held out from the shoulder as the body has it
 		local trunk = Skeleton.trunk(k, out)
-		Skeleton.place(arm, out, trunk, trunk.torsoAt + trunk.torso * arm.shoulder + direction(handYaw, handPitch) * far)
+		Skeleton.place(arm, out, trunk, trunk.torsoAt + trunk.torso * arm.shoulder + direction(handYaw, handPitch) * far + shoved)
 		Skeleton.face(arm, out, trunk, direction(bladeYaw, bladePitch), 1)
 	elseif w.hands == 2 then
 		ground(scene, out, legs)
 		local trunk = Skeleton.trunk(k, out)
-		Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far)
+		Skeleton.place(arm, out, trunk, k.pelvis + k.torso + arm.shoulder + direction(handYaw, handPitch) * far + shoved)
 		Skeleton.point(arm, out, trunk, 1, function(): CFrame
 			return SwingPose.frame(direction(bladeYaw, bladePitch), -Vector3.zAxis)
 		end)
@@ -515,7 +526,7 @@ local function guard(scene: Scene, action: Action, t: number, out: Posture.Postu
 		-- moves this one.
 		local shoulder = k.pelvis - Vector3.new(0, sink * k.leg, 0) + CFrame.Angles(0, -turn * side, 0) * (k.torso + arm.shoulder)
 		local trunk = Skeleton.trunk(k, out)
-		local hand, dir = shoulder + direction(handYaw, handPitch) * far, direction(bladeYaw, bladePitch)
+		local hand, dir = shoulder + direction(handYaw, handPitch) * far + shoved, (direction(bladeYaw, bladePitch) + 0.8 * thrown).Unit
 		Skeleton.place(arm, out, trunk, hand)
 		Skeleton.point(arm, out, trunk, 1, function(): CFrame
 			return SwingPose.frame(dir, -Vector3.zAxis)

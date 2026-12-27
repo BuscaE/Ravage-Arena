@@ -954,15 +954,15 @@ local function shownTime(f: Fighter, t: number): number
 end
 
 -- A body gives way under a blow that took nothing off it: on a guard, on iron. On screen only; what the server says about a
--- body that was really hurt is stronger and stays.
+-- body that was really hurt is stronger and stays. power below 0: it goes against the blow, as whoever parries does.
 local AGAIN = 0.15 -- seconds in which a second one adds nothing
 function ClientWorld.sway(self: ClientWorld, id: number, direction: Vector3, power: number)
 	local f = self.fighters[id]
-	if not f or not f.view or power <= 0 then
+	if not f or not f.view or power == 0 then
 		return
 	end
 	local s, before = f.state, f.state.flinch
-	if before and s.time - before.at < AGAIN and before.power >= power then
+	if before and s.time - before.at < AGAIN and before.power >= math.abs(power) then
 		return
 	end
 	local v = s.frame:VectorToObjectSpace(direction)

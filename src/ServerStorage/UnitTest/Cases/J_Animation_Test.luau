@@ -217,6 +217,28 @@ return function(t)
 	local function suffer(event) return function(f) f:suffer(table.clone(event)) end end
 	local function go(x, z, spin) return function(f) f.wish, f.spin = Vector3.new(x, 0, -z), spin or 0 end end
 
+	local function turnAway(yaw) return function(f) f.state.flinch = { at = f.state.time, yaw = yaw, power = -0.8 } end end
+
+	t.test("whoever parries drives into the blow and throws it back, for a moment", function()
+		local list = {}
+		for _, w in WEAPONS do
+			for _, line in { "Left", "Right", "High", "Diagonal" } do
+				local f = fighter("Player", w)
+				local before, most
+				run(f, 1.1, { { 0.1, ask("GuardUp", line) }, { 0.5, turnAway(0) } }, function(self, now)
+					if self.now < 0.5 then before = now.tip elseif not most or now.tip.Z < most.Z then most = now.tip end
+				end)
+				local _, grip = points(f)
+				local after = grip * Vector3.new(0, 0, -FAR[w] / 2)
+				expect.truthy(before.Z - most.Z > 0.25, `{w} {line}: the middle of the weapon goes only {before.Z - most.Z} studs at the opponent`)
+				expect.truthy((after - before).Magnitude < 0.12, `{w} {line}: it does not come back into its line: {(after - before).Magnitude} studs`)
+				table.insert(list, before.Z - most.Z)
+			end
+		end
+		table.sort(list)
+		return string.format("%.2f to %.2f studs", list[1], list[#list])
+	end)
+
 	for _, w in WEAPONS do
 		smoothly(`{w}, every blow after every other`, function()
 			local cases = {}
@@ -253,6 +275,10 @@ return function(t)
 				table.insert(cases, { name = `lines at {pitch}`, weapon = w, length = 2, script = {
 					{ 0.1, ask("GuardUp", "Left", pitch) }, { 0.45, ask("GuardUp", "High", pitch) }, { 0.8, ask("GuardUp", "Right", pitch) },
 					{ 1.15, ask("GuardUp", "Left", pitch) }, { 1.3, go(0, 1) }, { 1.6, ask("GuardDown") } } })
+			end
+			for _, line in { "Left", "Right", "High", "Diagonal" } do -- it has turned a blow away, and strikes back out of that
+				table.insert(cases, { name = `parry {line}`, weapon = w, length = 1.6, script = {
+					{ 0.1, ask("GuardUp", line) }, { 0.5, turnAway(0.6) }, { 0.6, ask("GuardDown") }, { 0.64, ask("Attack", ARSENAL[w][1]) } } })
 			end
 			table.insert(cases, { name = "guard to blow", weapon = w, length = 1.6, script = {
 				{ 0.1, ask("GuardUp", "Left") }, { 0.3, ask("GuardDown") }, { 0.34, ask("Attack", ARSENAL[w][1]) } } })

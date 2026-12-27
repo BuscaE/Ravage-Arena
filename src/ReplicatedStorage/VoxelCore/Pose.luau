@@ -25,7 +25,7 @@ export type Action = {
 export type Flinch = {
 	at: number, -- State.time when it landed
 	yaw: number, -- as in Action
-	power: number, -- 0..1, a light cut to a heavy blow
+	power: number, -- 0..1, a light cut to a heavy blow; on screen also below 0: it has turned the blow away and drives after it
 }
 -- Somebody has taken hold of the body and carries it; what it does with its arms is still its own affair. by: id of that
 -- fighter, limb: the one of theirs that holds; at: State.time when it closed.

@@ -10,7 +10,9 @@ export type Recipe = {
 	flash: number, -- 0..1
 	hold: number, both: boolean?, -- seconds the weapon hangs where it struck; both: the other one too
 	push: number, back: boolean?, -- how hard the camera of those two is jolted; back: the striker is thrown back
-	sway: number, -- 0..1, how far the struck body gives way although nothing came off it; what did is shown by the server
+	-- 0..1, how far the struck body gives way although nothing came off it; what did is shown by the server. Below 0 it goes
+	-- into the blow and throws it back.
+	sway: number,
 	shake: number, -- of the ground, for everybody near
 }
 
@@ -48,7 +50,7 @@ Feedback.KINDS = table.freeze({
 	ArmorBreak = recipe({ voice("snap", 1, 0.7), voice("crush", 0.8, 1.15) }, { sparks = 12, chips = 16, dust = 10, ring = 2.4, hold = 0.08, push = 1.1, shake = 0.25 }),
 	Shield = recipe({ voice("crush", 0.9, 1.25), voice("clash", 0.3, 0.7) }, { sparks = 5, dust = 8, hold = 0.07, push = 1, back = true, sway = 0.45 }),
 	Blocked = recipe({ voice("clash", 0.75, 0.85), voice("step", 0.5, 0.8) }, { sparks = 10, hold = 0.06, push = 0.7, back = true, sway = 0.35 }),
-	Parried = recipe({ voice("clash", 1, 1.75), voice("snap", 0.6, 1.7) }, { sparks = 18, ring = 2, flash = 1, hold = 0.12, both = true, push = 0.8, back = true }),
+	Parried = recipe({ voice("clash", 1, 1.75), voice("snap", 0.6, 1.7) }, { sparks = 18, ring = 2, flash = 1, hold = 0.12, both = true, push = 0.8, back = true, sway = -0.8 }),
 	Clash = recipe({ voice("clash", 0.9, 1.15), voice("draw", 0.6, 1.5) }, { sparks = 22, flash = 0.5, hold = 0.08, both = true, push = 1, back = true, sway = 0.3 }),
 	Wall = recipe({ voice("snap", 0.6, 1.05) }, { sparks = 6, dust = 6, push = 0.6, back = true }),
 	Sever = recipe({ voice("cut", 1, 0.7), voice("crush", 0.75, 1.55), voice("snap", 0.7, 0.8) }, { chips = 30, dust = 5, ring = 1.6, hold = 0.14, push = 1.5, shake = 0.35 }),

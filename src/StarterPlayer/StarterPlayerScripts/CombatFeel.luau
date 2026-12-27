@@ -146,7 +146,7 @@ local function show(self: CombatFeel, kind: string, blow: { point: Vector3, dire
 	end
 	if blow.on then
 		world:sway(blow.on, direction, r.sway)
-		if r.both and blow.by then
+		if r.both and blow.by and r.sway > 0 then
 			world:sway(blow.by, -direction, r.sway)
 		end
 	end
