@@ -1035,7 +1035,7 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					if profile.shove > 0 then
 						push(self, victim, way * profile.shove)
 					end
-					local stagger = math.max(staggerOf(victim, profile.stagger), if attacker and pushedOpen(victim, attacker, id, r.marks) then SHOVED else 0)
+					local stagger = math.max(staggerOf(victim, profile.stagger), profile.jars or 0, if attacker and pushedOpen(victim, attacker, id, r.marks) then SHOVED else 0)
 					local fells = profile.fells and (victim.character.kit.weight or 1) < GIANT
 					if stagger > 0 or fells then
 						CombatState.interrupt(victim.machine, {

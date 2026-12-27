@@ -10,6 +10,7 @@ EMBER = (255, 214, 140)
 COAT, WORN = (86, 108, 102), (106, 112, 112)  # an old coat of paint on the lower wall, and where it has come off
 PATCH, STAIN = (122, 125, 129), (110, 113, 117)  # slabs of the floor that were laid later; oil
 WHITE = (176, 178, 174)  # worn marks on the floor: white, because yellow means danger
+YELLOW = (255, 236, 40)  # the colour of the signs of danger (HazardMotion.YELLOW)
 FLAT = dict(shadow=False)
 WIDE, HIGH, DEPTH = 24, 26, 4
 
@@ -331,6 +332,24 @@ def press():
     p.finish()
 
 
+def high_press():
+    p = Piece("HighPress", "Four posts carry a press over 9 x 9 under the ceiling: a giant stands under it. Head comes down to the floor.")
+    for k, (x, z) in enumerate(((-5.2, -5.2), (5.2, -5.2), (-5.2, 5.2), (5.2, 5.2))):
+        p.box(f"Post{k + 1}", (1.2, 21.8, 1.2), (x, 0, z), STEEL, "Metal", solid=True)
+    p.box("Anvil", (9, 0.2, 9), (0, -0.14, 0), (84, 88, 94), "Metal", **FLAT)
+    p.box("Crown", (12, 2, 12), (0, 21.8, 0), STEEL, "Metal")
+    p.box("CrownBand", (12.4, 0.6, 12.4), (0, 22.5, 0), EDGE, "Metal")
+    p.box("Plate", (8.8, 1.8, 8.8), (0, 18.5, 0), EDGE, "Metal", group="Head")
+    p.box("Block", (6.4, 1.4, 6.4), (0, 20.3, 0), PAINT, "Metal", group="Head")
+    p.post("Piston", (2.6, 18.8), (0, 21.7, 0), LIGHT, "Metal", group="Head")  # while the head hangs it is above the roof, where nobody looks
+    # Whoever stands before it does not see the head: its shoes hang down the posts into their picture, tremble and fall with it.
+    for k, (x, z) in enumerate(((-5.2, -5.2), (5.2, -5.2), (-5.2, 5.2), (5.2, 5.2))):
+        p.box(f"Shoe{k + 1}", (1.5, 9.4, 1.5), (x, 9.2, z), EDGE, "Metal", group="Head")
+        p.box(f"Tip{k + 1}", (1.7, 1, 1.7), (x, 8.6, z), YELLOW, "Metal", group="Head")
+    p.moves["Head"] = {"by": (0, -18.5, 0)}
+    p.finish()
+
+
 def crusher():
     p = Piece("Crusher", "A ram 8 wide, 6 high in a housing on the wall; comes 9 out of it. The wall is at z = 7.")
     for side in (-1, 1):
@@ -371,4 +390,4 @@ def steam():
 
 
 PIECES = (hall_wall, hall_window, hall_furnace, hall_dock, dock_room, hall_door, hall_upper_door, service_room, hall_ceiling, hall_floor, gallery, conveyor, hoist, pump,
-          pipe_run, container, container_worn, concrete_pillar, barrier_block, press, crusher, bulkhead, steam)
+          pipe_run, container, container_worn, concrete_pillar, barrier_block, press, high_press, crusher, bulkhead, steam)
