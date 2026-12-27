@@ -156,6 +156,37 @@ return function(t)
 		return table.concat(told, "; ")
 	end)
 
+	t.test("fall: whoever goes along an edge and slowly over it falls once, on both sides, and never jumps back onto the deck", function()
+		local told = {}
+		for _, line in LINES do
+			for _, angle in { 4, 12 } do -- degrees to the edge
+				nexus(line, function(P, f)
+					P.place(Vector3.new(EDGE - 0.4, 0, 16), 0); P.puts = 0
+					local turn = math.rad(angle)
+					P.wish = Vector3.new(math.sin(turn), 0, math.cos(turn))
+					local began, hung, up, last, falls, was, sideways, at = nil, 0, 0, 0, 0, nil, 0, capsule(P)
+					expect.truthy(P.run(6, function()
+						local y = feet(P.own().state)
+						up = math.max(up, y - last); last = y
+						local a = P.own().state.action
+						local now = a and a.move == "Falling" or false
+						falls += if now and not was then 1 else 0; was = now
+						if x(P) > EDGE and y > -0.5 then hung += 1 / 60 end
+						if y < -0.5 then began = began or P.now() end
+						local there = capsule(P)
+						sideways = math.max(sideways, ((there - at) * FLAT).Magnitude * 60); at = there
+						return P.died[f] ~= nil
+					end), "it falls at last")
+					P.wish = Vector3.zero
+					expect.truthy(up < 0.05, `it comes up by {up}`); expect.equal(P.puts, 0, P.bound().guard.why); expect.equal(P.died[f].what, "Abyss")
+					expect.truthy(falls <= 1, `{falls} falls`); expect.truthy(P.died[f].at - began < 1.8); expect.truthy(sideways < 40, `{sideways} studs/s`)
+					table.insert(told, string.format("%s, %d degrees: %.1f s half over it, then down in %.2f s, across at most %.0f studs/s", line.name, angle, hung, P.died[f].at - began, sideways))
+				end)
+			end
+		end
+		return table.concat(told, "; ")
+	end)
+
 	t.test("fall: a floor that does not belong to the arena, 20 studs down, holds nobody up on either side", function()
 		return nexus(LINES[1], function(P, f)
 			table.insert(here.walls, { CFrame = CFrame.new(Game.CENTRE - Vector3.yAxis * 28), Size = Vector3.new(2048, 16, 2048) })

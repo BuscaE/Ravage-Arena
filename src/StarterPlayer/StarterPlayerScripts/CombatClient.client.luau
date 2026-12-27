@@ -159,20 +159,19 @@ local function ownHumanoid(): Humanoid?
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
--- What the server has built to stand on: the arena and its ground lie in its folder, everything else in folders inside of that.
+-- What the arena has to stand on, as on the server (ArenaPlace.floor): its model and its ground lie in the folder of the game, everything
+-- else in folders inside of that. nil: there is no arena.
 local built: Instance? = nil
 local function ground(): { Instance }?
 	built = built or workspace:FindFirstChild(Protocol.PIECES[1])
-	if not built then
-		return nil
-	end
-	local list: { Instance } = {}
-	for _, one in built:GetChildren() do
+	local list: { Instance }, arena = {}, false
+	for _, one in if built then built:GetChildren() else {} do
 		if one:IsA("Model") or one:IsA("BasePart") then
 			table.insert(list, one)
+			arena = arena or one:IsA("Model")
 		end
 	end
-	return if #list > 0 then list else nil
+	return if arena then list else nil
 end
 
 mover = Mover.new(function(): Mover.Self?
