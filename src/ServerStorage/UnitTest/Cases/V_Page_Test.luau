@@ -170,6 +170,31 @@ return function(t)
 		E:begin(); E:take({ kind = "Match", coins = 1200, lines = { { what = "match", coins = 1200 } }, why = "again" }); expect.equal(says(), `+1,200 Arena Coins|{CounterModel.NOTHING.again}`)
 	end)
 
+	t.test("page: every skin and every weapon has its own small picture, of few pieces that do not lie over each other", function()
+		local Core = game:GetService("ReplicatedStorage").VoxelCore
+		local Kit, Portrait = require(Core.Kit), require(VoxelNet.Portrait)
+		local seen, most, n = {}, 0, 0
+		local function check(name, picture)
+			expect.truthy(picture and #picture.rects > 8, name)
+			local cells, said = {}, {}
+			for _, r in picture.rects do
+				expect.truthy(r.x >= 0 and r.y >= 0 and r.x + r.w <= picture.wide and r.y + r.h <= picture.high, `{name}: inside`)
+				for y = r.y, r.y + r.h - 1 do for x = r.x, r.x + r.w - 1 do
+					expect.equal(cells[y * 1000 + x], nil, `{name}: two pieces at {x}, {y}`); cells[y * 1000 + x] = true
+				end end
+				table.insert(said, `{r.x} {r.y} {r.w} {r.h} {r.color:ToHex()}`)
+			end
+			local word = table.concat(said, "|"); expect.equal(seen[word], nil, `{name} looks like`); seen[word] = name
+			most, n = math.max(most, #picture.rects), n + 1
+		end
+		check("Recruit", Portrait.body((Kit.get("Player").build(1, 1, 1)), nil))
+		for _, look in Core.Looks:GetChildren() do local d = Kit.dress(look.Name); check(look.Name, Portrait.body(d.whole, d.ornaments)) end
+		for _, item in Catalogue.ORDER do if item.kind == "Weapon" then check(item.id, Portrait.weapon(item.id)) end end
+		for _, look in Core.WeaponLooks:GetChildren() do check(look.Name, Portrait.weapon(require(look).weapon, look.Name)) end
+		expect.truthy(most <= 110, `{most} pieces`)
+		return `{n} pictures, at most {most} pieces`
+	end)
+
 	t.test("page: with the catalogue as it is only what is ready is shown", function()
 		local S = page()
 		local view = S:view(true, 0)
