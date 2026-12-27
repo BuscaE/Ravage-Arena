@@ -238,6 +238,33 @@ return function(t)
 		g:step({ [late] = 1 }); expect.equal(log[5], `+{late}`); g:shut(); expect.equal(log[6], `-{late}`); expect.equal(told, 0)
 	end)
 
+	t.test("gates: a great opponent comes through one it fits through, wherever they look; the others through any", function()
+		local frames, told = {}, nil
+		for i = 1, 4 do frames[i] = CFrame.Angles(0, (i - 1) * math.pi / 2, 0) * CFrame.new(0, 0, 50) end
+		local function of(large) return Gates.new({ frames = frames, large = large, open = function() end, close = function() end, tell = function(called) told = table.clone(called) end }) end
+		for turn = 0, 350, 10 do
+			local eyes = { CFrame.Angles(0, math.rad(turn), 0) }
+			for wide = 1, 4 do
+				local g = of({ [wide] = true })
+				for many = 1, 4 do
+					g:call(many, eyes, true); expect.equal(#told, many, "no more than are called"); expect.truthy(table.find(told, wide), "they are told to look there")
+					local seen = {}
+					for _ = 1, many do seen[g:next(eyes)] = true end
+					for i in frames do expect.equal(seen[i] == true, table.find(told, i) ~= nil, "men come through all that are called") end
+					expect.equal(g:next(eyes, true), wide); expect.equal(g:next(eyes, true), wide, "a second one as well")
+				end
+				-- called for men, and then a great one comes all the same
+				g:call(1, eyes); local first = told[1]
+				expect.equal(g:next(eyes, true), wide); expect.truthy(table.find(told, wide) and table.find(told, first))
+				-- in the middle of a fight, all gates shut
+				g:call(1, eyes, true); g:begin(); expect.equal(g:next({ eyes[1] * CFrame.Angles(0, 2, 0) }, true), wide)
+			end
+			local g = of({}) -- none has room: somewhere
+			g:call(2, eyes, true); expect.equal(#told, 2); expect.truthy(table.find(told, g:next(eyes, true)))
+			g = of(nil); g:call(1, eyes, true); expect.equal(told[1], Gates.pick(frames, eyes, 1)[1], "all have room")
+		end
+	end)
+
 	t.test("places: far from the players, apart from each other, monsters where they fit", function()
 		local places = Places.ring(CFrame.new(0, 20, 100), 24, 8)
 		for _, p in places do
