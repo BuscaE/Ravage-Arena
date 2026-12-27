@@ -141,6 +141,9 @@ end
 function PlayerBinding.follow(arena: any, fighter: any, guard: MovementGuard.MovementGuard): Follow.Follow
 	return Follow.new(fighter.character, guard, {
 		exclude = arena.walls, group = PlayerBinding.RIDE_GROUP,
+		ground = function(): { Instance }?
+			return arena.ground
+		end,
 		others = function(): { any }
 			local list = {}
 			for _, f in arena.fighters do

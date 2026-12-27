@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Lab = script.Parent.Parent
+local HudModel = require(ReplicatedStorage.VoxelNet.HudModel)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
 local Schema = require(Lab.Arenas.Schema)
 local Encounters = require(Lab.Encounters.Encounters)
@@ -327,16 +328,33 @@ local function idOf(self: Host, fighter: any): number?
 	return if b then b.player.UserId else nil
 end
 
-function Host.damaged(self: Host, f: any, by: number?)
+-- The archetype of an opponent.
+local function kindOf(self: Host, fighter: any): string?
+	for _, o in self.options.scene.director.opponents do
+		if o.fighter == fighter then
+			return o.spawn.kind
+		end
+	end
+	return nil
+end
+
+-- As it is written on the screens.
+local function nameOf(self: Host, fighter: any): string
+	local b = self.binding.byId[fighter.id]
+	return if b then b.player.DisplayName else HudModel.names({ kindOf(self, fighter) or fighter.character.kit.name })
+end
+
+-- what: the danger that did it; nil: a blow. Only arms and legs that a blow has taken count as such: a spike or an abyss takes them all.
+function Host.damaged(self: Host, f: any, by: number?, what: string?)
 	if f.reported then
 		return -- it is dead already, and that has been told: nobody earns anything by a corpse
 	end
 	local lost, taken = self.lost[f] or {}, 0
 	self.lost[f] = lost
-	for name, works in f.status.limbs do
-		if not works and not lost[name] then
+	for name, limb in f.character.kit.limbs or {} do
+		if limb.kind ~= "Jaw" and f.status.limbs[name] == false and not lost[name] then
 			lost[name] = true
-			taken += 1
+			taken += if what then 0 else 1
 		end
 	end
 	local b = if by and by ~= f.id then self.binding.byId[by] else nil
@@ -354,14 +372,18 @@ function Host.impact(self: Host, e: { kind: string, on: number?, [any]: any })
 	end
 end
 
-function Host.died(self: Host, f: any, by: any?)
-	local kind: string? = nil
-	for _, o in self.options.scene.director.opponents do
-		if o.fighter == f then
-			kind = o.spawn.kind
-		end
+-- what: the weapon or the danger that did it.
+function Host.died(self: Host, f: any, by: any?, what: string?)
+	local id, byId = idOf(self, f), idOf(self, by)
+	self.session:fell(f, { player = id, kind = kindOf(self, f), by = byId })
+	-- For the line of kills on every screen.
+	local other = by ~= nil and by ~= f
+	local fell: SessionModel.Fell = {
+		name = nameOf(self, f), id = id, by = if other then nameOf(self, by) else nil, byId = if other then byId else nil, edge = what == "Abyss" or nil,
+	}
+	for _, player in Players:GetPlayers() do
+		self.options.remote:FireClient(player, { fell = fell })
 	end
-	self.session:fell(f, { player = idOf(self, f), kind = kind, by = idOf(self, by) })
 end
 
 -- This player has struck.

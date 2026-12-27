@@ -5,7 +5,8 @@
 -- SERVER -> EVERYBODY: attributes of the folder CombatNet, so that whoever comes late sees the same. `read` makes one table
 -- of them; read it again whole on AttributeChanged. Never a part of it is told by a message.
 -- CLIENT -> SERVER: the RemoteEvent `Session` in the same folder, FireServer(ask) with one of the tables of `Ask`.
--- SERVER -> THAT CLIENT: the same RemoteEvent, only when an ask is refused: { refused = ask.kind, why = one of REASONS }.
+-- SERVER -> THAT CLIENT: the same RemoteEvent, when an ask is refused: { refused = ask.kind, why = one of REASONS }.
+-- SERVER -> EVERYBODY: the same RemoteEvent, once for every death: { fell = Fell }. It is news and no state: whoever comes later has missed it.
 -- `can` is the rule the server goes by. The client uses the same function to know which buttons to show as possible.
 --
 -- WHO MAY DO WHAT in a server with strangers (one server, one match):
@@ -79,6 +80,8 @@ export type State = {
 	course: Course?, -- in Match and Results
 	results: Results?, -- in Results
 }
+-- name, by: who fell, and who gets it, as it is written on the screen; id, byId: their UserIds, if they are players. edge: over an edge.
+export type Fell = { name: string, id: number?, by: string?, byId: number?, edge: boolean? }
 export type Ask = {
 	kind: "open" | "change" | "start" | "ready" | "vote" | "join" | "leave" | "again",
 	-- open, change (what is left out stays): the match. Endless alone and closed begins at once.

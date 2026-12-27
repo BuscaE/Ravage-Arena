@@ -208,13 +208,15 @@ roblox.implementMethod("Workspace", "Raycast", function(_, from, way, params)
 		local at, axis, s = meets(b, fx, fy, fz, wx, wy, wz, length)
 		if at and at < best then best, box, whose, side, sign = at, b, what, axis, s end
 	end
-	for _, wall in walls do try(numbers(wall.CFrame, wall.Size), wall) end
+	-- boxes a test puts up belong to nothing, so where only some things count they do not
+	local only = params ~= nil and params.FilterType == roblox.Enum.RaycastFilterType.Include
+	for _, wall in if only then {} else walls do try(numbers(wall.CFrame, wall.Size), wall) end
 	local left, group = params and params.FilterDescendantsInstances or {}, params and params.CollisionGroup or "Default"
 	for _, item in scenery do
 		if not item.solid or strangers[`{group} {item.group}`] then continue end
 		local out = false
 		for _, instance in left do out = out or item.part == instance or item.within[instance] == true end
-		if not out then try(item.box, item.part) end
+		if out == only then try(item.box, item.part) end
 	end
 	if not box then return nil end
 	return {
