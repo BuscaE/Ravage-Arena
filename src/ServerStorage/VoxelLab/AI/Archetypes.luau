@@ -44,6 +44,7 @@ export type Archetype = {
 	shows: number?, -- strikes nobody before it has been in their sight for so many seconds
 	runs: number?, -- how many times its walk it can run; it runs to where it wants to be, and turns its back for that
 	kills: number?, -- chance to see that somebody can be finished, and to do it; nil: always (Skill)
+	wheels: number?, -- how many times as fast it turns in the end if somebody stays beside or behind it
 	stiff: number?, -- share of its turnRate that is left meanwhile and once a blow has been struck: whoever is beside it then stays there
 	blows: number, -- most blows in one attack
 	strikes: { [string]: { Strike } }, -- by weapon; one that is not listed is swung by its openers and follow-ups
@@ -143,7 +144,7 @@ local Archetypes: { [string]: Archetype } = {
 	Ravager = {
 		kit = "Ravager", tempo = 1, tells = { light = 0.7, heavy = 0.9, chain = 0.5 }, steady = 4, weapon = "RavagerFists", loadout = {}, personality = "Balanced",
 		reaction = { 0.28, 0.4 }, reflex = { 0.3, 0.4 }, sight = 110, fov = 1.5, hearing = 12, memory = 9, turnRate = 1.5,
-		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 0.6, 1 }, recover = { 0.45, 0.8 }, stiff = 0.15, blows = 2, relentless = true, anger = 0.9,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 0.6, 1 }, recover = { 0.45, 0.8 }, stiff = 0.15, wheels = 2.2, blows = 2, relentless = true, anger = 0.9,
 		insight = 0, rage = 0.7,
 		temper = {
 			bold = 1, aggression = 0.6, cooldown = { 0.6, 1.1 }, patience = 1.5, greet = { 0.5, 1 }, charge = 0, meet = 0.5, punish = 0.6, chain = 0.6,
@@ -173,7 +174,7 @@ local Archetypes: { [string]: Archetype } = {
 	Colossus = {
 		kit = "Colossus", tempo = 1, tells = { light = 0.95, heavy = 1.1, chain = 0.75 }, steady = 8, weapon = "ColossusFists", loadout = {}, personality = "Balanced",
 		reaction = { 0.32, 0.45 }, reflex = { 0.35, 0.45 }, sight = 140, fov = 1.6, hearing = 14, memory = 12, turnRate = 1.1,
-		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 2, 2.8 }, recover = { 1.2, 1.8 }, stiff = 0.2, blows = 1, relentless = true, anger = 0.5,
+		guardError = 0, guardDelay = { 0, 0 }, crowd = 0, whiff = { 2, 2.8 }, recover = { 1.2, 1.8 }, stiff = 0.2, wheels = 2, blows = 1, relentless = true, anger = 0.5,
 		insight = 0, rage = 0.1,
 		temper = {
 			bold = 1, aggression = 0.7, cooldown = { 3, 4.6 }, patience = 1.5, greet = { 0.8, 1.4 }, charge = 0, meet = 0.3, punish = 0.4, chain = 0,

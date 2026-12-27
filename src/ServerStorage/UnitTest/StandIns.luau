@@ -237,6 +237,9 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 
 	-- where the outer third of the blade arrives, a step included; at a giant's leg it goes in with half of it
 	local mine = if colossus then CLOSE + self.depth * 0.5 else reachOf(held, 1.9) + 0.1 + self.depth
+	if not held then
+		mine += math.max((enemy.character.kit.radius or 1) - 1, 0) -- a foot need not reach the middle of somebody that wide
+	end
 	local theirs = reachOf(seen.weapon, 2.5)
 	local struck = if seen.action == "Attack" and seen.move then Weapons.get(seen.actionWeapon :: string).moves[seen.move] else nil
 	local rush = struck and struck.rush -- comes from far off, and all the way
@@ -258,7 +261,7 @@ function StandIns.step(self: StandIn, arena: any, enemy: any, dt: number)
 		if rng:NextNumber() >= self.skill.slip * math.clamp(QUICK / seen.startup, 0.35, 1) then
 			local roll = rng:NextNumber() * (answers.guard + answers.roll)
 			local move = Weapons.get(seen.actionWeapon :: string).moves[seen.move :: string]
-			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < 0.7 + self.skill.reads * 0.3 then
+			if move.profile.unblockable and self.style ~= "Blocker" and answers.roll > 0 and rng:NextNumber() < (if move.quake then 0.95 else 0.7 + self.skill.reads * 0.3) then
 				roll = answers.guard + answers.roll -- most people know what no guard holds
 			end
 			self.answer = if answers.guard + answers.roll == 0 then nil elseif roll < answers.guard then "Guard" else "Roll"

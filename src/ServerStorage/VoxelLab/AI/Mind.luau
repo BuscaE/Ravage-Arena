@@ -52,6 +52,7 @@ export type Mind = {
 	spares: boolean, -- does not go for the end with the next attack, though it could
 	wild: boolean, -- the next attack goes beside them: a blunder of somebody whose weapon has such a blow (Strikes)
 	intent: Archetypes.Strike?, intentUntil: number, meetAt: number, shoveAt: number, grabAt: number, rushAt: number, gathers: number?, proven: boolean,
+	behind: number, -- seconds for which its target has been beside or behind it, see Footwork
 	shown: number?, -- when it first stood where others see it and nothing holds it
 	wall: Vector3?, wallBy: number, climbAt: number, perched: boolean, dropAt: number, -- the way to a wall it wants to leap from, and until when; when it next asks for one there, whether it stands there, when it next thinks of it
 	 throwTo: Vector3?, daring: boolean, -- has made up its mind to go in
@@ -101,7 +102,7 @@ function Mind.new(fighter: any, archetype: Archetypes.Archetype, rng: Random, io
 		flinchAt = if flinch then flinch.at else -1, attacker = nil, attackerUntil = 0,
 		heading = fighter.character.now.frame.LookVector, face = nil, move = Vector3.zero, drawAt = 0, pickupAt = 0,
 		swing = nil, nextAttack = 0, heldBack = nil, stillUntil = 0, punishUntil = 0, respiteUntil = 0, breathUntil = 0,
-		sloppy = 0, wild = false, spares = false, intent = nil, intentUntil = 0, meetAt = 0, shoveAt = 0, grabAt = 0, rushAt = math.huge, gathers = nil, proven = false, shown = nil, wall = nil, wallBy = 0, climbAt = 0, perched = false, dropAt = math.huge, throwTo = nil, daring = false,
+		sloppy = 0, wild = false, spares = false, intent = nil, intentUntil = 0, meetAt = 0, shoveAt = 0, grabAt = 0, rushAt = math.huge, gathers = nil, proven = false, behind = 0, shown = nil, wall = nil, wallBy = 0, climbAt = 0, perched = false, dropAt = math.huge, throwTo = nil, daring = false,
 		charging = temper.charge >= 1, careful = rng:NextNumber() < (archetype.care or 0), pressed = 0, pressedAt = 0, lastBlow = nil,
 		gaps = 0, gapsAt = 0,
 		guardAt = nil, guardLine = nil, guardPitch = 0, guardSince = 0, threatAt = 0, wardUntil = 0, wardAt = 0,

@@ -15,7 +15,7 @@ for wave = tonumber("__from__") :: number, tonumber("__to__") :: number do for _
 	local ok, r = pcall(Runs.wave, { difficulty = name[1], wave = wave, seed = seed, style = style, skill = skill, seconds = tonumber("__secs__"),
 		arena = if arenas then arenas[(seed + wave) % #arenas + 1] else nil, look = if arenas then here.look else nil })
 	if not ok then print("ERR " .. tostring(r)) continue end
-	if arenas then print(string.format("L %s %s wave %d seed %d %s: %s, %d times hurt by traps, the others %d times", r.layout or "-", name[1], wave, seed, if r.won then "won" elseif r.fell then "fell" else "time", r.cause or "-", r.traps, r.theirs)) end
+	if arenas then print(string.format("L %s %s wave %d seed %d %s: %s, %d times hurt by traps, the others %d times, astray %d, gone %d", r.layout or "-", name[1], wave, seed, if r.won then "won" elseif r.fell then "fell" else "time", r.cause or "-", r.traps, r.theirs, r.astray, r.gone)) end
 	print(string.format("W %s %s %s %d %d %s %d %s %.1f %d %d", name[1], skill, style, wave, seed, r.theme, r.count, if r.won then "won" elseif r.fell then "fell" else "time", r.time, r.limbs, r.most))
 end end end end
 end

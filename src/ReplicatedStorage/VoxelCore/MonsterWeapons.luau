@@ -32,7 +32,8 @@ end
 
 -- impact.most is the volume one blow can crush, in cubic studs; a man is 12, his arm 0.9, his leg 1.5.
 -- With a limit it throws whoever is whole, and may take an arm, but does not kill them (measured with tools/ai/strikes): Maul, Bite,
--- Sweep and Strike. What comes straight down after a long warning kills: Slam, Crush and Stomp.
+-- Sweep and Strike. A Stomp leaves of him what a second one ends. What comes down with both arms after a long warning kills: Slam
+-- and Crush.
 local MAUL = {
 	id = "Maul", kind = "Blunt", damage = 100, minSpeed = 9, mass = 14, impulse = 1, stagger = 0.6, shove = 24, stops = true,
 	impact = { window = 0.03, core = 0.6, reach = 1.4, cost = 9500, most = 1.2, limit = 0.9 },
@@ -74,7 +75,7 @@ local CRUSH = {
 }
 local STOMP = {
 	id = "Stomp", kind = "Blunt", damage = 100, minSpeed = 6, mass = 60, impulse = 1, stagger = 0.8, shove = 6, stops = true, unblockable = true,
-	impact = { window = 0.05, core = 0.9, reach = 1.8, cost = 1800, most = 2.8 }, -- a slow foot, but all of its weight is behind it
+	impact = { window = 0.05, core = 0.9, reach = 1.8, cost = 1800, most = 2.8, limit = 2.4 }, -- a slow foot, but all of its weight is behind it
 }
 local STRIKE = {
 	id = "Strike", kind = "Blunt", damage = 100, minSpeed = 8, mass = 26, impulse = 1, stagger = 0.8, shove = 20, stops = true, unblockable = true,

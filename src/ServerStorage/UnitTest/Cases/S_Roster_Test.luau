@@ -210,8 +210,44 @@ return function(t)
 		expect.truthy(circling.maul >= 2 and circling.maul > circling.slam, report)
 		expect.equal(others, 0, "neither guards nor rolls")
 		expect.equal(back, 0, "never a step back")
-		expect.truthy(rest / rests >= 1.8, report)
+		expect.truthy(rest / rests >= 1.4, report)
 		return report
+	end)
+
+	-- Whoever keeps close and walks round a giant gets some seconds at its back out of that, and not the whole fight.
+	t.test("giants: nobody walks round them for ever", function()
+		local folder = Instance.new("Folder")
+		folder.Parent = workspace
+		local rows = {}
+		for _, case in { { "Ravager", 3.6 }, { "Colossus", 4.4 } } :: { { any } } do
+			local arena: any = Arena.new(folder, {})
+			local blows, clock, last, longest = 0, 0, 0, 0
+			local director: any = Director.new(arena, { seed = 3, visible = function() return true end, onRequest = function(_, intent, ok)
+				if ok and intent.kind == "Attack" then
+					blows += 1
+					longest, last = if blows > 1 then math.max(longest, clock - last) else 0, clock
+				end
+			end })
+			local foe = director:add({ kind = case[1], frame = CFrame.identity })
+			local target = arena:spawn({ kit = Bouts.hardened("Player"), frame = CFrame.new(0, 0, -5.5), weapon = "Longsword" })
+			local angle = 0
+			target.character.drive = function(dt)
+				angle += 7 / case[2] * dt -- a player's walk
+				local middle = foe.fighter.character.now.frame.Position * FLAT
+				return CFrame.lookAt(middle + Vector3.new(math.sin(angle), 0, -math.cos(angle)) * case[2], middle)
+			end
+			for _ = 1, 30 * 60 do
+				clock += 1 / 60
+				director:step(1 / 60)
+				arena:step(1 / 60)
+			end
+			director:clear(); arena:clear()
+			local row = string.format("%s: %d blows in 30 s, at most %.1f s between two", case[1], blows, longest)
+			table.insert(rows, row)
+			expect.truthy(blows >= 4 and longest <= 9 and clock - last <= 9, row)
+		end
+		folder:Destroy()
+		return table.concat(rows, "; ")
 	end)
 
 	-- Somebody who rolls aside from what comes and stays there: his next blow is for whoever is beside him.

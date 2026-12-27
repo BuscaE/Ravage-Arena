@@ -6,6 +6,7 @@
 
 local Lab = game:GetService("ServerStorage").VoxelLab
 local Arena = require(Lab.Arena)
+local Encounters = require(Lab.Encounters.Encounters)
 local Configure = require(Lab.Arenas.Configure)
 local Guide = require(Lab.Arenas.Guide)
 local Scene = require(Lab.Modes.Scene)
@@ -21,6 +22,7 @@ export type Result = {
 	time: number, limbs: number, most: number, -- seconds; arms and legs lost; opponents that stood at once
 	layout: string?, traps: number, theirs: number, -- times that a trap has hurt the stand-in, and one of those who came
 	cause: string?, -- what it died of
+	astray: number, gone: number, -- opponents that Encounters would have let in anew, and taken out, because they came near nobody
 }
 export type Options = {
 	difficulty: string, wave: number, seed: number, style: string, skill: string, seconds: number?,
@@ -116,7 +118,7 @@ function Runs.wave(o: Options): Result
 	end
 	local rng = Random.new(o.seed * 31 + o.wave)
 	local turn = rng:NextNumber(0, 2 * math.pi)
-	local r: Result = { wave = o.wave, theme = fight.theme, count = #fight.comers, won = false, fell = false, time = 0, limbs = 0, most = 0, layout = if stage then stage.name else nil, traps = 0, theirs = 0 }
+	local r: Result = { wave = o.wave, theme = fight.theme, count = #fight.comers, won = false, fell = false, time = 0, limbs = 0, most = 0, layout = if stage then stage.name else nil, traps = 0, theirs = 0, astray = 0, gone = 0 }
 	arena.listener.damaged = function(f: any, _, _, by: number?)
 		if by == nil and f == fighter then
 			r.traps += 1
@@ -130,12 +132,20 @@ function Runs.wave(o: Options): Result
 		end
 	end
 	local came, nextAt, here = 0, 0, {} :: { any }
+	local idle: { [any]: number } = {}
 	while r.time < (o.seconds or 120) do
 		local standing, enemy, nearest = 0, nil :: any, math.huge
 		for i = #here, 1, -1 do
 			local f = here[i].fighter
 			if f and f.status.alive then
 				standing += 1
+				if stage then
+					local mood, was = stage.scene:mood(here[i]), idle[here[i]] or 0
+					local is = if mood == "Busy" then 0 else was + DT
+					idle[here[i]] = is
+					r.astray += if is >= Encounters.ASTRAY and was < Encounters.ASTRAY then 1 else 0
+					r.gone += if mood == "Lost" and is >= Encounters.GONE and was < Encounters.GONE then 1 else 0
+				end
 				local gap = ((f.character.now.frame.Position - fighter.character.now.frame.Position) * FLAT).Magnitude
 				if gap < nearest then
 					enemy, nearest = f, gap
