@@ -7,6 +7,9 @@
 -- cuts a fighter through the middle of a bone and answers with everybody's condition; without a bone it only answers.
 --     return game.ServerStorage.CombatProbe:Invoke("fell", <fighter id>)
 -- fells a fighter for certain, whatever it is: by what it cannot live without. (A Colossus survives a cut through the neck.)
+--     return game.ServerStorage.CombatProbe:Invoke("weaken", <fighter id>)
+-- takes its armour, and as much off the front of its trunk and head that it lives, and the next blow or two there end it. Nobody is said to
+-- have done it, so it counts for nobody.
 --     return game.ServerStorage.CombatProbe:Invoke("charge", <fighter id>)
 -- fills the ultimate meters of a fighter, or of everybody without an id, so that ultimates can be looked at.
 --     return game.ServerStorage.CombatProbe:Invoke("bring", 8, "Ravager")
@@ -20,6 +23,11 @@
 --     return game.ServerStorage.CombatProbe:Invoke("page", 20, "run-lost")
 -- shows everybody a page of results with made-up numbers and coins for so many seconds (UnitTest/Sessions.PAGES; an unknown name
 -- answers with all of them). Its buttons do nothing. "news": coins of a wave and who fell in the list at the right, in a match.
+--     return game.ServerStorage.CombatProbe:Invoke("still", nil, "Slash")
+-- every player makes this blow, and their picture stands still at the end of it, trail and all; with a number that many seconds
+-- after it has begun. With a kind of blow (Protocol.IMPACTS: "Clash", "Sever" ...) instead of a move only its effect is shown,
+-- in front of the player, 0.05 seconds old or as old as the number says. Take the picture within fifteen seconds: then the
+-- trail goes. Without anything it goes on.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +36,8 @@ local Stats = game:GetService("Stats")
 local Protocol = require(ReplicatedStorage.VoxelNet.Protocol)
 local Census = require(ReplicatedStorage.VoxelNet.Census)
 local SessionModel = require(ReplicatedStorage.VoxelNet.SessionModel)
+local Integrity = require(ReplicatedStorage.VoxelCore.Integrity)
+local VoxelGrid = require(ReplicatedStorage.VoxelCore.VoxelGrid)
 local Weapons = require(ReplicatedStorage.VoxelCore.Weapons)
 
 local Probe = {}
@@ -93,18 +103,18 @@ function Probe.charge(arena: any, id: number?): string
 	return `charged: {table.concat(names, ", ")}`
 end
 
--- What the clients are asked through.
-local function remoteOf(): RemoteEvent
+-- The way to every client's half of this.
+local function clients(): RemoteEvent
 	local net = ReplicatedStorage:FindFirstChild(Protocol.FOLDER) :: Instance
 	local remote = net:FindFirstChild("Probe") :: RemoteEvent?
-	if not remote then
-		local made = Instance.new("RemoteEvent")
-		made.Name = "Probe"
-		made.Parent = net
-		remote = made
-		task.wait(1) -- clients connect when it arrives
+	if remote then
+		return remote
 	end
-	return remote :: RemoteEvent
+	local made = Instance.new("RemoteEvent")
+	made.Name = "Probe"
+	made.Parent = net
+	task.wait(1) -- clients connect when it arrives
+	return made
 end
 
 function Probe.page(seconds: number?, name: string?): string
@@ -119,7 +129,7 @@ function Probe.page(seconds: number?, name: string?): string
 	if not page and name ~= "news" then
 		return `there are: {table.concat(names, ", ")}`
 	end
-	local probe = remoteOf()
+	local probe = clients()
 	if page then
 		local session = SessionModel.write(Sessions.results(page.mode, page.n, page.change))
 		for _, player in Players:GetPlayers() do
@@ -135,10 +145,44 @@ function Probe.page(seconds: number?, name: string?): string
 	return if stage == "Match" then "three lines at the right, for four seconds" else `nothing to be seen: the list stands only in a match, and this is {stage}`
 end
 
+-- What the clients are told for a photograph.
+function Probe.photograph(at: number?, what: string?): any
+	if not what then
+		return { cmd = "thaw" }
+	elseif table.find(Protocol.IMPACTS, what) then
+		return { cmd = "freeze", at = at, blow = what }
+	end
+	return { cmd = "freeze", at = at, move = what, own = true }
+end
+
+function Probe.still(at: number?, what: string?): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	local probe = clients()
+	local players = Players:GetPlayers()
+	if not what then
+		probe:FireAllClients(Probe.photograph(at, what))
+		return "it goes on"
+	end
+	local lines: { string }, answered = {}, {}
+	local listening = probe.OnServerEvent:Connect(function(player: Player, message: any)
+		if type(message) == "table" and message.kind == "frozen" and not answered[player] then
+			answered[player] = true
+			table.insert(lines, `{player.Name}: ` .. (if message.at then string.format("stands still %.3f s into %s", message.at, what) else tostring(message.why)))
+		end
+	end)
+	probe:FireAllClients(Probe.photograph(at, what))
+	local limit = os.clock() + 14
+	while #lines < #players and os.clock() < limit do
+		task.wait(0.1)
+	end
+	listening:Disconnect()
+	return if #lines > 0 then table.concat(lines, "\n") else "no client has answered"
+end
+
 function Probe.run(arena: any, seconds: number?): string
 	assert(RunService:IsStudio(), "the probe is a Studio tool")
 	local duration = seconds or 10
-	local probe = remoteOf()
+	local probe = clients()
 
 	local replies: { [Player]: any } = {}
 	-- Bodies change while the reply is in flight, so a client may match any state the server had recently.
@@ -327,6 +371,58 @@ function Probe.fell(arena: any, id: number): string
 				end
 			end
 			strike(arena, f, assert(least, `nothing of {f.kitName} is vital`))
+		end
+	end
+	return Probe.cut(arena)
+end
+
+type Cell = { idx: number, depth: number }
+-- All armour, and the cells in front of what each vital part needs, but for this share of it.
+local function surplus(c: any, left: number): { number }
+	local grid, lying = c.structure.grid, lies(c.rig, "Neck")
+	local cells: { number } = {}
+	for _, idx in grid:occupied() do
+		if buffer.readu8(grid.region, idx) >= VoxelGrid.PLATE then
+			table.insert(cells, idx)
+		end
+	end
+	for _, b in c.structure.body.bound do
+		if b.part.kind == "Vital" then
+			local own: { Cell } = {}
+			for _, idx in grid:occupied() do
+				if buffer.readu8(grid.region, idx) == b.part.region then
+					local _, y, z = grid:coords(idx)
+					table.insert(own, { idx = idx, depth = if lying then -y else z }) -- a beast is opened from above
+				end
+			end
+			table.sort(own, function(x: Cell, y: Cell): boolean return if x.depth ~= y.depth then x.depth < y.depth else x.idx < y.idx end)
+			for i = 1, #own - math.ceil((b.part.keep + left) * b.total) do
+				table.insert(cells, own[i].idx)
+			end
+		end
+	end
+	return cells
+end
+
+local LEFT = { 0.01, 0.05, 0.1, 0.2, 0.3 } -- as little as it can live with: not every trunk still holds the legs when it is that thin
+function Probe.weaken(arena: any, id: number): string
+	assert(RunService:IsStudio(), "the probe is a Studio tool")
+	for _, f in arena.fighters do
+		if f.id == id and f.status.alive then
+			local s = f.character.structure
+			for _, left in LEFT do
+				local cells, trial = surplus(f.character, left), table.clone(s.grid)
+				trial.state = buffer.create(buffer.len(s.grid.state))
+				buffer.copy(trial.state, 0, s.grid.state)
+				for _, idx in cells do
+					buffer.writeu8(trial.state, idx, 2)
+				end
+				local status = Integrity.evaluate(s.body, trial)
+				if status.alive and status.arms == f.status.arms and status.legs == f.status.legs then
+					strike(arena, f, cells)
+					break
+				end
+			end
 		end
 	end
 	return Probe.cut(arena)

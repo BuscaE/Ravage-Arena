@@ -17,6 +17,11 @@ local IRON = Color3.fromRGB(168, 172, 182)
 CombatEffects.IRON = IRON
 local LIGHT_FADE = 14 -- per second
 local PARTICLES = "rbxasset://textures/particles/"
+-- How sparks shine: the usual ones as light that is added to what is behind them, and so much of it that they are white whatever
+-- their colour is. Those of an Epic look have a colour that one shall see, so it is laid on. Neither says how large they are.
+type Shine = { read emission: number, read brightness: number }
+local SHINE: { read usual: Shine, read own: Shine } = table.freeze({ usual = table.freeze({ emission = 1, brightness = 6 }), own = table.freeze({ emission = 0.2, brightness = 1.2 }) })
+CombatEffects.SHINE = SHINE
 -- Rays of an Epic look are something extra, so they go first: only near, and only where there is time for them.
 local RAYS, NEAR, PACE, QUALITY = 8, 60, 1 / 35, 3 -- how many; studs; seconds a frame; graphics level up to which there are none
 
@@ -39,7 +44,7 @@ local POOLS: { [string]: { count: number, make: (ParticleEmitter) -> () } } = {
 		e.Size, e.Lifetime = fade(0.3), NumberRange.new(0.12, 0.35)
 		e.Speed, e.SpreadAngle = NumberRange.new(18, 42), Vector2.new(60, 60)
 		e.Acceleration, e.Drag = Vector3.new(0, -60, 0), 4
-		e.LightEmission, e.Brightness = 1, 6
+		e.LightEmission, e.Brightness = SHINE.usual.emission, SHINE.usual.brightness
 	end },
 	dust = { count = 6, make = function(e)
 		e.Texture = PARTICLES .. "smoke_main.dds"
@@ -60,7 +65,7 @@ local POOLS: { [string]: { count: number, make: (ParticleEmitter) -> () } } = {
 		e.Orientation, e.Squash = Enum.ParticleOrientation.VelocityParallel, NumberSequence.new(-1.5)
 		e.Size, e.Lifetime = fade(0.28), NumberRange.new(0.1, 0.14)
 		e.Speed, e.SpreadAngle = NumberRange.new(6, 8), Vector2.new(180, 180)
-		e.LightEmission, e.Brightness = 0.7, 3
+		e.LightEmission, e.Brightness = SHINE.own.emission, SHINE.own.brightness
 	end },
 	flash = { count = 2, make = function(e)
 		e.Texture = PARTICLES .. "explosion01_core_main.dds"
@@ -115,7 +120,11 @@ function CombatEffects.burst(self: CombatEffects, name: "chips" | "sparks" | "du
 		return
 	end
 	local e = take(self, name, position, direction)
-	local painted = if name == "sparks" then color or Styles.PLAIN.sparks else color -- the blow before it may have had others
+	local painted = color
+	if name == "sparks" then -- the blow before it may have had others
+		local shine = if color then SHINE.own else SHINE.usual
+		painted, e.LightEmission, e.Brightness = color or Styles.PLAIN.sparks, shine.emission, shine.brightness
+	end
 	if painted then
 		e.Color = if typeof(painted) == "Color3" then ColorSequence.new(painted) else painted :: ColorSequence
 	end

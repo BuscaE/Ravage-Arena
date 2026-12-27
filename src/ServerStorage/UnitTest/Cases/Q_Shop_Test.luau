@@ -302,8 +302,9 @@ return function(t)
 			P.press("CombatShop", "In hand"); expect.equal(#weapons(), 1); expect.truthy(weapons()[1].PrimaryPart.CFrame.Position.Y > ShopStage.AT.Y); expect.equal(weapons()[1]:GetAttribute("Look"), "Daybreak")
 			-- its own trail is part of what one buys: the strike on the stage must show it
 			local Styles = require(ReplicatedStorage.VoxelNet.Styles)
-			local trail = weapons()[1]:FindFirstChildWhichIsA("Trail", true); expect.truthy(trail, "a trail"); expect.equal(trail.Color, Styles.all.Daybreak.trail)
-			local drawn = false; P.press("CombatShop", "Strike", 0); for _ = 1, 60 do P.run(1 / 60); drawn = drawn or trail.Enabled end; expect.truthy(drawn, "drawn in the strike")
+			local stripes = {}; for _, d in weapons()[1]:GetDescendants() do if d:IsA("Trail") then table.insert(stripes, d) end end
+			expect.equal(#stripes, #Styles.all.Daybreak.trail, "a trail of its stripes"); for _, trail in stripes do expect.truthy(table.find(Styles.all.Daybreak.trail, trail.Color), "its own colours") end
+			local drawn = false; P.press("CombatShop", "Strike", 0); for _ = 1, 60 do P.run(1 / 60); drawn = drawn or stripes[1].Enabled end; expect.truthy(drawn, "drawn in the strike")
 			P.press("CombatShop", "Hammer"); expect.equal(weapons()[1]:GetAttribute("WeaponId"), "Hammer")
 			return `{math.round(foot - top)} pixels high`
 		end)

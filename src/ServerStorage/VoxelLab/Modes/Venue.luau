@@ -14,7 +14,7 @@ local Schema = require(Lab.Arenas.Schema)
 local Encounters = require(Lab.Encounters.Encounters)
 local Difficulty = require(script.Parent.Difficulty)
 
-type Fields = { arenas: { Schema.Definition }, history: { Schema.Played }, random: Random }
+type Fields = { arenas: { Schema.Definition }, history: { Schema.Played }, random: Random, say: (string) -> () }
 
 local Venue = {}
 Venue.__index = Venue
@@ -27,8 +27,24 @@ local MAN = 1 -- Kit.radius of a player
 local RISK = { 0.3, 0.9 } -- how dangerous the ground is where players fight each other
 local WARY = 0.4 -- the same for two who want it in their duel
 
-function Venue.new(seed: number, arenas: { Schema.Definition }?): Venue
-	return setmetatable({ arenas = arenas or Venue.ARENAS, history = {}, random = Random.new(seed) } :: Fields, Venue)
+-- A layout by its name, as it was drawn by hand, whichever arena it belongs to; without a name the first of all. For whoever
+-- wants to see that one (attribute Layout of the workspace).
+function Venue.drawn(name: string?): Schema.Configuration
+	local names = {}
+	for _, definition in Venue.ARENAS do
+		for _, layout in definition.layouts do
+			if name == nil or layout.name == name then
+				return Configure.of(definition, layout.name)
+			end
+			table.insert(names, layout.name)
+		end
+	end
+	error(`there is no layout {name}, but {table.concat(names, ", ")}`, 0)
+end
+
+-- say: gets a line about everything that is chosen; nil: the output.
+function Venue.new(seed: number, arenas: { Schema.Definition }?, say: ((string) -> ())?): Venue
+	return setmetatable({ arenas = arenas or Venue.ARENAS, history = {}, random = Random.new(seed), say = say or print } :: Fields, Venue)
 end
 
 function Venue.titled(self: Venue, name: string): string
@@ -83,10 +99,26 @@ function Venue.draw(self: Venue, arena: string?): (Schema.Definition, number)
 	return definition or Rotation.next(self.arenas, turn, self.history), seed
 end
 
+-- One line that says what is played. With it and the lines before it (what was played here lately) `Configure.pick` draws the
+-- same again: arena, seed, wish.
+local function told(c: Schema.Configuration, wish: Schema.Wish): string
+	local traps: { string }, entrances: { string } = {}, {}
+	for i, trap in c.traps do
+		traps[i] = trap.id
+	end
+	for i, e in c.entrances do
+		entrances[i] = e.id
+	end
+	return string.format("%s, %s, seed %d; wish: danger %.6f, entrances %d, largest %.1f%s; traps: %s (%s); entrances: %s", c.arena, c.layout, c.seed,
+		wish.danger, wish.entrances, wish.largest, if wish.duel then ", duel" else "", c.trapSet, table.concat(traps, " "), table.concat(entrances, " "))
+end
+
 -- breathe: may yield; the choice takes up to a third of a second.
 function Venue.pick(self: Venue, match: SessionModel.Match, wave: number, source: Encounters.Source?, arena: string?, breathe: (() -> ())?): Schema.Configuration
 	local chosen, seed = self:draw(arena)
-	local configuration, report = Configure.pick(chosen, seed, self.history, Venue.wish(match, wave, source, self.random), { breathe = breathe })
+	local wish = Venue.wish(match, wave, source, self.random)
+	local configuration, report = Configure.pick(chosen, seed, self.history, wish, { breathe = breathe })
+	self.say(`[Venue] {told(configuration, wish)}`)
 	if report.plain then
 		warn(`[Venue] {chosen.name}, seed {seed}: nothing drawn has passed, {configuration.layout} as it was drawn by hand`)
 	end

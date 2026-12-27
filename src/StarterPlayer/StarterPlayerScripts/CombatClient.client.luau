@@ -813,6 +813,7 @@ if RunService:IsStudio() then
 						made = { state = SessionModel.read(page.session), me = page.me, now = page.now, began = now, till = now + page.seconds, earned = own }
 					end
 				end,
+				feel = feel, waves = waves, roots = { bodies, particles },
 			})
 		end
 	end

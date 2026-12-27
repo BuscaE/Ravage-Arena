@@ -13,6 +13,7 @@ end
 
 local CHEST = box(3, 11, 0, 8, 13, 3)
 local PELVIS = box(3, 6, 0, 8, 8, 3)
+local SKULL = box(3, 14, 0, 8, 18, 3)
 local LIMB_LINK, LIMB_KEEP, TIP_KEEP = 1 / 3, 1 / 3, 0.5
 
 local function limb(name: string, kind: Integrity.Kind, region: number, tip: Integrity.CellBox, anchor: Integrity.CellBox): Integrity.Part
@@ -23,7 +24,8 @@ local plan: Integrity.Plan = {
 	legsToWalk = 2, legsToLive = 1,
 	parts = { -- vital parts first come, first reported: a split torso also loses the head or the legs
 		{ name = "Torso", kind = "Vital", region = R.Torso, keep = 0.5, link = { from = CHEST, to = PELVIS, keep = 0.25 }, cause = "TorsoSplit" },
-		{ name = "Head", kind = "Vital", region = R.Head, keep = 0.5, link = { from = box(3, 14, 0, 8, 18, 3), to = CHEST, keep = 1 / 3 }, cause = "HeadLost" },
+		{ name = "Head", kind = "Vital", region = R.Head, keep = 0.5, link = { from = SKULL, to = CHEST, keep = 1 / 3 }, cause = "HeadLost",
+			whole = SKULL, split = "HeadSplit" },
 		limb("LeftArm", "Arm", R.LeftArm, box(0, 6, 0, 2, 8, 3), CHEST),
 		limb("RightArm", "Arm", R.RightArm, box(9, 6, 0, 11, 8, 3), CHEST),
 		limb("LeftLeg", "Leg", R.LeftLeg, box(3, 0, 0, 5, 3, 3), PELVIS),

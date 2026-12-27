@@ -153,6 +153,15 @@ function World.cellPosition(s: Structure, idx: number): Vector3
 	return posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)) * s.grid:center(idx)
 end
 
+local HALVES = 5 -- studs/s at which the halves of something cut in two part
+local function middleOf(s: Structure, cells: { number }): Vector3
+	local sum = Vector3.zero
+	for _, idx in cells do
+		sum += World.cellPosition(s, idx)
+	end
+	return sum / math.max(1, #cells)
+end
+
 -- World direction and speed of a motion through a voxel, as contacts record it.
 function World.cellMotion(s: Structure, idx: number, velocity: Vector3): Vector3
 	local world = posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)):VectorToWorldSpace(velocity)
@@ -821,6 +830,17 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	end
 
 	-- 2. Connectivity, after breaking overstretched links and overloaded one-voxel bridges.
+	-- A head cut in two comes apart: the smaller half lets go of the neck.
+	local fatal: string?, halves: { { number } } = nil, {}
+	if s.body and s.standing and s.status and s.status.alive then
+		local cause, holds, pieces = Integrity.split(s.body, grid)
+		fatal, halves = cause, pieces
+		for _, idx in holds do
+			grid:damage(idx, 255)
+			table.insert(destroyed, idx)
+			report.snapped += 1
+		end
+	end
 	if s.body then
 		for _ = 1, #s.body.bound do
 			local weak = Integrity.weakCells(s.body, grid, s.proofs)
@@ -1015,6 +1035,19 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 		end
 	end
 	followContacts(self, s, result.labels, pieces)
+	-- The halves of a head part to the sides, so that one sees what has happened to it.
+	for i = 2, #halves do
+		for _, idx in halves[i] do
+			local piece = pieces[buffer.readu16(result.labels, idx * 2)]
+			if piece then
+				local way = middleOf(s, halves[i]) - middleOf(s, halves[1])
+				if way.Magnitude > 1e-3 then
+					piece.s.view.root.AssemblyLinearVelocity += way.Unit * HALVES
+				end
+				break
+			end
+		end
+	end
 	if largest then
 		local n = contactN[largest.label]
 		local piece = pieces[largest.label].s
@@ -1033,7 +1066,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 	local stands = body.grounded
 	if s.standing and s.body then
 		local before = s.status
-		local status = Integrity.evaluate(s.body, grid, s.proofs, body.regions)
+		local status = Integrity.evaluate(s.body, grid, s.proofs, body.regions, fatal)
 		s.status = status
 		for _, part in s.body.plan.parts do
 			local name = part.name
@@ -1305,11 +1338,41 @@ local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
 	return if holder then at else nil, holder
 end
 
+-- When the bone of a head that was still whole held a blade (Integrity.sticks): just before the edge would have cut it in two.
+local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number): number?
+	local grid, head = s.grid, false
+	if not s.body or not s.standing or not s.status or not s.status.alive then
+		return nil
+	end
+	local met: { number } = {}
+	for _, idx in hits.order do
+		if grid:isOccupied(idx) and not grid:endures(idx, damage) then
+			table.insert(met, idx)
+			head = head or Integrity.guards(s.body, buffer.readu8(grid.region, idx))
+		end
+	end
+	if not head then
+		return nil
+	end
+	table.sort(met, function(a: number, b: number): boolean
+		local ta, tb = hits.at[a] or 0, hits.at[b] or 0
+		return ta < tb or (ta == tb and a < b)
+	end)
+	local last = Integrity.sticks(s.body, grid, met)
+	return if last then (hits.at[met[last]] or 0) - 1e-6 else nil
+end
+
 -- When flesh held a blade: the moment its edge had gone through as much of one standing body that clings to it as it is good
--- for (DamageProfile.depth).
+-- for (DamageProfile.depth), or was held by the bone of a head.
 local function stuck(self: World, attack: Attack.Attack): number?
 	local depth, damage = attack.profile.depth, attack.profile.damage
 	local at = nil :: number?
+	for s, hits in if attack.profile.kind == "Cut" then self.contacts[attack] else {} do
+		local held = lodged(s, hits, damage)
+		if held then
+			at = math.min(at or math.huge, held)
+		end
+	end
 	for s, hits in if depth then self.contacts[attack] else {} do
 		local grid = s.grid
 		local holds = if s.clings and s.standing then math.max(1, math.floor((depth :: number) / s.clings / grid.voxelSize ^ 2 + 1e-6)) else math.huge
@@ -1389,11 +1452,44 @@ local function behindArmor(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, dam
 	return covered
 end
 
+-- Until when a blade still cracks the armour that held it at that moment.
+local function bites(profile: Weapons.DamageProfile, at: number): number
+	return at + (if profile.dent then profile.dent.bite else Config.BladeBite)
+end
+
+-- The plates beside those that a heavy edge has met crack with them, so that the next blow need not land exactly there.
+local function dent(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, damage: number, around: number)
+	local reach = math.floor(around / grid.voxelSize + 0.5)
+	local beside: { number } = {}
+	for _, idx in hits.order do
+		if not grid:endures(idx, damage) then
+			continue
+		end
+		local x, y, z = grid:coords(idx)
+		for nx = x - reach, x + reach do
+			for ny = y - reach, y + reach do
+				for nz = z - reach, z + reach do
+					local near = if grid:inBounds(nx, ny, nz) then grid:index(nx, ny, nz) else idx
+					if not hits.map[near] and grid:isOccupied(near) and grid:endures(near, damage) then
+						hits.map[near], hits.at[near] = hits.map[idx], hits.at[idx]
+						table.insert(beside, near)
+					end
+				end
+			end
+		end
+	end
+	table.move(beside, 1, #beside, #hits.order + 1, hits.order)
+end
+
 -- What is left of the contacts with a body whose armour held the edge at that moment. It still bites into that armour until `bite`.
-local function trim(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, at: number, bite: number, damage: number)
+local function trim(grid: VoxelGrid.VoxelGrid, hits: BladeSweep.Hits, at: number, bite: number, profile: Weapons.DamageProfile)
+	local damage = profile.damage
 	drop(hits, function(idx, t) return t > at and (t > bite or not grid:endures(idx, damage)) end)
 	local covered = behindArmor(grid, hits, damage)
 	drop(hits, function(idx) return covered[idx] == true end)
+	if profile.dent then
+		dent(grid, hits, damage, profile.dent.around)
+	end
 end
 
 -- A danger of the arena, or a body that rushes on, is not over with the first body and may be in one for a long time. So each has
@@ -1421,9 +1517,9 @@ function World.hold(self: World, attack: Attack.Attack)
 		end
 		local at = jam(s, hits, profile.damage)
 		if at then
-			local bite = at + Config.BladeBite
+			local bite = bites(profile, at)
 			if now >= bite or over then
-				trim(s.grid, hits, at, bite, profile.damage)
+				trim(s.grid, hits, at, bite, profile)
 				left[s] = false
 			end
 		elseif not profile.maxCells and now >= first + Config.DangerCut then
@@ -1464,7 +1560,7 @@ function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "A
 	end
 	-- The edge still bites into the armour that holds it for a moment. Whatever happens first ends the wait; a blade that
 	-- seems to have left the body in that time is held all the same.
-	local bite = at + Config.BladeBite
+	local bite = bites(profile, at)
 	local left = self.left[attack]
 	if attack.elapsed < bite and not attack.stoppedAt and attack.elapsed < attack.startup + attack.active and not (left and left[holder] ~= nil) then
 		return nil, nil
@@ -1473,7 +1569,7 @@ function World.spent(self: World, attack: Attack.Attack): (number?, ("Blow" | "A
 		if s ~= holder then
 			drop(hits, function(_, t) return t > at end)
 		else
-			trim(s.grid, hits, at, bite, profile.damage)
+			trim(s.grid, hits, at, bite, profile)
 		end
 	end
 	return at, "Armor"

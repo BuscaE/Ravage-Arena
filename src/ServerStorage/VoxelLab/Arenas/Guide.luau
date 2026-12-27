@@ -21,13 +21,14 @@ function Guide.new(map: Map): Guide
 	return setmetatable({ map = map, known = setmetatable({}, { __mode = "k" }) :: any, turnOf = 0 } :: Fields, Guide)
 end
 
--- who: a fighter. wish: where it wants to go, planar, length 0..1. to: where whoever it goes for stands. Returns the wish, turned.
-function Guide.turn(self: Guide, who: any, wish: Vector3, to: Vector3, now: number): Vector3
+-- who: a fighter. wish: where it wants to go, planar, length 0..1. to: where whoever it goes for stands. Returns the wish, turned, and the
+-- next place on the way: what stands beyond that is not in its way. nil: it goes straight to where it wants to.
+function Guide.turn(self: Guide, who: any, wish: Vector3, to: Vector3, now: number): (Vector3, Vector3?)
 	local character = who.character
 	local from = character.now.frame.Position
 	local straight = (to - from) * FLAT
 	if wish.Magnitude < 1e-3 or straight.Magnitude < 1e-3 or wish:Dot(straight.Unit) < TOWARDS * wish.Magnitude then
-		return wish
+		return wish, nil
 	end
 	local known: Known? = self.known[who]
 	local at: Vector3? = if known then known.at else nil
@@ -41,16 +42,16 @@ function Guide.turn(self: Guide, who: any, wish: Vector3, to: Vector3, now: numb
 		self.known[who] = { at = at, askAt = now + wait }
 	end
 	if not at then
-		return wish
+		return wish, nil
 	end
 	local way = (at - from) * FLAT
 	if way.Magnitude < 0.2 then
-		return wish
+		return wish, nil
 	end
 	-- What it does besides going there, a step to the side, it goes on doing.
 	local a, b = straight.Unit, way.Unit
 	local c, s = a:Dot(b), a.X * b.Z - a.Z * b.X
-	return Vector3.new(wish.X * c - wish.Z * s, wish.Y, wish.X * s + wish.Z * c)
+	return Vector3.new(wish.X * c - wish.Z * s, wish.Y, wish.X * s + wish.Z * c), at
 end
 
 return Guide

@@ -1,0 +1,18 @@
+{
+ "look": "Ironbreaker",
+ "weapon": "Hammer",
+ "parts": 29,
+ "glowing": 0,
+ "outline_moves": 0.096,
+ "outline_where": "at z -2.64, x",
+ "handle_beyond": 0.124,
+ "wound": {
+  "96,78,58 Wood": 26.0,
+  "160,164,170 Metal": 26.5,
+  "122,124,130 Metal": 27.4,
+  "92,96,104 Metal": 31.5,
+  "52,42,38 Leather": 41.8,
+  "44,45,52 Metal": 46.3,
+  "30,31,37 Metal": 50.8
+ }
+}

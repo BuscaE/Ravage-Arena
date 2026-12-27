@@ -453,11 +453,11 @@ return function(t)
 	t.test("walls: what shuts the way is solid only when nobody stands inside of it, and the ways are told", function()
 		local folder = Instance.new("Folder"); folder.Parent = workspace
 		local model = Instance.new("Model"); model.Parent = folder
-		local now, marks = 0, {}
+		local now, marks, bars = 0, {}, {}
 		local arena = Arena.new(folder, { looseCubes = false })
 		local h = Hazards.new(arena, { now = function() return now end })
 		h:start({ configuration = { traps = { { id = "gate", kind = "RingGate", at = CFrame.identity, size = Vector3.new(16, 8, 1.6) } } }, center = CFrame.identity, model = model,
-			danger = function(_, id, areas) table.insert(marks, { id, areas ~= nil }) end })
+			danger = function(_, id, areas) table.insert(marks, { id, areas ~= nil }) end, bar = function(_, _, boxes) table.insert(bars, boxes or false) end })
 		local f = arena:spawn({ kit = Kit.get("Player"), frame = CFrame.new(2, 0, 3) })
 		local at = CFrame.new(2, 0, 3)
 		f.character.drive = function() return at, 0 end
@@ -469,11 +469,12 @@ return function(t)
 		expect.equal(#marks, 1); expect.equal(marks[1][2], true)
 		at = CFrame.new(2, 0, 0.2); arena:step(DT)
 		untilState("Active")
-		expect.equal(solid(), nil, "somebody stands in it")
+		expect.equal(solid(), nil, "somebody stands in it"); expect.equal(#bars, 0, "and it bars no way")
 		at = CFrame.new(2, 0, 3); arena:step(DT); now += DT; h:step()
 		expect.truthy(solid() and solid().CanCollide, "now it is a wall")
+		expect.equal(#bars, 1); expect.near(bars[1][1].size.X, 16, 1e-6); expect.near(bars[1][1].at.Y, 0, 0.6)
 		untilState("Deactivation")
-		expect.equal(solid(), nil); expect.equal(#marks, 2); expect.equal(marks[2][2], false)
+		expect.equal(solid(), nil); expect.equal(#marks, 2); expect.equal(marks[2][2], false); expect.equal(#bars, 2); expect.equal(bars[2], false)
 		h:clear(); arena:clear(); folder:Destroy()
 	end)
 
