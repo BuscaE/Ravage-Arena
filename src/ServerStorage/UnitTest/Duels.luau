@@ -16,6 +16,7 @@ export type Options = {
 	swap: boolean?, -- b comes first into the arena and stands where a would
 	seconds: number?, dt: number?,
 	saved: boolean?, -- nobody uses an ultimate
+	rash: boolean?, -- nobody waits and nobody guards before a blow is seen: who strikes first
 }
 -- One blow that did something. state: what the other was doing as it came. grown: with a weapon that an ultimate had made larger.
 export type Hit = { by: string, move: string, state: string, cells: number, apart: number, at: number, grown: boolean }
@@ -42,6 +43,14 @@ local EVEN = 0.05 -- as in Modes/Duel: share of the body by which one must have 
 local USE: { [string]: { near: number, far: number, pitch: number } } = {
 	AirSlash = { near = 4, far = 20, pitch = -0.1 }, FlashDash = { near = 3.5, far = 9, pitch = -0.1 }, Titan = { near = 6, far = 16, pitch = 0 },
 }
+-- A blow of a player is live 0.2 to 0.6 seconds after it begins, and a light one cannot be answered any more once it is seen. So
+-- people begin when they like, and put a guard up because a blow might come: the chance of that each time somebody thinks of it
+-- while the other is near and could strike, by skill and by style; how often they think of it, and how long they hold it.
+local BEGINS = { 0.3, 2.5 }
+local BRACES: { [string]: number } = { Novice = 0.15, Average = 0.35, Good = 0.55 }
+local CAREFUL: { [string]: number } = { Masher = 0, Varied = 0.7, Allround = 1, Blocker = 1.6, Roller = 0.5, Spacer = 0.5 }
+local THINKS, HOLDS, NEAR = { 0.4, 0.9 }, { 0.35, 1 }, 1.2 -- seconds, seconds, studs beyond the other's reach
+local LETS_GO = 0.55 -- as in StandIns: an answer is over so long before `answerUntil`
 local GROWN = 5 -- studs farther that somebody strikes with a weapon that has grown
 
 local function folder(): Folder
@@ -67,6 +76,7 @@ function Duels.fight(o: Options): Result
 	local arena: any = Arena.new(folder(), { hidden = folder() })
 	local names = if o.swap then { "b", "a" } else { "a", "b" }
 	local f: { [string]: any }, who: { [string]: any }, nameOf: { [number]: string } = {}, {}, {}
+	local minds: { [string]: { rng: Random, at: number } } = {}
 	for i, name in names do
 		local side: Side = if name == "a" then o.a else o.b
 		local z = if i == 1 then APART else -APART
@@ -75,6 +85,10 @@ function Duels.fight(o: Options): Result
 		-- the numbers somebody draws belong to a or b, not to the place, so that a swapped duel is another one only by its places
 		who[name] = StandIns.new(arena, fighter, side.style, o.skill, o.seed * 2 + (if name == "a" then 0 else 1))
 		f[name], nameOf[fighter.id] = fighter, name
+		minds[name] = { rng = Random.new(o.seed * 77 + (if name == "a" then 5 else 6)), at = 0 }
+		if not o.rash then
+			who[name].nextAttack = minds[name].rng:NextNumber(BEGINS[1], BEGINS[2])
+		end
 	end
 	local r: Result = {
 		winner = "none", how = "Time", time = 0, hits = {}, last = nil, most = nil, first = nil, whole = { a = 1, b = 1 },
@@ -82,8 +96,9 @@ function Duels.fight(o: Options): Result
 		ultimates = { a = 0, b = 0 }, full = {},
 	}
 	local states: { [string]: string }, why: { [string]: string? } = {}, {} -- before the step
-	local blows: { [string]: { id: number, move: string, hit: Hit?, stopped: boolean } } = {
-		a = { id = -1, move = "", hit = nil, stopped = false }, b = { id = -1, move = "", hit = nil, stopped = false },
+	-- state: what the other was doing before this blow did anything to them; hurts: the stagger they were in already as it began
+	local blows: { [string]: { id: number, move: string, hit: Hit?, stopped: boolean, state: string, hurts: number? } } = {
+		a = { id = -1, move = "", hit = nil, stopped = false, state = "Free" }, b = { id = -1, move = "", hit = nil, stopped = false, state = "Free" },
 	}
 	local apart = 0
 	arena.listener.damaged = function(victim: any, list: { number }, _, by: number?)
@@ -92,7 +107,7 @@ function Duels.fight(o: Options): Result
 			return
 		end
 		local blow = blows[striker]
-		local hit: Hit = blow.hit or { by = striker, move = blow.move, state = states[name], cells = 0, apart = apart, at = r.time, grown = f[striker].growth ~= nil }
+		local hit: Hit = blow.hit or { by = striker, move = blow.move, state = blow.state, cells = 0, apart = apart, at = r.time, grown = f[striker].growth ~= nil }
 		if not blow.hit then
 			blow.hit = hit
 			table.insert(r.hits, hit)
@@ -133,6 +148,17 @@ function Duels.fight(o: Options): Result
 			if grown then
 				who[name].depth, who[name].sideAt = GROWN, who[name].clock + 0.1
 			end
+			local mind, person = minds[name], who[name]
+			if not o.rash and seen and person.clock >= mind.at then
+				mind.at = person.clock + mind.rng:NextNumber(THINKS[1], THINKS[2])
+				local held = them.character.now.weapon
+				local _, theirs = Weapons.reach(Weapons.get(held or "Kick"), 2.5)
+				local could = seen.action ~= "Stagger" and seen.action ~= "Roll" and seen.look:Dot((if name == "a" then -between else between).Unit) > 0.2
+				if weapon and could and not person.answer and apart < theirs + NEAR and person.nextAttack > person.clock
+					and mind.rng:NextNumber() < BRACES[o.skill] * CAREFUL[person.style] then
+					person.answer, person.answerUntil = "Guard", person.clock + mind.rng:NextNumber(HOLDS[1], HOLDS[2]) + LETS_GO
+				end
+			end
 			local rolls = who[name].rolls
 			StandIns.step(who[name], arena, them, dt)
 			r.rolls[name] += who[name].rolls - rolls
@@ -140,10 +166,18 @@ function Duels.fight(o: Options): Result
 		for name, fighter in f do
 			local a = fighter.machine.action
 			if a and a.kind == "Attack" and a.id ~= blows[name].id then
-				blows[name] = { id = a.id, move = a.move, hit = nil, stopped = false }
+				local other = f[if name == "a" then "b" else "a"].machine.action
+				blows[name] = { id = a.id, move = a.move, hit = nil, stopped = false, state = "Free", hurts = if other and other.kind == "Stagger" then other.id else nil }
 				r.swings[name] += 1
 			end
 			states[name] = stateOf(fighter, arena.clock, why[name])
+		end
+		for name, blow in blows do
+			local to = if name == "a" then "b" else "a"
+			local other = f[to].machine.action
+			if not blow.hit and not (other and other.kind == "Stagger" and other.id ~= blow.hurts) then
+				blow.state = states[to]
+			end
 		end
 		arena:step(dt)
 		r.time += dt
