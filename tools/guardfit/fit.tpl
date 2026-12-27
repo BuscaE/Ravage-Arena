@@ -77,17 +77,25 @@ local function gripFor(kitName, pitch)
 	flesh[grip] = arms(d.c)
 	return grip
 end
-local function score(list)
-	local grips, n = {}, 0
+local function judge(list)
+	local grips, worth, n, late = {}, 0, 0, 0
 	for _, s in list do
 		local key = s.kit .. s.pitch
 		grips[key] = grips[key] or gripFor(s.kit, s.pitch)
 		-- the recorded grip belongs to a defender standing at another distance
 		local o = s.offset
 		if not o then o = Vector3.new(0, 0, defenders[s.kit].distance - s.distance); s.offset = o end
-		if stoppedBy(guard.boxes or w.boxes, s, grips[key], o.X, o.Y, o.Z) then n += 1 end
+		local good, lead = stoppedBy(guard.boxes or w.boxes, s, grips[key], o.X, o.Y, o.Z)
+		if good then
+			worth += value(s, lead)
+			n += 1
+			late += lead
+		end
 	end
-	return n
+	return worth, n, late
+end
+local function score(list)
+	return (judge(list))
 end
 local function rough(i)
 	local sum = 0
@@ -103,8 +111,8 @@ local function byKit()
 	for _, kitName in { "Player", "Raider", "Brute" } do
 		local list = {}
 		for _, s in scenes do if s.kit == kitName then table.insert(list, s) end end
-		local n = score(list)
-		table.insert(parts, `{kitName} {n}/{#list}`)
+		local _, n, late = judge(list)
+		table.insert(parts, string.format("%s %d/%d %.0fms", kitName, n, #list, 1000 * late / math.max(n, 1)))
 	end
 	return table.concat(parts, " ")
 end
@@ -129,8 +137,17 @@ for _, s in scenes do
 end
 for _, name in order do
 	local n = 0
-	for _, s in by[name] do n += score({ s }) end
-	print("ATTACK", name, n, #by[name])
+	local late, usual, all = 0, 0, 0
+	for _, s in by[name] do
+		local _, one, lead = judge({ s })
+		n += one
+		late += lead
+		if s.distance == 3.5 and math.abs(s.pitch + 0.08) < 0.2 then
+			usual += one
+			all += 1
+		end
+	end
+	print("ATTACK", name, n, #by[name], "ordinary", usual, all, string.format("%.0f ms before the body", 1000 * late / math.max(n, 1)))
 end
 print("KNOTS " .. WEAPON .. " " .. LINE)
 print(table.concat(out, "\n"))
