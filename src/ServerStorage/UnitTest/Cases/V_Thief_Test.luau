@@ -41,7 +41,8 @@ return function(t)
 				local why = "?"; W.go(function() why = A:buy(7, COAT) end); W.run(away); A:leave(7); B:load(7); W.run(0.5)
 				local two = W.ask(60, B.buy, B, 7, HOOD); W.run(120)
 				local own = W.data.User_7.owned; local n = (if own.Coat then 1 else 0) + (if own.Hood then 1 else 0)
-				expect.equal(coins(W), 150 - 100 * n, `{how} {away}: {why}, {two}`); expect.truthy(n <= 1); expect.truthy(why == "silent" or (why == nil) == (own.Coat ~= nil), `{how} {away}: {why}`) -- silent: nobody knows yet; expect.equal(next(A.people), nil)
+				expect.equal(coins(W), 150 - 100 * n, `{how} {away}: {why}, {two}`); expect.truthy(n <= 1); expect.truthy(why == "silent" or (why == nil) == (own.Coat ~= nil), `{how} {away}: {why}`) -- silent: nobody knows yet
+				expect.equal(next(A.people), nil, `{how} {away}: something is left`)
 				ways[`{how}: {n}`] = true
 			end
 		end
@@ -99,7 +100,7 @@ return function(t)
 	local SPOILT = {
 		["coins that are a word"] = function(a) a.coins.Arena = "many" end, ["half a coin"] = function(a) a.coins.Arena = 10.5 end, ["a debt"] = function(a) a.coins.Arena = -50 end,
 		["coins without end"] = function(a) a.coins.Premium = math.huge end, ["coins that are no number"] = function(a) a.coins.Arena = 0 / 0 end,
-		["deeds that are words"] = function(a) for _, what in { "felled", "limbs", "parries", "waves", "wave", "great", "monsters" } do a.day.did[what] = "x" end end, ["a payment that is a word"] = function(a) a.day.paid.versus = "x" end,
+		["deeds that are words"] = function(a) for _, what in { "felled", "limbs", "parries", "waves", "wave", "great", "monsters" } do a.day.did[what] = "x" end end, ["a payment that is a word"] = function(a) a.day.paid.versus = "x" end, ["a payment without end"] = function(a) a.day.paid.versus = math.huge end,
 	}
 	local ODD = {
 		["a list of numbers for weapons"] = function(a) a.worn.loadout = { 1, {}, true } end, ["a look that is a number"] = function(a) a.worn.looks = { Longsword = 5 } end, ["a body that is a list"] = function(a) a.worn.body = {} end,
