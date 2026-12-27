@@ -1,5 +1,5 @@
 --!native
--- A blow is on the screen the moment the player presses. When the server then says no, it is drawn back: neither the body on
+-- A blow or a guard is on the screen the moment the player presses. When the server then says no, it is drawn back: neither the body on
 -- the screen nor the capsule under it may jump, and nothing the player does next has to wait for it.
 return function(t)
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,6 +19,13 @@ return function(t)
 		})
 		P.run(0.5)
 		function P.own() return P.world.fighters[P.fighter.id] end
+		function P.guard()
+			return P.world:raise(0, P.S.clock, P.press({ kind = "GuardUp", move = 0, pitch = 0 }))
+		end
+		function P.letGo()
+			P.press({ kind = "GuardDown", move = 0, pitch = 0 })
+			P.world:lower(P.S.clock)
+		end
 		function P.strike(move)
 			local seq = P.press({ kind = "Attack", move = table.find(Protocol.MOVES, move), pitch = 0 })
 			return P.world:predict(move, 0, P.S.clock, seq)
@@ -32,16 +39,20 @@ return function(t)
 		return P
 	end
 
-	-- One blow; hit: seconds after the press at which something staggers the body on the server. Returns how far the limb and the
-	-- capsule went in one frame at most, and what was shown.
-	local function watch(move, name, latency, hit)
+	-- One blow, or the guard; hit: seconds after the press at which something staggers the body on the server; letGo: when the
+	-- guard is let go. Returns how far the limb and the capsule went in one frame at most, and what was shown.
+	local function watch(move, name, latency, hit, letGo)
 		local P = player(latency)
-		expect.truthy(P.strike(move), `{move} is shown at once`)
+		expect.truthy(if move == "Guard" then P.guard() else P.strike(move), `{move} is shown at once`)
 		local last, limb, capsule, shown, since = P.tip(name), 0, 0, {}, 0
 		while since < 1.3 do
 			if hit and since >= hit then
 				CombatState.interrupt(P.fighter.machine, { kind = "Hit", duration = 0.4, yaw = 0 }, P.S.arena.clock)
 				hit = nil
+			end
+			if letGo and since >= letGo then
+				P.letGo()
+				letGo = nil
 			end
 			local before = P.position
 			P.step()
@@ -75,6 +86,67 @@ return function(t)
 			end
 		end
 		return table.concat(notes, "; ")
+	end)
+
+	t.test("refused: a guard the server did not let begin is drawn back the same way, held or already let go", function()
+		local notes = {}
+		for _, letGo in { false, 0.05 } do
+			local usual = watch("Guard", "RightArm", 0.06, nil, letGo or 0.6)
+			expect.equal(#usual.refusals, 0)
+			for _, latency in { 0.03, 0.06, 0.12 } do
+				local r = watch("Guard", "RightArm", latency, latency / 2, letGo)
+				local what = `{if letGo then "let go" else "held"}, {latency * 1000} ms`
+				expect.truthy(#r.refusals >= 1, what) -- letting go of it is refused as well
+				-- a short tap is down again before a slow answer is there: then there is nothing to draw back
+				expect.truthy(string.find(r.shown, "^Guard %a+, Stagger Feint, Stagger Hit, nothing$")
+					or (letGo and latency == 0.12 and string.find(r.shown, "^Guard %a+, nothing, Stagger Hit, nothing$")), `{what}: {r.shown}`)
+				expect.truthy(r.limb <= math.max(usual.limb, 1) + 0.01, `{what}: the hand went {r.limb} studs in a frame, in the guard itself {usual.limb}`)
+				expect.near(r.apart, 0, 0.05, what)
+				table.insert(notes, string.format("%s %.2f of %.2f", what, r.limb, usual.limb))
+			end
+		end
+		return table.concat(notes, "; ")
+	end)
+
+	t.test("refused: a guard out of a blow's recovery is drawn back, and the next blow waits as long as the server does", function()
+		local P = player(0.06)
+		expect.truthy(P.strike("Slash"))
+		local blow = P.own().state.action
+		repeat P.step() until P.S.clock - P.own().startTime > blow.startup and CombatState.rollable(P.own().state.action, P.S.clock - P.own().startTime)
+		local ends = P.own().startTime + P.own().state.action.duration
+		expect.truthy(P.world:raise(0, P.S.clock, 90), "a guard may come out of it"); P.run(0.05)
+		local last = P.tip("RightArm")
+		P.world:receive({ type = "refused", seq = 90, reason = "busy" })
+		expect.equal(P.own().state.action.move, "Feint")
+		local most = 0
+		while P.S.clock < ends - FRAME do
+			expect.truthy(not P.world:predict("Slash", 0, P.S.clock, 91), "the server is not ready")
+			P.step()
+			most, last = math.max(most, (P.tip("RightArm") - last).Magnitude), P.tip("RightArm")
+		end
+		P.run(0.2)
+		expect.equal(P.own().state.action, nil, "and it ends by itself")
+		expect.truthy(P.world:predict("Slash", 0, P.S.clock, 92))
+		expect.truthy(most < 1.2, `{most} studs in a frame after {blow.move}`)
+		P.S.destroy()
+		return string.format("%.2f studs in a frame at most", most)
+	end)
+
+	t.test("refused: a guard out of a windup: the blow the server never gave up is on the screen again", function()
+		local P = player(0.06)
+		expect.truthy(P.strike("Slash"))
+		repeat P.step() until not P.own().predicted -- the server has said yes
+		local blow, since = P.own().state.action, P.own().startTime
+		expect.truthy(P.S.clock - since < blow.startup)
+		if P.world:raise(0, P.S.clock, 90) then
+			P.S.clock += FRAME; P.world:render(P.S.clock)
+			expect.equal(P.own().state.action.kind, "Guard")
+			P.world:receive({ type = "refused", seq = 90, reason = "busy" })
+			expect.equal(P.own().state.action, blow); expect.near(P.own().startTime, since, 1e-6)
+		else
+			error("too late to give it up: the case is not tested")
+		end
+		P.S.destroy()
 	end)
 
 	t.test("refused: while it is drawn back the next blow, a roll and a guard begin at once; an old end cuts nothing", function()
