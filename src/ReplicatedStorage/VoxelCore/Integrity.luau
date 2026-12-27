@@ -344,36 +344,49 @@ local function bridging(grid: VoxelGrid.VoxelGrid, b: Bound, cut: { number }): {
 			end
 		end
 	end
+	Work.flow += #queue
 	if #border == 0 then
 		return border
 	end
-	-- Of those, the ones that the far end also touches.
-	local far = buffer.create(grid.cells)
-	table.clear(queue)
+	-- Of those, the ones that the far end also touches. From each the rest is followed only until it is known where that belongs.
+	local side = buffer.create(grid.cells) -- 0: not known, 1: hangs on to the far end, 2: does not, 3: being followed
 	for _, idx in b.to do
 		if buffer.readu8(state, idx) == 1 then
-			buffer.writeu8(far, idx, 1)
-			if buffer.readu8(gone, idx) == 0 then
-				table.insert(queue, idx)
-			end
+			buffer.writeu8(side, idx, 1)
 		end
 	end
-	head = 1
-	while head <= #queue do
-		local idx = queue[head]
-		head += 1
-		for _, off in offsets do
-			local n = idx + off
-			if buffer.readu8(state, n) == 1 and buffer.readu8(gone, n) == 0 and buffer.readu8(far, n) == 0 then
-				buffer.writeu8(far, n, 1)
-				table.insert(queue, n)
+	local function hangs(first: number): boolean
+		table.clear(queue)
+		queue[1] = first
+		buffer.writeu8(side, first, 3)
+		local at, far = 1, false
+		while at <= #queue and not far do
+			local idx = queue[at]
+			at += 1
+			for i = 1, 6 do
+				local n = idx + offsets[i]
+				local known = buffer.readu8(side, n)
+				if known == 1 and buffer.readu8(gone, n) == 0 then
+					far = true
+					break
+				elseif known == 0 and buffer.readu8(state, n) == 1 and buffer.readu8(gone, n) == 0 then
+					buffer.writeu8(side, n, 3)
+					table.insert(queue, n)
+				end
 			end
 		end
+		for _, idx in queue do
+			buffer.writeu8(side, idx, if far then 1 else 2)
+		end
+		Work.flow += #queue
+		return far
 	end
 	local list: { number } = {}
 	for _, idx in border do
-		for _, off in offsets do
-			if buffer.readu8(far, idx + off) == 1 then
+		for i = 1, 6 do
+			local n = idx + offsets[i]
+			local known = buffer.readu8(side, n)
+			if known == 1 or (known == 0 and buffer.readu8(state, n) == 1 and buffer.readu8(gone, n) == 0 and hangs(n)) then
 				table.insert(list, idx)
 				break
 			end
