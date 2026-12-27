@@ -744,6 +744,42 @@ return function(t)
 		return table.concat(out, ", ")
 	end)
 
+	t.test("view: a high press stops on the giant it meets and is heard there, up in the air; with nobody under it, on the ground", function()
+		local HazardView = require(game:GetService("StarterPlayer").StarterPlayerScripts.HazardView)
+		local rows = {}
+		for _, kit in { "", "Colossus" } do
+			local folder = Instance.new("Folder"); folder.Parent = workspace
+			local model = Instance.new("Model"); model.Parent = folder
+			local now = 500
+			local arena = Arena.new(folder, { looseCubes = false })
+			local h = Hazards.new(arena, { now = function() return now end })
+			h:start({ configuration = { traps = { { id = "u", kind = "HighPress", at = CFrame.identity, size = Vector3.new(9, 18.5, 9) } } }, center = CFrame.identity, model = model })
+			if kit ~= "" then arena:spawn({ kit = Kit.get(kit), frame = CFrame.new(0, 0, 0.4) }); arena:step(DT) end
+			local piece, trap = model.Hazards:GetChildren()[1], h.traps[1]
+			local heard, rings, strikes = {}, 0, false
+			local view = HazardView.new({ burst = function() end, ring = function() rings += 1 end }, { play = function(_, _, at) if strikes then table.insert(heard, { now - trap.began, at.Y }) end end }, function() return { piece } end)
+			local plate = piece.Head.Plate
+			local home, low = plate.CFrame.Position.Y, math.huge
+			while trap.state ~= "Deactivation" do
+				now += DT; h:step(); arena:step(DT)
+				strikes = trap.state == "Activation" or trap.state == "Active"
+				view:frame(now)
+				low = math.min(low, plate.CFrame.Position.Y - home + 18.5)
+			end
+			expect.truthy(#heard > 0, "it is heard")
+			local at, high = heard[#heard][1], heard[#heard][2] -- before that: the last tick of the warning
+			if kit == "" then
+				expect.near(low, 0, 0.05, "on the ground"); expect.equal(rings, 1); expect.truthy(high < 3, `{high}`)
+			else
+				expect.near(low, 18.5 * (1 - trap.held), 0.05, "where the server says"); expect.equal(rings, 0, "nothing hits the ground")
+				expect.near(high, low + 2, 0.5)
+			end
+			table.insert(rows, string.format("%s: down to %.1f, heard after %.2f s at %.1f", if kit == "" then "nobody" else kit, low, at, high))
+			h:clear(); arena:clear(); folder:Destroy()
+		end
+		return table.concat(rows, "; ")
+	end)
+
 	t.test("pieces: every kind stands on its piece, moves by it, and is seen", function()
 		local HazardView = require(game:GetService("StarterPlayer").StarterPlayerScripts.HazardView)
 		local sizes = {}
