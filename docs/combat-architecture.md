@@ -233,7 +233,8 @@ round in a tenth of a second. A client that went by its own picture, one long fr
 **Over an edge** (`VoxelCore/Falling`): whoever has no ground within 2.5 studs under their feet falls, every body by the same rule
 and with the gravity of throws. `Legs` does it for opponents (option `falls`; the labs have no floor), `Follow` for players on the
 server and `Mover` on their own screen. `character.fell` tells the arena, which breaks off what they are doing (stagger "Falling")
-and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge, and
+and ends that on the ground: they go on, stagger, or lie there if they were thrown. What a body does by itself stops at an edge
+(an opponent on foot goes along it, as along a wall), and
 so does a push of less than 4 studs/s (shove / weight); walking, players may go over. The server lets a player's body fall by its own
 clock as soon as the capsule has no ground, so a capsule that stays in the air holds nobody up. Ground is only what belongs to the
 arena (`Arena.ground`, set by `Scene` from `ArenaPlace.floor`; the client takes the same parts from the folder `Combat`): a floor a
