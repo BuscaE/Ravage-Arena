@@ -113,6 +113,9 @@ A `Move` says two more things about itself, and its attack carries them: `light`
 Crosscut, Cut, Cleave of the Gladius, RightCut, LeftCut, Cross; no stab, no heavy blow, nothing of a monster, not while the
 weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
 behind it needs. No weapon has `firm` yet.
+`DamageProfile.dent` is what a heavy blade does to the iron that holds it (only the Longsword's Chop has it): it goes on cracking
+for 0.03 s instead of `Config.BladeBite`, and the plates 0.2 studs around the edge crack too. A helmet is two voxels thick and a
+body breathes, so without it every blow met a new column and the Chop needed four to get in; now the second one does.
 
 ### Order of one step (Arena:step)
 1. `dt` capped at 0.1 s: a hitch slows the fight instead of skipping through it.
