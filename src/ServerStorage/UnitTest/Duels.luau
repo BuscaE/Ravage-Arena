@@ -17,8 +17,8 @@ export type Options = {
 	seconds: number?, dt: number?,
 	saved: boolean?, -- nobody uses an ultimate
 }
--- One blow that did something. state: what the other was doing as it came.
-export type Hit = { by: string, move: string, state: string, cells: number, apart: number, at: number }
+-- One blow that did something. state: what the other was doing as it came. grown: with a weapon that an ultimate had made larger.
+export type Hit = { by: string, move: string, state: string, cells: number, apart: number, at: number, grown: boolean }
 export type Result = {
 	winner: string, -- "a", "b", or "none"
 	how: string, -- cause of the death, or "Time"
@@ -51,7 +51,7 @@ local function folder(): Folder
 end
 
 -- What somebody is doing, as far as it matters to whoever strikes them now. why: what staggered them.
-local STATES: { [string]: string } = { Idle = "Free", Windup = "Winding", Active = "Striking", Recovery = "Recovering", Recoil = "Recovering" }
+local STATES: { [string]: string } = { Idle = "Free", Windup = "Winding", Active = "Striking", Recovery = "Recovering", Recoil = "Stopped" }
 local function stateOf(f: any, clock: number, why: string?): string
 	local a, phase = f.machine.action, CombatState.phase(f.machine, clock) :: string
 	if phase == "Stagger" then
@@ -92,7 +92,7 @@ function Duels.fight(o: Options): Result
 			return
 		end
 		local blow = blows[striker]
-		local hit: Hit = blow.hit or { by = striker, move = blow.move, state = states[name], cells = 0, apart = apart, at = r.time }
+		local hit: Hit = blow.hit or { by = striker, move = blow.move, state = states[name], cells = 0, apart = apart, at = r.time, grown = f[striker].growth ~= nil }
 		if not blow.hit then
 			blow.hit = hit
 			table.insert(r.hits, hit)
