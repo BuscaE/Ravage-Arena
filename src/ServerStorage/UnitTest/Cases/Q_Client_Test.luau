@@ -478,11 +478,14 @@ return function(t)
 		world:render(ground + 0.8); expect.equal(own.state.grown, nil); world:render(ground + 0.85); expect.equal(own.state.grown, nil, "and not begun again")
 		-- somebody else's changes size when it is seen to, not when it is heard of
 		local other = world.fighters[2]
-		world:motion({ seq = 3, time = 40, records = {} }, 40)
+		local function heard(seq, now) -- of a server that does not hang
+			world:motion({ seq = seq, time = now, records = { { id = 2, pos = Vector3.new(0, 0, -4), yaw = math.pi, phase = 0, walk = 0, time = now, vel = Vector3.zero, turn = 0, air = 0 } } }, now)
+		end
+		heard(3, 40)
 		world:receive({ type = "equipped", id = 2, stamp = Protocol.stamp(39), weapon = "Hammer", hand = "RightArm", by = nil })
 		world:receive({ type = "grown", stamp = Protocol.stamp(40), id = 2, growth = { startTime = 40, weapon = "Hammer", move = "Titan" } })
 		world:render(40.03); expect.equal(other.state.grown, nil)
-		world:render(40 + 0.07 + 0.175); expect.near(other.state.grown, 0.5, 0.02)
+		heard(4, 40.2); world:render(40 + 0.07 + 0.175); expect.near(other.state.grown, 0.5, 0.02)
 	end)
 
 	t.test("client: the HUD draws stamina, slots, wounds, a great opponent and how the run stands", function()

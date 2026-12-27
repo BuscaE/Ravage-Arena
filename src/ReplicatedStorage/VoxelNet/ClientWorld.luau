@@ -57,6 +57,8 @@ type Sample = {
 	vel: Vector3, turn: number, air: number,
 }
 export type Loose = { frame: CFrame, air: number } -- see ClientWorld.loose
+-- The server hung, and left out `lost` seconds of the fight. It hung at `mid`; on this screen its bodies stand from `from` until `to`.
+type Gap = { mid: number, from: number, to: number, lost: number }
 type Prediction = {
 	action: any, startTime: number, expires: number, seq: number?,
 	before: { action: any, startTime: number, ownClock: boolean }, -- what was shown until then
@@ -67,6 +69,8 @@ type Fighter = {
 	view: VoxelView.VoxelView?, alive: boolean, state: any,
 	adorn: Adorn.Adorn?, look: string?, -- what hangs on it, and how its weapon looks
 	samples: { Sample }, actions: { any }, startTime: number,
+	gaps: { Gap }, -- hangs of the server that its body has not been shown to come out of
+	told: number, grownAt: number, -- when the server said what the current action is, and that the weapon grew
 	inStep: InStep.InStep, -- of your own body
 	changes: { any }, -- body, status, equipped, grown and shove messages whose time has not come on this screen
 	predicted: Prediction?,
@@ -215,7 +219,7 @@ local function spawn(self: ClientWorld, m: any)
 			action = m.action, actionT = math.max(0, m.time - m.startTime),
 			weapon = m.weapon, hand = m.hand, missing = set(m.missing), supports = m.supports, grown = nil, held = m.held,
 		},
-		samples = { sampleOf(m.time, mo) }, inStep = InStep.new(),
+		samples = { sampleOf(m.time, mo) }, inStep = InStep.new(), gaps = {}, told = m.time, grownAt = m.time,
 		actions = {}, changes = {}, startTime = m.startTime, predicted = nil, ownClock = false, weaponId = nil, weapon = nil,
 		off = nil, growth = m.grown, scale = 1, shaft = 1, giant = nil,
 		corner = CFrame.identity, poses = {}, side = m.side, safe = m.safe, elite = m.elite, look = m.look,
@@ -294,6 +298,7 @@ local function angle(a: number, b: number, t: number): number
 	return a + ((b - a + math.pi) % (2 * math.pi) - math.pi) * t
 end
 
+local LOST = 0.03 -- seconds that its body's clock is behind after a packet: from there on the server has hung
 local function interpolate(f: Fighter, at: number)
 	local samples = f.samples
 	local newest = samples[#samples]
@@ -305,8 +310,11 @@ local function interpolate(f: Fighter, at: number)
 		end
 		a, b = samples[i], samples[i]
 	end
+	-- What a body did in a hang of the server it did at the end of it, at its own pace: not spread over the whole of it.
+	local lived = math.max(0, b.clock - a.clock)
+	local from = if b.time - a.time - lived > LOST then b.time - lived else a.time
 	-- Past the newest packet the body holds still rather than guessing.
-	local t = if b.time > a.time then math.clamp((at - a.time) / (b.time - a.time), 0, 1) else 0
+	local t = if b.time > from then math.clamp((at - from) / (b.time - from), 0, 1) elseif at >= b.time then 1 else 0
 	local s = f.state
 	s.frame = CFrame.new(a.pos:Lerp(b.pos, t)) * CFrame.Angles(0, angle(a.yaw, b.yaw, t), 0)
 	s.phase = angle(a.phase, b.phase, t)
@@ -314,7 +322,7 @@ local function interpolate(f: Fighter, at: number)
 	s.vel = a.vel:Lerp(b.vel, t)
 	s.turn = a.turn + (b.turn - a.turn) * t
 	s.air = a.air + (b.air - a.air) * t
-	s.rise = if b.time > a.time then (b.air - a.air) / (b.time - a.time) else 0
+	s.rise = if b.time > from then (b.air - a.air) / (b.time - from) else 0
 	local time = a.clock + (b.clock - a.clock) * t
 	s.landed = if s.air > 0 then 0 else s.landed + math.max(0, time - s.time)
 	s.time = time
@@ -351,7 +359,7 @@ local function change(self: ClientWorld, f: Fighter, m: any)
 		end
 		f.state.weapon, f.state.hand, f.look = m.weapon, m.hand, m.look
 	elseif m.type == "grown" then
-		f.growth = m.growth
+		f.growth, f.grownAt = m.growth, Protocol.unstamp(m.stamp, self.now or 0)
 		if f.guessed then
 			f.guessed.untilTime = nil
 		end
@@ -584,6 +592,46 @@ function ClientWorld.receive(self: ClientWorld, message: any)
 	end
 end
 
+-- A server that hangs leaves out that time (Config.MaxStep), so its blows strike later by as much. What somebody else does stands
+-- still here meanwhile, as far along as the server gets in the long frame, and goes on from there: what is seen and what strikes
+-- stay the same. That it hangs shows in packets that do not come; how much was left out, in the body's clock of the next one.
+local STEP = Config.MaxStep -- seconds that an action goes on after the newest packet
+
+-- The action, and a grown weapon, of before the hang begin so much later. What the server said after it has that in it.
+local function later(f: Fighter, gap: Gap)
+	if f.told < gap.mid then
+		local old = f.startTime
+		f.startTime += gap.lost
+		if f.held and f.held.start == old then
+			f.held.start = f.startTime
+		end
+		if f.trace and f.trace.start == old then
+			f.trace.start = f.startTime
+		end
+	end
+	local growth = f.growth
+	if growth and f.grownAt < gap.mid then
+		f.growth = { weapon = growth.weapon, move = growth.move, startTime = growth.startTime + gap.lost }
+	end
+end
+
+-- What somebody else has begun by now, and when they are shown: `shown`, or earlier as long as the server hangs.
+local function acts(f: Fighter, shown: number): number
+	while true do
+		local m, gap = f.actions[1], f.gaps[1]
+		if gap and (not m or m.time >= gap.mid) and shown >= (if m then math.min(gap.to, m.time) else gap.to) then
+			later(f, table.remove(f.gaps, 1) :: Gap)
+		elseif m and m.time <= shown then
+			table.remove(f.actions, 1)
+			applyAction(f, m.action, m.startTime)
+			f.told = m.time
+		else
+			break
+		end
+	end
+	return math.min(shown, if f.gaps[1] then f.gaps[1].from else f.samples[#f.samples].time + STEP)
+end
+
 -- now: this client's estimate of server time.
 function ClientWorld.motion(self: ClientWorld, packet: any, now: number)
 	if self.motionSeq and not Protocol.newer(packet.seq, self.motionSeq) then
@@ -598,7 +646,12 @@ function ClientWorld.motion(self: ClientWorld, packet: any, now: number)
 	for _, record in packet.records do
 		local f = self.fighters[record.id]
 		if f then
-			table.insert(f.samples, sampleOf(packet.time, record))
+			local before, new = f.samples[#f.samples], sampleOf(packet.time, record)
+			local passed, lived = new.time - before.time, new.clock - before.clock
+			if passed - lived > LOST and record.id ~= self.yourId then
+				table.insert(f.gaps, { mid = before.time + passed / 2, from = before.time + math.max(0, lived), to = new.time, lost = passed - lived })
+			end
+			table.insert(f.samples, new)
 			while #f.samples > ClientWorld.SAMPLES do
 				table.remove(f.samples, 1)
 			end
@@ -1071,7 +1124,7 @@ function ClientWorld.render(self: ClientWorld, now: number)
 		if not f.view then
 			continue
 		end
-		local s = f.state
+		local s, at = f.state, now
 		if id == self.yourId then
 			local freed = f.freed -- the fall came with it; the time of the one is rounded, that of the other is not
 			while f.actions[1] and f.actions[1].time <= shown + (if freed then 0.002 else 0) do
@@ -1127,14 +1180,11 @@ function ClientWorld.render(self: ClientWorld, now: number)
 				end
 			end
 		else
-			while f.actions[1] and f.actions[1].time <= shown do
-				local m = table.remove(f.actions, 1) :: any
-				applyAction(f, m.action, m.startTime)
-			end
+			at = acts(f, shown)
 			interpolate(f, shown)
-			s.actionT = shownTime(f, math.max(0, shown - f.startTime))
+			s.actionT = shownTime(f, math.max(0, at - f.startTime))
 		end
-		growing(self, f, id, if id == self.yourId then now else shown)
+		growing(self, f, id, at)
 		s.rested = self.options.pose.rested(s, passed, calmly(self, id, f))
 		solve(self, f)
 		f.view:setPoses(f.corner, f.poses)

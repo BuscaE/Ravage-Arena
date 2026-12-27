@@ -18,6 +18,12 @@ return function(t)
 	local function motion(id)
 		return { id = id, pos = Vector3.new(70.5, 0.25, -30), yaw = 1.5, phase = 7, walk = 0.5, time = 12.5, vel = Vector3.new(-6.5, 0, 12), turn = -3.2, air = 0.75 }
 	end
+	-- The server is there and does not hang: it is a packet about fighter 2, whose motion(2) was at 10.
+	local function heard(world, seq, now)
+		local record = motion(2)
+		record.time += now - 10
+		world:motion({ seq = seq, time = now, records = { record } }, now)
+	end
 	-- false in `changes` stands for nil
 	local function impact(changes)
 		local m = { type = "impact", kind = "Parried", stamp = 1234, point = Vector3.new(12.5, 21.25, 120.125), direction = Vector3.new(0.6, 0, -0.8), power = 1, by = 3, on = 4, swing = 200, weapon = "Katana" }
@@ -519,13 +525,14 @@ return function(t)
 		expect.equal(own.startTime, 10, "confirmation keeps the start on screen")
 		world:receive({ type = "action", id = 2, time = 10.1, startTime = 10.05, action = served })
 		expect.equal(world.fighters[2].state.action, nil, "others wait for the displayed time")
-		world:render(10.5)
+		heard(world, 2, 10.5); world:render(10.5)
 		expect.equal(world.fighters[2].state.action, served)
 		-- a hit hangs for a moment, never runs backwards and is caught up with
 		local two = world.fighters[2]
 		local shown, last = two.state.actionT, two.state.actionT
 		world:hold(2, 0.1)
 		for i = 1, 60 do
+			if i % 5 == 0 then heard(world, 2 + i, 10.5 + i / 100) end
 			world:render(10.5 + i / 100)
 			local t = two.state.actionT
 			expect.truthy(t >= last - 1e-9, "never backwards"); last = t
@@ -623,6 +630,142 @@ return function(t)
 		expect.near(given(20.55, math.huge), usual + ClientWorld.PATIENCE, 0.05, "a server that is gone")
 	end)
 
+	-- A server that hangs `length` seconds from `from` on, and somebody (2) who strikes there; the screen gets what it sends 30 ms
+	-- later. o: seed, loss, jitter (of the motion packets), stop = after so many steps from the hang on the blow is stopped, grow =
+	-- the weapon grows, first = "motion" or "action": which of the two is there first, each(world, now) after every frame.
+	-- Returns the frames: when they were shown, by the server's time, how far along the action was there and here, and its beginning.
+	local function hanging(from, length, o)
+		o = o or {}
+		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+		local world = watcher()
+		local other, random = world.fighters[2], Random.new(o.seed or 1)
+		local mail, there, frames, begins = {}, { { at = 10, t = nil } }, {}, from - (o.before or 1.5) -- with a blow
+		local now, server, clock, seq, since, action, t, id, grew = begins, begins, begins + 2.5, 1, 0, nil, 0, 20, nil
+		local steps, slow = 0, nil
+		local function post(at, list, m) table.insert(mail, { at = at, list = list, m = m }) end
+		local function run(dt)
+			local lived = math.min(dt, 0.1)
+			clock += lived; t += lived; since += dt
+			local lane = if o.first == "motion" then 0.001 else 0
+			local function tell() post(server + 0.03 + lane, "receive", { type = "action", id = 2, time = server, startTime = server - t, action = action }) end
+			if not action or t >= action.duration then
+				id += 1; t = 0
+				action = { id = id, kind = "Attack", weapon = "Sword", move = "Slash", limb = "RightArm", pitch = 0, startup = 0.4, duration = 0.9 }
+				tell()
+				if o.grow then
+					grew = server
+					post(server + 0.03 + lane, "receive", { type = "grown", stamp = Protocol.stamp(server), id = 2, growth = { startTime = server, weapon = "Hammer", move = "Titan" } })
+				end
+			end
+			if slow then
+				steps += 1
+				if steps == o.stop then action = table.clone(action); action.stopAt = t; action.duration = t + 0.3; tell() end
+			end
+			if since >= 1 / 30 - 1e-6 then
+				since = math.min(since - 1 / 30, 1 / 30); seq += 1
+				local at = server + 0.0004 -- a moment after the changes
+				local record = motion(2); record.time = clock
+				if random:NextNumber() >= (o.loss or 0) then
+					post(at + 0.03 + (if o.first == "action" then 0.001 else 0) + random:NextNumber(0, o.jitter or 0), "motion", { seq = seq, time = at, records = { record } })
+				end
+			end
+			table.insert(there, { at = server, t = t, id = action.id, strikes = action.startup })
+		end
+		for _ = 1, (from - begins + length + 0.7) * 60 do
+			now += 1 / 60
+			if now > from and now < from + length then
+				slow = true
+			else
+				local dt = now - server; server = now
+				run(dt)
+			end
+			table.sort(mail, function(a, b) return a.at < b.at end)
+			while mail[1] and mail[1].at <= now do
+				local one = table.remove(mail, 1)
+				if one.list == "motion" then world:motion(one.m, now) else world:receive(one.m) end
+			end
+			world:render(now)
+			local shown = now + world.offset - ClientWorld.DELAY
+			local real = there[1]
+			for i = #there, 1, -1 do if there[i].at <= shown + 1e-9 then real = there[i] break end end
+			local a = other.state.action
+			table.insert(frames, { shown = shown, here = other.state.actionT, id = a and a.id, stop = a and a.stopAt, start = other.startTime, there = real, grown = other.growth and shown - other.growth.startTime, grew = grew })
+			if o.each then o.each(world, now, other) end
+		end
+		return frames
+	end
+
+	t.test("client world: without a hang of the server nothing about the blows of others is different, whatever the line", function()
+		local ClientWorld = require(ReplicatedStorage.VoxelNet.ClientWorld)
+		local stood, all = {}, 0
+		for seed = 1, 6 do
+			for k, line in { {}, { jitter = 0.02 }, { jitter = 0.05, loss = 0.05 }, { jitter = 0.03, loss = 0.15 } } do
+				local o = table.clone(line); o.seed = seed
+				-- a machine that takes 60 ms for a frame, once, does not hang either
+				for _, length in { 0, 0.06 } do
+					o.each = function(_, _, other) expect.equal(#other.gaps, 0) end
+					for _, f in hanging(12, length, o) do
+						stood[k], all = (stood[k] or 0) + (if f.id and f.here ~= math.max(0, f.shown - f.start) then 1 else 0), all + 1
+					end
+				end
+			end
+		end
+		expect.equal(stood[1] + stood[2] + stood[3], 0, "not one frame")
+		-- a line that loses every seventh packet has holes that nobody can tell from a hang
+		expect.truthy(stood[4] <= all / 4 / 200, `{stood[4]} frames`)
+		return `{stood[4]} of {all / 4} frames stood still on a line that loses 15 %, in holes of more than {ClientWorld.DELAY + 0.1} s; none on the others`
+	end)
+
+	t.test("client world: a blow that falls into a hang of the server is seen to strike when it strikes, and never goes back", function()
+		local told = {}
+		for _, length in { 0.15, 0.4, 0.9 } do
+			local worst, most, lossy = 0, 0, 0
+			for _, how in { {}, { first = "motion" }, { first = "action" }, { loss = 0.3, jitter = 0.02 }, { stop = 1 }, { stop = 1, first = "motion" }, { stop = 1, first = "action" }, { stop = 2, first = "action" }, { stop = 1, loss = 0.4, jitter = 0.03 } } do
+				for phase = 1, 6 do -- wherever in the blow it begins
+					local from = 12
+					local o = table.clone(how); o.seed, o.before = phase, phase * 0.14
+					local last
+					for _, f in hanging(from, length, o) do
+						if last and last.id == f.id then expect.truthy(f.here >= last.here - 0.02, `{length} s, {o.before} s into the blow: from {last.here} back to {f.here}`) end
+						last = f
+						if f.id and f.there.id == f.id then
+							local off = f.here - f.there.t
+							most = math.max(most, off)
+							if f.shown >= from + length + 0.02 then
+								if how.loss then lossy = math.max(lossy, math.abs(off)) else worst = math.max(worst, math.abs(off)) end
+							end
+						end
+					end
+				end
+			end
+			expect.truthy(worst < 0.035, `{length} s: {worst} s apart after the hang`) -- two steps of the server
+			expect.truthy(lossy < 0.1, `{length} s: {lossy} s apart where the packet after the hang was lost`)
+			expect.truthy(most < 0.1 + 0.035, `{length} s: {most} s ahead while it hangs`)
+			table.insert(told, string.format("%.2f: %.3f/%.3f/%.3f", length, worst, lossy, most))
+		end
+		return `seconds apart, afterwards, with losses, and in it: {table.concat(told, ", ")}`
+	end)
+
+	t.test("client world: a weapon that hangs in something, and one that has grown, go on after the hang from where they were", function()
+		for _, length in { 0.2, 0.4, 0.9 } do
+			for phase = 0, 5 do
+				local from, held, before = 12.3 + phase * 0.07, nil, nil
+				hanging(from, length, { each = function(world, now, other)
+					-- it is caught in the last moment before the screen stands still
+					if not held and now >= from + require(ReplicatedStorage.VoxelNet.ClientWorld).DELAY + 0.02 then world:hold(2, 0.12); held = { at = other.state.actionT, id = other.state.action.id } end
+					if held and other.state.action.id == held.id then
+						expect.truthy(other.state.actionT >= held.at - 1e-9, `{length}: it goes back`)
+						if before then expect.truthy(other.state.actionT - before < 0.06, `{length}: it jumps by {other.state.actionT - before}`) end
+						before = other.state.actionT
+					end
+				end })
+				for _, f in hanging(from, length, { grow = true }) do
+					if f.grown and f.grew and f.shown >= from + length + 0.05 and f.there.id == f.id then expect.near(f.grown, f.there.t, 0.035, `{length}: the weapon grows with the fight`) end
+				end
+			end
+		end
+	end)
+
 	t.test("client world: a roll waits for the body to be free by the server's rule; a committed blow or one leg refuse it", function()
 		local CombatState = require(ReplicatedStorage.VoxelCore.CombatState)
 		local world, own = watcher()
@@ -695,7 +838,7 @@ return function(t)
 		local a, b = parried.actionT, guarding.actionT
 		world:render(10.16)
 		expect.near(world.fighters[2].state.actionT, a, 1e-6, "the one who was parried"); expect.near(world.fighters[1].state.actionT, b, 1e-6, "the one who parried")
-		world:render(10.7)
+		heard(world, 2, 10.7); world:render(10.7)
 		expect.near(world.fighters[2].state.actionT, 0.63, 1e-6, "and it is made good")
 	end)
 

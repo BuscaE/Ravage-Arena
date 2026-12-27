@@ -416,6 +416,15 @@ blade on the screen is not the one that cuts. Its breath and its steps are there
 at most. The breath hurries the more the farther it is off, up to three quarters: a server that hangs for 1.4 s is met again after 1.9 s
 (4.3 at a fixed quarter).
 
+**When the server hangs** it leaves out all but `Config.MaxStep` of that time, and the screen does not. `ClientWorld.motion` sees it in a
+packet whose time went on by more than the body's clock in it, and `acts` keeps what somebody else does in step with that: it stands
+still 0.1 s after the newest packet, which is as far as the server gets in its long frame, and begins later by what was left out
+(`later`; the action, a hold, the traced grip and a grown weapon together, and only what was said before the hang). A heavy blow
+strikes as long before or after its picture as without a hang (0.08 s, `tools/gap.luau`); it was 0.22 s off at 0.4 s, 0.72 at 0.9.
+What one has begun oneself is not given up as long as nothing is heard (`QUIET`, `PATIENCE`), so it is seen once. Not solved: the wound
+of one's own blow comes later than the blade by as long as the server hung, and others stand and then take half a stud in one frame.
+On a line that loses every seventh packet a hole of more than 0.17 s looks like a hang: 6 frames of 1602 stood still, none at 5 %.
+
 ### Guard
 A blade can only be on one side of a body, so a guard is a *line* (Left, Right, High, Diagonal for the katana's Kesa), each
 a set of arm and blade poses over aim in `Weapons`, fitted per weapon against recorded swings. Blocking is still blade against blade; nothing is reduced by a number. A raised guard that moves to
