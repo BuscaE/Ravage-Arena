@@ -29,8 +29,10 @@ export type Structure = {
 	standing: boolean, -- held upright (anchored) while it is alive, or without a body plan while it reaches the ground
 	body: Integrity.Body?, status: Integrity.Status?, -- what its parts are for, and the verdict of the last batch
 	proofs: Integrity.Proofs?,
+	ways: Integrity.Ways, -- what is known about how it holds a light cut
 	lastCorner: CFrame, -- corner pose at the previous step, for relative motion
 	isFragment: boolean, born: number, -- os.clock when it came loose
+	building: boolean?, -- it is not in the world yet: its parts are being made (World.build)
 	bones: { VoxelGrid.BoneBounds },
 	coreRegion: number, -- region that identifies "the body" after a split
 	regionTotals: { [number]: number }, -- voxels per region when spawned
@@ -76,9 +78,11 @@ export type Options = {
 	hidden: Instance?, -- container for standing bodies; clients draw those themselves
 	collisionGroup: string?,
 	looseCubes: boolean?, -- false: destroyed voxels are shown by the clients
+	spread: boolean?, -- pieces and corpses get their parts over several steps, for clients that draw them until then
 }
 type Batch = { hits: BladeSweep.Hits, profile: Weapons.DamageProfile, attack: number }
 type Piece = { s: Structure, dx: number, dy: number, dz: number } -- a component on its own, and where its grid was cropped
+type Job = { s: Structure, covering: VoxelView.Covering?, launches: { (root: Part) -> () }, waited: number }
 export type Evasion = { structure: Structure, point: Vector3, velocity: Vector3 } -- where and how the weapon went by
 export type Drop = { model: Model, weapon: string, at: number }
 
@@ -101,6 +105,7 @@ type Fields = {
 	sweepStats: BladeSweep.Stats, looseCubes: Folder, destroyedTotal: number, looseOmitted: number,
 	culled: number, culledVoxels: number, drops: { Drop },
 	bursts: { { at: number, parts: number } }, -- of the last Config.ShatterWindow seconds
+	jobs: { Job }, -- pieces that are there, but have not got all their parts yet, the oldest first
 }
 export type World = typeof(setmetatable({} :: Fields, World))
 
@@ -111,7 +116,7 @@ function World.new(folder: Folder, mode: VoxelView.Mode?, options: Options?): Wo
 	return setmetatable({
 		folder = folder, hidden = if options then options.hidden else nil, mode = mode or "Greedy", options = options or {}, nextId = 1, structures = {}, contacts = {}, left = {},
 		sweepStats = BladeSweep.newStats(), looseCubes = loose, destroyedTotal = 0, looseOmitted = 0,
-		culled = 0, culledVoxels = 0, drops = {}, bursts = {},
+		culled = 0, culledVoxels = 0, drops = {}, bursts = {}, jobs = {},
 	} :: Fields, World)
 end
 
@@ -153,6 +158,7 @@ function World.cellPosition(s: Structure, idx: number): Vector3
 	return posed(s.view.root.CFrame, s.view.poses, buffer.readu8(s.grid.bone, idx)) * s.grid:center(idx)
 end
 
+local SIGHT, FRESH = 0.5, 0.017 -- studs and seconds within which the contacts of a blow share one look for a wall in between
 local HALVES = 5 -- studs/s at which the halves of something cut in two part
 local function middleOf(s: Structure, cells: { number }): Vector3
 	local sum = Vector3.zero
@@ -181,7 +187,7 @@ function World.spawn(self: World, grid: VoxelGrid.VoxelGrid, corner: CFrame, sta
 		table.clear(grid.changed)
 	end
 	local s: Structure = {
-		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs,
+		id = id, source = id, grid = grid, view = view, standing = standing, body = body, proofs = proofs, ways = {},
 		status = if body then Integrity.evaluate(body, grid, proofs) else nil, lastCorner = corner, isFragment = isFragment == true, born = os.clock(),
 		bones = grid:boneBounds(), coreRegion = coreRegion or VoxelGrid.Region.Torso, regionTotals = World.regionCounts(grid),
 		sample = nil, place = nil, reach = 0, stepDt = 1 / 60,
@@ -205,7 +211,79 @@ function World.remove(self: World, s: Structure)
 	for _, left in self.left do
 		left[s] = nil :: any
 	end
+	for at, job in self.jobs do
+		if job.s == s then
+			table.remove(self.jobs, at)
+			break
+		end
+	end
 	s.view.model:Destroy()
+end
+
+-- Pieces are built over several steps: a part costs the engine 0.12 ms, a corpse has 230 of them, and the step in which it falls has the
+-- blow to work out as well. What is cut is cut at once: the piece has its grid and can be struck. Only its parts are made step by step,
+-- outside the world, and it comes in whole, with the momentum it got; the clients draw it themselves for as long (Remains).
+local function later(self: World, s: Structure)
+	s.building = true
+	table.insert(self.jobs, { s = s, covering = nil, launches = {}, waited = 0 })
+end
+
+-- What has to be done to its root once it is in the world: at once, if it is.
+local function whenIn(self: World, s: Structure, launch: (root: Part) -> ())
+	for _, job in self.jobs do
+		if job.s == s then
+			table.insert(job.launches, launch)
+			return
+		end
+	end
+	launch(s.view.root)
+end
+
+-- Makes at most so many parts of a piece. Returns whether it is in the world now, and how many it has got.
+local function build(self: World, job: Job, most: number): (boolean, number)
+	local s = job.s
+	local view = s.view
+	local had = view.boxCount
+	local covering = job.covering or VoxelView.covering(s.grid, s.grid:occupied())
+	job.covering = covering
+	if not view:coverSome(s.grid, covering, most) then
+		return false, view.boxCount - had
+	end
+	table.remove(self.jobs, table.find(self.jobs, job))
+	s.building = nil
+	view.model.Parent = self.folder
+	for _, launch in job.launches do
+		launch(view.root)
+	end
+	return true, view.boxCount - had
+end
+
+-- Something is about to change it: then all of it now.
+local function finish(self: World, s: Structure)
+	for _, job in self.jobs do
+		if job.s == s then
+			build(self, job, math.huge)
+			return
+		end
+	end
+end
+
+-- Goes on with the pieces that wait for their parts. Once a step, after the cuts.
+function World.build(self: World)
+	local first = self.jobs[1]
+	if not first then
+		return
+	end
+	debug.profilebegin("VoxelBuild")
+	local left = math.min(Config.BuildMost, Config.BuildParts + Config.BuildMore * first.waited)
+	while left > 0 and self.jobs[1] do
+		local _, made = build(self, self.jobs[1], left)
+		left -= made
+	end
+	for _, job in self.jobs do
+		job.waited += 1
+	end
+	debug.profileend()
 end
 
 function World.clear(self: World)
@@ -217,6 +295,7 @@ function World.clear(self: World)
 	end
 	table.clear(self.drops)
 	table.clear(self.bursts)
+	table.clear(self.jobs)
 	self.looseCubes:ClearAllChildren()
 	table.clear(self.contacts)
 	table.clear(self.left)
@@ -317,6 +396,9 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 		end
 		local corner0, poses0, sampled = CFrame.identity, {} :: VoxelView.Poses, nil :: number?
 		local gone = false
+		-- Contacts close together share one look for a wall in between, for a moment: those behind one are met again in every segment.
+		local looked: { [number]: boolean }, lookedAt = {}, -math.huge
+		local block = math.max(1, math.floor(SIGHT / grid.voxelSize + 1e-6))
 		for _, seg in segments do
 			if place then
 				-- Poses are solved only for a body that the weapon can touch in this segment.
@@ -346,9 +428,21 @@ function World.sweep(self: World, attack: Attack.Attack, segments: { Attack.Segm
 					end
 				end
 				if visible then
+					if seg.time - lookedAt > FRESH then
+						table.clear(looked)
+						lookedAt = seg.time
+					end
 					for i = #hits.order, known + 1, -1 do
 						local idx = hits.order[i]
-						if not visible(posed(corner1, poses1, buffer.readu8(grid.bone, idx)) * grid:center(idx)) then
+						local x, y, z = grid:coords(idx)
+						local bone = buffer.readu8(grid.bone, idx)
+						local key = bone + 256 * (x // block + 256 * (y // block + 256 * (z // block)))
+						local sees = looked[key]
+						if sees == nil then
+							sees = visible(posed(corner1, poses1, bone) * grid:center(idx))
+							looked[key] = sees
+						end
+						if not sees then
 							table.remove(hits.order, i) -- behind something solid; a later contact may still count
 							hits.map[idx] = nil :: any
 							hits.at[idx] = nil :: any
@@ -566,6 +660,7 @@ function World.endStep(self: World)
 			table.remove(self.drops, i)
 		end
 	end
+	self:build()
 end
 
 local function clampSpeed(v: Vector3): Vector3
@@ -627,13 +722,20 @@ function World.release(self: World, s: Structure)
 	s.standing = false
 	s.sample = nil
 	s.lastCorner = view.root.CFrame
-	view.model.Parent = nil
-	view:materialize(s.grid, self.mode)
-	view.model.Parent = self.folder
-	view.root.Anchored = false
-	view.root:SetNetworkOwner(nil)
-	view.root.AssemblyLinearVelocity = linear
-	view.root.AssemblyAngularVelocity = angular
+	if self.options.spread and view.mode == "Bare" then
+		view.mode = self.mode
+		later(self, s)
+	else
+		view.model.Parent = nil
+		view:materialize(s.grid, self.mode)
+		view.model.Parent = self.folder
+	end
+	whenIn(self, s, function(root: Part)
+		root.Anchored = false
+		root:SetNetworkOwner(nil)
+		root.AssemblyLinearVelocity = linear
+		root.AssemblyAngularVelocity = angular
+	end)
 end
 
 function World.spawnLoose(self: World, s: Structure, destroyed: { number }, velocities: { [number]: Vector3 })
@@ -710,6 +812,7 @@ end
 
 -- Makes a structure of its own of some cells of another one. corner: frame of that one's root. whole: every box of its view
 -- lies within these cells or outside of them.
+-- With options.spread the parts of a piece that has none yet are made over the next steps (see `later`).
 local function takeOff(self: World, s: Structure, corner: CFrame, cells: { number }, whole: boolean): Piece
 	local grid, view = s.grid, s.view
 	local fragGrid, dx, dy, dz = grid:extract(cells)
@@ -724,7 +827,10 @@ local function takeOff(self: World, s: Structure, corner: CFrame, cells: { numbe
 	end
 	local frag = self:spawn(fragGrid, corner * base * shift, false, true, poses, s.coreRegion)
 	frag.source = s.source
-	if not whole then
+	if self.options.spread and (not whole or view.mode == "Bare") then
+		later(self, frag)
+		return { s = frag, dx = dx, dy = dy, dz = dz }
+	elseif not whole then
 		frag.view:cover(fragGrid, fragGrid:occupied())
 	else
 		-- New parts are cheaper to make outside the world, parts that are in it already are cheaper to hand over inside.
@@ -761,6 +867,7 @@ end
 
 -- Resolves one mutation batch on one structure: everything that all attacks ending now did to it.
 function World.resolve(self: World, s: Structure, batches: { Batch }): Report
+	finish(self, s)
 	local grid, view = s.grid, s.view
 	local report: Report = {
 		structure = s.id, revision = grid.revision, attacks = {}, contacts = 0, destroyed = 0, cracked = 0, snapped = 0, stale = 0,
@@ -874,7 +981,7 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			apart = loose
 			result = Connectivity.label(grid, apart)
 		end
-		local worst, worstLoad = Connectivity.weakest(grid, result, limit, apart ~= nil)
+		local worst, worstLoad = Connectivity.weakest(grid, result, limit, apart)
 		if pass == 1 then
 			report.largestBridgeLoad = worstLoad
 		end
@@ -1016,16 +1123,17 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			end
 			local piece = takeOff(self, s, corner, c.cells, true)
 			local frag = piece.s
-			local root = frag.view.root
-			root:SetNetworkOwner(nil)
-			if wasAnchored then
-				root.AssemblyLinearVelocity = linear
-				root.AssemblyAngularVelocity = angular
-			else
-				root.AssemblyLinearVelocity = vel + ang:Cross(root.AssemblyCenterOfMass - com)
-				root.AssemblyAngularVelocity = ang
-			end
-			push(root, c.label)
+			whenIn(self, frag, function(root: Part)
+				root:SetNetworkOwner(nil)
+				if wasAnchored then
+					root.AssemblyLinearVelocity = linear
+					root.AssemblyAngularVelocity = angular
+				else
+					root.AssemblyLinearVelocity = vel + ang:Cross(root.AssemblyCenterOfMass - com)
+					root.AssemblyAngularVelocity = ang
+				end
+				push(root, c.label)
+			end)
 			report.detached += 1
 			if c.count > (if largest then largest.count else Config.CrumbVoxels) and not plate then
 				largest = c
@@ -1042,7 +1150,9 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 			if piece then
 				local way = middleOf(s, halves[i]) - middleOf(s, halves[1])
 				if way.Magnitude > 1e-3 then
-					piece.s.view.root.AssemblyLinearVelocity += way.Unit * HALVES
+					whenIn(self, piece.s, function(root: Part)
+						root.AssemblyLinearVelocity += way.Unit * HALVES
+					end)
 				end
 				break
 			end
@@ -1097,7 +1207,9 @@ function World.resolve(self: World, s: Structure, batches: { Batch }): Report
 		self:release(s)
 	end
 	if not s.standing then
-		push(view.root, body.label)
+		whenIn(self, s, function(root: Part)
+			push(root, body.label)
+		end)
 	end
 
 	-- Shrink the sweep bounds to what is left.
@@ -1153,6 +1265,7 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 		}
 	end
 	debug.profilebegin("VoxelShatter")
+	finish(self, s)
 	local all = grid:occupied()
 	local corner = view.root.CFrame
 	local struck, nearest = all[1], math.huge
@@ -1261,8 +1374,10 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 	for i, c in components do
 		if c ~= body then
 			local piece = takeOff(self, s, corner, c.cells, view.mode == "Bare")
-			piece.s.view.root:SetNetworkOwner(nil)
-			burst(i, piece.s.view.root)
+			whenIn(self, piece.s, function(root: Part)
+				root:SetNetworkOwner(nil)
+				burst(i, root)
+			end)
 			taken[c.label], fresh[piece.s] = piece, true
 		end
 	end
@@ -1274,7 +1389,9 @@ function World.shatter(self: World, s: Structure, point: Vector3, velocity: Vect
 		s.status = status
 	end
 	self:release(s)
-	burst(body.label, view.root)
+	whenIn(self, s, function(root: Part)
+		burst(body.label, root)
+	end)
 	s.bones = grid:boneBounds()
 	makeRoom(self, s, fresh)
 	debug.profileend()
@@ -1338,39 +1455,59 @@ local function jammed(self: World, attack: Attack.Attack): (number?, Structure?)
 	return if holder then at else nil, holder
 end
 
--- When the bone of a head that was still whole held a blade (Integrity.sticks): just before the edge would have cut it in two.
-local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number): number?
+-- When a body held a blade that would have killed it: the bone of a head that was still whole (Integrity.sticks), just before the edge
+-- would have cut it in two; and, on a body of that kind, whatever a light cut would have parted that it cannot live without
+-- (Integrity.holds).
+local function lodged(s: Structure, hits: BladeSweep.Hits, damage: number, light: boolean): number?
 	local grid, head = s.grid, false
-	if not s.body or not s.standing or not s.status or not s.status.alive then
+	if not s.body or not s.standing or not s.status or not s.status.alive or #hits.order == 0 then
 		return nil
 	end
 	local met: { number } = {}
 	for _, idx in hits.order do
 		if grid:isOccupied(idx) and not grid:endures(idx, damage) then
 			table.insert(met, idx)
-			head = head or Integrity.guards(s.body, buffer.readu8(grid.region, idx))
+			head = head or s.body.guarded[buffer.readu8(grid.region, idx)] == true
 		end
 	end
-	if not head then
+	light = light and s.body.plan.holds == true
+	if not head and not light then
 		return nil
 	end
 	table.sort(met, function(a: number, b: number): boolean
 		local ta, tb = hits.at[a] or 0, hits.at[b] or 0
 		return ta < tb or (ta == tb and a < b)
 	end)
-	local last = Integrity.sticks(s.body, grid, met)
-	return if last then (hits.at[met[last]] or 0) - 1e-6 else nil
+	local last = if head then Integrity.sticks(s.body, grid, met, if light then s.ways else nil) else nil
+	if not light then
+		return if last then (hits.at[met[last]] or 0) - 1e-6 else nil
+	end
+	local held = Integrity.holds(s.body, grid, met, s.ways)
+	last = if held then math.min(last or math.huge, held) else last
+	if not last then
+		return nil
+	end
+	-- To the very voxel, also among those it touched at the same moment: stopped earlier it would leave more than half, and the link would
+	-- pass for unhurt once more.
+	local stop = hits.at[met[last]] or 0
+	for n = last, #met do
+		if (hits.at[met[n]] or 0) > stop then
+			break
+		end
+		hits.at[met[n]] = stop + 2e-6
+	end
+	return stop + 1e-6
 end
 
 -- When flesh held a blade: the moment its edge had gone through as much of one standing body that clings to it as it is good
 -- for (DamageProfile.depth), or was held by the bone of a head.
 local function stuck(self: World, attack: Attack.Attack): number?
 	local depth, damage = attack.profile.depth, attack.profile.damage
-	local at = nil :: number?
+	local at, holder = nil :: number?, nil :: BladeSweep.Hits?
 	for s, hits in if attack.profile.kind == "Cut" then self.contacts[attack] else {} do
-		local held = lodged(s, hits, damage)
-		if held then
-			at = math.min(at or math.huge, held)
+		local held = lodged(s, hits, damage, attack.light == true)
+		if held and held < (at or math.huge) then
+			at, holder = held, hits
 		end
 	end
 	for s, hits in if depth then self.contacts[attack] else {} do
@@ -1398,10 +1535,15 @@ local function stuck(self: World, attack: Attack.Attack): number?
 		for _, idx in through do
 			left -= if firm then firm[buffer.readu8(grid.bone, idx)] or 1 else 1
 			if left <= 0 then
-				at = math.min(at or math.huge, hits.at[idx] or 0)
+				if (hits.at[idx] or 0) < (at or math.huge) then
+					at, holder = hits.at[idx] or 0, hits
+				end
 				break
 			end
 		end
+	end
+	if holder then
+		holder.held = true
 	end
 	return at
 end

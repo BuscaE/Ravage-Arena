@@ -148,12 +148,21 @@ function Game.new(here, link)
 
 	-- One frame everywhere. P.wish: where the player wants to walk (world); P.yaw: where the camera looks, 0 = -Z.
 	-- seconds: of a machine that hangs, 1/60 otherwise.
+	local hangs, since = 0, 0 -- how long the server still hangs, and how long it has
+	-- Only the server hangs from now on, for so long: time and the screen go on, it hears and sends nothing, and then has one long frame.
+	function P.hang(length) hangs, since = length, 0 end
 	function P.step(seconds)
 		seconds = seconds or FRAME
 		frames += 1
-		out.arrive(); follow()
-		G.step(seconds); clock += seconds
-		hand(); replicate()
+		if hangs > seconds + 1e-6 then
+			hangs -= seconds; since += seconds
+			G.idle(seconds); clock += seconds
+		else
+			out.arrive(); follow()
+			G.step(seconds, since + seconds); clock += seconds
+			hangs, since = 0, 0
+			hand(); replicate()
+		end
 		C.changed(); back.arrive()
 		-- the engine's camera script: behind the point over the shoulder, or behind a part it is given to look at, without what it does at walls
 		local look = CFrame.Angles(0, P.yaw, 0) * CFrame.Angles(math.rad(-Shoulder.TILT), 0, 0)
@@ -217,6 +226,10 @@ function Game.new(here, link)
 	function P.now() return clock end
 	function P.stop() G.stop(); table.clear(here.walls); workspace:SetAttribute("Auto", nil) end
 
+	if link.probe then -- as if Net.Probe had made it: the runner has no ChildAdded
+		local remote = Instance.new("RemoteEvent")
+		remote.Name, remote.Parent = "Probe", G.net
+	end
 	G.join(player)
 	C = G.client(player, function(remote, payload)
 		out.send(function() G.fire(remote, player, payload) end, true)

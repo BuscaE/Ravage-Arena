@@ -49,6 +49,7 @@ end
 
 -- Engine stand-ins ---------------------------------------------------------------------------------------------
 local clock = 0
+local counted = { rays = 0, boxes = 0, instances = 0 } -- what the engine has been asked for so far (t.here): counts do not depend on how busy the computer is
 local heartbeat = { Wait = function() clock += 1 / 60; taskLib.wait(); return 1 / 60 end, Connect = function() return { Disconnect = function() end } end }
 local function signal() return { Connect = function() return { Disconnect = function() end } end } end
 local steps: { [string]: (number) -> () } = {} -- what client modules bound to a frame, by name (t.here)
@@ -63,7 +64,7 @@ local services: { [string]: any } = {
 	GuiService = { ReducedMotionEnabled = false, SelectedObject = nil, TouchControlsEnabled = true },
 	RunService = {
 		BindToRenderStep = function(_, name, _, fn) steps[name] = fn end, PreSimulation = { Connect = function(_, fn) steps.PreSimulation = fn end },
-		Heartbeat = heartbeat, PostSimulation = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
+		Heartbeat = heartbeat, PostSimulation = heartbeat, RenderStepped = heartbeat, IsServer = function() return true end, IsClient = function() return false end, IsStudio = function() return true end },
 	Debris = { AddItem = function() end },
 	Stats = {
 		InstanceCount = 0, GetTotalMemoryUsageMb = function() return 0 end,
@@ -118,6 +119,7 @@ end)
 -- Lune knows these properties but has no default for them.
 local instanceLib = setmetatable({
 	new = function(class, parent)
+		counted.instances += 1
 		local i = roblox.Instance.new(class)
 		if i:IsA("BasePart") then
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
@@ -164,6 +166,7 @@ local PATCH = {
 local place = roblox.Instance.new("DataModel")
 local workspaceInstance = place:GetService("Workspace")
 roblox.implementMethod("Workspace", "GetPartBoundsInBox", function(_, cf, size)
+	counted.boxes += 1
 	local found = {}
 	for _, d in workspaceInstance:GetDescendants() do
 		if d.ClassName == "Part" and d.Transparency < 1 then
@@ -208,6 +211,7 @@ local function meets(b, fx, fy, fz, wx, wy, wz, length)
 	return nil
 end
 roblox.implementMethod("Workspace", "Raycast", function(_, from, way, params)
+	counted.rays += 1
 	local fx, fy, fz, wx, wy, wz, length = from.X, from.Y, from.Z, way.X, way.Y, way.Z, way.Magnitude
 	local best, box, whose, side, sign = math.huge, nil, nil, 0, 0
 	local function try(b, what)
@@ -512,7 +516,8 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 	function G.join(player) table.insert(players, player); added.fire(player) end
 	function G.leave(player) table.remove(players, table.find(players, player)); removing.fire(player) end
 	function G.fire(remote, player, payload) heard({ Name = remote }).fire(player, payload) end
-	function G.step(dt) clock += dt; wake(); beat.fire(dt); scene() end
+	function G.step(dt, long) clock += dt; wake(); beat.fire(long or dt); scene() end -- long: how long its last frame was, after a hang
+	function G.idle(dt) clock += dt end -- the server hangs, and time goes on
 	function G.now() return clock end
 	-- The client script of one player, who has joined. What it moves is the capsule the server reads, at once, and what it
 	-- sends is heard at once, unless `C.character` and `line` say otherwise (UnitTest/Game). Returns
@@ -590,7 +595,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, resize = resize, sticks = sticks, only = process.env.ONLY, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
+local here = { counted = counted, clock = os.clock, emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, resize = resize, sticks = sticks, only = process.env.ONLY, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])

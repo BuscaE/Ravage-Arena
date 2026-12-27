@@ -102,7 +102,7 @@ return function(t)
 		local data = { User_1 = { version = 1, coins = { Arena = 1000 }, marks = { First = true } } }
 		return with(data, nil, function(P)
 			local camera = workspace.CurrentCamera
-			expect.equal(P.state().stage, "Hall"); expect.equal(P.gui("CombatMenu").Enabled, true); expect.equal(stageOf(), nil, "nobody has asked for it yet")
+			expect.equal(P.state().stage, "Hall"); expect.equal(P.gui("CombatMenu").Enabled, true); expect.truthy(stageOf(), "it stands ready while the menu is open"); expect.equal(stageOf():FindFirstChild("Fighter_1"), nil, "nobody on it yet")
 			local before, faced, standing = camera.CFrame, P.own() and P.own().state.frame, P.fighter()
 			P.press("CombatMenu", "Shop")
 			expect.equal(P.gui("CombatShop").Enabled, true); expect.equal(P.gui("CombatMenu").Enabled, false, "one page at a time")
@@ -121,7 +121,7 @@ return function(t)
 			expect.truthy(P.find("CombatShop", "Take off")); expect.truthy(P.find("CombatShop", "Worn"), "the card says so")
 			-- back
 			P.press("CombatShop", "Back")
-			expect.equal(P.gui("CombatShop").Enabled, false); expect.equal(P.gui("CombatMenu").Enabled, true); expect.equal(stageOf(), nil, "nothing of it is left in the world")
+			expect.equal(P.gui("CombatShop").Enabled, false); expect.equal(P.gui("CombatMenu").Enabled, true); expect.truthy(stageOf(), "and it stands ready again")
 			expect.equal(camera.CameraType, Enum.CameraType.Custom); expect.truthy(camera.CFrame.LookVector:Dot(before.LookVector) > 0.999 and (camera.CFrame.Position - before.Position).Magnitude < 1, "the camera is where it was")
 			if faced and P.own() then expect.truthy(P.own().state.frame.LookVector:Dot(faced.LookVector) > 0.999, "and the body looks where it did") end
 			return if standing then "with a body in the hall" else "without a body in the hall"
@@ -191,15 +191,76 @@ return function(t)
 				expect.truthy(tint < 0.08, `{name}: {tint} of it is a colour`); expect.truthy(least > 1.2 and most < 2.4, `{name}: from {least} to {most}`)
 				table.insert(said, string.format("%s %.1f to %.1f, %.0f %% colour", name, least, most, tint * 100))
 			end
+			-- the lamps burn before anybody looks, and stay as they are; the arena keeps its own shade until then
+			local function lamps() local out = {}; for i = 1, 4 do table.insert(out, stageOf():FindFirstChild(`Lamp{i}`):FindFirstChildWhichIsA("Light").Brightness) end; return table.concat(out, " ") end
+			local ready = lamps(); expect.truthy(tonumber(ready:match("^%S+")) > 2.3, ready); expect.equal(Lighting.Ambient:ToHex(), day:ToHex(), "nobody looks yet")
 			P.press("CombatMenu", "Shop", 1 / 60); expect.equal(Lighting.Ambient:ToHex(), ShopStage.AMBIENT:ToHex(), "with the first picture"); expect.equal(GuiService.TouchControlsEnabled, false, "no stick for walking")
-			P.run(0.1); check("Basic"); P.press("CombatShop", "Weapon skins"); P.press("CombatShop", "Daybreak"); P.press("CombatShop", "In hand"); check("Epic")
+			expect.equal(lamps(), ready, "with the first picture")
+			local function fire(name) -- it flares up, and burns on
+				local most, late, least = 0, 0, 1e9
+				for i = 1, 150 do
+					P.run(1 / 60); local now = stageOf().Glow:FindFirstChildWhichIsA("Light").Brightness
+					expect.equal(lamps(), ready, `{name}: the lamps never change`)
+					if i <= 54 then most = math.max(most, now) else late, least = math.max(late, now), math.min(least, now) end
+				end
+				expect.truthy(most > 5 and most < 7 and late < 5 and least > 3, `{name}: up to {most}, then {least} to {late}`)
+			end
+			fire("first")
+			check("Basic"); P.press("CombatShop", "Weapon skins"); P.press("CombatShop", "Daybreak"); P.press("CombatShop", "In hand"); check("Epic")
 			-- the server sets another light meanwhile: that is the one that is given back
 			local night = Color3.fromRGB(56, 60, 66); Lighting.Ambient = night; P.run(0.1); expect.equal(Lighting.Ambient:ToHex(), ShopStage.AMBIENT:ToHex())
 			P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex()); expect.equal(GuiService.TouchControlsEnabled, true)
-			P.press("CombatMenu", "Shop"); P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex(), "a second time")
+			P.press("CombatMenu", "Shop", 1 / 60); fire("again")
+			P.press("CombatShop", "Back"); expect.equal(Lighting.Ambient:ToHex(), night:ToHex(), "a second time")
 			for name, light in require(game:GetService("ServerStorage").VoxelLab.ArenaLight).LIGHTS do expect.truthy(light.air.Ambient:ToHex() ~= ShopStage.AMBIENT:ToHex(), `{name} would not be told from it`) end
 			return table.concat(said, "; ")
 		end)
+	end)
+
+	t.test("shop page: the stage stands under every arena, near its middle, where nothing of it is and none of its lamps shine", function()
+		local Lab = game:GetService("ServerStorage").VoxelLab
+		local Configure = require(Lab.Arenas.Configure)
+		local P = require(game:GetService("ServerStorage").UnitTest.Game).new(here, { up = 0.02, down = 0.02, arena = true })
+		local ok, why = pcall(function()
+			local walls = workspace:FindFirstChild("CombatView")
+			local stage = ShopStage.new(walls, { play = function() end }); stage:wait(true)
+			local low, high = Vector3.one * 1e9, Vector3.one * -1e9
+			for _, w in stage.folder:GetChildren() do
+				if w.Name == "Wall" then low, high = low:Min(w.CFrame.Position - w.Size / 2), high:Max(w.CFrame.Position + w.Size / 2) end
+			end
+			local far = (ShopStage.AT.Position - require(game:GetService("ServerStorage").UnitTest.Game).CENTRE).Magnitude
+			expect.truthy(far < 80, `{far} studs from the middle of the arena`)
+			local parts, lights, roof = 0, 0, 1e9
+			for _, name in { "Colosseum", "Underground", "Nexus", "Wasteland" } do
+				local arena = require(Lab.Arenas[name])
+				for _, layout in arena.layouts do
+					P.game.scene:build(Configure.of(arena, layout.name))
+					for _, d in workspace:GetDescendants() do
+						if d:IsA("Light") and not d:IsDescendantOf(stage.folder) then
+							lights += 1
+							local holder = d.Parent
+							local at = if holder:IsA("Attachment") then (holder.Parent.CFrame * holder.CFrame).Position else holder.CFrame.Position
+							expect.truthy((at - at:Max(low):Min(high)).Magnitude >= d.Range, `{name} {layout.name}: {holder.Name} shines in`)
+						elseif d:IsA("BasePart") and not d:IsDescendantOf(stage.folder) and (d.CFrame.Position - ShopStage.AT.Position).Magnitude < 1000 then
+							parts += 1
+							local r, half = d.CFrame.Rotation, d.Size / 2
+							local reach = Vector3.new(math.abs(r.XVector.X) * half.X + math.abs(r.YVector.X) * half.Y + math.abs(r.ZVector.X) * half.Z,
+								math.abs(r.XVector.Y) * half.X + math.abs(r.YVector.Y) * half.Y + math.abs(r.ZVector.Y) * half.Z, math.abs(r.XVector.Z) * half.X + math.abs(r.YVector.Z) * half.Y + math.abs(r.ZVector.Z) * half.Z)
+							local a, b = d.CFrame.Position - reach, d.CFrame.Position + reach
+							local over = b.X > low.X and a.X < high.X and b.Z > low.Z and a.Z < high.Z
+							expect.truthy(not (over and b.Y > low.Y and a.Y < high.Y), `{name} {layout.name}: {d.Name} stands in it`)
+							if over then roof = math.min(roof, a.Y - high.Y) end
+						end
+					end
+				end
+			end
+			expect.truthy(lights > 20 and parts > 1000, `{lights} lamps, {parts} parts`)
+			stage:wait(false); expect.equal(stage.folder.Parent, nil)
+			return string.format("%.0f studs from the middle, %.1f under the lowest thing, %d lamps and %d parts looked at", far, roof, lights, parts)
+		end)
+		P.stop()
+		if not ok then error(why, 0) end
+		return why
 	end)
 
 	t.test("shop page: it is turned by a finger, by a stick and by itself, and shows its strikes, of which the server hears nothing", function()
@@ -276,7 +337,7 @@ return function(t)
 			local function fights() local s = P.state(); return s.stage == "Match" and s.course and s.course.phase == "Fight" and P.own() ~= nil and P.own().view ~= nil end
 			expect.truthy(P.run(40, fights), "the fight begins")
 			P.client.receive(CounterModel.REMOTE, { reward = { kind = "Wave", coins = 9, lines = { { what = "wave", coins = 9 } } } }); P.run(0.3)
-			local news = P.gui("CombatHud").News.Kill1; expect.equal(news.Visible, true); expect.equal(news:FindFirstChildWhichIsA("TextLabel", true).Text, "+9  Wave cleared")
+			local news = P.gui("CombatHud").News.Coins; expect.equal(news.Visible, true); expect.equal(news:FindFirstChildWhichIsA("TextLabel", true).Text, "+9  Wave cleared")
 			-- whoever is alone and falls has lost the run
 			local Harm = require(game:GetService("ServerStorage").VoxelLab.Harm)
 			local own = P.fighter()

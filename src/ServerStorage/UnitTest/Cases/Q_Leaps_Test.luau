@@ -7,7 +7,7 @@ return function(t)
 		return
 	end
 	local UnitTest = game:GetService("ServerStorage").UnitTest
-	local Checks, Game, Leaps = require(UnitTest.MultiplayerChecks), require(UnitTest.Game), require(UnitTest.Leaps)
+	local Checks, Game, Leaps, StepClock = require(UnitTest.MultiplayerChecks), require(UnitTest.Game), require(UnitTest.Leaps), require(UnitTest.StepClock)
 	local LINES = { fair = { up = 0.03, down = 0.03, jitter = 0.01, loss = 0.01 }, bad = { up = 0.075, down = 0.075, jitter = 0.03, loss = 0.03 } }
 
 	local function played(line, rounds, only, hang) -- hang: seconds that one frame in the middle of each film takes
@@ -30,6 +30,7 @@ return function(t)
 				local film = { server = {}, gone = nil, screens = { { name = "me", own = P.client.world.yourId, bodies = {}, gone = nil, lacked = false, drawn = 0 } } }
 				local screen, renders, began, pressed = film.screens[1], P.client.world.renders, P.now(), not dash
 				P.yaw = math.atan2(-toward.X, -toward.Z)
+				local clock = StepClock.start(P.arena, here.clock)
 				for _, id in ids do film.server[id], screen.bodies[id] = {}, {} end
 				begin()
 				local hung = hang == nil
@@ -38,6 +39,9 @@ return function(t)
 					local now = not hung and P.now() - began > 1.6
 					hung = hung or now
 					P.step(if now then hang else nil)
+					local frame = clock.cut()
+					film.slow = if not film.slow or frame.length > film.slow.length then frame else film.slow
+					film.heavy = if not film.heavy or frame.scripts > film.heavy.scripts then frame else film.heavy
 					for _, id in ids do
 						for _, f in P.arena.fighters do if f.id == id then table.insert(film.server[id], row(f.character.now)) end end
 						local f = P.client.world.fighters[id]
@@ -46,6 +50,7 @@ return function(t)
 					film.gone = film.gone or if b.model then nil else P.now()
 					screen.gone = screen.gone or if P.shows(b) then nil else P.now()
 				end
+				clock.stop()
 				screen.drawn = P.client.world.renders - renders
 				return film
 			end,

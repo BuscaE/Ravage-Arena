@@ -6,7 +6,7 @@ camera  what its owner sees for the whole match: the game's camera behind the le
 turn    from the front, the side, behind and behind above, standing
 far     as others see it from 40 studs, from the front and from behind, beside the plain body with the plain weapon
 line    beside all opponents, front and back
-cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back
+cut     what is left of it after typical losses, as an arm, a leg, the head, blows on crest, shoulder and back; beside it what came off, its glow gone dark
 kick    a kick from behind and from the side, begun, at its longest and drawn back: what hangs on a leg moves most there
 outline every skin and every opponent in black from behind, as from 30 studs, and how far apart the outlines of the closest ones are
 hilt    a weapon alone: both flats, the edge, hilt and point near by
@@ -291,12 +291,19 @@ LOSSES = (  # what is off, and where a blow went in: middle in cells, radius
 )
 
 
+COLD = (46, 45, 50, "Slate")  # what glowed on a skin, on whatever has come off
+
+
 def cut(fighter, weapon, kit, shot):
+    dark = {**kit, "dress": [{**d, "look": COLD} if d["look"][3] == "Neon" else d for d in kit.get("dress", ())]}
     [moment] = poses(fighter, weapon.partition("+")[0] if weapon else None, [([], 1.0)])
     for name, gone, blows in LOSSES:
         struck = {c for c in kit["cells"] for m, r in blows if sum((a + 0.5 - b) ** 2 for a, b in zip(c, m)) < r * r}
         made = actor(kit, None if name == "arm" else weapon, moment, gone=gone, blow=struck)
         a, e = math.radians(160 if name != "back" else 205), math.radians(20)
+        if gone:
+            aside = Vector((math.cos(a), math.sin(a), 0)) * (1.5 if "Right" in gone[0] else -1.7 if "Left" in gone[0] else -2.4)
+            made += actor(dark, None, moment, at=Matrix.Translation(aside - Vector((0, 0, 0.6))), gone=[b for b in kit["bones"] if b not in gone])
         way = -Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
         look(Vector((0, 0, 3.4)) - way * 40, way, 520, 640, shot("cut_" + name), scale=8.6)
         clear(made)

@@ -53,7 +53,7 @@ type Fields = {
 	word: Frame, loud: TextLabel, below: TextLabel, top: number, -- scale of what is at the top
 	ready: Look.Button, readyNote: TextLabel, readyScale: UIScale,
 	header: Frame, back: Frame, line: TextLabel, place: TextLabel, sides: { SideView },
-	list: Frame, rows: { RowView }, news: Frame, kills: { KillView },
+	list: Frame, rows: { RowView }, news: Frame, kills: { KillView }, coins: KillView,
 	watch: Frame, who: TextLabel, wait: TextLabel, before: Look.Button, next: Look.Button,
 	menu: Look.Button, strip: Look.Button, menuScales: { UIScale },
 	marks: { { frame: Frame, bars: { Frame } } }, viewport: Vector2, area: Vector2, from: Vector2, -- marks: one for each gate that opens; the rest: see layout
@@ -179,12 +179,15 @@ local function rowsOf(gui: Instance): (Frame, { RowView })
 end
 
 -- At the right, under what can be pressed there: lines that end at the edge, on plates that fade to the left, for no two are as long.
-local function killsOf(gui: Instance): (Frame, { KillView })
-	local news = box(gui, "News", UDim2.new(1, -12, 0, 54), UDim2.fromOffset(KILL.X, HudModel.KILLS * (KILL.Y + 2)))
+local function rowAt(row: number): UDim2
+	return UDim2.fromOffset(0, (row - 1) * (KILL.Y + 2))
+end
+local function killsOf(gui: Instance): (Frame, { KillView }, KillView)
+	local news = box(gui, "News", UDim2.new(1, -12, 0, 54), UDim2.fromOffset(KILL.X, (HudModel.KILLS + 1) * (KILL.Y + 2)))
 	news.AnchorPoint = Vector2.new(1, 0)
 	local kills: { KillView } = {}
-	for i = 1, HudModel.KILLS do
-		local frame = box(news, `Kill{i}`, UDim2.fromOffset(0, (i - 1) * (KILL.Y + 2)), UDim2.fromOffset(KILL.X, KILL.Y), NIGHT, 0)
+	for i = 1, HudModel.KILLS + 1 do -- the last one is that of the coins
+		local frame = box(news, if i > HudModel.KILLS then "Coins" else `Kill{i}`, rowAt(i), UDim2.fromOffset(KILL.X, KILL.Y), NIGHT, 0)
 		local plate = Instance.new("UIGradient")
 		plate.Parent = frame
 		kills[i] = {
@@ -192,7 +195,7 @@ local function killsOf(gui: Instance): (Frame, { KillView })
 			line = text(frame, "Line", UDim2.new(), UDim2.new(1, -9, 1, 0), 17, RIGHT),
 		}
 	end
-	return news, kills
+	return news, kills, assert(table.remove(kills))
 end
 
 function CombatHud.new(parent: Instance, controls: Controls): CombatHud
@@ -205,7 +208,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 	local foe, title, parts = foeLine(gui)
 	local header, back, line, place, sides = headerOf(gui)
 	local list, rows = rowsOf(gui)
-	local news, kills = killsOf(gui)
+	local news, kills, coins = killsOf(gui)
 
 	local word = box(gui, "Word", UDim2.new(0.5, 0, 0.2, 0), UDim2.fromOffset(560, 78))
 	word.AnchorPoint, word.Visible = Vector2.new(0.5, 0), false
@@ -262,7 +265,7 @@ function CombatHud.new(parent: Instance, controls: Controls): CombatHud
 		model = HudModel.new(), controls = controls, gui = gui, scales = scales, lower = lower, stamina = stamina, spent = spent, slots = slots,
 		figure = figure, limbs = limbs, foe = foe, title = title, parts = parts, word = word, loud = loud, below = below,
 		ready = ready, readyNote = readyNote, readyScale = Look.scaler(ready.frame),
-		header = header, back = back, line = line, place = place, sides = sides, list = list, rows = rows, news = news, kills = kills,
+		header = header, back = back, line = line, place = place, sides = sides, list = list, rows = rows, news = news, kills = kills, coins = coins,
 		watch = watch, who = who, wait = wait, before = turn("Before", 8, -1), next = turn("Next", 352, 1),
 		menu = menu, strip = strip, menuScales = menuScales, marks = marks,
 		viewport = Vector2.new(1280, 720), area = Vector2.new(1280, 662), from = Vector2.new(0, 58), top = 1, shown = 1, ghost = 1, shaking = {}, small = false, touch = false, middle = 640,
@@ -405,26 +408,34 @@ local function showRows(self: CombatHud, input: Input)
 	end
 end
 
+local function showLine(view: KillView, kill: HudModel.Kill?)
+	view.frame.Visible = kill ~= nil
+	if kill then
+		view.line.Text, view.mark.Visible = kill.line, kill.mine
+		view.line.TextColor3 = if kill.own then BONE else BONE:Lerp(IRON, 0.2)
+		view.line.TextTransparency, view.line.TextStrokeTransparency = 1 - kill.strength, 1 - 0.45 * kill.strength
+		view.mark.BackgroundTransparency = 1 - kill.strength
+		view.plate.Transparency = NumberSequence.new(1, 1 - (if kill.own then 0.9 else 0.7) * kill.strength)
+	end
+end
+
 -- strip: what the menu offers stands there too.
 local function showKills(self: CombatHud, input: Input, alive: boolean, strip: boolean)
 	local press = self.menuScales[1].Scale
 	local top = 8 + 46 * press + (if strip and self.small then 42 * press else 0)
-	local most = HudModel.KILLS
+	local room = HudModel.KILLS + 1
 	if self.touch and alive then -- down to the round buttons
-		most = math.clamp(math.floor((self.area.Y - HudModel.thumbs(self.viewport).Y - top) / ((KILL.Y + 2) * self.top)), 1, most)
+		room = math.clamp(math.floor((self.area.Y - HudModel.thumbs(self.viewport).Y - top) / ((KILL.Y + 2) * self.top)), 1, room)
 	end
 	self.news.Position = UDim2.new(1, -12, 0, top)
-	local kills = self.model:kills(input.state, input.me, input.now, most)
+	local kills = self.model:kills(input.state, input.me, input.now, math.min(room, HudModel.KILLS))
 	for i, view in self.kills do
-		local kill = kills[i]
-		view.frame.Visible = kill ~= nil
-		if kill then
-			view.line.Text, view.mark.Visible = kill.line, kill.mine
-			view.line.TextColor3 = if kill.own then BONE else BONE:Lerp(IRON, 0.2)
-			view.line.TextTransparency, view.line.TextStrokeTransparency = 1 - kill.strength, 1 - 0.45 * kill.strength
-			view.mark.BackgroundTransparency = 1 - kill.strength
-			view.plate.Transparency = NumberSequence.new(1, 1 - (if kill.own then 0.9 else 0.7) * kill.strength)
-		end
+		showLine(view, kills[i])
+	end
+	local coins, row = self.model:gain(input.now, #kills, room)
+	showLine(self.coins, coins)
+	if coins then
+		self.coins.frame.Position = rowAt(row)
 	end
 end
 
