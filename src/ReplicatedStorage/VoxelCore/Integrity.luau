@@ -12,6 +12,7 @@
 
 local VoxelGrid = require(script.Parent.VoxelGrid)
 local Connectivity = require(script.Parent.Connectivity)
+local Work = require(script.Parent.Work)
 
 -- Cells at resolution 1, max exclusive; with `bone`, only the cells that bone carries.
 export type CellBox = { min: Vector3, max: Vector3, bone: number? }
@@ -36,8 +37,10 @@ export type Plan = {
 -- Limp: slower. Crawl: it drags itself. Kneel: it cannot leave its place.
 export type Gait = "Normal" | "Hop" | "Limp" | "Crawl" | "Kneel"
 type Bound = { part: Part, total: number, tip: { number }, from: { number }, to: { number }, need: number, whole: { number } }
--- Cells of separate paths that show a link to be strong enough. While all of them are there, it still is.
-export type Proofs = { [Bound]: { number } }
+-- Separate paths through a link, each from a cell of its one end to a cell of the other. While all of them are there, it is as strong
+-- as they are many; when some are cut, only for those another way has to be found. Never changed once made: bodies share them.
+export type Proof = { paths: { { number } }, apart: boolean? } -- apart: nothing joins the two ends any more, and nothing will again
+export type Proofs = { [Bound]: Proof }
 -- A plan applied to one grid. proofs and thin (see Connectivity.thin) are those of the undamaged grid; each structure keeps
 -- its own copy.
 export type Body = { plan: Plan, bound: { Bound }, proofs: Proofs, thin: { [number]: { number } } }
@@ -55,6 +58,7 @@ export type Status = {
 local Integrity = {}
 
 local WEAK, PLATE = VoxelGrid.WEAK, VoxelGrid.PLATE
+local LATER = 2 -- steps that a search for ways through a link goes on after the first it has found
 
 local function cellsIn(grid: VoxelGrid.VoxelGrid, box: CellBox, scale: number): { number }
 	local a, b = box.min * scale, box.max * scale
@@ -75,22 +79,47 @@ end
 -- Minimum number of bearing cells that separate two sets, counted up to limit. The sets themselves are anchors: only
 -- cells between them count. Below limit the second result is one such set of cells, the one nearest to `from`.
 -- Every cell may carry one path. States of the search: 2*cell = entering it, 2*cell+1 = leaving it.
--- Third result, when the limit is reached: every cell of the paths, ends included.
-function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number): (number, { number }?, { number }?)
-	local state, mark, region, offsets, cells = grid.state, grid.mark, grid.region, grid.offsets, grid.cells
+-- Third result: the paths. known: paths found before; those that still bear are kept, and the search goes on from there. The outcome
+-- does not depend on them.
+function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { number }, limit: number, known: { { number } }?): (number, { number }?, { { number } })
+	local state, mark, region, cells = grid.state, grid.mark, grid.region, grid.cells
+	local offsets = grid.offsets
 	local target = buffer.create(cells)
 	for _, idx in to do
 		buffer.writeu8(target, idx, buffer.readu8(state, idx) == 1 and 1 or 0)
 	end
-	local used, before = buffer.create(cells), buffer.create(cells * 4) -- before: previous cell on the path + 1, 0 = start
+	local used, before = buffer.create(cells), buffer.create(cells * 4) -- before: previous cell on the path
+	local lasts: { number }, ends: { number } = {}, {} -- of every path: its last cell, and the one of the far end it leads to
+	local flow = 0
+	for _, path in known or {} :: { { number } } do
+		if flow >= limit then
+			break
+		end
+		local n = #path
+		local bears = buffer.readu8(state, path[1]) == 1 and buffer.readu8(target, path[n]) == 1
+		for i = 2, n - 1 do
+			bears = bears and buffer.readu8(state, path[i]) == 1 and buffer.readu8(mark, path[i]) < WEAK
+		end
+		if bears then
+			for i = 2, n - 1 do
+				buffer.writeu8(used, path[i], 1)
+				buffer.writeu32(before, path[i] * 4, path[i - 1])
+			end
+			table.insert(lasts, path[n - 1])
+			table.insert(ends, path[n])
+			flow += 1
+		end
+	end
 	local parent = buffer.create(cells * 8) -- state + 1 that reached a state; 2^32-1 = start
 	local START = 4294967295
 	local queue = table.create(256, 0)
-	local ends: { number } = {}
-	local flow = 0
+	local taken = buffer.create(cells) -- the last search in which a new path went through a cell (mod 255, plus 1)
+	local round = 0
+	local cut: { number }? = nil
 	while flow < limit do
 		buffer.fill(parent, 0, 0)
-		local head, tail = 1, 0
+		round = round % 255 + 1
+		local tail = 0
 		for _, idx in from do
 			if buffer.readu8(state, idx) == 1 then
 				tail += 1
@@ -98,90 +127,135 @@ function Integrity.strength(grid: VoxelGrid.VoxelGrid, from: { number }, to: { n
 				buffer.writeu32(parent, (idx * 2 + 1) * 4, START)
 			end
 		end
-		local reached = -1
-		while head <= tail and reached < 0 do
+		-- One search takes every path it comes upon that shares no cell with the others, until it is LATER steps past the first.
+		local reached: { number } = {} -- states next to the far end from which it was entered, and the cell entered
+		local head, last, late = 1, tail, 0
+		while head <= tail do
+			if head > last then
+				last = tail
+				if #reached > 0 then
+					late += 1
+					if late > LATER then
+						break
+					end
+				end
+			end
 			local s = queue[head]
 			head += 1
 			local idx = s // 2
 			if s % 2 == 0 then
-				local nextState = -1
-				if buffer.readu8(used, idx) == 0 then
-					nextState = s + 1
-				else
-					local p = buffer.readu32(before, idx * 4)
-					if p > 0 then
-						nextState = (p - 1) * 2 + 1 -- push the path already here back to where it came from
-					end
-				end
-				if nextState >= 0 and buffer.readu32(parent, nextState * 4) == 0 then
-					buffer.writeu32(parent, nextState * 4, s + 1)
+				-- In a cell that carries a path: push that path back to where it came from.
+				local q = buffer.readu32(before, idx * 4) * 2 + 1
+				if buffer.readu32(parent, q * 4) == 0 then
+					buffer.writeu32(parent, q * 4, s + 1)
 					tail += 1
-					queue[tail] = nextState
+					queue[tail] = q
 				end
-			else
-				if buffer.readu8(used, idx) == 1 and buffer.readu32(parent, (s - 1) * 4) == 0 then
-					buffer.writeu32(parent, (s - 1) * 4, s + 1)
-					tail += 1
-					queue[tail] = s - 1
-				end
-				for i = 1, 6 do
-					local n = (idx + offsets[i]) * 2
-					if buffer.readu8(state, n // 2) == 1 and buffer.readu32(parent, n * 4) == 0 then
-						if buffer.readu8(target, n // 2) == 1 then
-							buffer.writeu32(parent, n * 4, s + 1)
-							reached = n
+				continue
+			end
+			if buffer.readu8(used, idx) == 1 and buffer.readu32(parent, (s - 1) * 4) == 0 then
+				buffer.writeu32(parent, (s - 1) * 4, s + 1)
+				tail += 1
+				queue[tail] = s - 1
+			end
+			for i = 1, 6 do
+				local n = idx + offsets[i]
+				if buffer.readu8(state, n) ~= 1 or buffer.readu32(parent, n * 8) ~= 0 then
+					continue
+				elseif buffer.readu8(target, n) == 1 then
+					local at, free = s, true
+					while free do -- does the way here cross a path of this search?
+						local p = buffer.readu32(parent, at * 4)
+						if p == START then
 							break
-						elseif buffer.readu8(mark, n // 2) < WEAK and buffer.readu8(region, n // 2) < PLATE then
-							buffer.writeu32(parent, n * 4, s + 1)
-							tail += 1
-							queue[tail] = n
 						end
+						free = buffer.readu8(taken, at // 2) ~= round
+						at = p - 1
 					end
+					if free then
+						at = s
+						while true do
+							local p = buffer.readu32(parent, at * 4)
+							if p == START then
+								break
+							end
+							buffer.writeu8(taken, at // 2, round)
+							at = p - 1
+						end
+						table.insert(reached, s)
+						table.insert(reached, n)
+					end
+					break
+				elseif buffer.readu8(mark, n) >= WEAK or buffer.readu8(region, n) >= PLATE then
+					continue
+				end
+				buffer.writeu32(parent, n * 8, s + 1)
+				if buffer.readu8(used, n) == 1 then
+					tail += 1
+					queue[tail] = n * 2
+				elseif buffer.readu32(parent, n * 8 + 4) == 0 then -- through a free cell in one go
+					buffer.writeu32(parent, n * 8 + 4, n * 2 + 1)
+					tail += 1
+					queue[tail] = n * 2 + 1
 				end
 			end
+			if flow + #reached // 2 >= limit then
+				break
+			end
 		end
-		if reached < 0 then
-			local cut = {}
+		Work.searches += 1
+		Work.flow += head
+		if #reached == 0 then
+			local list: { number } = {}
 			for i = 1, tail do
 				local s = queue[i]
 				if s % 2 == 0 and buffer.readu32(parent, (s + 1) * 4) == 0 then
-					table.insert(cut, s // 2)
+					table.insert(list, s // 2)
 				end
 			end
-			return flow, cut, nil
+			table.sort(list)
+			cut = list
+			break
 		end
-		-- Apply the path from its end to its start. Later paths may take over the last cells before an end, never free them.
-		table.insert(ends, reached // 2)
-		local s = reached
-		while true do
-			local p = buffer.readu32(parent, s * 4)
-			if p == START then
-				break
+		-- Apply every path from its end to its start. Later paths may take over the last cells before an end, never free them.
+		for i = 1, #reached, 2 do
+			local s = reached[i]
+			table.insert(lasts, s // 2)
+			table.insert(ends, reached[i + 1])
+			while true do
+				local p = buffer.readu32(parent, s * 4)
+				if p == START then
+					break
+				end
+				local idx = s // 2
+				local q = p - 1
+				if s % 2 == 1 and q == s - 1 then
+					buffer.writeu8(used, idx, 1)
+				elseif s % 2 == 0 and q == s + 1 then
+					buffer.writeu8(used, idx, 0)
+				elseif s % 2 == 0 then
+					buffer.writeu32(before, idx * 4, q // 2)
+				end
+				s = q
 			end
-			local idx = s // 2
-			local q = p - 1
-			if s % 2 == 1 and q == s - 1 then
-				buffer.writeu8(used, idx, 1)
-			elseif s % 2 == 0 and q == s + 1 then
-				buffer.writeu8(used, idx, 0)
-			elseif s % 2 == 0 then
-				buffer.writeu32(before, idx * 4, q // 2 + 1)
-			end
-			s = q
-		end
-		flow += 1
-	end
-	local proof = ends
-	for idx = 0, cells - 1 do
-		if buffer.readu8(used, idx) == 1 then
-			table.insert(proof, idx)
-			local p = buffer.readu32(before, idx * 4)
-			if p > 0 then
-				table.insert(proof, p - 1)
-			end
+			flow += 1
 		end
 	end
-	return flow, nil, proof
+	local paths: { { number } } = table.create(flow)
+	for i = 1, flow do
+		local path = { ends[i] }
+		local idx = lasts[i]
+		while buffer.readu8(used, idx) == 1 do
+			table.insert(path, idx)
+			idx = buffer.readu32(before, idx * 4)
+		end
+		table.insert(path, idx)
+		for k = 1, #path // 2 do
+			path[k], path[#path + 1 - k] = path[#path + 1 - k], path[k]
+		end
+		paths[i] = path
+	end
+	return flow, cut, paths
 end
 
 local function neighbours(grid: VoxelGrid.VoxelGrid, cells: { number }): number
@@ -215,8 +289,8 @@ function Integrity.bind(plan: Plan, grid: VoxelGrid.VoxelGrid, resolution: numbe
 			from = from, to = to, need = if link then math.max(1, math.ceil(link.keep * intact - 1e-6)) else 0,
 		}
 		table.insert(bound, entry)
-		local _, _, proof = Integrity.strength(grid, from, to, entry.need)
-		proofs[entry] = proof :: { number }
+		local _, _, paths = Integrity.strength(grid, from, to, entry.need)
+		proofs[entry] = { paths = paths }
 	end
 	Connectivity.weakest(grid, Connectivity.label(grid), math.huge, false) -- finds the ways around the thin spots
 	return { plan = plan, bound = bound, proofs = proofs, thin = table.clone(Connectivity.thin(grid)) }
@@ -230,10 +304,13 @@ local function remaining(grid: VoxelGrid.VoxelGrid, list: { number }): number
 	return n
 end
 
-local function stillBears(grid: VoxelGrid.VoxelGrid, list: { number }): boolean
-	for _, idx in list do
-		if buffer.readu8(grid.state, idx) ~= 1 or buffer.readu8(grid.mark, idx) >= WEAK then
-			return false
+local function stillBears(grid: VoxelGrid.VoxelGrid, proof: Proof): boolean
+	local state, mark = grid.state, grid.mark
+	for _, path in proof.paths do
+		for _, idx in path do
+			if buffer.readu8(state, idx) ~= 1 or buffer.readu8(mark, idx) >= WEAK then
+				return false
+			end
 		end
 	end
 	return true
@@ -452,16 +529,18 @@ function Integrity.split(body: Body, grid: VoxelGrid.VoxelGrid): (string?, { num
 end
 
 -- Strength of a link up to what it needs, from its proof while that holds.
-local function linkStrength(grid: VoxelGrid.VoxelGrid, b: Bound, proofs: Proofs?): (number, { number }?)
+local function linkStrength(grid: VoxelGrid.VoxelGrid, b: Bound, proofs: Proofs?): (number, { number }?, { { number } }?)
 	local known = proofs and proofs[b]
-	if known and stillBears(grid, known) then
-		return b.need, nil
+	if known and known.apart then
+		return 0, nil, nil
+	elseif known and #known.paths >= b.need and stillBears(grid, known) then
+		return b.need, nil, nil
 	end
-	local flow, cut, proof = Integrity.strength(grid, b.from, b.to, b.need)
+	local flow, cut, paths = Integrity.strength(grid, b.from, b.to, b.need, if known then known.paths else nil)
 	if proofs then
-		proofs[b] = proof :: any
+		proofs[b] = { paths = paths }
 	end
-	return flow, cut
+	return flow, cut, paths
 end
 
 local function endWorks(grid: VoxelGrid.VoxelGrid, b: Bound): boolean
@@ -476,21 +555,39 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 	local cells, seen = {}, {}
 	for _, b in body.bound do
 		if b.need > 1 and endWorks(grid, b) then
-			local flow, cut = linkStrength(grid, b, proofs)
+			local flow, cut, paths = linkStrength(grid, b, proofs)
 			if cut then
 				local best, least, at = cut, neighbours(grid, cut), cut
 				while flow > 0 do
-					local f, further = Integrity.strength(grid, at, b.to, flow + 1)
+					-- Every path goes through one cell of the cut: from there on it is a path of the rest.
+					local isCut: { [number]: boolean } = {}
+					for _, idx in at do
+						isCut[idx] = true
+					end
+					local rest: { { number } } = {}
+					for _, path in paths :: { { number } } do
+						for i, idx in path do
+							if isCut[idx] then
+								table.insert(rest, table.move(path, i, #path, 1, {}))
+								break
+							end
+						end
+					end
+					local f, further, ways = Integrity.strength(grid, at, b.to, flow + 1, rest)
 					if f > flow or not further then
 						break
 					end
-					at = further
+					at, paths = further, ways
 					local n = neighbours(grid, further)
 					if n <= least then
 						best, least = further, n
 					end
 				end
-				for _, list in { best, bridging(grid, b, best) } do
+				local joining = bridging(grid, b, best)
+				if proofs and flow == 0 and #joining == 0 then
+					proofs[b] = { paths = {}, apart = true }
+				end
+				for _, list in { best, joining } do
 					for _, idx in list do
 						if not seen[idx] then
 							seen[idx] = true
@@ -501,6 +598,7 @@ function Integrity.weakCells(body: Body, grid: VoxelGrid.VoxelGrid, proofs: Proo
 			end
 		end
 	end
+	table.sort(cells)
 	return cells
 end
 
