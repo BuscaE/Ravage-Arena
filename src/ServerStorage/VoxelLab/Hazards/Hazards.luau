@@ -34,6 +34,7 @@ export type Hazards = typeof(setmetatable({} :: Fields, Hazards))
 
 -- Studs. The dark at the bottom of a shaft begins 50 below, so a body falls into it whole and is gone there.
 local DEPTH = 54
+local LONGEST = 2 -- seconds of a fall at most, whatever there is on its way; down to DEPTH it takes 1.3
 local SUNK = 6 -- studs below that at which whatever else has fallen is taken away
 local TIDY = 6 -- steps between two looks for that
 local GONE = { id = "Abyss", kind = "Cut", damage = 255, minSpeed = 0, mass = 0, impulse = 0, stagger = 0, shove = 0 }
@@ -187,9 +188,11 @@ local function abyss(self: Hazards, world: Trap.Io)
 	end
 	local least = place.center.Position.Y - (self.options.depth or DEPTH)
 	for _, body in arena.fighters do
-		if body.status.alive and body.character.active and body.character.now.frame.Position.Y < least then
-			world.harm(body, { what = "Abyss", profile = GONE, inside = function(p: Vector3): number?
-				return p.Y
+		local now = body.character.now
+		local falls = now.action ~= nil and now.action.move == "Falling" and now.actionT > LONGEST
+		if body.status.alive and body.character.active and (falls or now.frame.Position.Y < least) then
+			world.harm(body, { what = "Abyss", profile = GONE, inside = function(): number?
+				return 0 -- all of it
 			end })
 		end
 	end

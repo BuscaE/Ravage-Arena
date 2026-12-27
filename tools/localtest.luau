@@ -70,6 +70,7 @@ local services: { [string]: any } = {
 		HeartbeatTime = 0, PhysicsStepTime = 0, MovingPrimitivesCount = 0, ContactsCount = 0, DataSendKbps = 0, DataReceiveKbps = 0, PhysicsSendKbps = 0,
 	},
 	Players = { GetPlayers = function() return {} end },
+	LogService = { MessageOut = { Connect = function() return { Disconnect = function() end } end } },
 	StudioTestService = { GetTestArgs = function() return nil end },
 	HttpService = { GenerateGUID = function() return string.format("%08X-LOCAL", math.random(0, 2 ^ 31 - 1)) end }, AssetService = {}, MarketplaceService = {}, PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = part }, CollectionService = { GetTagged = function() return {} end },
 }
@@ -119,6 +120,7 @@ local instanceLib = setmetatable({
 		local i = roblox.Instance.new(class)
 		if i:IsA("BasePart") then
 			i.AssemblyLinearVelocity, i.AssemblyAngularVelocity = roblox.Vector3.zero, roblox.Vector3.zero
+			i.Position = roblox.Vector3.zero -- here it does not follow CFrame: whoever reads it sees to that
 		elseif class == "AudioPlayer" then
 			i.IsPlaying = false
 		end
@@ -209,13 +211,15 @@ roblox.implementMethod("Workspace", "Raycast", function(_, from, way, params)
 		local at, axis, s = meets(b, fx, fy, fz, wx, wy, wz, length)
 		if at and at < best then best, box, whose, side, sign = at, b, what, axis, s end
 	end
-	for _, wall in walls do try(numbers(wall.CFrame, wall.Size), wall) end
+	-- boxes a test puts up belong to nothing, so where only some things count they do not
+	local only = params ~= nil and params.FilterType == roblox.Enum.RaycastFilterType.Include
+	for _, wall in if only then {} else walls do try(numbers(wall.CFrame, wall.Size), wall) end
 	local left, group = params and params.FilterDescendantsInstances or {}, params and params.CollisionGroup or "Default"
 	for _, item in scenery do
 		if not item.solid or strangers[`{group} {item.group}`] or (screen.lacks and screen.lacks(item.part)) then continue end
 		local out = false
 		for _, instance in left do out = out or item.part == instance or item.within[instance] == true end
-		if not out then try(item.box, item.part) end
+		if out == only then try(item.box, item.part) end
 	end
 	if not box then return nil end
 	return {
@@ -287,6 +291,9 @@ local function touch(button, name)
 end
 local emitted: { [string]: number } = {}
 roblox.implementMethod("ParticleEmitter", "Emit", function(e, count) emitted[e.Parent.Name] = (emitted[e.Parent.Name] or 0) + count end)
+-- What the player has set in the engine's own menu, for a test to set: t.here.quality(3); nil and 0: Automatic.
+local quality = 0
+local userSettings = { GetService = function() return { SavedQualityLevel = { Value = quality } } end }
 local played: { any } = {}
 roblox.implementMethod("Trail", "Clear", function() end)
 roblox.implementMethod("Model", "ScaleTo", function() end)
@@ -374,6 +381,7 @@ function load(n, change: ((string) -> string)?)
 	local env = {
 		game = game_, workspace = workspaceInstance, script = n, require = requireNode, task = task_, debug = debug_, os = os_, Random = Random_,
 		warn = function(...) print("[warn]", ...) end, time = function() return clock end,
+		UserSettings = function() return userSettings end,
 	}
 	for _, t in { "Vector3", "Vector2", "CFrame", "Color3", "Enum", "UDim", "UDim2", "Ray", "Region3", "NumberRange", "NumberSequence", "NumberSequenceKeypoint", "ColorSequence", "ColorSequenceKeypoint", "Font", "BrickColor", "PhysicalProperties" } do env[t] = roblox[t] end
 	env.Enum = Enum_
@@ -552,7 +560,7 @@ local function serve(sent: (remote: string, player: any, payload: any) -> ())
 end
 
 -- Runner -------------------------------------------------------------------------------------------------------
-local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, seed = chances, first = tonumber(process.env.SEED) or 1 }
+local here = { emitted = emitted, played = played, input = services.UserInputService, walls = walls, screen = screen, steps = steps, serve = serve, look = look, touch = touch, quality = function(level: number?) quality = level or 0 end, seed = chances, first = tonumber(process.env.SEED) or 1 }
 if process.args[1] == "--script" then -- run one file against the loaded tree, for experiments; a function it returns gets t.here
 	local n = node("script", services.ServerStorage)
 	rawset(n, "source", fs.readFile(process.args[2])); rawset(n, "path", process.args[2])

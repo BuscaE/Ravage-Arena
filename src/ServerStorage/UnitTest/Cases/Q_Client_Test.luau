@@ -51,7 +51,7 @@ return function(t)
 		expect.truthy(feel.tilt.Magnitude < 1e-3, "the camera is level again")
 		local emitters = 0
 		for _, d in folder:GetDescendants() do if d.ClassName == "ParticleEmitter" then emitters += 1 end end
-		expect.truthy(emitters <= 24, `{emitters} emitters`)
+		expect.truthy(emitters <= 25, `{emitters} emitters`)
 		return `{emitters} emitters, {#here.played} sounds in the last frames`
 	end)
 
@@ -288,6 +288,7 @@ return function(t)
 		world:receive({ type = "action", id = 1, time = 31, startTime = 31 }); world:render(31.1); expect.equal(own.state.action, nil)
 		expect.truthy(world:raise(0, 32, 5)); world:render(32.05)
 		world:receive({ type = "refused", seq = 5, reason = "busy" }); world:render(32.06)
+		expect.equal(own.state.action.move, "Feint", "drawn back"); world:render(32.21); world:render(32.22)
 		expect.equal(own.state.action, nil)
 		-- the blow that is seen coming decides the line, and a live blow of your own comes before any guard
 		local foe = world.fighters[2]

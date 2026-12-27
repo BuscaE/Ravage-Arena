@@ -45,6 +45,9 @@ Catalogue.PACKS = table.freeze({
 -- Prices in coins are a proposal too. Basic things cost Arena Coins, Epic ones Premium Coins.
 local EPIC_BODY, EPIC_LOOK, WEAPON = 600, 300, 1000
 
+-- What has been made and seen in the game, besides the three weapons that everybody has.
+local READY: { [string]: boolean } = { ArenaVeteran = true, DuneStrider = true, Gaoler = true, IronVanguard = true }
+
 local items: { [string]: Item }, order: { Item } = {}, {}
 local function add(item: Item)
 	assert(not items[item.id], `two items are called {item.id}`)
@@ -53,10 +56,11 @@ local function add(item: Item)
 	table.freeze(item)
 end
 local function basic(kind: Kind, id: string, price: number?, title: string, about: string, weapon: string?)
-	add({ id = id, kind = kind, tier = "Basic", title = title, about = about, currency = if price then "Arena" else nil, price = price, weapon = weapon, ready = false })
+	add({ id = id, kind = kind, tier = "Basic", title = title, about = about, currency = if price then "Arena" else nil, price = price, weapon = weapon, ready = READY[id] == true })
 end
+-- An Epic one needs an effect of its own as well (Styles, for a weapon look): V_Catalogue_Test asks for it.
 local function epic(kind: Kind, id: string, price: number, title: string, about: string, weapon: string?)
-	add({ id = id, kind = kind, tier = "Epic", title = title, about = about, currency = "Premium", price = price, weapon = weapon, ready = false })
+	add({ id = id, kind = kind, tier = "Epic", title = title, about = about, currency = "Premium", price = price, weapon = weapon, ready = READY[id] == true })
 end
 
 basic("Body", "ArenaVeteran", 500, "Arena Veteran", "Nothing fits, everything has been paid for.")

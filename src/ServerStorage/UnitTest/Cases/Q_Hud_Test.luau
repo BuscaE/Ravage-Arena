@@ -172,6 +172,29 @@ return function(t)
 		end
 	end)
 
+	t.test("hud: who fell and by whom: the newest first, for four seconds, only in a match, and one's own go last", function()
+		local model, state = HudModel.new(), { stage = "Match" }
+		local function lines(now, most)
+			local out = {}
+			for _, k in model:kills(state, 1, now, most or HudModel.KILLS) do table.insert(out, (if k.mine then "* " elseif k.own then "- " else "") .. k.line) end
+			return table.concat(out, " | ")
+		end
+		model:told({ name = "Gladiator", by = "Edda", byId = 1, edge = true }, 10)
+		expect.equal(lines(10.1), "* Edda  over the edge  Gladiator")
+		model:told({ name = "Edda", id = 1, by = "Elite Raider" }, 11)
+		model:told({ name = "The Ravager", edge = true }, 12)
+		expect.equal(lines(12), "The Ravager  over the edge | - Elite Raider  felled  Edda | * Edda  over the edge  Gladiator")
+		model:told({ name = "Bron", id = 4 }, 12.5)
+		expect.equal(lines(12.5), "Bron  fell | - Elite Raider  felled  Edda | * Edda  over the edge  Gladiator", "one's own stays")
+		expect.equal(lines(12.5, 1), "- Elite Raider  felled  Edda", "where there is room for one")
+		expect.near(model:kills(state, 1, 13.75, 3)[3].strength, 0.5, 1e-6, "it goes")
+		expect.equal(lines(14.1), "Bron  fell | The Ravager  over the edge | - Elite Raider  felled  Edda", "and what had no room is there again")
+		expect.equal(lines(16.5), "")
+		model:told({ name = "Marcus the Unbroken", id = 2, by = "Þórhallur Ægisson", byId = 3 }, 20)
+		expect.equal(lines(20), "Þórhallur Ægi…  felled  Marcus the Un…")
+		state.stage = "Results"; expect.equal(lines(20), ""); state.stage = "Match"; expect.equal(lines(20), "", "of the match before")
+	end)
+
 	t.test("hud: who has no body watches the players who stand, and an opponent only when there is none", function()
 		local Spectate = require(ReplicatedStorage.VoxelNet.Spectate)
 		local function f(name, alive) return { alive = alive ~= false, kit = { name = name } } end
