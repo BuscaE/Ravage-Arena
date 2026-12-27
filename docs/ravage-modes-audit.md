@@ -188,7 +188,7 @@ real network and no real store.
 | best of three and of five | met | U_Versus tries both. Studio: only three |
 | round: enter, safe, count, fight, won, back, next, winner | met | Q_Server "a duel"; Studio with two clients |
 | lost connection, both fall, leave, nonsense, called off | met | U_Versus "both fall in one step", "whoever leaves"; Q_Server |
-| skill, not chance | partly | by rule yes. How long a round lasts and what decides it between people: nobody has played one |
+| skill, not chance | partly | by rule yes. How long a round lasts and what decides it between people: nobody has played one. Between two stand-ins of equal skill 53 % of the rounds end with the first blow that lands, after 2 to 3 s, and Katana beats Hammer 91 to 9 (progress); combat is working on it |
 
 ## Part 10: choosing
 | demand | verdict | what shows it, or what is missing |
@@ -216,7 +216,7 @@ real network and no real store.
 | not the same check for everybody; size, room, obstacles, way, players, traps | partly | `Check` knows the largest body that is expected; which gate it then takes was not looked at until `32518a6` (see 4.4) |
 | room for the way in | met | rooms behind every entrance; P_Doors, P_Place "clear for the Colossus" (main gates of the Colosseum) |
 | giants never in walls | met since `32518a6` | the same fault. In walls inside of the arena: `Grid`, see the measurement |
-| nobody stuck; round things, narrow, giants, heights, traps, what breaks | met since `8bb86f5`; it was **a fault** | `Grid`, `Guide`, `Route`; U_Arenas "grid" (3 tests), P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured for this file: two of 13 had places where somebody stopped for good, see "Does everybody who comes find the player" |
+| nobody stuck; round things, narrow, giants, heights, traps, what breaks | met since THISHASH; it was **a fault**, four of them | `Grid`, `Guide`, `Route`; U_Arenas "grid" (5 tests) and "route", P_Place "way" (4 tests), S_Ground. Q_Arena "nobody gets stuck" looks at The Old Ring only. In all layouts, measured for this file: two of 13 had places where somebody stopped for good and two a gate where they lost 7 s, see "Does everybody who comes find the player" |
 | no way: another entrance, or not this configuration | met | `Encounters` brings them in elsewhere; `Check` refuses |
 
 ## Part 13: Blender
@@ -307,9 +307,21 @@ danger" goes over every kind), and what is shut at the moment, a bulkhead, a bar
 whoever has another one ("grid: what is shut is no way"). No layout had to be changed: all 13, drawn 360 times each for bodies of 3, 2.4 and 1.1
 studs, pass `Check` as before, none as the plain one.
 
-Then once more, with both repairs, and in every wave a Brute and a Ravager, a Colossus or a Stalker by turns:
+Then once more, and in every wave a Brute and a Ravager, a Colossus or a Stalker by turns. That found two more:
+
+- Twin Decks: a Colossus stood against the narrow end of a glass screen for good. `Route` feels the ground ahead with three rays, and between the
+  middle and the elbow of so wide a body 1.4 studs of glass fit. Now they are at most 1.1 apart, and it looks no farther than to the next place
+  the map names (U_Arenas "route: a giant sees what fits between its middle and its elbows").
+- The landings of the Nexus: whoever comes in goes straight on for 9 studs, a great one for 15, the landing ends after 10, and they stood at the
+  brink for 7 s before they turned to a bridge. In Twin Decks, whose bridges are at the sides, everybody who came through the middle of the south
+  gate; in The Grid somebody who came in beside its bridge (seen once). Nobody was lost by it, but it looks foolish. Now they go on at once
+  (P_Place "way: whoever comes in on a landing goes on at its brink").
+
+With all four repairs:
 
 GREATTABLE
+
+What this does not show: one seed for each layout, one player, on Normal; nobody who fights back, no crowd, nothing that breaks on purpose.
 
 ## What only Studio can show
 Shortest way each. `Layout` and `Auto` are attributes of the workspace, see the head of `CombatServer`.
@@ -329,7 +341,7 @@ Small and certain first, then what the player meets most often, then the large o
 
 | # | what | who | size |
 |---|---|---|---|
-| 1 | nobody stops at an edge or at the frame of a trap | hazards (`a2a5e92`) and modes (`8bb86f5`) | done |
+| 1 | nobody stops at an edge, at the frame of a trap, at the end of a thin wall, on a landing | hazards (`a2a5e92`), modes (THISHASH) | done |
 | 2 | giants through gates that fit | modes (`32518a6`) | done, to be looked at: list above, 3 |
 | 3 | `Layout` for all 13 layouts, so that each can be looked at alone | modes (`32518a6`) | done |
 | 4 | words of the difficulties only once | ai (`Difficulty.about` and `title` go: nobody reads them) | minutes |
