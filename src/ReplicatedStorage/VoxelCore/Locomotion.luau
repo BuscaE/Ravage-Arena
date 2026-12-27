@@ -391,12 +391,16 @@ end
 
 -- rad/s at which a body that turns with `rate` may do so at this time of its action.
 function Locomotion.turning(rate: number, action: Pose.Action?, t: number): number
-	if not action or action.kind ~= "Attack" or t < action.startup then
+	if not action or action.kind ~= "Attack" then
 		return rate
 	end
 	local weapon = Weapons.all[action.weapon]
 	local move = weapon and weapon.moves[action.move :: string]
-	local slow = math.rad(Locomotion.CUT_TURN)
+	local commit = move and move.commit
+	if t < action.startup - (if commit then commit.before else 0) then
+		return rate
+	end
+	local slow = math.rad(if commit then math.min(commit.turn, Locomotion.CUT_TURN) else Locomotion.CUT_TURN)
 	if not move or slow >= rate then
 		return rate
 	end

@@ -82,7 +82,10 @@ export type Move = {
 	limbs: { string }?, -- of a natural weapon: struck with one of these instead of the weapon's own (a stomp, a bite)
 	boxes: { Box }?, -- the part of the weapon this move strikes with; nil: all of it
 	light: boolean?, -- a quick cut or thrust that nobody can answer once it has begun: what holds against the first of these is up to the body
-	firm: number?, -- cubic studs of wound that it takes to break this blow, if that is more than the body behind it needs
+	-- Cubic studs of wound that it takes to break this blow, if that is more than the body behind it needs. One with a weapon for
+	-- two hands also goes to its end with one arm, see CombatState.clings.
+	firm: number?,
+	commit: { before: number, turn: number }?, -- so many seconds before it is live its body turns by so many degrees a second at most
 	thrust: Thrust?, quake: Quake?, grab: Grab?, throws: Throws?, rush: Rush?, ultimate: Ultimate?,
 }
 export type Guard = {
@@ -535,6 +538,12 @@ Weapons.all = {
 -- The leg alone reaches less than the distance at which bodies are kept apart plus a step: the kick steps into it.
 Weapons.all.Kick.moves.Kick.lunge, Weapons.all.Kick.moves.Drive.lunge = 0.9, 1.2
 
+-- What the Hammer has for being slow: no wound stops its blow, not even a lost arm; only the hand that leads it, a leg, a stagger or
+-- another weapon does. Whoever cuts into it gets the arm and still has to get out of the way. For that the Smash comes down where
+-- it was aimed a quarter of a second before: a roll to the side then saves, which otherwise the turning body would undo.
+Weapons.all.Hammer.moves.Swing.firm, Weapons.all.Hammer.moves.Smash.firm = math.huge, math.huge
+Weapons.all.Hammer.moves.Smash.commit = { before = 0.25, turn = 120 }
+
 -- The opponents' weapons. Numbers are a start and not yet balanced.
 local ARMS = { "RightArm", "LeftArm" }
 -- Short and handy: two cuts and a stab that follow each other in any order.
@@ -866,6 +875,7 @@ function Weapons.validate(w: Weapon)
 		assert(not m.thrust or (m.thrust.from >= 0 and m.thrust.to > m.thrust.from), `{name}: thrust`)
 		assert(not m.boxes or #m.boxes >= 1, `{name}: boxes`)
 		assert(not m.firm or m.firm > 0, `{name}: firm`)
+		assert(not m.commit or (m.commit.before >= 0 and m.commit.before < m.startup and m.commit.turn > 0), `{name}: commit`)
 		if m.grab then
 			local into = w.moves[m.grab.into]
 			assert(into and into.throws, `{name}: turns into a move that throws nobody`)

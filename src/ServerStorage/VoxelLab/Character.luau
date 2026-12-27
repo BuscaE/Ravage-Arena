@@ -220,9 +220,14 @@ function Character.handFor(self: Character, weapon: string): string?
 	return if self.active and hand and count >= math.max(1, w.hands) then hand else nil
 end
 
+-- Whether it can hold what it has in its hand: with one arm a weapon for two only until a firm blow with it has cut to its end.
 function Character.holding(self: Character): boolean
-	local weapon, hand = self.now.weapon, self.now.hand
-	return self.active and weapon ~= nil and hand ~= nil and works(self, hand) and self:handFor(weapon) ~= nil
+	local now = self.now
+	local weapon, hand = now.weapon, now.hand
+	if not (self.active and weapon and hand and works(self, hand)) then
+		return false
+	end
+	return self:handFor(weapon) ~= nil or CombatState.clings(now.action, now.actionT, weapon, hand, { [hand] = true })
 end
 
 function Character.equip(self: Character, weapon: string, look: string?): boolean
@@ -435,6 +440,9 @@ function Character.step(self: Character, dt: number)
 	self:refresh()
 	if not self.active then
 		return
+	end
+	if self.now.weapon and not self:holding() then
+		self:dropWeapon() -- the blow is over that it was still held for
 	end
 	local a = self.now
 	local frame, air

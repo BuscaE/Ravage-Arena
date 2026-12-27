@@ -124,7 +124,7 @@ return function(t)
 		local through, stopped, rows = 0, 0, {}
 		for _, move in { "Slash", "Backslash", "Chop" } do
 			for _, at in { { 3.2, 0 }, { 4, -0.1 } } do
-				local o = { kit = "Brute", weapon = "Hammer", heavy = "Smash", move = move, distance = at[1], pitch = at[2], steady = 1.5 }
+				local o = { kit = "Brute", weapon = "Cleaver", heavy = "Execute", move = move, distance = at[1], pitch = at[2], steady = 1.5 }
 				local broken, lost, wound, alive = cutInto(o)
 				table.insert(rows, string.format("%s %.1f: %.2f%s%s", move, at[1], wound, if lost then " limb" else "", if broken then " broken" else ""))
 				if alive then

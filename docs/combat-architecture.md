@@ -112,7 +112,16 @@ Types `Box, DamageProfile, Arc, Move, Guard, Weapon` as proposed by combat; `Dam
 A `Move` says two more things about itself, and its attack carries them: `light`, whatever cuts or stabs within 0.3 s of the key
 (Slash, Backslash, Kesa, Rise, Crosscut, the Gladius' Cut, Cleave and Stab, RightCut, LeftCut, Cross, Dart; not the Chop and the
 Spear's Thrust, which are seen coming, no blunt blow, nothing of a monster, not while the weapon is grown), and `firm`, the cubic studs of wound that it takes to break this blow where that is more than the body
-behind it needs. No weapon has `firm` yet.
+behind it needs. Only the Hammer has `firm`, see below.
+**The Hammer** is slow, and this is what it has for it:
+- No wound breaks its blow (`firm` is math.huge), and one arm less does not either (`CombatState.clings`): it goes to its end, or until it has
+  spent itself in what it struck, and then the hammer falls. What ends it at once: the hand that leads it, a leg, a stagger, another
+  weapon that stops it. So whoever cuts into a Smash gets the arm and still has to get out of the way.
+- The way out is the roll. A Smash turns by no more than 120 degrees a second from 0.25 s before it is live (`Move.commit`): it comes down
+  where it was aimed then. Against a striker who follows as a human does, 0.2 s late, a roll begun 0.25 or 0.33 s after the windup
+  has begun comes away whole to the back and to either side from 2.6 to 4.8 studs, 30 of 30 (without `commit` 15 of 30: of those to
+  a side 15 of 20 were caught). The Swing does not have it: its arc is wide, a slower turn only led it into who rolled.
+It holds for whoever swings a Hammer, opponents too.
 `DamageProfile.dent` is what a heavy blade does to the iron that holds it (only the Longsword's Chop has it): it goes on cracking
 for 0.03 s instead of `Config.BladeBite`, and the plates 0.2 studs around the edge crack too. A helmet is two voxels thick and a
 body breathes, so without it every blow met a new column and the Chop needed four to get in; now the second one does.

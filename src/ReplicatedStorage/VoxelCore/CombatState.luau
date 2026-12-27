@@ -468,6 +468,15 @@ local function stagger(m: Machine, now: number, duration: number, label: string?
 	}, now)
 end
 
+-- Whether a running blow goes on although an arm is gone: a firm one of a weapon for two hands does, as long as the hand that
+-- leads it is there. Once it has cut to its end or was stopped, the weapon falls. lost: the limb it is about; nil: any arm.
+function CombatState.clings(a: Pose.Action?, t: number, weapon: string?, hand: string?, limbs: { [string]: boolean }, lost: string?): boolean
+	local w = if a and a.kind == "Attack" and weapon == a.weapon then Weapons.all[a.weapon] else nil
+	local move = if a and w then w.moves[a.move :: string] else nil
+	return a ~= nil and w ~= nil and move ~= nil and move.firm ~= nil and w.hands == 2 and (lost == nil or table.find(ARMS, lost) ~= nil)
+		and not a.stopAt and hand == a.limb and limbs[a.limb] == true and t < a.startup + move.active
+end
+
 -- Can the limbs still carry on with the running attack or guard?
 local function supported(a: Pose.Action, caps: Caps): boolean
 	local w = Weapons.all[a.weapon]
@@ -521,6 +530,8 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		longer.duration = math.max(a.duration, now - m.since + duration)
 		m.action = longer
 		return
+	elseif label and lost and CombatState.clings(a, now - m.since, caps.weapon, caps.hand, caps.limbs, lost) then
+		return
 	elseif label then
 		-- never ends a longer stagger early
 		if a and a.kind == "Stagger" then
@@ -530,7 +541,8 @@ function CombatState.update(m: Machine, now: number, caps: Caps)
 		return
 	end
 	local kind = if a then a.kind :: string else ""
-	if a and (kind == "Attack" or kind == "Guard" or a.move == "Draw") and not supported(a, caps) then
+	if a and (kind == "Attack" or kind == "Guard" or a.move == "Draw") and not supported(a, caps)
+		and not CombatState.clings(a, now - m.since, caps.weapon, caps.hand, caps.limbs) then
 		stagger(m, now, LOST_TIME, "WeaponLost", nil, nil, nil, weapon, hand)
 		return
 	end

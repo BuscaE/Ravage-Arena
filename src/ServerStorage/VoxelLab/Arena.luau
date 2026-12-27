@@ -1010,8 +1010,10 @@ function Arena.step(self: Arena, delta: number): { World.Report }
 					damaged(victim, r.cells, r.velocity, if by then by.id else nil, if striker or not first then nil else first.danger)
 				end
 				if striker and victim.status.alive and breakable(self, victim) then
+					local v, t = victim.character.now, self.clock - victim.machine.since
 					for name, worked in had[victim] do
-						if worked and not victim.status.limbs[name] then -- however small the wound was
+						if worked and not victim.status.limbs[name] -- however small the wound was
+							and not CombatState.clings(victim.machine.action, t, v.weapon, v.hand, victim.status.limbs, name) then
 							local ended = if breakBlow(self, victim, striker) then sync(self, victim) else nil
 							if ended then
 								table.insert(finished, ended)
