@@ -71,6 +71,7 @@ export type Mind = {
 	-- on which side it went round a trap last, until when it stays on that, when and where it last looked whether it gets anywhere,
 	-- how many sides led nowhere, since when and when last a trap was in its way, and until when it walks over what rests because there is no other way
 	round: number, roundAt: number, roundSince: number, roundFrom: Vector3, tried: number, metSince: number, metAt: number, crossesUntil: number,
+	snout: number?, -- the foremost cell of its head, as long as it has that
 	side: number, sideAt: number, retreatUntil: number, probeAt: number, probeUntil: number,
 	-- nobody about
 	post: Vector3, idle: boolean, waitUntil: number, looks: number, spot: Vector3?, lastAt: Vector3?,

@@ -36,6 +36,7 @@ type Fields = {
 	pieces: { [number]: number }, -- pieces that came off a fighter
 	marked: number?, -- when pieces were last marked: what is told of the same blows bears the same time
 	droppers: { [Instance]: number }, -- whose a dropped weapon was, until it is marked
+	unbuilt: { [Instance]: boolean }, -- marked pieces that have not said yet how many parts they have
 	seq: number, since: number,
 }
 export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
@@ -43,7 +44,7 @@ export type Replicator = typeof(setmetatable({} :: Fields, Replicator))
 function Replicator.new(transport: Transport, clock: () -> number): Replicator
 	return setmetatable({
 		transport = transport, clock = clock, fighters = {}, clients = {}, owner = {}, ownId = {},
-		destroyed = {}, velocity = {}, by = {}, struck = {}, pieces = {}, marked = nil, droppers = {}, seq = 0, since = 0,
+		destroyed = {}, velocity = {}, by = {}, struck = {}, pieces = {}, marked = nil, droppers = {}, unbuilt = setmetatable({}, { __mode = "k" }) :: any, seq = 0, since = 0,
 	} :: Fields, Replicator)
 end
 
@@ -191,8 +192,29 @@ function Replicator.mark(self: Replicator, folder: Instance, structures: { any }
 		end
 		return nil, nil
 	end
-	for _, piece in folder:GetChildren() do
-		if not piece:IsA("Model") or piece:GetAttribute(Protocol.PIECE.stamp) then
+	-- A piece whose parts are still being made (World.build) belongs to the cut of this step all the same: it is counted and stamped now, and
+	-- says how many parts it has when it comes into the world.
+	local pieces: { Instance } = folder:GetChildren()
+	for _, s in structures or {} do
+		if s.building then
+			table.insert(pieces, s.view.model)
+		end
+	end
+	local function count(piece: Instance)
+		local parts = 0
+		for _, child in piece:GetChildren() do
+			parts += if child:IsA("BasePart") then 1 else 0
+		end
+		piece:SetAttribute(Protocol.PIECE.parts, parts)
+	end
+	for _, piece in pieces do
+		if not piece:IsA("Model") then
+			continue
+		elseif piece:GetAttribute(Protocol.PIECE.stamp) then
+			if self.unbuilt[piece] and piece.Parent == folder then
+				self.unbuilt[piece] = nil
+				count(piece)
+			end
 			continue
 		end
 		local at = piece:GetPivot().Position
@@ -208,11 +230,11 @@ function Replicator.mark(self: Replicator, folder: Instance, structures: { any }
 		piece:SetAttribute(Protocol.PIECE.skin, skin)
 		if known then
 			owner = known
-			local parts = 0
-			for _, child in piece:GetChildren() do
-				parts += if child:IsA("BasePart") then 1 else 0
+			if piece.Parent == folder then
+				count(piece)
+			else
+				self.unbuilt[piece] = true
 			end
-			piece:SetAttribute(Protocol.PIECE.parts, parts)
 			self.pieces[known] = (self.pieces[known] or 0) + 1
 		end
 		owner = self.droppers[piece] or owner

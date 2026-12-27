@@ -38,6 +38,7 @@ type Fields = {
 	io: Io, auto: SessionModel.Ask?, stage: SessionModel.Stage, ends: number, since: number,
 	people: { Someone }, seats: { [number]: Seat }, joined: number, -- counts who joins, for the order
 	match: SessionModel.Match?, course: Course.Course?, courseEnds: number, phase: string, tally: Tally.Tally,
+	invites: { SessionModel.Invite }, met: boolean, -- the course has begun with somebody in it
 	matches: number, part: Report.Part?, -- how many have begun; what the next report is about, once there is a fight
 	done: { [number]: { best: number, record: boolean, wave: number } }, -- for whom the match has ended
 	results: SessionModel.Results?, dirty: boolean, nextTell: number,
@@ -58,7 +59,7 @@ local RETURN = 1.5 -- seconds a fallen body lies there when no match says otherw
 function Session.new(io: Io, auto: SessionModel.Ask?): Session
 	return setmetatable({
 		io = io, auto = auto, stage = "Hall", ends = 0, since = 0, people = {}, seats = {}, joined = 0, match = nil, course = nil, courseEnds = 0, phase = "",
-		tally = Tally.new(), matches = 0, part = nil, done = {}, results = nil, dirty = true, nextTell = 0,
+		invites = {}, met = false, tally = Tally.new(), matches = 0, part = nil, done = {}, results = nil, dirty = true, nextTell = 0,
 	} :: Fields, Session)
 end
 
@@ -108,7 +109,7 @@ local function stateOf(self: Session): SessionModel.State
 	local arena, layout = self.io.arena()
 	local c = self.course and self.course.state
 	return {
-		stage = self.stage, ends = self.ends, since = self.since, match = self.match, arena = arena, layout = layout, choices = choices, people = people,
+		stage = self.stage, ends = self.ends, since = self.since, match = self.match, arena = arena, layout = layout, choices = choices, people = people, invites = self.invites,
 		course = if c then {
 			phase = c.phase, ends = self.courseEnds, title = c.title, wave = c.wave, left = c.left, kinds = c.kinds, boss = c.boss, returns = c.returns,
 			round = c.round, goal = c.goal, won = c.won,
@@ -179,7 +180,7 @@ local function begin(self: Session)
 	end
 	self.since, self.courseEnds, self.phase = self.io.now(), 0, ""
 	self.matches += 1
-	self.part = nil
+	self.part, self.met = nil, false
 	local course: Course.Course
 	course = self.io.course(match, {
 		tally = self.tally,
@@ -336,6 +337,14 @@ local function play(self: Session, dt: number)
 			self.done[p.id] = nil
 		end
 	end
+	if not self.met then
+		-- all of them have gone in the moment in which it began: a course that has never seen anybody would wait for ever
+		if #those(self, "In") == 0 then
+			toHall(self)
+			return
+		end
+		self.met = true
+	end
 	course:step(dt)
 	watch(self, course, dt)
 	hurry(self, course)
@@ -411,6 +420,61 @@ local function join(self: Session, id: number)
 	seat(self, id, SessionModel.place(stateOf(self), id))
 end
 
+-- Invitations ----------------------------------------------------------------------------------------------------------
+-- It is over. For a while it is still known, so that the same is not asked again at once. refused: with a No.
+local function close(self: Session, invite: SessionModel.Invite, refused: boolean?)
+	local now = self.io.now()
+	invite.open, invite.rest, invite.ends = false, now + SessionModel.QUIET, now + (if refused then SessionModel.NO else SessionModel.AGAIN)
+	self.dirty = true
+end
+
+-- One that nobody has answered, or that can come to nothing any more because one of the two has gone or plays.
+local function expire(self: Session)
+	if #self.invites == 0 then
+		return
+	end
+	local now, state = self.io.now(), stateOf(self)
+	for i = #self.invites, 1, -1 do
+		local invite = self.invites[i]
+		local to = SessionModel.person(state, invite.to)
+		if not invite.open then
+			if now >= invite.ends then
+				table.remove(self.invites, i)
+				self.dirty = true
+			end
+		elseif now >= invite.ends or not to or to.role == "In" or to.role == "Next" or not SessionModel.duels(state, invite.from, now) then
+			close(self, invite)
+		end
+	end
+end
+
+-- Both want it: nothing is left to wait for.
+local function duel(self: Session, invite: SessionModel.Invite)
+	table.remove(self.invites, table.find(self.invites, invite))
+	if self.stage == "Hall" then
+		self.match = SessionModel.describe({ kind = "open", mode = "Duel", format = invite.format, hazards = invite.hazards }, nil, invite.from)
+		seat(self, invite.from, "In")
+	end
+	seat(self, invite.to, "In")
+	load(self)
+	expire(self)
+end
+
+local function invite(self: Session, id: number, ask: SessionModel.Ask)
+	local who = ask.who :: number
+	local state = stateOf(self)
+	local theirs = SessionModel.invited(state, who, id)
+	local open = theirs or SessionModel.invited(state, id, who)
+	if ask.kind == "answer" and ask.yes ~= true then
+		close(self, open :: SessionModel.Invite, theirs ~= nil)
+	elseif theirs then
+		duel(self, theirs)
+	else
+		local match = self.match or SessionModel.describe({ kind = "open", mode = "Duel", format = ask.format, hazards = ask.hazards }, nil, id) :: SessionModel.Match
+		table.insert(self.invites, { from = id, to = who, open = true, ends = self.io.now() + SessionModel.INVITE, rest = 0, format = match.format, hazards = match.hazards })
+	end
+end
+
 -- Somebody asks for something. False and why, if it is not theirs to ask for now.
 function Session.ask(self: Session, id: number, ask: SessionModel.Ask): (boolean, string?)
 	if not self.seats[id] then
@@ -466,6 +530,8 @@ function Session.ask(self: Session, id: number, ask: SessionModel.Ask): (boolean
 		join(self, id)
 	elseif kind == "leave" then
 		leave(self, id)
+	elseif kind == "invite" or kind == "answer" then
+		invite(self, id, ask)
 	end
 	return true, nil
 end
@@ -524,6 +590,7 @@ function Session.step(self: Session, dt: number)
 	if self.auto then
 		automatic(self, self.auto)
 	end
+	expire(self)
 	if self.stage == "Hall" then
 		if self.ends ~= 0 and (now >= self.ends or #those(self, "Queue") == 0) then
 			for _, p in those(self, "Queue") do

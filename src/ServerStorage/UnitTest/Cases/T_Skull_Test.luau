@@ -115,7 +115,8 @@ return function(t)
 		v.character.drive = function() return stand, 0 end
 		local legs = Legs.new(a.character, { exclude = arena.walls, group = arena.group, others = function() return { a.character, v.character } end })
 		local function step(n) for _ = 1, n do legs:steer(Vector3.zero, look); arena:step(1 / 60) end end
-		local grid, taken = v.character.structure.grid, {}
+		local grid, taken, stuck = v.character.structure.grid, {}, {}
+		arena.listener = { impact = function(e) if e.kind == "Stuck" then stuck[#taken + 1] = (stuck[#taken + 1] or 0) + 1 end end }
 		step(6)
 		while #taken < 3 and v.status.alive do
 			for _ = 1, 240 do if a.machine.action or v.machine.action then step(1) end end
@@ -129,12 +130,14 @@ return function(t)
 		end
 		local dead, cause = not v.status.alive, v.status.cause
 		arena:clear(); folder:Destroy()
-		return taken, dead, cause
+		return taken, dead, cause, stuck
 	end
 	t.test("skull: the first Chop into the head leaves a cleft, the second one kills", function()
 		local told = {}
 		for _, at in { { 2.4, 0.35 }, { 3.1, 0.35 }, { 3.1, 0.5 }, { 4, 0.2 }, { 4, 0.35 } } do
-			local taken, dead, cause = chops(at[1], at[2])
+			local taken, dead, cause, stuck = chops(at[1], at[2])
+			-- everybody is told when the skull holds the blade; from 2.4 studs it comes down beside it, through the shoulder
+			expect.equal(stuck[1], if at[1] > 3 then 1 else nil, `{at[1]} studs, {at[2]} beside: told as stuck`); expect.equal(stuck[2], nil, "the second goes through")
 			expect.truthy(dead and #taken == 2, `{at[1]} studs, {at[2]} beside: dead {dead} after {#taken} blows ({table.concat(taken, ", ")})`)
 			expect.truthy(taken[1] >= 37, `{at[1]} studs: a wound of {taken[1]} voxels is not seen`)
 			table.insert(told, `{at[1]}/{at[2]}: {table.concat(taken, " + ")} {cause}`)

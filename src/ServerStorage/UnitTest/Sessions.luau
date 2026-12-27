@@ -29,7 +29,7 @@ local function people(n, change, others, each)
 end
 
 local function state(change)
-	local s = { stage = "Hall", ends = 0, match = nil, since = 0, arena = "Colosseum", layout = "The Old Ring", choices = {}, people = people(1), course = nil, results = nil }
+	local s = { stage = "Hall", ends = 0, match = nil, since = 0, arena = "Colosseum", layout = "The Old Ring", choices = {}, invites = {}, people = people(1), course = nil, results = nil }
 	for k, v in change do s[k] = v end
 	return SessionModel.read(SessionModel.write(s))
 end

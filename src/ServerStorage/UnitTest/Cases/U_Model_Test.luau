@@ -10,7 +10,7 @@ return function(t)
 		return p
 	end
 	local function state(stage, match, people, more)
-		local s = { stage = stage, ends = 0, since = 0, arena = "Colosseum", layout = "The Old Ring", match = match, choices = {}, people = people }
+		local s = { stage = stage, ends = 0, since = 0, arena = "Colosseum", layout = "The Old Ring", match = match, choices = {}, invites = {}, people = people }
 		for k, v in more or {} do s[k] = v end
 		return s
 	end
@@ -40,12 +40,13 @@ return function(t)
 
 	t.test("session: only the shape of an ask counts, and nothing raises", function()
 		local ask = SessionModel.ask
-		for _, bad in { 1, "open", false, {}, { kind = 5 }, { kind = "win" }, { kind = "open", mode = 5 }, { kind = "open", mode = string.rep("x", 99) }, { kind = "ready", yes = "1" }, { kind = "change", open = 0 } } do
+		for _, bad in { 1, "open", false, {}, { kind = 5 }, { kind = "win" }, { kind = "open", mode = 5 }, { kind = "open", mode = string.rep("x", 99) }, { kind = "ready", yes = "1" }, { kind = "change", open = 0 }, { kind = "invite", who = "2" }, { kind = "invite", who = 0 / 0 }, { kind = "answer", who = 1e300 } } do
 			expect.equal(ask(bad), nil)
 		end
 		expect.equal(ask(nil), nil)
 		local got = ask({ kind = "open", mode = "Endless", difficulty = "Hard", open = false, winner = 5 })
 		expect.equal(got.mode, "Endless"); expect.equal(got.open, false); expect.equal(got.winner, nil, "nothing else gets through")
+		got = ask({ kind = "answer", who = -2, yes = true }); expect.equal(got.who, -2); expect.equal(got.yes, true)
 	end)
 
 	t.test("session: a match is described whole, and what does not exist is none", function()

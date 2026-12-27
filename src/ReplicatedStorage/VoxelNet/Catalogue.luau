@@ -49,7 +49,7 @@ local EPIC_BODY, EPIC_LOOK, WEAPON = 600, 300, 1000
 local READY: { [string]: boolean } = {
 	ArenaVeteran = true, DuneStrider = true, Gaoler = true, IronVanguard = true, NexusWarden = true,
 	ForgedSteel = true, WornWarrior = true, Daybreak = true,
-	Traditional = true, CrimsonEdge = true, Ironbreaker = true, Stonecrusher = true,
+	Traditional = true, CrimsonEdge = true, Ironbreaker = true, Stonecrusher = true, PhantomEdge = true, Worldbreaker = true,
 }
 
 local items: { [string]: Item }, order: { Item } = {}, {}
