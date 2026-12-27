@@ -165,7 +165,7 @@ and more for whoever gets far. The table gives 9, 10 and 11, and 16, 21 and 34 t
 
 **Against farming** (`Shop/Rewards`, all numbers at its top; it is given `Modes/Report` for each wave and each match, counted by the server):
 - A wave pays only whoever felled or helped to fell somebody in it. Standing still pays nothing.
-- **An opponent who never reaches anybody** is taken out after 60 s. Such a wave pays the part that was felled (two felled, one lost: two thirds), but no mark, no great opponent and no "cleared
+- **An opponent who never reaches anybody** is taken out after 60 s. Such a wave pays the part that has fallen (one of three lost: two thirds), but no mark, no great opponent and no "cleared
   wave". So standing where nobody comes earns nothing, and a bad corner does not cost a player the whole wave. It does happen: modes saw it in Twin Decks (27 December; repair is under way).
 - A report pays once: each payment has an id made of server, match and wave.
 - A match against players pays at most 10 a minute of fighting, 15 to who wins it, whatever was done in it: two friends who fell each other are no faster than those who play. Leaving it pays

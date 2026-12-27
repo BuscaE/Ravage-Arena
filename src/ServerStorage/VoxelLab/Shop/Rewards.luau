@@ -130,18 +130,14 @@ local function cleared(report: Report, share: Share): boolean
 	return report.kind == "Wave" and report.won and share.felled + share.helped > 0
 end
 
--- How much of a wave is paid, 0 to 1: as much of it as was felled. Who is taken out because they never reached anybody pays
+-- How much of a wave is paid, 0 to 1: as much of it as has fallen. Who is taken out because they never reached anybody pays
 -- nothing, or one could stand where nobody comes; the others do, since it may be no fault of the player.
 function Rewards.part(report: Report): number
-	local lost = report.lost or 0
-	if lost == 0 then
+	local lost, total = report.lost or 0, report.total or 0
+	if lost == 0 or total == 0 then
 		return if report.earned then 1 else 0
 	end
-	local felled = 0
-	for _, share in report.shares do
-		felled += share.felled
-	end
-	return felled / (felled + lost)
+	return math.max(0, total - lost) / total
 end
 
 -- What counts for the tasks: so much more, and as far as this.
