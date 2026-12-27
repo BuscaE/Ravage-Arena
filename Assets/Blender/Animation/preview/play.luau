@@ -48,6 +48,7 @@ local function lose(limb)
 end
 
 local events = REQUEST.events
+local aloft = nil
 local function apply(e, now)
 	local kind = e.kind
 	if kind == "Attack" or kind == "Feint" or kind == "GuardUp" or kind == "GuardDown" then
@@ -62,6 +63,11 @@ local function apply(e, now)
 	elseif kind == "Flinch" then
 		state = table.clone(state)
 		state.flinch = { at = state.time, yaw = e.yaw or 0, power = e.power or 0.5 }
+	elseif kind == "Held" then -- lifted by somebody, z studs high; "Release" opens the hand: move "Thrown" or "Dropped"
+		aloft = { at = now, high = e.z or 5 }
+	elseif kind == "Release" then
+		CombatState.interrupt(machine, { kind = e.move, yaw = e.yaw or 0, duration = if e.move == "Dropped" then Locomotion.fall(state.air) else nil }, now)
+		aloft = nil
 	elseif kind == "Alone" then
 		alone = true
 	elseif kind == "Turn" then
@@ -112,6 +118,13 @@ for i = 0, math.ceil(REQUEST.times[#REQUEST.times] * RATE) do
 			mode = if lost.LeftLeg or lost.RightLeg then "Hop" else "Normal", action = state.action, actionT = state.actionT + dt,
 		}, dt)
 		state = Pose.advance(state, kit, CFrame.new(state.frame.Position + moved) * CFrame.Angles(0, legs.yaw, 0), dt, legs.air)
+		if aloft then
+			local u = math.min(1, (now - aloft.at) / 0.18)
+			state.air = aloft.high * u * u * (3 - 2 * u)
+			state.held = { by = 0, limb = "RightArm", at = aloft.at }
+		else
+			state.held = nil
+		end
 		if alone then
 			state.rested = Pose.rested(state, dt, not machine.action and state.walk <= 0.02 and state.air == 0)
 		end

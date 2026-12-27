@@ -99,6 +99,11 @@ return function(t)
 		}, self.dt)
 		if self.blocked then moved = Vector3.zero end -- by a wall
 		self.state = Pose.advance(s, self.body.kit, CFrame.new(s.frame.Position + moved) * CFrame.Angles(0, self.legs.yaw, 0), self.dt, self.legs.air)
+		self.state.held = nil
+		if self.hung then -- in somebody's hand
+			local u = math.min(1, (self.now - self.hung) / 0.18)
+			self.state.air, self.state.held = 5 * u * u * (3 - 2 * u), { by = 0, limb = "RightArm", at = self.hung }
+		end
 		if self.alone then -- as ClientWorld counts it
 			local quiet = not s.action and s.walk <= 0.02 and s.air == 0
 			self.state.rested = Pose.rested(s, self.dt, quiet)
@@ -349,6 +354,22 @@ return function(t)
 			table.insert(cases, { name = `{w}, on one leg`, weapon = weapon, missing = { "LeftLeg" }, length = 1.6, script = { { 0.1, reel("Falling", 8, 1.5) } } })
 		end
 		table.insert(cases, { name = "Ravager", kit = "Ravager", length = 1.6, script = { { 0.1, reel("Falling", 8, 0) } } })
+		return cases
+	end)
+	smoothly("lifted off the ground, thrown and dropped", function()
+		local cases = {}
+		local function lift(f) f.hung = f.now end
+		local function open(event) return function(f) f.hung = nil; f:suffer(table.clone(event)) end end
+		for _, w in { "Longsword", "Hammer", "TwinBlades", "" } do
+			local weapon = if w ~= "" then w else nil
+			for _, yaw in { math.pi, 0, 1.6 } do
+				table.insert(cases, { name = `{w} thrown {yaw}`, weapon = weapon, length = 3.2, script = { { 0.1, lift }, { 0.9, open({ kind = "Thrown", yaw = yaw }) } } })
+			end
+			table.insert(cases, { name = `{w} dropped`, weapon = weapon, length = 1.8, script = { { 0.1, lift }, { 0.8, open({ kind = "Dropped", duration = 0.41 }) } } })
+			table.insert(cases, { name = `{w} strikes in the hand`, weapon = weapon, length = 2.4, script = {
+				{ 0.1, lift }, { 0.4, ask("Attack", if weapon then ARSENAL[w][1] else "Kick") }, { 1.4, open({ kind = "Dropped", duration = 0.41 }) } } })
+			table.insert(cases, { name = `{w} lets go at once`, weapon = weapon, length = 1.2, script = { { 0.1, lift }, { 0.16, function(f) f.hung = nil end } } })
+		end
 		return cases
 	end)
 	smoothly("without a weapon", function()

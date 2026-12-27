@@ -11,6 +11,7 @@ local Skeleton = require(script.Parent.Skeleton)
 local Strain = require(script.Parent.Strain)
 local Daze = require(script.Parent.Daze)
 local Gait = require(script.Parent.Gait)
+local Aloft = require(script.Parent.Aloft)
 local Pose = require(script.Parent.Parent.Pose)
 local Weapons = require(script.Parent.Parent.Weapons)
 local SwingPose = require(script.Parent.Parent.SwingPose)
@@ -580,6 +581,12 @@ local REACTIONS: { [string]: string } = {
 -- from the side turns the body on the way down, so that it lands on its back or its face, and it turns back while it gets
 -- up. The seconds are those of the React_Down clips; who stays down longer lies there between LIE and RISE.
 local DOWN, FALL, SETTLED, LIE, RISE, UP = 1.3, 0.28, 0.5, 0.62, 0.78, 1.04
+-- A body in the air tips over the way it was going or was pushed, slower and slower: how far in the end, radians, and how fast.
+local TIPS: { [string]: { most: number, rate: number } } = { Falling = { most = 1.45, rate = 1.7 }, Thrown = { most = 1.3, rate = 4 } }
+local function tipped(action: Action, t: number): number
+	local tips = TIPS[action.move or ""]
+	return if tips then tips.most * (1 - math.exp(-tips.rate * t)) else 0
+end
 local tucked = Posture.new()
 -- Where v goes when the direction a is turned to b the shortest way.
 local function between(a: Vector3, b: Vector3, v: Vector3): Vector3
@@ -595,6 +602,10 @@ local function knockdown(scene: Scene, action: Action, t: number, out: Posture.P
 	Clip.sample(clip, u / DOWN, out)
 	out[38] = 0
 	local over = if u < FALL then (math.max(0, u - 0.02) / (FALL - 0.02)) ^ 1.5 else 1 - smooth((u - RISE) / (UP - RISE))
+	if u < FALL and action.from then -- it came down out of the air like that already
+		local already = tipped(action.from, action.fromT or 0) / QUARTER
+		over = already + (1 - already) * over
+	end
 	over *= QUARTER
 	out[39], out[40] = math.cos(way) * over, math.sin(way) * over
 	out[41] = (fallen - way) * smooth(u / 0.24) * (1 - smooth((u - RISE) / 0.4))
@@ -646,9 +657,16 @@ local function knockdown(scene: Scene, action: Action, t: number, out: Posture.P
 	end
 end
 
--- No ground under it any more (action.move "Falling"; the abyss or the ground ends it, its duration says nothing). It tips
--- over the way it was going or was pushed, slower and slower, and never gets quite round.
-local TIPS = 1.45 -- radians it comes to in the end
+-- What a body does that was lifted by somebody comes before what it does in the air once it is let go of.
+local function let(scene: Scene, action: Action, t: number, depth: number): Posture.Posture
+	local before = scratch(depth + 8)
+	Posture.copy(origin(scene, action, t, depth), before)
+	Aloft.dangle(scene.k, scene.state, before, 1)
+	return before
+end
+
+-- No ground under it any more ("Falling": the abyss or the ground ends it, its duration says nothing), or thrown: it tips over
+-- and never gets quite round.
 local function falling(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local k, state = scene.k, scene.state
 	local clip = Library.get("React_Fall", state.hand == "LeftArm")
@@ -664,18 +682,39 @@ local function falling(scene: Scene, action: Action, t: number, out: Posture.Pos
 		Posture.blend(out, scene.base, 1, out, arm.first + 4, arm.first + 6)
 	end
 	local way = action.yaw or math.pi
-	local over = TIPS * (1 - math.exp(-1.7 * t))
+	local over = tipped(action, t)
 	out[39], out[40], out[41] = math.cos(way) * over, math.sin(way) * over, 0
 	local into = if k.kind then 0.4 else 0.2
 	if t < into then
-		pass(scene, origin(scene, action, t, depth), out, t / into, out)
+		pass(scene, if action.move == "Thrown" then let(scene, action, t, depth) else origin(scene, action, t, depth), out, t / into, out)
+	end
+end
+
+-- Let go of in the air, and falls on its feet: the arms fly up and come down for balance, the legs stretch for the ground.
+local function dropped(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
+	local state = scene.state
+	local clip = Library.get("React_Fall", state.hand == "LeftArm")
+	Clip.sample(clip, state.time / clip.length, out)
+	local share = 0.7 * (1 - smooth((t / action.duration - 0.45) / 0.55))
+	Posture.blend(scene.base, out, 0.3 * share, out, 1, 12)
+	for _, arm in scene.k.arms do
+		local own = if arm.name == state.hand or scene.base[38] > 0.5 then 0.25 * share else share
+		Posture.blend(scene.base, out, own, out, arm.first, arm.first + 6)
+	end
+	Posture.blend(scene.base, out, 0.5 * share, out, 27, 36)
+	out[37], out[38] = scene.base[37], scene.base[38]
+	if t < 0.15 then
+		pass(scene, let(scene, action, t, depth), out, t / 0.15, out)
 	end
 end
 
 local function stagger(scene: Scene, action: Action, t: number, out: Posture.Posture, depth: number)
 	local why = action.move
-	if why == "Falling" then
+	if why == "Falling" or why == "Thrown" then
 		falling(scene, action, t, out, depth)
+		return
+	elseif why == "Dropped" then
+		dropped(scene, action, t, out, depth)
 		return
 	end
 	if why == "Feint" then

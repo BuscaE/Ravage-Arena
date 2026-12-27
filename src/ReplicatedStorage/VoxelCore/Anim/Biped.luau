@@ -10,6 +10,7 @@ local Gait = require(script.Parent.Gait)
 local Library = require(script.Parent.Library)
 local Strain = require(script.Parent.Strain)
 local Moves = require(script.Parent.Moves)
+local Aloft = require(script.Parent.Aloft)
 local Rig = require(script.Parent.Parent.Rig)
 local Locomotion = require(script.Parent.Parent.Locomotion)
 local Pose = require(script.Parent.Parent.Pose)
@@ -103,6 +104,9 @@ function Biped.new(spec: Spec): Animator
 		if action then
 			p = now
 			Moves.pose({ k = k, state = s, base = base, strain = strain, vel = vel, pace = pace, legs = legs, carried = carried }, action, s.actionT, p)
+		end
+		if s.held and not k.kind then
+			Aloft.dangle(k, s, p, 1)
 		end
 		local giant, clear = giantOf(s)
 		local locals, grips, low = Skeleton.pose(k, p, s.hand, s.weapon and heldOf(s.weapon), s.missing, giant, clear)
